@@ -6,6 +6,7 @@ import dev.chxis.zenithpilot.core.Finds.Find;
 import dev.chxis.zenithpilot.core.Pilot;
 import dev.chxis.zenithpilot.core.PilotState;
 import dev.chxis.zenithpilot.core.WorldMap;
+import dev.chxis.zenithpilot.task.Diary;
 import dev.chxis.zenithpilot.task.News;
 
 import java.util.concurrent.LinkedBlockingQueue;
@@ -21,7 +22,7 @@ public final class DiscordNews implements News {
     /** Sends to Zenith's channel. */
     interface Sender { void send(boolean ping, Embed embed); }
 
-    private static final int WIDE = 4096, CLOSE = 768;
+    private static final int WIDE = 4096, CLOSE = 768, DAY = 16_384;
 
     /** A long time without Discord must not fill the memory, so the oldest messages give way. */
     private final ThreadPoolExecutor thread = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, new LinkedBlockingQueue<>(100), r -> {
@@ -63,6 +64,14 @@ public final class DiscordNews implements News {
         send(false, Tone.INFO, "Status", e -> {
             Look.status(e, s, task);
             Look.picture(e, map, s.dimension(), s.x(), s.z(), WIDE);
+        });
+    }
+
+    public void day(Diary.Day d, int finds) {
+        send(false, Tone.INFO, "The last day", e -> {
+            PilotState s = pilot.state();
+            Look.day(e, d, finds, s);
+            if (s != null && s.online() && !s.inQueue()) Look.picture(e, map, s.dimension(), s.x(), s.z(), DAY);
         });
     }
 

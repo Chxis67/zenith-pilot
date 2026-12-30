@@ -8,6 +8,7 @@ import dev.chxis.zenithpilot.core.NetherTrip;
 import dev.chxis.zenithpilot.core.Pilot;
 import dev.chxis.zenithpilot.core.PilotState;
 import dev.chxis.zenithpilot.core.Tasks;
+import dev.chxis.zenithpilot.task.Diary;
 import dev.chxis.zenithpilot.world.SavedWorldMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -61,6 +62,7 @@ public final class WebSite {
     private final Map<String, Page> pages = new HashMap<>();
     private volatile MapLinkDoor mapLink;
     private volatile Leads leads;
+    private volatile Diary diary;
     private final Object drawing = new Object();
     private HttpServer server;
     private ExecutorService threads;
@@ -89,6 +91,7 @@ public final class WebSite {
 
     /** Shows where it's worth searching. */
     public void suggest(Leads from) { leads = from; }
+    public void count(Diary from) { diary = from; }
 
     private static String type(String name) {
         return switch (name.substring(name.lastIndexOf('.'))) {
@@ -214,6 +217,7 @@ public final class WebSite {
             case "/api/state" -> json(exchange, 200, state());
             case "/api/items" -> json(exchange, 200, inventory.list(named(), pilot.items(), pilot.heldSlot()));
             case "/api/plan" -> json(exchange, 200, plan());
+            case "/api/today" -> json(exchange, 200, today());
             case "/api/finds" -> json(exchange, 200, finds());
             case "/api/leads" -> json(exchange, 200, leads(query(exchange)));
             case "/api/route" -> json(exchange, 200, route(query(exchange)));
@@ -453,6 +457,16 @@ public final class WebSite {
         ObjectNode out = named();
         if (seconds.isPresent()) out.put("seconds", seconds.getAsLong());
         else out.putNull("seconds");
+        return out;
+    }
+
+    private ObjectNode today() {
+        Diary.Day d = diary == null ? null : diary.today();
+        ObjectNode out = named().put("known", d != null);
+        if (d == null) return out;
+        out.put("from", d.from()).put("seconds", d.seconds()).put("blocks", Math.round(d.blocks())).put("wear", d.wear()).put("elytras", d.elytras())
+            .put("rockets", d.rockets()).put("left", d.left()).put("finds", diary.found(d, System.currentTimeMillis()));
+        Diary.lasts(d, pilot.state()).ifPresent(s -> out.put("lasts", Math.round(s)));
         return out;
     }
 

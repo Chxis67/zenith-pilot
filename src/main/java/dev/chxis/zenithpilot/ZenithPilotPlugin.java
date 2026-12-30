@@ -85,6 +85,7 @@ public class ZenithPilotPlugin implements ZenithProxyPlugin {
         try {
             site = new WebSite(WebSettings.load(FOLDER), pilot, parts.tasks(), parts.finds(), map, Queue::getQueueWait);
             site.suggest(suggestions);
+            site.count(parts.diary());
             if (surfaces != null) openForMapLink(surfaces, log);
             site.start();
         } catch (Exception e) {

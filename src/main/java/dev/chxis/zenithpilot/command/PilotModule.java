@@ -14,6 +14,7 @@ import com.zenith.network.codec.PacketHandlerStateCodec;
 import dev.chxis.zenithpilot.core.Pilot;
 import dev.chxis.zenithpilot.core.PilotState;
 import dev.chxis.zenithpilot.find.StashFinder;
+import dev.chxis.zenithpilot.task.Diary;
 import dev.chxis.zenithpilot.task.FlightTasks;
 import dev.chxis.zenithpilot.task.News.Tone;
 import org.geysermc.mcprotocollib.protocol.data.ProtocolState;
@@ -32,16 +33,18 @@ public final class PilotModule extends Module {
     private final FlightTasks tasks;
     private final StashFinder finder;
     private final DiscordNews news;
+    private final Diary diary;
     private ScheduledFuture<?> clock;
     /** Where the account was last, for the message when it leaves. */
     private volatile PilotState seen;
     private int seconds;
 
-    public PilotModule(Pilot pilot, FlightTasks tasks, StashFinder finder, DiscordNews news) {
+    public PilotModule(Pilot pilot, FlightTasks tasks, StashFinder finder, DiscordNews news, Diary diary) {
         this.pilot = pilot;
         this.tasks = tasks;
         this.finder = finder;
         this.news = news;
+        this.diary = diary;
     }
 
     @Override public boolean enabledSetting() { return true; }
@@ -86,6 +89,7 @@ public final class PilotModule extends Module {
             PilotState s = pilot.state();
             if (s == null || !s.online() || s.inQueue()) return;
             seen = s;
+            diary.tick(s, System.currentTimeMillis());
             int minutes = tasks.statusMinutes();
             if (minutes == 0 || ++seconds < minutes * 60) return;
             seconds = 0;
@@ -102,6 +106,7 @@ public final class PilotModule extends Module {
         seen = null;
         // Trying to connect again and again is not news.
         if (s == null) return;
+        diary.left(System.currentTimeMillis());
         boolean asked = tasks.isLoggedOut();
         news.tell(!asked && !e.manualDisconnect(), asked ? Tone.INFO : Tone.WARNING, asked ? "Logged out" : "Left the server",
                 e.reason() + "\nLast at " + Look.place(s.dimension(), s.x(), s.y(), s.z()), s.dimension(), s.x(), s.z());

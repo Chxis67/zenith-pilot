@@ -5,7 +5,9 @@ import com.zenith.util.Color;
 import dev.chxis.stashfinder.core.Portal;
 import dev.chxis.zenithpilot.core.PilotState;
 import dev.chxis.zenithpilot.core.WorldMap;
+import dev.chxis.zenithpilot.task.Diary;
 import dev.chxis.zenithpilot.task.News;
+import dev.chxis.zenithpilot.task.Times;
 
 import java.util.Locale;
 
@@ -46,6 +48,18 @@ final class Look {
                 .addField("Food", s.food() + " of 20", true)
                 .addField("Totems", s.totems(), true);
         if (s.warning() != null && !s.warning().isEmpty()) e.addField("Warning", s.warning());
+        return e;
+    }
+
+    static Embed day(Embed e, Diary.Day d, int finds, PilotState s) {
+        e.addField("Flown", String.format(Locale.ROOT, "%,.0f blocks", d.blocks()), true)
+                .addField("In the world", Times.text(d.seconds()), true)
+                .addField("Stashes and bases", finds, true)
+                .addField("Durability lost", d.wear() + (d.elytras() > 0 ? ", " + d.elytras() + (d.elytras() == 1 ? " elytra" : " elytras") + " used up" : ""), true)
+                .addField("Rockets used", d.rockets(), true)
+                .addField("Left the server", d.left() + (d.left() == 1 ? " time" : " times"), true)
+                .addField("Lowest health", String.format(Locale.ROOT, "%.0f of 20", d.lowestHealth()), true);
+        Diary.lasts(d, s).ifPresent(left -> e.addField("Elytras last", "about " + Times.text(left) + " more like this", true));
         return e;
     }
 

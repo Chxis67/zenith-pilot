@@ -586,7 +586,25 @@ function tick() {
   if (ticks % 2 === 0) loadItems();
   if (ticks % 5 === 2) loadRoute();
   if (ticks % 15 === 0) loadLeads();
+  if (ticks % 15 === 1) loadToday();
   ticks++;
+}
+
+/** What the day gave and cost so far. */
+async function loadToday() {
+  let t;
+  try { t = await ask('/api/today'); } catch { return; }
+  $('today').hidden = !t.known;
+  if (!t.known) return;
+  const from = new Date(t.from);
+  $('today-text').textContent = `Since ${from.toLocaleDateString([], {weekday: 'long'})} ${from.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})}, ${time(t.seconds)} in the world.`;
+  const lines = [['Flown', `${number(t.blocks)} blocks`], ['Stashes and bases', number(t.finds)], ['Durability lost', number(t.wear) + (t.elytras ? `, ${t.elytras} used up` : '')], ['Rockets used', number(t.rockets)], ['Left the server', `${number(t.left)} ${t.left === 1 ? 'time' : 'times'}`]];
+  if (t.lasts != null) lines.push(['Elytras last about', `${time(t.lasts)} more`]);
+  $('today-list').replaceChildren(...lines.map(([name, value]) => {
+    const at = make('li', '');
+    at.append(make('span', name), make('b', value));
+    return at;
+  }));
 }
 
 let shownScale;

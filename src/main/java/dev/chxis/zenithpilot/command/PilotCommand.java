@@ -16,6 +16,7 @@ import dev.chxis.zenithpilot.core.PilotState;
 import dev.chxis.zenithpilot.core.Tasks.After;
 import dev.chxis.zenithpilot.core.Tasks.Answer;
 import dev.chxis.zenithpilot.core.WorldMap;
+import dev.chxis.zenithpilot.task.Diary;
 import dev.chxis.zenithpilot.task.FlightTasks;
 import dev.chxis.zenithpilot.task.News.Tone;
 import dev.chxis.zenithpilot.task.Times;
@@ -47,13 +48,15 @@ public final class PilotCommand extends Command {
     private final Leads leads;
     private final Pilot pilot;
     private final WorldMap map;
+    private final Diary diary;
 
-    public PilotCommand(FlightTasks tasks, Finds finds, Leads leads, Pilot pilot, WorldMap map) {
+    public PilotCommand(FlightTasks tasks, Finds finds, Leads leads, Pilot pilot, WorldMap map, Diary diary) {
         this.tasks = tasks;
         this.finds = finds;
         this.leads = leads;
         this.pilot = pilot;
         this.map = map;
+        this.diary = diary;
     }
 
     @Override public CommandUsage commandUsage() {
@@ -87,7 +90,9 @@ public final class PilotCommand extends Command {
                         "map <x> <z> [blocks across]",
                         "finds [count]",
                         "suggest",
-                        "updates <minutes, 0 is off>")
+                        "updates <minutes, 0 is off>",
+                        "today",
+                        "summary <hour/off>")
                 .build();
     }
 
@@ -129,7 +134,10 @@ public final class PilotCommand extends Command {
                 .then(literal("finds").executes(c -> { finds(c.getSource(), 10); })
                         .then(argument("count", integer(1, 50)).executes(c -> { finds(c.getSource(), getInteger(c, "count")); })))
                 .then(literal("suggest").executes(c -> { suggest(c.getSource()); }))
-                .then(literal("updates").then(answer(argument("minutes", integer()), c -> tasks.statusEvery(getInteger(c, "minutes")))));
+                .then(literal("updates").then(answer(argument("minutes", integer()), c -> tasks.statusEvery(getInteger(c, "minutes")))))
+                .then(literal("today").executes(c -> { today(c.getSource()); }))
+                .then(literal("summary").then(answer(argument("hour", integer(0, 23)), c -> diary.every(getInteger(c, "hour"), System.currentTimeMillis())))
+                        .then(answer(literal("off"), c -> diary.every(-1, System.currentTimeMillis()))));
     }
 
     private interface Ask extends Function<com.mojang.brigadier.context.CommandContext<CommandContext>, Answer> { }
@@ -192,6 +200,12 @@ public final class PilotCommand extends Command {
         Embed e = title(c, s == null || !s.online() ? "Offline" : s.inQueue() ? "In the queue" : "Online", Tone.INFO);
         Look.status(e, s, tasks.describe());
         if (s != null && s.online() && !s.inQueue()) Look.picture(e, map, s.dimension(), s.x(), s.z(), ACROSS);
+    }
+
+    private void today(CommandContext c) {
+        Diary.Day d = diary.today();
+        if (d == null) say(c, new Answer(false, "Nothing is counted yet."));
+        else Look.day(title(c, "Since " + TIME.format(Instant.ofEpochMilli(d.from()).atZone(ZoneId.systemDefault())), Tone.INFO), d, diary.found(d, System.currentTimeMillis()), pilot.state());
     }
 
     private void map(CommandContext c, int across) {

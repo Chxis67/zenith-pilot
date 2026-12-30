@@ -12,6 +12,7 @@ import dev.chxis.zenithpilot.core.Pilot;
 import dev.chxis.zenithpilot.core.PilotState;
 import dev.chxis.zenithpilot.core.Tasks;
 import dev.chxis.zenithpilot.core.WorldMap;
+import dev.chxis.zenithpilot.task.Diary;
 import dev.chxis.zenithpilot.task.Disk;
 import dev.chxis.zenithpilot.task.FlightTasks;
 import dev.chxis.zenithpilot.task.Link;
@@ -49,6 +50,7 @@ class PilotCommandTest {
             return new PilotState("Some_One", true, false, 0, false, true, false, "overworld", 800, 210, -1600, 0, 31, 18, 20, 6, 390, 640, 1, "Climbing", "");
         }
     };
+    private Diary diary;
     private final WorldMap map = new WorldMap() {
         @Override public Age age(String dimension, int x, int z) { return Age.UNKNOWN; }
         @Override public byte[] picture(String dimension, int x, int z, int across, int pixels) {
@@ -77,7 +79,8 @@ class PilotCommandTest {
         };
         tasks = new FlightTasks(folder, pilot, map, link, (ping, tone, title, text, d, x, z) -> { }, f -> { }, disk);
         Finds finds = () -> List.of(new Finds.Find(0, "minecraft:overworld", 1, 2, 3, "Stash", "", false), new Finds.Find(9, "minecraft:the_nether", 4, 5, 6, "Big base", "", true));
-        dispatcher.register(new PilotCommand(tasks, finds, leads, pilot, map).register());
+        diary = new Diary(folder, disk, finds, java.time.ZoneOffset.UTC, d -> { });
+        dispatcher.register(new PilotCommand(tasks, finds, leads, pilot, map, diary).register());
     }
 
     @AfterEach void written() {
@@ -123,6 +126,10 @@ class PilotCommandTest {
         does("pilot box 0 0 3200 1600 20", "gap 20");
         does("pilot estimate 0 0 3200 1600 20", "About ");
         does("pilot trail", "trail");
+        does("pilot today", "Nothing is counted yet");
+        does("pilot summary 7", "every day at 07:00");
+        assertTrue(run("pilot today").title().contains("Since"));
+        does("pilot summary off", "No more daily summary");
         does("pilot nether 80800 -1600", "80,000 blocks", "Rockets: needs 334, has 0", "Obsidian: needs 30", "only counts");
         does("pilot trail 8000 -160 90", "Flying to the trail at X 8000, Z -160");
         does("pilot height 240", "above Y 240");
