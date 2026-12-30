@@ -4,6 +4,7 @@ import com.zenith.cache.data.entity.EntityPlayer;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.MetadataTypes;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.type.ByteEntityMetadata;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.player.PlayerState;
+import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.level.ServerboundPlayerInputPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundPlayerCommandPacket;
 
 import static com.zenith.Globals.CACHE;
@@ -35,6 +36,8 @@ final class Steady {
     private static final int ASK_AGAIN = 5;
     /** After joining, the inventory and the glide have to arrive first. */
     private static final int JOIN_WAIT = 5;
+    /** The message usually comes within three or four ticks. */
+    private static final int SILENT_TICKS = 6;
 
     private final Pongs pongs;
     private final SaverWatch watch;
@@ -45,10 +48,13 @@ final class Steady {
     /** Whether the last input the server got has jump pressed. */
     private volatile boolean jumpDown;
     private boolean jump;
+    /** Whether Zenith has jump pressed, as far as it knows. It only sends what differs from that. */
+    private boolean zenithJump;
     /** The server's message has been applied here, and undone. */
     private boolean ended;
     /** Started again without that message, so one that still comes is about the glide before. */
     private boolean stale;
+    private boolean edge;
     private int pair = -1;
     private int sinceStart = 100, sinceOut = 100, clear, settle, answer = 6, failed;
     private int seenBack, joined, rounds, missed;
@@ -74,9 +80,6 @@ final class Steady {
         pongs.open(true);
     }
 
-    /** The server compares our answer to a teleport with the ones before it. */
-    void teleported() { if (plate) pongs.open(true); }
-
     void inputSent(boolean jump) { jumpDown = jump; }
 
     // ---- each tick ----
@@ -89,6 +92,18 @@ final class Steady {
         byte flags = player().getMetadata().get(0) instanceof ByteEntityMetadata b ? b.getPrimitiveValue() : 0;
         player().getMetadata().put(0, new ByteEntityMetadata(0, MetadataTypes.BYTE, (byte) (on ? flags | GLIDING : flags & ~GLIDING)));
     }
+
+    /**
+     * Next to land that isn't loaded, the server doesn't tell us about our own glide (Paper only does where entities tick).
+     * Starting it again is no use there: an anti-cheat still sees us gliding, and refuses.
+     */
+    void atEdge(boolean edge) { this.edge = edge; }
+
+    /** The server should have told us by now that the glide is over. */
+    boolean silent() { return plate && !ended && sinceOut > SILENT_TICKS; }
+
+    /** The message got lost. */
+    private boolean messageLost() { return !ended && !edge && sinceOut > ANSWER_MAX; }
 
     /** First of all, so that everything else sees a glide without gaps. */
     void early(boolean airborne) {
@@ -127,11 +142,14 @@ final class Steady {
         sinceStart++;
         sinceOut++;
         joined++;
+        if (jumpDown && !zenithJump) press(false); // by hold(), which Zenith doesn't know about
         if (plate) pongs.tick();
-        if (!airborne) {
-            landed(yaw, pitch);
-            return;
-        }
+        if (airborne) glide(save, interval, usingItem, room, fall, yaw, pitch);
+        else landed(yaw, pitch);
+        zenithJump = jump;
+    }
+
+    private void glide(boolean save, int interval, boolean usingItem, double room, double fall, float yaw, float pitch) {
         clear = room > CLEAR_BELOW + Math.max(0, fall) * (answer + 8) ? clear + 1 : 0;
         boolean want = save && !watch.resting() && !usingItem && clear > (plate ? 0 : CLEAR_TICKS);
         if (plate) plate(want, interval, yaw, pitch);
@@ -143,7 +161,34 @@ final class Steady {
         }
     }
 
-    private boolean canStart() { return sinceStart >= MIN_ROUND && !jumpDown; }
+    /**
+     * Instead of {@link #tick} while the account stands still in the air and waits for a chunk.
+     * @param answer whether the server is only waiting for the answers we keep back
+     * @param wear   whether to put the elytra on until it goes on
+     */
+    void hold(boolean answer, boolean wear, float yaw, float pitch) {
+        sinceStart++;
+        sinceOut++;
+        if (jumpDown) {
+            press(false);
+            return;
+        }
+        if (!plate) return;
+        if (answer) pongs.flush();
+        else pongs.tick();
+        if (!answer && !wear && !pushed && !pongs.urgent()) return;
+        if (sinceStart < MIN_ROUND || !ended && !messageLost()) return;
+        start(!wear && !watch.resting(), yaw, pitch);
+        if (jump) press(true);
+        jump = false;
+    }
+
+    private static void press(boolean jump) { Bag.send(new ServerboundPlayerInputPacket(false, false, false, false, jump, false, false)); }
+
+    /** The server is about to need the answers we keep back. */
+    void answerSoon() { if (plate) pushed = true; }
+
+    private boolean canStart() { return sinceStart >= MIN_ROUND && !jumpDown && !zenithJump; }
 
     private void plate(boolean want, int interval, float yaw, float pitch) {
         seenBack = Bag.elytra(Bag.worn()) ? seenBack + 1 : 0;
@@ -169,7 +214,7 @@ final class Steady {
             if (seenBack <= SHOWN_WRONG_TICKS) return;
         }
         if (!canStart()) return;
-        boolean lost = !ended && sinceOut > ANSWER_MAX;
+        boolean lost = messageLost();
         if (!ended && !lost) return;
         boolean due = pushed || pongs.urgent() || !want || lost || sinceStart >= interval;
         if (!due) return;

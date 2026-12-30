@@ -68,4 +68,52 @@ class PongGateTest {
         gate.ping(ping(7));
         assertEquals(List.of(7, 7), ids(gate.open(false)));
     }
+
+    @Test void answersFromAfterATeleportWait() {
+        gate.ping(ping(1));
+        gate.close();
+        gate.ping(ping(2));
+        gate.glideEnded();
+        gate.ping(ping(3));
+        assertEquals(List.of(2, 3), ids(gate.teleport()));
+        assertTrue(gate.urgent());
+        // The one behind the teleport goes the normal way, also when the glide is started again before we answered.
+        assertFalse(gate.ping(ping(4)));
+        gate.close();
+        assertTrue(gate.urgent());
+        assertFalse(gate.ping(ping(5)));
+        gate.teleportAnswered();
+        gate.close();
+        assertFalse(gate.urgent());
+        assertTrue(gate.ping(ping(6)));
+    }
+
+    @Test void twoTeleportsInARow() {
+        gate.close();
+        gate.teleport();
+        gate.teleport();
+        assertTrue(gate.urgent());
+        gate.teleportAnswered();
+        gate.close();
+        assertFalse(gate.closed());
+        gate.teleportAnswered();
+        gate.teleportAnswered();
+        gate.close();
+        assertTrue(gate.closed());
+    }
+
+    @Test void flushKeepsOnlyWhatTheNextStartNeeds() {
+        gate.ping(ping(1));
+        gate.close();
+        gate.ping(ping(2));
+        assertEquals(List.of(2), ids(gate.flush()));
+        gate.glideEnded();
+        assertTrue(gate.urgent());
+        gate.close();
+        gate.ping(ping(3));
+        gate.glideEnded();
+        assertFalse(gate.urgent());
+        assertEquals(List.of(), gate.flush());
+        assertTrue(gate.closed());
+    }
 }
