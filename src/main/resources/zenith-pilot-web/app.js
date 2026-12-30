@@ -214,6 +214,82 @@ const loadFinds = key => quietly(async () => {
   $('finds').replaceChildren(...(answer.finds.length ? answer.finds.slice(-200).reverse().map(findRow) : [none]));
 });
 
+const FEW_LEADS = 5;
+let leadsAsked = 0, allLeads = false, lastLeads = null;
+const loadLeads = () => quietly(async () => {
+  const mine = ++leadsAsked, answer = await ask(`/api/leads?dimension=${map.dimension}`);
+  if (mine !== leadsAsked) return;
+  map.leads = answer.leads;
+  map.leadsDimension = answer.dimension;
+  map.draw();
+  lastLeads = answer;
+  showLeads();
+});
+
+function showLeads() {
+  const {leads, ready, hidden, dimension} = lastLeads;
+  // Only when something changed, so nothing moves away under a finger.
+  const key = JSON.stringify([allLeads, ready, hidden, dimension, elsewhere(), leads.map(l => [l.id, l.good, l.why])]);
+  if ($('leads').dataset.key !== key) {
+    $('leads').dataset.key = key;
+    const none = make('li', ready ? 'Nothing yet. Old trails that go on into unseen land show up here.' : 'Looking through the map. This takes a few minutes after a start.', {className: 'none'});
+    $('leads').replaceChildren(...(leads.length ? leads.slice(0, allLeads ? leads.length : FEW_LEADS).map(leadRow) : [none]));
+    $('leads-more').hidden = leads.length <= FEW_LEADS;
+    $('leads-more').textContent = allLeads ? 'Show fewer' : `Show all ${leads.length}`;
+    $('leads-hidden').hidden = !hidden;
+    $('leads-hidden').textContent = `Show ${hidden} hidden again`;
+  }
+  for (const at of $('leads').querySelectorAll('[data-lead]')) at.textContent = leadText(leads.find(l => l.id === at.dataset.lead));
+}
+
+const leadText = l => (l.good ? 'Good' : 'Maybe') + (l.away === null ? '' : `, ${number(l.away)} blocks away`);
+const elsewhere = () => Boolean(state?.online && state.dimension !== map.dimension);
+
+function leadRow(l) {
+  const row = make('li', '', {className: l.good ? 'good' : ''}), to = make('button', '', {className: 'to'}), about = make('span');
+  about.dataset.lead = l.id;
+  to.append(make('b', l.title), about, make('span', l.why));
+  to.addEventListener('click', () => {
+    follow(false);
+    map.goTo(l.x, l.z, 8);
+    openPanel(false);
+    leadCard(l);
+  });
+  row.append(to, leadButtons(l));
+  return row;
+}
+
+function leadButtons(l) {
+  const x = l.x, z = l.z;
+  const once = (text, body) => {
+    const button = make('button', text, {disabled: elsewhere()});
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      if (await order(body()) && card?.lead === l.id) closeCard();
+      button.disabled = elsewhere();
+    });
+    return button;
+  };
+  const hide = make('button', 'Hide');
+  hide.addEventListener('click', async () => {
+    hide.disabled = true;
+    if (await order({do: 'hide', id: l.id}) && card?.lead === l.id) closeCard();
+    hide.disabled = false;
+    loadLeads();
+  });
+  return row(once('Fly there', () => ({do: 'fly', x, z, after: 'CIRCLE'})), once('Spiral here', () => ({do: 'spiral', x, z, gap})), hide);
+}
+
+function leadCard(l) {
+  map.box = null;
+  boxing(false);
+  map.pin = {x: l.x, z: l.z};
+  map.draw();
+  card = {x: l.x, z: l.z, lead: l.id};
+  show(l.title, make('p', leadText(l)), make('p', l.why),
+    elsewhere() && make('p', `The account is in the ${NAMES[state.dimension] ?? 'other dimension'}, so it can\u2019t fly here.`), leadButtons(l));
+}
+
 const NAMES = {overworld: 'Overworld', the_nether: 'Nether', the_end: 'End'};
 
 function findRow(f) {
@@ -391,6 +467,7 @@ function setDimension(name) {
   map.dimension = name;
   map.route = [];
   $('dimension').value = name;
+  loadLeads();
   if (map.box || map.pin) closeCard();
   map.moved();
 }
@@ -437,6 +514,14 @@ function listen() {
     });
   }
   $('pause').addEventListener('click', () => order({do: state?.paused ? 'resume' : 'pause'}));
+  $('leads-more').addEventListener('click', () => {
+    allLeads = !allLeads;
+    showLeads();
+  });
+  $('leads-hidden').addEventListener('click', async () => {
+    await order({do: 'show-hidden'});
+    loadLeads();
+  });
   $('trail').addEventListener('click', () => order({do: 'trail'}));
   $('power').addEventListener('click', () => {
     if (!state?.online && !state?.inQueue) return order({do: 'start'});
@@ -474,6 +559,7 @@ function tick() {
   if (ticks % 5 === 0) loadPlan();
   if (ticks % 2 === 0) loadItems();
   if (ticks % 5 === 2) loadRoute();
+  if (ticks % 15 === 0) loadLeads();
   ticks++;
 }
 
@@ -496,6 +582,7 @@ async function enter() {
       dragged: () => { if (following) follow(false); },
       cursor: (x, z) => $('cursor').textContent = `${number(x)}, ${number(z)}`,
       picked: place,
+      pickedLead: leadCard,
       boxed: b => { boxing(false); boxCard(b); },
       loggedOut: showLogin,
     });

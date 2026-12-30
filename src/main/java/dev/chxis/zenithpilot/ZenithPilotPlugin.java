@@ -7,6 +7,7 @@ import com.zenith.plugin.api.PluginAPI;
 import com.zenith.plugin.api.ZenithProxyPlugin;
 import dev.chxis.zenithpilot.command.PilotParts;
 import dev.chxis.zenithpilot.fly.FlyModule;
+import dev.chxis.zenithpilot.search.Suggestions;
 import dev.chxis.zenithpilot.web.MapLinkDoor;
 import dev.chxis.zenithpilot.web.WebSettings;
 import dev.chxis.zenithpilot.web.WebSite;
@@ -47,8 +48,9 @@ public class ZenithPilotPlugin implements ZenithProxyPlugin {
 
         var map = new SavedWorldMap(FOLDER, MAP_MEGABYTES, pilot::state,
             () -> parts == null ? null : parts.tasks().plan(PLAN), () -> parts == null ? List.of() : parts.finds().all());
+        var suggestions = new Suggestions(FOLDER, map.squares());
         try {
-            parts = new PilotParts(FOLDER, pilot, map, log);
+            parts = new PilotParts(FOLDER, pilot, map, suggestions, log);
         } catch (IOException e) {
             log.error("The saved task can't be read, so there are no tasks, no pilot command and no website. It only flies straight on", e);
         }
@@ -66,6 +68,7 @@ public class ZenithPilotPlugin implements ZenithProxyPlugin {
         map.start();
         PacketCodecRegistries.CLIENT_REGISTRY.register(new ChunkListener(map, BlockFacts.ofGame(), xaero).codec());
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            suggestions.stop();
             if (site != null) site.stop();
             map.close();
         }, "Zenith Pilot map shutdown"));
@@ -76,10 +79,12 @@ public class ZenithPilotPlugin implements ZenithProxyPlugin {
         api.registerModule(parts.module());
         api.registerCommand(parts.command());
         parts.begin();
+        suggestions.start();
         // Zenith connects after an update even with autoConnect off.
         if (parts.tasks().isLoggedOut()) CONFIG.autoUpdater.shouldReconnectAfterAutoUpdate = false;
         try {
             site = new WebSite(WebSettings.load(FOLDER), pilot, parts.tasks(), parts.finds(), map, Queue::getQueueWait);
+            site.suggest(suggestions);
             if (surfaces != null) openForMapLink(surfaces, log);
             site.start();
         } catch (Exception e) {

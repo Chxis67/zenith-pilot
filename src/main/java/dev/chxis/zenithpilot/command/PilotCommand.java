@@ -9,6 +9,7 @@ import com.zenith.command.api.CommandContext;
 import com.zenith.command.api.CommandUsage;
 import com.zenith.discord.Embed;
 import dev.chxis.zenithpilot.core.Finds;
+import dev.chxis.zenithpilot.core.Leads;
 import dev.chxis.zenithpilot.core.Pilot;
 import dev.chxis.zenithpilot.core.PilotState;
 import dev.chxis.zenithpilot.core.Tasks.After;
@@ -38,16 +39,18 @@ import static com.mojang.brigadier.arguments.IntegerArgumentType.integer;
 public final class PilotCommand extends Command {
     private static final Map<String, Float> DIRECTIONS = Map.of("south", 0f, "west", 90f, "north", 180f, "east", -90f);
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("d MMM HH:mm", Locale.ENGLISH);
-    private static final int ACROSS = 4096;
+    private static final int ACROSS = 4096, SUGGESTIONS = 5;
 
     private final FlightTasks tasks;
     private final Finds finds;
+    private final Leads leads;
     private final Pilot pilot;
     private final WorldMap map;
 
-    public PilotCommand(FlightTasks tasks, Finds finds, Pilot pilot, WorldMap map) {
+    public PilotCommand(FlightTasks tasks, Finds finds, Leads leads, Pilot pilot, WorldMap map) {
         this.tasks = tasks;
         this.finds = finds;
+        this.leads = leads;
         this.pilot = pilot;
         this.map = map;
     }
@@ -79,6 +82,7 @@ public final class PilotCommand extends Command {
                         "map [blocks across]",
                         "map <x> <z> [blocks across]",
                         "finds [count]",
+                        "suggest",
                         "updates <minutes, 0 is off>")
                 .build();
     }
@@ -117,6 +121,7 @@ public final class PilotCommand extends Command {
                                 .then(argument("across", across()).executes(c -> { map(c.getSource(), x(c), z(c), getInteger(c, "across")); })))))
                 .then(literal("finds").executes(c -> { finds(c.getSource(), 10); })
                         .then(argument("count", integer(1, 50)).executes(c -> { finds(c.getSource(), getInteger(c, "count")); })))
+                .then(literal("suggest").executes(c -> { suggest(c.getSource()); }))
                 .then(literal("updates").then(answer(argument("minutes", integer()), c -> tasks.statusEvery(getInteger(c, "minutes")))));
     }
 
@@ -206,5 +211,21 @@ public final class PilotCommand extends Command {
             text.append(line);
         }
         title(c, all.size() + (all.size() == 1 ? " find" : " finds"), Tone.INFO).description(text.toString());
+    }
+
+    /** In the dimension the account is in, or else the overworld. */
+    private void suggest(CommandContext c) {
+        PilotState s = pilot.state();
+        boolean here = s != null && s.online() && !s.inQueue() && s.dimension() != null;
+        List<Leads.Lead> best = here ? leads.best(s.dimension(), s.x(), s.z(), SUGGESTIONS) : leads.best("minecraft:overworld", Double.NaN, Double.NaN, SUGGESTIONS);
+        StringBuilder text = new StringBuilder();
+        for (Leads.Lead l : best) {
+            text.append("**").append(l.kind().title).append("**, ").append(l.good() ? "good" : "maybe").append("\n")
+                    .append(Look.place(l.dimension(), l.x(), 0, l.z()).replace(", Y 0", "").replace("\n", ", "));
+            if (Double.isFinite(l.away())) text.append(String.format(Locale.ROOT, ", %,.0f blocks away", l.away()));
+            text.append("\n").append(l.why()).append("\n");
+        }
+        if (best.isEmpty()) text.append(leads.ready() ? "Nothing worth searching on the map yet." : "Still looking through the map. Try again in a few minutes.");
+        title(c, "Where to search", Tone.INFO).description(text.toString());
     }
 }

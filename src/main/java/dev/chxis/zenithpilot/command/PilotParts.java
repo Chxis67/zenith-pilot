@@ -3,6 +3,7 @@ package dev.chxis.zenithpilot.command;
 import com.zenith.command.api.Command;
 import com.zenith.module.api.Module;
 import dev.chxis.zenithpilot.core.Finds;
+import dev.chxis.zenithpilot.core.Leads;
 import dev.chxis.zenithpilot.core.Pilot;
 import dev.chxis.zenithpilot.core.WorldMap;
 import dev.chxis.zenithpilot.find.FindLog;
@@ -30,18 +31,18 @@ public final class PilotParts {
     private final PilotCommand command;
 
     /** @param folder this account's own */
-    public PilotParts(Path folder, Pilot pilot, WorldMap map, Logger log) throws IOException {
-        this(folder, pilot, map, new Disk(log::error), log);
+    public PilotParts(Path folder, Pilot pilot, WorldMap map, Leads leads, Logger log) throws IOException {
+        this(folder, pilot, map, leads, new Disk(log::error), log);
     }
 
-    private PilotParts(Path folder, Pilot pilot, WorldMap map, Disk disk, Logger log) throws IOException {
+    private PilotParts(Path folder, Pilot pilot, WorldMap map, Leads leads, Disk disk, Logger log) throws IOException {
         this.disk = disk;
         DiscordNews news = new DiscordNews(pilot, map, log::warn);
         finds = new FindLog(folder, disk);
         tasks = new FlightTasks(folder, pilot, map, new ZenithLink(), news, finds::add, disk);
         finder = new StashFinder(folder, BLOCK_DATA.blockStateRegistrySize(), BLOCK_DATA::getBlockDataFromBlockStateId, finds, news::find, log::info, disk);
         module = new PilotModule(pilot, tasks, finder, news);
-        command = new PilotCommand(tasks, finds, pilot, map);
+        command = new PilotCommand(tasks, finds, leads, pilot, map);
     }
 
     public FlightTasks tasks() { return tasks; }

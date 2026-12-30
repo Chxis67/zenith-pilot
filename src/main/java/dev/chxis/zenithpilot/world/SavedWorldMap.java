@@ -3,6 +3,7 @@ package dev.chxis.zenithpilot.world;
 import dev.chxis.zenithpilot.core.Finds;
 import dev.chxis.zenithpilot.core.PilotState;
 import dev.chxis.zenithpilot.core.WorldMap;
+import dev.chxis.zenithpilot.search.Squares;
 import dev.chxis.zenithpilot.world.Tile.Key;
 import dev.chxis.zenithpilot.xaero.Surface;
 import dev.chxis.zenithpilot.xaero.SurfaceLog;
@@ -248,6 +249,9 @@ public final class SavedWorldMap implements WorldMap, Closeable {
 
     /** Changes whenever {@link #terrain} or {@link #ages} would. Null when nothing was seen there. */
     public String stamp(String dimension, int level, int x, int z) { return tiles.stamp(new Key(dimension, level, x, z)); }
+
+    /** The ages of all chunks, for work in the background. It reads the disk, so never on the bot's thread. */
+    public Squares squares() { return new AgeSquares(tiles); }
 
     /** The flown lines through a box, as x, z pairs. */
     public List<int[]> route(String dimension, double west, double north, double east, double south, double step) {

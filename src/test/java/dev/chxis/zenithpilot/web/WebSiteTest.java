@@ -3,6 +3,7 @@ package dev.chxis.zenithpilot.web;
 import dev.chxis.zenithpilot.core.Course;
 import dev.chxis.zenithpilot.core.Finds;
 import dev.chxis.zenithpilot.core.Item;
+import dev.chxis.zenithpilot.core.Leads;
 import dev.chxis.zenithpilot.core.Pilot;
 import dev.chxis.zenithpilot.core.PilotState;
 import dev.chxis.zenithpilot.core.Tasks;
@@ -77,7 +78,7 @@ class WebSiteTest {
     private static JsonNode json(HttpResponse<String> answer) { return WebSettings.JSON.readTree(answer.body()); }
 
     @Test void nothingWithoutLogin() throws Exception {
-        for (String path : List.of("/api/state", "/api/items", "/api/plan", "/api/finds", "/api/route", "/api/tiles", "/api/estimate", "/tile/terrain/overworld/1/0/0.png", "/other")) {
+        for (String path : List.of("/api/state", "/api/items", "/api/plan", "/api/finds", "/api/leads?dimension=overworld", "/api/route", "/api/tiles", "/api/estimate", "/tile/terrain/overworld/1/0/0.png", "/other")) {
             var answer = send(to(path));
             assertEquals(401, answer.statusCode(), path);
             assertFalse(answer.body().contains("Tester"));
@@ -144,6 +145,42 @@ class WebSiteTest {
         assertTrue(asked.isEmpty());
     }
 
+    @Test void whereToSearch() throws Exception {
+        String cookie = login();
+        // Before the plugin has any.
+        assertEquals(404, send(to("/api/leads?dimension=overworld").header("Cookie", cookie)).statusCode());
+        assertEquals(404, send(post("/api/do", "{\"do\":\"hide\",\"id\":\"a\"}").header("Cookie", cookie)).statusCode());
+        site.suggest(new Leads() {
+            @Override public List<Lead> best(String dimension, double x, double z, int most) {
+                asked.add("best " + dimension + " " + x);
+                return List.of(new Lead("a", Kind.TRAIL, dimension, 10, -20, 45, true, 12.345, "Why <b>"), new Lead("b", Kind.PATCH, dimension, 1, 2, Float.NaN, false, Double.NaN, "Wide"));
+            }
+            @Override public boolean ready() { return true; }
+            @Override public Tasks.Answer hide(String id) {
+                asked.add("hide " + id);
+                return new Tasks.Answer(true, "Hidden.");
+            }
+            @Override public Tasks.Answer showHidden() {
+                asked.add("show");
+                return new Tasks.Answer(true, "Shown.");
+            }
+            @Override public int hidden() { return 3; }
+        });
+        JsonNode all = json(send(to("/api/leads?dimension=overworld").header("Cookie", cookie)));
+        assertEquals(3, all.path("hidden").asInt());
+        assertTrue(all.path("ready").asBoolean());
+        JsonNode first = all.path("leads").path(0), second = all.path("leads").path(1);
+        assertEquals("Trail goes on here", first.path("title").asString());
+        assertEquals(45, first.path("yaw").asDouble());
+        assertTrue(first.path("good").asBoolean());
+        assertTrue(second.path("yaw").isNull() && second.path("away").isNull());
+                assertEquals(200, send(to("/api/leads?dimension=the_nether").header("Cookie", cookie)).statusCode());
+        assertTrue(json(send(post("/api/do", "{\"do\":\"hide\",\"id\":\"a\"}").header("Cookie", cookie))).path("ok").asBoolean());
+        assertTrue(json(send(post("/api/do", "{\"do\":\"show-hidden\"}").header("Cookie", cookie))).path("ok").asBoolean());
+        // It is still in the queue, so there is no distance.
+        assertEquals(List.of("best overworld NaN", "best the_nether NaN", "hide a", "show"), asked);
+    }
+
     @Test void badInputIsRefused() throws Exception {
         String cookie = login();
         for (String body : List.of("", "[]", "{", "{\"do\":\"nothing\"}", "{\"do\":\"fly\",\"x\":10}", "{\"do\":\"fly\",\"x\":1e99,\"z\":0}", "{\"do\":\"fly\",\"x\":\"NaN\",\"z\":0}",
@@ -154,7 +191,7 @@ class WebSiteTest {
         assertEquals(405, send(to("/api/state").header("Cookie", cookie).DELETE()).statusCode());
         assertTrue(asked.isEmpty());
         for (String path : List.of("/../website.json", "/%2e%2e/website.json", "/website.json", "/tile/terrain/../1/0/0.png", "/tile/terrain/overworld/99/0/0.png",
-                "/tile/terrain/overworld/1/0/x.png", "/tile/secret/overworld/1/0/0.png", "/api/route?dimension=..%2F..", "/api/tiles?dimension=..&level=1&x1=0&z1=0&x2=1&z2=1", "/api/tiles?dimension=overworld&level=1&x1=0&z1=0&x2=999&z2=999", "/api/estimate?x1=1")) {
+                "/tile/terrain/overworld/1/0/x.png", "/tile/secret/overworld/1/0/0.png", "/api/route?dimension=..%2F..", "/api/leads", "/api/leads?dimension=..", "/api/tiles?dimension=..&level=1&x1=0&z1=0&x2=1&z2=1", "/api/tiles?dimension=overworld&level=1&x1=0&z1=0&x2=999&z2=999", "/api/estimate?x1=1")) {
             int code = send(to(path).header("Cookie", cookie)).statusCode();
             assertTrue(code == 404 || code == 400, path + " gave " + code);
         }

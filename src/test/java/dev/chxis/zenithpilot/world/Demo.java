@@ -7,6 +7,7 @@ import dev.chxis.zenithpilot.core.Pilot;
 import dev.chxis.zenithpilot.core.PilotState;
 import dev.chxis.zenithpilot.core.Tasks;
 import dev.chxis.zenithpilot.core.WorldMap.Age;
+import dev.chxis.zenithpilot.search.Suggestions;
 import dev.chxis.zenithpilot.web.WebSettings;
 import dev.chxis.zenithpilot.web.WebSite;
 
@@ -64,6 +65,20 @@ public final class Demo {
         }
     }
 
+    /** Another flight further out, with trails and a busy place, so there is something to suggest. In chunks. */
+    private static void further(TileStore tiles, long time) {
+        for (int x = 4000; x < 4500; x++) for (int z = 1390; z <= 1410; z++) further(tiles, x, z, time);
+        for (int z = 1411; z < 1900; z++) for (int x = 4480; x < 4500; x++) further(tiles, x, z, time);
+        for (int x = 4470; x < 4530; x++) for (int z = 1900; z < 1950; z++) further(tiles, x, z, time);
+    }
+
+    private static void further(TileStore tiles, int x, int z, long time) {
+        boolean along = Math.abs(z - 1400) < 3 && x < 4300, across = Math.abs(x - 4100 - (z - 1400)) < 4 || Math.abs(z - 1650 - (x - 4490) / 3) < 3;
+        boolean busy = Math.hypot(x - 4510, z - 1930) < 32, out = Math.abs(x - 4300 + (z - 1400) / 2.0) < 3 && z < 1400;
+        tiles.put("overworld", x, z, ground(x, z), along || across || out || busy ? Age.OLD : Age.NEW, time);
+        if (tiles.crowded()) tiles.save();
+    }
+
     private static void make(Path mapFolder, double flown, long begin) throws Exception {
         TileStore tiles = new TileStore(mapFolder, 1L << 40, 160);
         Route route = new Route(mapFolder.resolve("overworld").resolve("route.bin"));
@@ -78,6 +93,7 @@ public final class Demo {
                 if (tiles.crowded()) tiles.save();
             }
         }
+        further(tiles, begin);
         tiles.save();
         route.save(true);
         System.out.println(seen.size() + " chunks, " + tiles.size() + " bytes on disk, made in " + (System.currentTimeMillis() - begin) + " ms");
@@ -166,6 +182,9 @@ public final class Demo {
             @Override public double[] plan(int points) { return Demo.plan(flown, begin); }
         };
         WebSite site = new WebSite(WebSettings.load(folder), pilot, tasks, () -> finds, map, place -> place * 40L);
+        Suggestions suggestions = new Suggestions(folder, map.squares());
+        suggestions.look(0);
+        site.suggest(suggestions);
         site.start();
         Thread.sleep(Long.parseLong(args.length > 3 ? args[3] : "50000"));
         site.stop();
