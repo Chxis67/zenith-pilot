@@ -18,6 +18,8 @@ import java.util.List;
  */
 public record Frame(Cell start, boolean alongX) {
     static final int HIGH = 5, WIDE = 4;
+    /** How far from where it stands a portal may be. */
+    public static final int REACH = 4;
     /** Nothing that burns this close. */
     private static final int SPARE = 4;
     static final int[][] OBSIDIAN = {{2, 0}, {1, 0}, {0, 1}, {3, 1}, {0, 2}, {3, 2}, {0, 3}, {3, 3}, {1, 4}, {2, 4}};
@@ -48,24 +50,31 @@ public record Frame(Cell start, boolean alongX) {
         return n;
     }
 
-    /** Why it can't stand here, or null: level, firm ground below, room for it and for walking around it. */
+    /** Why it can't stand here, or null: level, firm ground below, room for it, and for standing in front of it on one side. */
     String wrong(Blocks b) {
         for (int c = 0; c < WIDE; c++) {
             if (!b.at(cell(c, -1)).firm()) return "no firm ground";
             for (int r = 0; r <= HIGH; r++) {
                 Kind k = b.at(cell(c, r));
-                if (k != Kind.AIR && !(k == Kind.PLANT && r < 2)) return "something in the way";
+                boolean corner = r == 0 && (c == 0 || c == WIDE - 1); // nothing but support goes there
+                if (k != Kind.AIR && !(k == Kind.PLANT && r < 2) && !(corner && k.firm())) return "something in the way";
             }
         }
-        for (int off = -1; off <= 1; off += 2) for (int c = 0; c < WIDE; c++) {
-            if (!b.at(before(c, -1, off)).firm()) return "no firm ground";
-            for (int r = 0; r < 3; r++) if (!b.at(before(c, r, off)).free()) return "something in the way";
-        }
+        if (!open(b, -1) && !open(b, 1)) return "no room in front of it";
         for (int c = -SPARE; c < WIDE + SPARE; c++) for (int off = -SPARE; off <= SPARE; off++) for (int r = -2; r <= HIGH + SPARE; r++) {
             Kind k = b.at(before(c, r, off));
             if (k == Kind.LAVA || k == Kind.FIRE || k == Kind.HARM) return "lava or something else that hurts is close";
+            if (k == Kind.WATER && r >= 0 && Math.abs(off) < 2 && c >= -1 && c <= WIDE) return "water would run into it";
         }
         return null;
+    }
+
+    private boolean open(Blocks b, int off) {
+        for (int c = 0; c < WIDE; c++) {
+            if (!b.at(before(c, -1, off)).firm()) return false;
+            for (int r = 0; r < 3; r++) if (!b.at(before(c, r, off)).free()) return false;
+        }
+        return true;
     }
 
     /** The nearest place around someone standing there, or null. */

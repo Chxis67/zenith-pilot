@@ -288,7 +288,7 @@ public final class GroundWork extends Module implements Game {
             fly.say("No good place to land for " + FAR_WITHOUT + " blocks. It keeps looking.");
         }
         var v = BOT.getVelocity();
-        Cell site = search.look(blocks, x + v.getX() * 30, z + v.getZ() * 30, y, mobs(), c -> true);
+        Cell site = search.look(blocks, x + v.getX() * 30, z + v.getZ() * 30, y, mobs(), c -> order.what != What.PORTAL || Frame.near(blocks, c, Frame.REACH) != null);
         if (site != null) descent = new Descent(site, true);
         return site != null;
     }
@@ -375,7 +375,7 @@ public final class GroundWork extends Module implements Game {
         if (!World.getCurrentDimension().name().equals(order.dimension)) return finished("It went through the portal and stands on the other side.");
         if (builder == null) {
             if (order.frame == null) {
-                order.frame = Frame.near(this, Cell.at(x(), y() + 0.01, z()), 4);
+                order.frame = Frame.near(this, Cell.at(x(), y() + 0.01, z()), Frame.REACH);
                 if (order.frame == null) return finished("There is no level place for a portal here.");
                 save();
             }

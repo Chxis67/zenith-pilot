@@ -24,6 +24,8 @@ public final class Builder {
     private int waiting = -1;
     private int waited, since = 100, ticks, tries, stood, jumped = -1;
     private boolean clicked;
+    /** The step it is jumping up to. */
+    private Cell up;
     private String failedStep = "", why = "";
     private State state = State.WORKING;
 
@@ -72,6 +74,9 @@ public final class Builder {
         if (jumped >= 0) return jump(g);
         // After joining it counts as on the ground at first, also in the air.
         stood = g.onGround() && Walk.stands(g) ? stood + 1 : 0;
+        // From right against a step it only gets up there by going on in the air.
+        if (up != null && !g.onGround()) return Walk.to(g, up, Walk.feet(g));
+        up = null;
         if (stood < 2) return Act.still(g);
         if (job == null || job.what() == PortalPlan.What.WALK && ticks % 5 == 0) {
             if (since < pace * tries && job == null) return Act.still(g);
@@ -110,7 +115,9 @@ public final class Builder {
             job = null;
             return failed(g, "there is no way there");
         }
-        return Walk.to(g, to, feet);
+        Act go = Walk.to(g, to, feet);
+        if (go.jump()) up = to;
+        return go;
     }
 
     /** Everything else happens from the middle of a block. Null when it is there and stands still. */
@@ -171,7 +178,9 @@ public final class Builder {
         if (job.with() != null && !g.hold(job.with()) || since < pace) return look;
         if (ticks > LONGEST_DIG) return failed(g, "a block didn't break");
         var hit = Reach.looking(g, g.x(), g.eye(), g.z(), g.yaw(), g.pitch());
-        return hit != null && hit.on().equals(job.cell()) ? new Act(look.yaw(), look.pitch(), false, false, false, job.cell()) : look;
+        // Another plant may stand in front of it, and is just as much in the way.
+        boolean digs = hit != null && (hit.on().equals(job.cell()) || g.at(hit.on()) == Kind.PLANT);
+        return digs ? new Act(look.yaw(), look.pitch(), false, false, false, hit.on()) : look;
     }
 
     /** Looks where it will click, and jumps. */

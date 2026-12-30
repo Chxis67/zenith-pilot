@@ -8,13 +8,18 @@ import java.util.Random;
 final class Hills implements Blocks {
     static final int SEA = 63;
     private final long seed;
+    private final double bumps;
     private final double rough, wide, trees, plants;
     private final Map<Long, int[][]> known = new HashMap<>();
     private int[][] last;
     private long lastKey = Long.MIN_VALUE;
     final Map<Cell, Kind> changed = new HashMap<>();
 
-    Hills(long seed) {
+    Hills(long seed) { this(seed, 0); }
+
+    /** @param bumps blocks up and down within a few steps, as in woods and badlands */
+    Hills(long seed, double bumps) {
+        this.bumps = bumps;
         this.seed = seed;
         Random r = new Random(seed);
         rough = Math.pow(r.nextDouble(), 2) * 70;
@@ -50,7 +55,7 @@ final class Hills implements Blocks {
     }
 
     private int[] make(int x, int z) {
-            int h = (int) Math.floor(66 + rough * (smooth(x / wide, z / wide, 1) * 2 - 0.9) + 3 * smooth(x / 12.0, z / 12.0, 2) * Math.min(1, rough / 10));
+            int h = (int) Math.floor(66 + rough * (smooth(x / wide, z / wide, 1) * 2 - 0.9) + 3 * smooth(x / 12.0, z / 12.0, 2) * Math.min(1, rough / 10) + (bumps == 0 ? 0 : bumps * (smooth(x / 4.0, z / 4.0, 7) - 0.5)));
             int on = 0;
             for (int dx = -2; dx <= 2; dx++) for (int dz = -2; dz <= 2; dz++) if (dot(x + dx, z + dz, 3) < trees) on = Math.abs(dx) + Math.abs(dz) == 0 ? 7 : Math.max(on, 6);
             if (on == 0 && dot(x, z, 4) < plants) on = 1;
