@@ -251,8 +251,8 @@ public final class SavedWorldMap implements WorldMap, Closeable {
     /** With its transparency on top. Old wins over new, because a trail is thin. */
     static int ageColor(byte sign, int level, boolean fresh, boolean old, boolean ancient) {
         boolean far = level >= 4;
-        if (ancient && (sign & Tile.OLD_1_12) != 0) return (far ? 210 : 120) << 24 | 0x4fb04a;
-        if (old && (sign & Tile.OLD) != 0) return (far ? 210 : 120) << 24 | 0xe5343f;
+        if (ancient && (sign & Tile.OLD_1_12) != 0) return (far ? 210 : 160) << 24 | 0x4fb04a;
+        if (old && (sign & Tile.OLD) != 0) return (far ? 210 : 160) << 24 | 0xe5343f;
         if (fresh && (sign & (Tile.NEW | Tile.OURS)) != 0) return 70 << 24 | 0x4f8cff;
         return 0;
     }

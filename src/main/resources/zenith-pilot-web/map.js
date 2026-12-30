@@ -173,7 +173,7 @@ class MapView {
     this.drawGrid();
     g.lineJoin = g.lineCap = 'round';
     if (this.layers.route) for (const line of this.route) this.line(line, '#ffffff', 2);
-    const a = this.account, here = a && a.dimension === this.dimension && a.x !== null;
+    const a = this.account, here = a && !a.inQueue && a.dimension === this.dimension && a.x !== null;
     if (this.layers.plan && this.planDimension === this.dimension) this.line(here && a.online ? this.ahead(a) : this.plan, '#fda4af', 2.5, [8, 7]);
     if (this.layers.finds) for (const f of this.finds) if (f.dimension === this.dimension) this.dot(f.x, f.z, f.big ? 7 : 4.5, '#facc15');
     if (this.box) this.drawBox();

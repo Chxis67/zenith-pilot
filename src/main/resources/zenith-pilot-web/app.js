@@ -148,12 +148,12 @@ function showState() {
   $('disk').className = s.mapFull ? 'bad' : '';
 
   map.account = s;
-  if (first && s.dimension) setDimension(s.dimension);
-  if (s.x !== null && (first || following)) {
+  // The queue is another world, so its position means nothing here.
+  if (s.x !== null && !s.inQueue && (first || following)) {
     if (s.dimension !== map.dimension && s.dimension) setDimension(s.dimension);
     map.goTo(s.x, s.z);
   }
-  first = false;
+  if (!s.inQueue) first = false;
   map.draw();
   const key = s.finds + ' ' + s.lastFind;
   if (key !== findsKey) loadFinds(key);

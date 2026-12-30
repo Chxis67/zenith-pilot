@@ -147,7 +147,7 @@ public final class Demo {
             }
             @Override public OptionalLong estimate(double x1, double z1, double x2, double z2, int gap) {
                 double w = Math.abs(x2 - x1), h = Math.abs(z2 - z1);
-                return OptionalLong.of((long) (Math.max(1, Math.min(w, h) / (gap * 16)) * Math.max(w, h) / SPEED));
+                return OptionalLong.of((long) (Math.max(1, Math.min(w, h) / ((gap == 0 ? 13 : gap) * 16)) * Math.max(w, h) / SPEED));
             }
             @Override public double[] plan(int points) { return Demo.plan(flown, begin); }
         };

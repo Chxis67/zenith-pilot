@@ -71,6 +71,7 @@ input[type=number] { width: 92px; }
 #more { display: none; }
 .chip { flex: none; font-size: 13px; font-weight: 600; border-radius: 99px; padding: 3px 11px; background: var(--raised); color: var(--dim); }
 .chip.good { background: #12351f; color: var(--green); } .chip.wait { background: #3a2c0c; color: var(--amber); } .chip.bad { background: #43121f; color: var(--rose-soft); min-height: 0; }
+#panel > * { flex-shrink: 0; }
 #doing { overflow-wrap: anywhere; }
 #warning { background: #3a2c0c; color: #fde68a; border-radius: 9px; padding: 9px 12px; }
 #stats, #queue { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
