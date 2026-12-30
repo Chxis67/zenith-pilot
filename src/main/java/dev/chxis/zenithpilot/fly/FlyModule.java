@@ -21,6 +21,7 @@ import com.zenith.feature.player.World;
 import com.zenith.module.api.Module;
 import com.zenith.network.codec.PacketHandlerCodec;
 import com.zenith.network.codec.PacketHandlerStateCodec;
+import com.zenith.util.math.MutableVec3d;
 import dev.chxis.stashfinder.guard.GuardLogic;
 import dev.chxis.zenithpilot.Config;
 import dev.chxis.zenithpilot.core.Course;
@@ -78,12 +79,14 @@ public final class FlyModule extends Module implements Pilot {
     private static final int BLOCKS_PER_ROCKET = 30;
     private static final int GIVE_UP_WAITING = 2400;
     /** Wait this long for a chunk with the chestplate on. The server kicks whoever floats without a glide for 80 ticks. */
-    private static final int WAIT_WITH_PLATE = 20, WAIT_TO_TELL = 10, WAIT_TO_LOOK = 45;
+    private static final int WAIT_WITH_PLATE = 20, WAIT_TO_TELL = 10, WAIT_TO_LOOK = 30;
+    /** After a wait as long as that, how long to be careful in climbs. In a night on 2b2t the longest was 22 ticks. */
+    private static final int CAREFUL = 2400;
     /** Our own answers are sent this many ticks before the account gets to a chunk that needs them. */
     private static final int ANSWER_AHEAD = 5;
     /** How far from where it will be the account might end up instead. */
     private static final double SPARE = 0.25;
-    private static final int SEE_AHEAD = 12;
+    private static final int SEE_AHEAD = 12 * 16;
     /** Where a dive turns into a climb. */
     private static final double PULL_UP_PITCH = 10, STILL_SINKING = -0.2;
     private static final int WAIT_FOR_GLIDE = 100;
@@ -128,7 +131,7 @@ public final class FlyModule extends Module implements Pilot {
     private float heading;
     /** Taken away for a moment, so that Zenith doesn't move the account. */
     private Chunk hidden;
-    private int missingTicks, waited, climbingTo, sinceJoin, sinceChange, sinceFetch, noWayUp, groundTicks, ticks;
+    private int missingTicks, waited, careful, climbingTo, sinceJoin, sinceChange, sinceFetch, noWayUp, groundTicks, ticks;
     private double blocksPerSecond, lastX, lastZ;
 
     /** @param records where move backs are written to */
@@ -269,7 +272,7 @@ public final class FlyModule extends Module implements Pilot {
         safety.reset();
         watch.reset();
         totemUsed = false;
-        sinceJoin = groundTicks = missingTicks = 0;
+        sinceJoin = groundTicks = missingTicks = careful = 0;
         blocksPerSecond = 0;
         lastX = BOT.getX();
         lastZ = BOT.getZ();
@@ -330,6 +333,8 @@ public final class FlyModule extends Module implements Pilot {
      */
     private void waitForChunk(boolean answer) {
         waited++;
+        ticks++;
+        if (missingTicks >= WAIT_WITH_PLATE) careful = CAREFUL;
         if (flying) steady.hold(answer, missingTicks > WAIT_WITH_PLATE, BOT.getYaw(), BOT.getPitch());
         // It only looks for a glide when something moves.
         if (flying && missingTicks == WAIT_TO_LOOK) Bag.send(new ServerboundMovePlayerRotPacket(false, false, BOT.getYaw(), BOT.getPitch()));
@@ -358,11 +363,19 @@ public final class FlyModule extends Module implements Pilot {
                 standStill(false);
                 return false;
             }
-            int cx = chunk(BOT.getX() + v.getX() * ANSWER_AHEAD), cz = chunk(BOT.getZ() + v.getZ() * ANSWER_AHEAD);
-            if (here(cx, cz) && !counts(cx, cz)) steady.answerSoon();
+            if (answersNeeded(v)) steady.answerSoon();
             return true;
         }
         standStill(here);
+        return false;
+    }
+
+    /** Whether a chunk close ahead is here, and only our answer is missing. */
+    private boolean answersNeeded(MutableVec3d v) {
+        for (int n = 2; n <= ANSWER_AHEAD; n++) {
+            int cx = chunk(BOT.getX() + v.getX() * n), cz = chunk(BOT.getZ() + v.getZ() * n);
+            if (here(cx, cz) && !counts(cx, cz)) return true;
+        }
         return false;
     }
 
@@ -382,7 +395,7 @@ public final class FlyModule extends Module implements Pilot {
     private void moved() {
         if (hidden != null) CACHE.getChunkCache().getCache().put(Chunk.chunkPosToLong(hidden.getX(), hidden.getZ()), hidden);
         hidden = null;
-        if (config.recordMoveBacks && flying) recorder.tick(BOT.getX(), BOT.getY(), BOT.getZ(), BOT.getVelocity(), BOT.getYaw(), BOT.getPitch(), steady.plate(), missingTicks, ahead());
+        if (config.recordMoveBacks && flying) recorder.tick(BOT.getX(), BOT.getY(), BOT.getZ(), BOT.getVelocity(), BOT.getYaw(), BOT.getPitch(), steady.plate(), missingTicks, ahead(SEE_AHEAD));
     }
 
     private static int chunk(double at) { return (int) Math.floor(at) >> 4; }
@@ -390,12 +403,23 @@ public final class FlyModule extends Module implements Pilot {
     private boolean counts(int x, int z) { return here(x, z) && arrivals.counts(x, z, System.currentTimeMillis()); }
 
     /** Blocks we can fly on in this direction before we get to a chunk that doesn't count, up to a limit. */
-    private int ahead() {
+    private int ahead(int most) {
         var v = BOT.getVelocity();
         double speed = Math.max(0.01, v.horizontalDistance());
-        for (int d = 0; d < SEE_AHEAD * 16; d++)
+        for (int d = 0; d < most; d++)
             if (!counts(chunk(BOT.getX() + v.getX() / speed * d), chunk(BOT.getZ() + v.getZ() / speed * d))) return d;
-        return SEE_AHEAD * 16;
+        return most;
+    }
+
+    /**
+     * A long wait in a climb with the chestplate on ends with a kick for floating, and next to missing land the glide can't
+     * be started again to avoid that. So when waits have been long lately, climb there with the elytra on.
+     */
+    private boolean riskyClimb(float pitch) {
+        if (careful > 0) careful--;
+        if (careful == 0 || pitch >= PULL_UP_PITCH) return false;
+        int near = (int) (2 * 16 + config.restartTicks * BOT.getVelocity().horizontalDistance());
+        return ahead(near) < near;
     }
 
     private void fly() {
@@ -437,7 +461,8 @@ public final class FlyModule extends Module implements Pilot {
         boolean low = changeElytra();
         boolean guest = System.currentTimeMillis() < guestUntil;
         boolean eat = meal.tick(calm && gliding && !steady.plate() && steady.mayClick() && !guest, config.eatAtFood);
-        boolean save = config.saveElytra && calm && !low && !guest && !meal.wants() && !meal.eating() && hasChestplate();
+        boolean risky = riskyClimb(pitch);
+        boolean save = config.saveElytra && calm && !risky && !low && !guest && !meal.wants() && !meal.eating() && hasChestplate();
         steady.tick(save, config.restartTicks, true, meal.eating(), glider.room(), -BOT.getVelocity().getY(), yaw, pitch);
         int flown = steady.flownWith();
         watch.tick(steady.plate(), flown < 0 ? -1 : Bag.left(Bag.item(flown)));
@@ -761,6 +786,6 @@ public final class FlyModule extends Module implements Pilot {
                 blocksPerSecond, me.getHealth(), me.getFood(), goodElytras(), flown < 0 ? 0 : Bag.left(Bag.item(flown)), Bag.count(Bag::rocket), Bag.count(Bag::totem), "", "");
         if (config.logFlight && !player && flying && ticks % 20 == 0) info("fly y={} v={} vy={} pitch={} yaw={} dur={} elytras={} rockets={} food={} hp={} plate={} rounds={} missed={} pulls={} bursts={} waited={} ahead={} x={} z={} ping={} | {}",
                 Math.round(BOT.getY()), Math.round(blocksPerSecond * 10) / 10.0, Math.round(BOT.getVelocity().getY() * 100) / 100.0, Math.round(BOT.getPitch()), Math.round(BOT.getYaw()),
-                state.elytraDurability(), state.goodElytras(), state.rockets(), state.food(), state.health(), steady.plate(), steady.rounds(), steady.missed(), watch.pulls(), watch.bursts(), waited, ahead(), Math.round(BOT.getX()), Math.round(BOT.getZ()), Glider.pingTicks(), doing);
+                state.elytraDurability(), state.goodElytras(), state.rockets(), state.food(), state.health(), steady.plate(), steady.rounds(), steady.missed(), watch.pulls(), watch.bursts(), waited, ahead(SEE_AHEAD), Math.round(BOT.getX()), Math.round(BOT.getZ()), Glider.pingTicks(), doing);
     }
 }

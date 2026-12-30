@@ -186,7 +186,11 @@ final class Steady {
     private static void press(boolean jump) { Bag.send(new ServerboundPlayerInputPacket(false, false, false, false, jump, false, false)); }
 
     /** The server is about to need the answers we keep back. */
-    void answerSoon() { if (plate) pushed = true; }
+    void answerSoon() {
+        if (!plate) return;
+        pushed = true;
+        if (!ended) pongs.flush();
+    }
 
     private boolean canStart() { return sinceStart >= MIN_ROUND && !jumpDown && !zenithJump; }
 
