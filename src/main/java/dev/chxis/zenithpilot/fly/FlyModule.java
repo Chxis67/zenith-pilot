@@ -334,8 +334,9 @@ public final class FlyModule extends Module implements Pilot {
         else climb(lower);
         var status = glider.tick(lower, config.emergencyRockets, gliding, elytraOn);
         steer();
-        float yaw = Yaw.exact(BOT.getYaw() + wrap(heading + glider.turned() - BOT.getYaw()), BOT.getYaw());
-        float pitch = Math.abs(glider.pitch() - BOT.getPitch()) < 0.01f ? BOT.getPitch() : glider.pitch();
+        float yaw = Angles.yaw(BOT.getYaw() + wrap(heading + glider.turned() - BOT.getYaw()), BOT.getYaw());
+        float pitch = Angles.pitch(glider.pitch());
+        if (Math.abs(pitch - BOT.getPitch()) < 0.01f) pitch = BOT.getPitch();
 
         boolean calm = status == Glider.Status.FLYING && !glider.needsElytra();
         boolean low = changeElytra();
@@ -380,7 +381,7 @@ public final class FlyModule extends Module implements Pilot {
             return;
         }
         float turn = wrap(launchYaw - BOT.getYaw()), tilt = Runway.PITCH - BOT.getPitch();
-        float yaw = Yaw.exact(BOT.getYaw() + Math.clamp(turn, -LOOK_STEP, LOOK_STEP), BOT.getYaw());
+        float yaw = Angles.yaw(BOT.getYaw() + Math.clamp(turn, -LOOK_STEP, LOOK_STEP), BOT.getYaw());
         float pitch = BOT.getPitch() + Math.clamp(tilt, -LOOK_STEP, LOOK_STEP);
         boolean jump = Math.abs(turn) < 1 && Math.abs(tilt) < 1 && groundTicks > 2 * SETTLED;
         INPUTS.submit(InputRequest.builder().owner(this).priority(INPUT_PRIORITY).yaw(yaw).pitch(pitch).input(Input.builder().jumping(jump).build()).build());
