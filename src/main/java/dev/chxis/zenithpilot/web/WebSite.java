@@ -56,6 +56,7 @@ public final class WebSite {
     private final IntToLongFunction queueSeconds;
     private final Logins logins;
     private final Map<String, Page> pages = new HashMap<>();
+    private volatile MapLinkDoor mapLink;
     private HttpServer server;
     private ExecutorService threads;
 
@@ -76,6 +77,9 @@ public final class WebSite {
             }
         }
     }
+
+    /** Lets the owner's computer fetch the chunks for its Xaero map. */
+    public void open(MapLinkDoor door) { mapLink = door; }
 
     private static String type(String name) {
         return switch (name.substring(name.lastIndexOf('.'))) {
@@ -167,6 +171,12 @@ public final class WebSite {
         }
         if (path.equals("/api/login") && post) {
             login(exchange);
+            return;
+        }
+        if (path.equals(MapLinkDoor.PATH) && !post) {
+            MapLinkDoor door = mapLink;
+            if (door == null || !door.opens(exchange)) throw new Refused(401, "This needs its own token.");
+            door.answer(exchange, query(exchange).getOrDefault("since", ""));
             return;
         }
         String cookie = cookie(exchange);
