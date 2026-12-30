@@ -88,7 +88,7 @@ public final class FlyModule extends Module implements Pilot {
     private static final double SPARE = 0.25;
     private static final int SEE_AHEAD = 12 * 16;
     /** Where a dive turns into a climb. */
-    private static final double PULL_UP_PITCH = 10, STILL_SINKING = -0.2;
+    private static final double PULL_UP_PITCH = 10, STILL_SINKING = -0.2, SINKING_AGAIN = -0.1;
     /** Without a new chunk for this long, the ones ahead may take long too. */
     private static final int QUIET_MS = 1000;
     /** Rests longer than this are worth a message. */
@@ -418,7 +418,8 @@ public final class FlyModule extends Module implements Pilot {
      */
     private boolean riskyClimb(float pitch) {
         if (careful > 0) careful--;
-        if (pitch >= PULL_UP_PITCH || careful == 0 && arrivals.quiet(System.currentTimeMillis()) < QUIET_MS) return false;
+        boolean climb = pitch < PULL_UP_PITCH || BOT.getVelocity().getY() > SINKING_AGAIN;
+        if (!climb || careful == 0 && arrivals.quiet(System.currentTimeMillis()) < QUIET_MS) return false;
         int near = (int) (3 * 16 + config.restartTicks * BOT.getVelocity().horizontalDistance());
         return ahead(near) < near;
     }
