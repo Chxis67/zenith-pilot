@@ -377,7 +377,7 @@ public final class NetherFlight {
         if (swapping > 0) swapping--;
         boolean broken = now.wearLeft <= WEAR_BROKEN;
         if (now.spares == 0 || !broken && (now.wearLeft > WEAR_CHANGE || !steer.wayOut || now.inLava)) return false;
-        if (swapping > (broken && now.spares > 1 ? now.pingTicks + SWAP_LATE - SWAP_AGAIN : 0)) return false;
+        if (swapping > (broken && now.spares > 1 ? Math.max(0, now.pingTicks + SWAP_LATE - SWAP_AGAIN) : 0)) return false;
         swapping = now.pingTicks + SWAP_LATE;
         return true;
     }

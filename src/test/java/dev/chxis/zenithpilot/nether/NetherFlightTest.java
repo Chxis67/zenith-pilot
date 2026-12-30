@@ -144,6 +144,20 @@ class NetherFlightTest {
         assertEquals("No elytra left", flight.tick(now(true, 20, 100, 1, 0, false)).why());
     }
 
+    @Test void changesABrokenElytraAtAnyPing() {
+        for (int ping = 0; ping < 20; ping++) {
+            var f = new NetherFlight(land, 8, 900, 20, new Router() {
+                @Override public void ask(RouteSearch.Want want) { }
+                @Override public RouteSearch.Route take() { return null; }
+                @Override public boolean busy() { return true; }
+            });
+            air();
+            int swaps = 0;
+            for (int t = 0; t < 30; t++) if (f.tick(new Now(8, 70, 8, 0, 0, 0, false, false, false, false, 20, 100, 1, 2, ping, false, List.of())).swap()) swaps++;
+            assertTrue(swaps >= 2 && swaps <= 5, swaps + " at " + ping);
+        }
+    }
+
     @Test void getsOutOfLava() {
         air();
         var order = flight.tick(new Now(8, 40, 8, 0, 0, 0, false, true, false, false, 16, 100, 400, 2, 4, false, List.of()));
