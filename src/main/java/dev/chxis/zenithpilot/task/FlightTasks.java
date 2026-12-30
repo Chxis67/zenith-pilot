@@ -1,0 +1,447 @@
+package dev.chxis.zenithpilot.task;
+
+import dev.chxis.stashfinder.core.Vec2;
+import dev.chxis.stashfinder.flight.Box;
+import dev.chxis.stashfinder.follow.TrailBrain;
+import dev.chxis.zenithpilot.core.Finds.Find;
+import dev.chxis.zenithpilot.core.Pilot;
+import dev.chxis.zenithpilot.core.PilotState;
+import dev.chxis.zenithpilot.core.Tasks;
+import dev.chxis.zenithpilot.core.WorldMap;
+import dev.chxis.zenithpilot.task.News.Tone;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.List;
+import java.util.Locale;
+import java.util.OptionalLong;
+import java.util.function.Consumer;
+
+/**
+ * Turns what people ask for into courses for one account, and keeps it all on disk.
+ *
+ * <p>Commands and {@link #tick} take this object's lock. The bot's thread never does: it only calls the course, so it
+ * can't end up waiting for a command.
+ */
+public final class FlightTasks implements Tasks {
+    private static final int MAX_GAP = 256;
+    private static final double WORLD = 29_999_000;
+    /** Blocks per second with Pitch40, before we know better. */
+    private static final double USUAL_PACE = 30;
+    /** Only used before anything better is known. */
+    private static final int GUESSED_GAP = 7;
+    /** Chunks seen twice between lanes. */
+    private static final int OVERLAP = 2;
+    private static final int LANE = 625;
+    /** Further away than this from everything known about it, a saved trail is not worth flying back to. */
+    private static final double TRAIL_RESUME = 20_000;
+    private static final int STATUS_MINUTES = 60;
+
+    private final Path folder, file;
+    private final Pilot pilot;
+    private final WorldMap map;
+    private final Link link;
+    private final News news;
+    private final Consumer<Find> notes;
+    private final Disk disk;
+
+    private volatile Flight flight;
+    /** Where the flight belongs. */
+    private volatile String dimension;
+    private volatile TrailBrain.Memory lastTrail;
+    private volatile String trailDimension;
+    private volatile boolean paused, loggedOut;
+    private volatile Integer height;
+    private volatile int side, statusMinutes;
+    private volatile double pace;
+
+    /** The last dimension the account really was in. */
+    private String current = "minecraft:overworld";
+    private boolean toldWaiting;
+    private final Deque<Integer> sides = new ArrayDeque<>();
+
+    /**
+     * @param folder this account's own
+     * @param notes  gets what is worth keeping about trails
+     */
+    public FlightTasks(Path folder, Pilot pilot, WorldMap map, Link link, News news, Consumer<Find> notes, Disk disk) throws IOException {
+        this.folder = folder;
+        this.file = folder.resolve("task.json");
+        this.pilot = pilot;
+        this.map = map;
+        this.link = link;
+        this.news = news;
+        this.notes = notes;
+        this.disk = disk;
+        SavedTask saved = SavedTask.load(file);
+        paused = saved.paused;
+        loggedOut = saved.loggedOut;
+        height = saved.height;
+        side = saved.side;
+        pace = saved.pace > 0 ? saved.pace : USUAL_PACE;
+        statusMinutes = saved.statusMinutes == null ? STATUS_MINUTES : Math.max(0, saved.statusMinutes);
+        lastTrail = saved.memory;
+        trailDimension = saved.trailDimension;
+        dimension = saved.dimension;
+        if (dimension != null) current = dimension;
+        if (saved.legs != null) {
+            PatternFlight p = new PatternFlight(saved.legs, saved.spot, saved.arriving, () -> pace);
+            if (saved.done) p.goOn();
+            flight = p;
+        } else if (saved.target != null) flight = new PointFlight(saved.target, saved.circle, saved.arrived, saved.yaw);
+        else if (saved.trail) flight = trail(saved.memory, saved.yaw);
+        if (flight != null) flight.onSave(this::save);
+    }
+
+    /** Goes on with what was saved. Call once, when the pilot is ready and before Zenith connects. */
+    public synchronized void begin() {
+        if (height != null) pilot.flyAbove(height);
+        if (flight != null) pilot.follow(flight);
+        if (paused) pilot.pause(true);
+        if (loggedOut) link.logOut();
+    }
+
+    /** Someone logged it out with a command, so nothing may connect it again before {@link #start}. */
+    public boolean isLoggedOut() { return loggedOut; }
+
+    /** Someone connected it in another way, such as Zenith's own command or by joining. That means they want it on.
+     *  @return whether it was logged out until now */
+    public boolean connected() {
+        if (!loggedOut) return false;
+        loggedOut = false;
+        save();
+        return true;
+    }
+
+    public int statusMinutes() { return statusMinutes; }
+
+    /** 0 turns it off. */
+    public Answer statusEvery(int minutes) {
+        if (minutes < 0 || minutes > 1440) return no("Give 0 to 1440 minutes. 0 turns it off.");
+        statusMinutes = minutes;
+        save();
+        return yes(minutes == 0 ? "No more status messages." : "A status message every " + Times.text(minutes * 60) + ".");
+    }
+
+    /** What it was told to do and how that goes. */
+    public String describe() {
+        Flight now = flight;
+        return loggedOut ? "Logged out until you start it" : (paused ? "Paused, circling. " : "") + (now == null ? "No task, flying straight on" : now.describe());
+    }
+
+    @Override public synchronized Answer flyTo(double x, double z, After after) {
+        if (!inWorld(x, z)) return no("That is outside the world.");
+        Vec2 to = new Vec2(x, z), from = place();
+        // From nowhere known any direction is fine.
+        float yaw = from == null || from.distance(to) < 1 ? heading() : Flight.towards(from, to);
+        int gap = usualGap();
+        fly(switch (after) {
+            case SPIRAL -> pattern(Legs.spiral(to, straight(yaw), gap), to, true);
+            case LANES -> pattern(Legs.lanes(to, straight(yaw), gap, LANE * 16.0), to, true);
+            case CIRCLE -> new PointFlight(to, true, false, yaw);
+            case STRAIGHT -> new PointFlight(to, false, false, yaw);
+        });
+        String then = switch (after) {
+            case SPIRAL -> "a spiral with gap " + gap;
+            case LANES -> "lanes with gap " + gap;
+            case CIRCLE -> "circling there";
+            case STRAIGHT -> "straight on";
+        };
+        return yes("Flying to " + Flight.text(to) + way(from, to) + ", then " + then + "." + offline());
+    }
+
+    private String way(Vec2 from, Vec2 to) {
+        return from == null ? "" : String.format(Locale.ROOT, " (%,d blocks, about %s)", Math.round(from.distance(to)), Times.text(from.distance(to) / pace));
+    }
+
+    @Override public synchronized Answer spiral(double x, double z, int gap) {
+        boolean here = Double.isNaN(x) && Double.isNaN(z);
+        Answer wrong = check(here, x, z, gap);
+        if (wrong != null) return wrong;
+        int chunks = gap == 0 ? usualGap() : gap;
+        Vec2 start = here ? place() : new Vec2(x, z);
+        fly(pattern(Legs.spiral(start, straight(heading()), chunks), start, !here));
+        return yes("Spiral " + (here ? "from here" : "around " + Flight.text(start) + way(place(), start)) + ", gap " + chunks + " chunks." + offline());
+    }
+
+    @Override public synchronized Answer lanes(double x, double z, int gap, int laneLengthChunks, float yaw) {
+        boolean here = Double.isNaN(x) && Double.isNaN(z);
+        Answer wrong = check(here, x, z, gap);
+        if (wrong != null) return wrong;
+        if (laneLengthChunks < 0 || laneLengthChunks > 100_000) return no("Give a lane length from 1 to 100000 chunks.");
+        int chunks = gap == 0 ? usualGap() : gap, length = laneLengthChunks == 0 ? LANE : laneLengthChunks;
+        Vec2 start = here ? place() : new Vec2(x, z);
+        fly(pattern(Legs.lanes(start, Float.isFinite(yaw) ? yaw : straight(heading()), chunks, length * 16.0), start, !here));
+        return yes(String.format(Locale.ROOT, "Lanes %s, %,d chunks long, gap %d chunks.", here ? "from here" : "from " + Flight.text(start) + way(place(), start), length, chunks) + offline());
+    }
+
+    private Answer check(boolean here, double x, double z, int gap) {
+        if (gap < 0 || gap > MAX_GAP) return no("Give a gap from 1 to " + MAX_GAP + " chunks.");
+        if (here) return place() == null ? no("The account isn't in the world now, so I don't know where it is. Give X and Z.") : null;
+        return inWorld(x, z) ? null : no("That is outside the world.");
+    }
+
+    @Override public synchronized Answer box(double x1, double z1, double x2, double z2, int gap) {
+        if (!inWorld(x1, z1) || !inWorld(x2, z2)) return no("That is outside the world.");
+        if (gap < 0 || gap > MAX_GAP) return no("Give a gap from 1 to " + MAX_GAP + " chunks.");
+        int chunks = gap == 0 ? usualGap() : gap;
+        Box box = box(x1, z1, x2, z2);
+        Vec2 from = place();
+        Legs legs = Legs.box(box, from == null ? new Vec2(x1, z1) : from, chunks);
+        double seconds = (legs.length() + legs.after()) / pace;
+        fly(pattern(legs, legs.start(), true));
+        return yes(String.format(Locale.ROOT, "Searching %,d x %,d chunks with gap %d. That is about %s of flying, and %s to get there.", box.width(), box.depth(),
+                chunks, Times.text(seconds), from == null ? "some time" : Times.text(from.distance(legs.start()) / pace)) + offline());
+    }
+
+    private static Box box(double x1, double z1, double x2, double z2) { return Box.of(chunk(x1), chunk(z1), chunk(x2), chunk(z2)); }
+    private static int chunk(double v) { return (int) Math.floor(v / 16); }
+
+    @Override public synchronized Answer trail() {
+        Vec2 from = place();
+        if (from == null) return no("The account isn't in the world now. Start a trail while it flies along one.");
+        rememberTrail();
+        boolean goOn = lastTrail != null && current.equals(trailDimension) && TrailFlight.distance(lastTrail, from) <= TRAIL_RESUME;
+        if (lastTrail != null && !goOn) {
+            // Its branches are never lost.
+            String old = SavedTask.GSON.toJson(lastTrail);
+            disk.replace(folder.resolve("trail-" + System.currentTimeMillis() + ".json"), () -> old);
+        }
+        TrailBrain.Memory memory = goOn ? lastTrail : null;
+        lastTrail = memory;
+        trailDimension = current;
+        fly(trail(memory, heading()));
+        return yes(goOn ? "Going on with the trail from " + Flight.text(memory.lastTrail()) + "." : "Following the trail it is flying along.");
+    }
+
+    @Override public synchronized Answer gap(int chunks) {
+        if (chunks < 0 || chunks > MAX_GAP) return no("Give a gap from 1 to " + MAX_GAP + " chunks.");
+        if (!(flight instanceof PatternFlight p)) return no("It isn't flying a spiral, lanes or a box now. Give the gap when you start one.");
+        int gap = chunks == 0 ? usualGap() : chunks;
+        p.setGap(gap);
+        save();
+        return yes("The gap is " + gap + " chunks from the next lane on. What is searched stays searched.");
+    }
+
+    @Override public synchronized Answer height(int y) {
+        if (y < 0 || y > 2000) return no("Give a height from 0 to 2000.");
+        height = y;
+        pilot.flyAbove(y);
+        save();
+        return yes("Staying above Y " + y + ".");
+    }
+
+    @Override public synchronized Answer pause() {
+        paused = true;
+        pilot.pause(true);
+        save();
+        return yes("Paused. It circles in the air until you resume.");
+    }
+
+    @Override public synchronized Answer resume() {
+        paused = false;
+        pilot.pause(false);
+        save();
+        return yes("Going on. " + describe() + "." + offline());
+    }
+
+    @Override public synchronized Answer logOut() {
+        loggedOut = true;
+        save();
+        link.logOut();
+        return yes("Logging out. It stays out until you start it, and then goes on where it was.");
+    }
+
+    @Override public synchronized Answer start() {
+        PilotState s = pilot.state();
+        loggedOut = false;
+        save();
+        if (s != null && s.online()) return yes("It is already online. " + describe() + ".");
+        link.logIn();
+        return yes("Logging in. " + describe() + ".");
+    }
+
+    @Override public OptionalLong estimate(double x1, double z1, double x2, double z2, int gap) {
+        if (!inWorld(x1, z1) || !inWorld(x2, z2) || gap < 0 || gap > MAX_GAP) return OptionalLong.empty();
+        Legs legs = Legs.box(box(x1, z1, x2, z2), new Vec2(x1, z1), gap == 0 ? usualGap() : gap);
+        return OptionalLong.of(Math.round((legs.length() + legs.after()) / pace));
+    }
+
+    @Override public double[] plan(int points) {
+        Flight now = flight;
+        if (now == null || points <= 0) return new double[0];
+        List<Vec2> ahead = now.ahead(points);
+        int n = Math.min(points, ahead.size());
+        double[] plan = new double[2 * n];
+        for (int i = 0; i < n; i++) {
+            plan[2 * i] = ahead.get(i).x();
+            plan[2 * i + 1] = ahead.get(i).z();
+        }
+        return plan;
+    }
+
+    /** Once a second, on any thread but the bot's. */
+    public synchronized void tick() {
+        PilotState s = pilot.state();
+        if (isIn(s)) {
+            current = name(s.dimension());
+            stayInDimension();
+            if (s.gliding() && !s.paused()) {
+                measure(s);
+                // Only the last few minutes count.
+                if (s.blocksPerSecond() > 5) pace += (Math.min(80, s.blocksPerSecond()) - pace) / 300;
+            }
+        }
+        Flight now = flight;
+        if (now != null) for (Flight.Event e : now.events()) happened(e);
+    }
+
+    /** A task is for one dimension. In another one, after dying or a portal, it waits. */
+    private void stayInDimension() {
+        if (flight == null) return;
+        boolean fits = current.equals(dimension);
+        if (fits && pilot.course() != flight) pilot.follow(flight);
+        if (!fits && pilot.course() == flight) pilot.follow(null);
+        if (!fits && !toldWaiting) news.tell(true, Tone.WARNING, "The task is waiting", "It belongs to " + dimension + ", but the account is in " + current
+                + " now. It flies straight on until it is back or gets a new task.", null, Double.NaN, Double.NaN);
+        toldWaiting = !fits;
+    }
+
+    /** Counted two chunks behind the account, because the newest rows may still be on their way. */
+    private void measure(PilotState s) {
+        double r = Math.toRadians(straight(s.yaw()));
+        int dx = (int) Math.round(-Math.sin(r)), dz = (int) Math.round(Math.cos(r));
+        int x = chunk(s.x()) - 2 * dx, z = chunk(s.z()) - 2 * dz, n = 0;
+        while (n < 32 && link.chunkLoaded(x - dz * (n + 1), z + dx * (n + 1)) && link.chunkLoaded(x + dz * (n + 1), z - dx * (n + 1))) n++;
+        sides.addLast(n);
+        if (sides.size() < 12) return;
+        // A low but typical value, since too small a gap only costs time.
+        int typical = sides.stream().sorted().toList().get(3);
+        if (typical >= 2) side = typical;
+        sides.clear();
+    }
+
+    private int usualGap() { return side < 2 ? GUESSED_GAP : Math.max(1, 2 * side + 1 - OVERLAP); }
+
+    private void happened(Flight.Event e) {
+        String at = Flight.text(e.at()), followed = String.format(Locale.ROOT, " %,d blocks followed.", Math.round(e.followed()));
+        switch (e.kind()) {
+            case ARRIVED -> tell(false, Tone.GOOD, "Arrived", "At " + at + ". " + describe() + ".", e);
+            case BOX_DONE -> {
+                if (flight instanceof PatternFlight p) p.goOn();
+                tell(true, Tone.GOOD, "The whole box is searched", "Going on with more lanes beside it.", e);
+            }
+            case TRAIL_FOUND -> tell(false, Tone.GOOD, "Trail found", at, e);
+            case TRAIL_FOUND_AGAIN -> tell(false, Tone.GOOD, "Found the trail again", at, e);
+            case TRAIL_LOST -> tell(false, Tone.WARNING, "Lost the trail, searching for it", at + "." + followed, e);
+            case TRAIL_ENDED -> tell(true, Tone.WARNING, "Trail ended", at + "." + followed, e);
+            case BRANCH_SAVED -> tell(false, Tone.INFO, "The trail splits, saved the other branch", at, e);
+            case BRANCH_TAKEN -> tell(false, Tone.INFO, "Going to check a side trail", at, e);
+            case STOP -> tell(false, Tone.INFO, "Someone stopped or logged in here", at, e);
+            case TRAIL_FINISHED, FAILED -> {
+                boolean failed = e.kind() == Flight.Kind.FAILED;
+                rememberTrail();
+                String went = "No task.";
+                Vec2 from = place();
+                if (from != null) {
+                    int gap = usualGap();
+                    fly(pattern(Legs.spiral(from, straight(heading()), gap), from, false));
+                    went = "Going on with a spiral, gap " + gap + ".";
+                }
+                // A finished one has nothing to go on with, so the next is a new trail.
+                if (!failed) lastTrail = null;
+                save();
+                tell(true, failed ? Tone.PROBLEM : Tone.INFO, failed ? "Following the trail failed" : "No more trail to follow", went, e);
+            }
+        }
+        switch (e.kind()) {
+            case TRAIL_ENDED -> note(e, "Trail ended", followed.trim());
+            case BRANCH_SAVED -> note(e, "Side trail", "The trail splits here.");
+            case STOP -> note(e, "Someone stopped here", "They stood still or logged in. Can be wrong on wide trails.");
+            default -> { }
+        }
+        save();
+    }
+
+    private void note(Flight.Event e, String title, String why) {
+        PilotState s = pilot.state();
+        notes.accept(new Find(System.currentTimeMillis(), trailDimension, (int) Math.floor(e.at().x()), s == null ? 0 : (int) Math.floor(s.y()),
+                (int) Math.floor(e.at().z()), title, why, false));
+    }
+
+    private void tell(boolean ping, Tone tone, String title, String text, Flight.Event e) { news.tell(ping, tone, title, text, dimension, e.at().x(), e.at().z()); }
+
+    private Flight pattern(Legs legs, Vec2 spot, boolean arriving) { return new PatternFlight(legs, spot, arriving, () -> pace); }
+
+    private Flight trail(TrailBrain.Memory memory, float yaw) {
+        String where = trailDimension == null ? current : trailDimension;
+        return new TrailFlight(memory, yaw, (x, z) -> map.age(where, x, z), link::chunkLoaded, () -> System.nanoTime() / 1_000_000);
+    }
+
+    private void fly(Flight next) {
+        rememberTrail();
+        next.onSave(this::save);
+        dimension = current;
+        toldWaiting = false;
+        flight = next;
+        paused = false;
+        pilot.follow(next);
+        pilot.pause(false);
+        save();
+    }
+
+    private void rememberTrail() {
+        if (!(flight instanceof TrailFlight t)) return;
+        SavedTask s = new SavedTask();
+        t.store(s);
+        lastTrail = s.memory;
+    }
+
+    /** Safe on any thread. The newest state is read when it is written. */
+    public void save() { disk.replace(file, this::json); }
+
+    private String json() {
+        SavedTask s = new SavedTask();
+        s.memory = lastTrail;
+        Flight now = flight;
+        if (now != null) now.store(s);
+        s.trailDimension = trailDimension;
+        s.dimension = dimension;
+        s.paused = paused;
+        s.loggedOut = loggedOut;
+        s.height = height;
+        s.side = side;
+        s.pace = pace;
+        s.statusMinutes = statusMinutes;
+        return SavedTask.GSON.toJson(s);
+    }
+
+    private static boolean isIn(PilotState s) { return s != null && s.online() && !s.inQueue() && s.dimension() != null && !s.dimension().isEmpty(); }
+
+    /** Where the account is, or null when it isn't in the world. */
+    private Vec2 place() {
+        PilotState s = pilot.state();
+        if (!isIn(s)) return null;
+        current = name(s.dimension());
+        return new Vec2(s.x(), s.z());
+    }
+
+    private float heading() {
+        PilotState s = pilot.state();
+        return isIn(s) && Float.isFinite(s.yaw()) ? s.yaw() : 0;
+    }
+
+    /** The closest of the four main directions. */
+    private static float straight(float yaw) { return Math.round(yaw / 90) * 90; }
+
+    private static String name(String dimension) { return dimension.contains(":") ? dimension : "minecraft:" + dimension; }
+
+    private String offline() { return loggedOut ? " It is logged out, so start it first." : place() == null ? " It begins when the account is in the world." : ""; }
+
+    private static boolean inWorld(double x, double z) { return Math.abs(x) <= WORLD && Math.abs(z) <= WORLD; }
+
+    private static Answer yes(String text) { return new Answer(true, text); }
+    private static Answer no(String text) { return new Answer(false, text); }
+}

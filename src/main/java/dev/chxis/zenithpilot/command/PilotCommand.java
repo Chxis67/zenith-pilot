@@ -1,0 +1,205 @@
+package dev.chxis.zenithpilot.command;
+
+import com.mojang.brigadier.arguments.ArgumentType;
+import com.mojang.brigadier.builder.ArgumentBuilder;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.zenith.command.api.Command;
+import com.zenith.command.api.CommandCategory;
+import com.zenith.command.api.CommandContext;
+import com.zenith.command.api.CommandUsage;
+import com.zenith.discord.Embed;
+import dev.chxis.zenithpilot.core.Finds;
+import dev.chxis.zenithpilot.core.Pilot;
+import dev.chxis.zenithpilot.core.PilotState;
+import dev.chxis.zenithpilot.core.Tasks.After;
+import dev.chxis.zenithpilot.core.Tasks.Answer;
+import dev.chxis.zenithpilot.core.WorldMap;
+import dev.chxis.zenithpilot.task.FlightTasks;
+import dev.chxis.zenithpilot.task.News.Tone;
+import dev.chxis.zenithpilot.task.Times;
+
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.function.Function;
+
+import static com.mojang.brigadier.arguments.DoubleArgumentType.doubleArg;
+import static com.mojang.brigadier.arguments.DoubleArgumentType.getDouble;
+import static com.mojang.brigadier.arguments.IntegerArgumentType.getInteger;
+import static com.mojang.brigadier.arguments.IntegerArgumentType.integer;
+
+/**
+ * Everything the pilot can be told, for Discord, the terminal and in the game. Only for the account owner, as Zenith
+ * knows them: the owner role in Discord, the account itself in the game, and whoever has the terminal.
+ */
+public final class PilotCommand extends Command {
+    private static final Map<String, Float> DIRECTIONS = Map.of("south", 0f, "west", 90f, "north", 180f, "east", -90f);
+    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("d MMM HH:mm", Locale.ENGLISH);
+    private static final int ACROSS = 4096;
+
+    private final FlightTasks tasks;
+    private final Finds finds;
+    private final Pilot pilot;
+    private final WorldMap map;
+
+    public PilotCommand(FlightTasks tasks, Finds finds, Pilot pilot, WorldMap map) {
+        this.tasks = tasks;
+        this.finds = finds;
+        this.pilot = pilot;
+        this.map = map;
+    }
+
+    @Override public CommandUsage commandUsage() {
+        return CommandUsage.builder()
+                .name("pilot")
+                .aliases("p")
+                .category(CommandCategory.MODULE)
+                .description("Flies the account by itself. Coordinates are blocks, gaps and lengths are chunks.")
+                .usageLines(
+                        "status",
+                        "goto <x> <z> [spiral/lanes/circle/straight]",
+                        "spiral [gap]",
+                        "spiral <x> <z> [gap]",
+                        "lanes [gap] or lanes here <gap> <length> [north/east/south/west]",
+                        "lanes <x> <z> [gap] [length] [north/east/south/west]",
+                        "box <x1> <z1> <x2> <z2> [gap]",
+                        "estimate <x1> <z1> <x2> <z2> [gap]",
+                        "trail",
+                        "gap <chunks/auto>",
+                        "height <y>",
+                        "pause",
+                        "resume",
+                        "logout",
+                        "start",
+                        "map [blocks across]",
+                        "map <x> <z> [blocks across]",
+                        "finds [count]",
+                        "updates <minutes, 0 is off>")
+                .build();
+    }
+
+    @Override public LiteralArgumentBuilder<CommandContext> register() {
+        var goToZ = place("z", c -> tasks.flyTo(x(c), z(c), After.SPIRAL));
+        for (After after : After.values()) goToZ.then(answer(literal(after.name().toLowerCase(Locale.ROOT)), c -> tasks.flyTo(x(c), z(c), after)));
+
+        return command("pilot").requires(Command::validateAccountOwner)
+                .executes(c -> { status(c.getSource()); })
+                .then(literal("status").executes(c -> { status(c.getSource()); }))
+                .then(literal("goto").then(number("x").then(goToZ)))
+                .then(answer(literal("spiral"), c -> tasks.spiral(Double.NaN, Double.NaN, 0))
+                        .then(gap(c -> tasks.spiral(Double.NaN, Double.NaN, getInteger(c, "gap"))))
+                        .then(number("x").then(place("z", c -> tasks.spiral(x(c), z(c), 0))
+                                .then(gap(c -> tasks.spiral(x(c), z(c), getInteger(c, "gap")))))))
+                .then(answer(literal("lanes"), c -> tasks.lanes(Double.NaN, Double.NaN, 0, 0, Float.NaN))
+                        .then(gap(c -> tasks.lanes(Double.NaN, Double.NaN, getInteger(c, "gap"), 0, Float.NaN)))
+                        .then(literal("here").then(lanes(false)))
+                        .then(number("x").then(place("z", c -> tasks.lanes(x(c), z(c), 0, 0, Float.NaN)).then(lanes(true)))))
+                .then(literal("box").then(corners(c -> box(c, 0), c -> box(c, getInteger(c, "gap")))))
+                .then(literal("estimate").then(corners(c -> estimate(c, 0), c -> estimate(c, getInteger(c, "gap")))))
+                .then(answer(literal("trail"), c -> tasks.trail()))
+                .then(literal("gap").then(gap(c -> tasks.gap(getInteger(c, "gap")))).then(answer(literal("auto"), c -> tasks.gap(0))))
+                .then(literal("height").then(answer(argument("y", integer()), c -> tasks.height(getInteger(c, "y")))))
+                .then(answer(literal("pause"), c -> tasks.pause()))
+                .then(answer(literal("resume"), c -> tasks.resume()))
+                .then(answer(literal("logout"), c -> tasks.logOut()))
+                .then(answer(literal("start"), c -> tasks.start()))
+                .then(literal("map").executes(c -> { map(c.getSource(), ACROSS); })
+                        .then(argument("across", across()).executes(c -> { map(c.getSource(), getInteger(c, "across")); }))
+                        .then(number("x").then(number("z").executes(c -> { map(c.getSource(), x(c), z(c), ACROSS); })
+                                .then(argument("across", across()).executes(c -> { map(c.getSource(), x(c), z(c), getInteger(c, "across")); })))))
+                .then(literal("finds").executes(c -> { finds(c.getSource(), 10); })
+                        .then(argument("count", integer(1, 50)).executes(c -> { finds(c.getSource(), getInteger(c, "count")); })))
+                .then(literal("updates").then(answer(argument("minutes", integer()), c -> tasks.statusEvery(getInteger(c, "minutes")))));
+    }
+
+    private interface Ask extends Function<com.mojang.brigadier.context.CommandContext<CommandContext>, Answer> { }
+
+    private <B extends ArgumentBuilder<CommandContext, ?>> B answer(B node, Ask ask) {
+        node.executes(c -> {
+            say(c.getSource(), ask.apply(c));
+            return OK;
+        });
+        return node;
+    }
+
+    private void say(CommandContext c, Answer a) {
+        title(c, a.ok() ? "OK" : "That didn't work", a.ok() ? Tone.GOOD : Tone.PROBLEM).description(a.text());
+    }
+
+    private Embed title(CommandContext c, String title, Tone tone) {
+        PilotState s = pilot.state();
+        return c.getEmbed().title(Look.escape(s == null ? null : s.account()) + ": " + title).color(Look.color(tone));
+    }
+
+    private static com.zenith.command.brigadier.ZRequiredArgumentBuilder<CommandContext, Double> number(String name) { return argument(name, doubleArg()); }
+
+    private com.zenith.command.brigadier.ZRequiredArgumentBuilder<CommandContext, Double> place(String name, Ask ask) { return answer(number(name), ask); }
+
+    private com.zenith.command.brigadier.ZRequiredArgumentBuilder<CommandContext, Integer> gap(Ask ask) { return answer(argument("gap", integer(1, 256)), ask); }
+
+    private static ArgumentType<Integer> across() { return integer(128, 100_000); }
+
+    private static double x(com.mojang.brigadier.context.CommandContext<CommandContext> c) { return getDouble(c, "x"); }
+    private static double z(com.mojang.brigadier.context.CommandContext<CommandContext> c) { return getDouble(c, "z"); }
+
+    /** Gap, length and direction. */
+    private ArgumentBuilder<CommandContext, ?> lanes(boolean at) {
+        var length = answer(argument("length", integer(1, 100_000)), c -> lanes(c, at, getInteger(c, "length"), Float.NaN));
+        DIRECTIONS.forEach((name, yaw) -> length.then(answer(literal(name), c -> lanes(c, at, getInteger(c, "length"), yaw))));
+        return gap(c -> lanes(c, at, 0, Float.NaN)).then(length);
+    }
+
+    private Answer lanes(com.mojang.brigadier.context.CommandContext<CommandContext> c, boolean at, int length, float yaw) {
+        return tasks.lanes(at ? x(c) : Double.NaN, at ? z(c) : Double.NaN, getInteger(c, "gap"), length, yaw);
+    }
+
+    private ArgumentBuilder<CommandContext, ?> corners(Ask plain, Ask withGap) {
+        return number("x1").then(number("z1").then(number("x2").then(place("z2", plain).then(gap(withGap)))));
+    }
+
+    private Answer box(com.mojang.brigadier.context.CommandContext<CommandContext> c, int gap) {
+        return tasks.box(getDouble(c, "x1"), getDouble(c, "z1"), getDouble(c, "x2"), getDouble(c, "z2"), gap);
+    }
+
+    private Answer estimate(com.mojang.brigadier.context.CommandContext<CommandContext> c, int gap) {
+        var seconds = tasks.estimate(getDouble(c, "x1"), getDouble(c, "z1"), getDouble(c, "x2"), getDouble(c, "z2"), gap);
+        return seconds.isEmpty() ? new Answer(false, "That can't be worked out. Is it inside the world?")
+                : new Answer(true, "About " + Times.text(seconds.getAsLong()) + " of flying, without the way there.");
+    }
+
+    private void status(CommandContext c) {
+        PilotState s = pilot.state();
+        Embed e = title(c, s == null || !s.online() ? "Offline" : s.inQueue() ? "In the queue" : "Online", Tone.INFO);
+        Look.status(e, s, tasks.describe());
+        if (s != null && s.online() && !s.inQueue()) Look.picture(e, map, s.dimension(), s.x(), s.z(), ACROSS);
+    }
+
+    private void map(CommandContext c, int across) {
+        PilotState s = pilot.state();
+        if (s == null || !s.online() || s.inQueue()) say(c, new Answer(false, "The account isn't in the world now. Give X and Z."));
+        else map(c, s.x(), s.z(), across);
+    }
+
+    private void map(CommandContext c, double x, double z, int across) {
+        PilotState s = pilot.state();
+        String dimension = s == null || !s.online() || s.inQueue() || s.dimension() == null ? "minecraft:overworld" : s.dimension();
+        Embed e = title(c, "Map", Tone.INFO).description("Around " + Look.place(dimension, x, 0, z).replace(", Y 0", "") + ", " + across + " blocks across");
+        if (!Look.picture(e, map, dimension, x, z, across)) say(c, new Answer(false, "Nothing is on the map there yet."));
+    }
+
+    private void finds(CommandContext c, int count) {
+        List<Finds.Find> all = finds.all();
+        StringBuilder text = new StringBuilder(all.isEmpty() ? "Nothing yet." : "");
+        for (int i = all.size() - 1; i >= Math.max(0, all.size() - count); i--) {
+            Finds.Find f = all.get(i);
+            String line = "**" + f.title() + "**, " + TIME.format(Instant.ofEpochMilli(f.time()).atZone(ZoneId.systemDefault())) + "\n"
+                    + Look.place(f.dimension(), f.x(), f.y(), f.z()).replace("\n", ", ") + "\n";
+            if (text.length() + line.length() > 3900) break;
+            text.append(line);
+        }
+        title(c, all.size() + (all.size() == 1 ? " find" : " finds"), Tone.INFO).description(text.toString());
+    }
+}
