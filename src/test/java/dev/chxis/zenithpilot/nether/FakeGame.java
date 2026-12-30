@@ -1,0 +1,560 @@
+package dev.chxis.zenithpilot.nether;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.PriorityQueue;
+import java.util.Random;
+
+/**
+ * The game around one flight: the player's movement as the game does it, a server some way off that sends land and rockets
+ * late, moves the bot back and takes its glide, and everything that hurts. The flight itself is the plugin's own code.
+ */
+final class FakeGame {
+    /** What goes wrong, and how often. Chances are per tick unless it says otherwise. */
+    static final class Faults {
+        /** Milliseconds there and back, chosen for each flight, and how much single packets are late on top. */
+        int pingFrom = 40, pingTo = 80, jitter = 1;
+        /** Chunks around us the server sends, how many a second, and how often it stops for up to how many seconds. */
+        int viewFrom = 8, viewTo = 8;
+        double chunksFrom = 80, chunksTo = 120, drought;
+        int droughtSeconds;
+        /** Chance for each chunk to never come until we join again. */
+        double never;
+        double moveBack, loseGlide = 0.3, lateGlideOff = 0;
+        /** Chances for each rocket: nothing happens, or it bursts early. */
+        double dud, burst = 0.02;
+        double fireball, elytraBreaks, kick;
+        boolean startFalling;
+        int routeTicks = 4;
+    }
+
+    private record Event(int tick, long order, Runnable what) { }
+    private static final class Ball { double x, y, z, vx, vy, vz, ax, ay, az; int from, age; }
+
+    static final int CIRCLES = 300;
+
+    final Terrain terrain;
+    final Faults faults;
+    final Random random;
+    final Land land = new Land();
+    final NetherFlight flight;
+    private final PriorityQueue<Event> events = new PriorityQueue<>((a, b) -> a.tick != b.tick ? Integer.compare(a.tick, b.tick) : Long.compare(a.order, b.order));
+    private long eventOrder;
+    private int session;
+
+    int t;
+    double x, y, z, vx, vy, vz, fallen, health = 20;
+    boolean onGround, gliding, jumpHeld, inLava, movedBack;
+    int burningUntil, hurtAt = -99, onFireUntil;
+    boolean burning;
+    int rockets = 640, wear = 432, spares = 4;
+    private final ArrayDeque<double[]> past = new ArrayDeque<>();
+    private final List<Ball> balls = new ArrayList<>();
+    private final int ping;
+    private final int view;
+    private final double chunksPerTick;
+    private double budget;
+    private int noChunksUntil;
+    /** Chunks the server has sent, and the tick from which it counts them as loaded, or MAX while they are on their way. */
+    private final Map<Long, Integer> sent = new HashMap<>();
+    private final Map<Long, Boolean> refused = new HashMap<>();
+
+    // What came of it.
+    String end, how = "";
+    boolean dead;
+    int touches, landings, lavaTicks, lavaTouches, usedRockets, wornOff, backs, ownBacks, holds, waits, noWayOut, rejoins, ballHits, softTouches, stoodStill;
+    double flown, damage, least = 20;
+    long nanos, worstNanos, searchNanos, worstSearch;
+    int searches;
+    private long asked;
+    final List<Integer> searchMicros = new ArrayList<>(), tickMicros = new ArrayList<>();
+    final double[] flownIn = new double[Terrain.BIOMES.length];
+    final int[] touchesIn = new int[Terrain.BIOMES.length];
+    final ArrayDeque<String> log = new ArrayDeque<>();
+    boolean keepLog;
+    private int touchedAt = -99, lavaAt = -999;
+    private double stillX, stillY, stillZ;
+    private int stillSince;
+
+    FakeGame(Terrain terrain, Faults faults, long seed, RouteSearch search, double x, double y, double z, double goalX, double goalZ, double tolerance) {
+        this.terrain = terrain;
+        this.faults = faults;
+        random = new Random(seed);
+        this.x = x;
+        this.y = y;
+        this.z = z;
+        ping = (int) Math.round(between(faults.pingFrom, faults.pingTo) / 50.0);
+        view = (int) Math.round(between(faults.viewFrom, faults.viewTo));
+        chunksPerTick = between(faults.chunksFrom, faults.chunksTo) / 20;
+        flight = new NetherFlight(land, goalX, goalZ, tolerance, new Router() {
+            private RouteSearch.Route found;
+            private int at;
+            private boolean busy;
+            @Override public void ask(RouteSearch.Want want) {
+                if (busy) return;
+                busy = true;
+                found = search.find(want);
+                asked += found.nanos();
+                if (Boolean.getBoolean("ways")) System.out.printf("t%d ask from %.0f %.0f %.0f avoid %d: %d points, end %s, cut %b, looked %d%n", t, want.x(), want.y(), want.z(), want.avoid().size(), found.points().length, found.points().length == 0 ? "-" : java.util.Arrays.toString(found.points()[found.points().length - 1]), found.cut(), found.looked());
+                at = t + 1 + random.nextInt(FakeGame.this.faults.routeTicks);
+                searches++;
+                searchNanos += found.nanos();
+                worstSearch = Math.max(worstSearch, found.nanos());
+                searchMicros.add((int) (found.nanos() / 1000));
+            }
+            @Override public RouteSearch.Route take() {
+                if (!busy || t < at) return null;
+                busy = false;
+                return found;
+            }
+            @Override public boolean busy() { return busy; }
+        });
+        if (faults.startFalling) join();
+        else {
+            // Everything in sight is there already, and it glides.
+            gliding = true;
+            for (int i = 0; i < 4; i++) serve(true);
+        }
+    }
+
+    private double between(double from, double to) { return from + random.nextDouble() * (to - from); }
+    private static long key(int x, int z) { return (long) x << 32 | z & 0xFFFFFFFFL; }
+    private void later(int ticks, Runnable what) {
+        int s = session;
+        events.add(new Event(t + Math.max(1, ticks), eventOrder++, () -> { if (s == session) what.run(); }));
+    }
+    private int late() { return faults.jitter == 0 ? 0 : random.nextInt(faults.jitter + 1); }
+    private int oneWay() { return ping / 2; }
+
+    /** In the air after a login: nothing is loaded, it falls, and has no glide. */
+    private void join() {
+        session++;
+        sent.clear();
+        refused.clear();
+        balls.clear();
+        past.clear();
+        noChunksUntil = 0;
+        vx = vy = vz = fallen = 0;
+        gliding = burning = jumpHeld = onGround = false;
+        burningUntil = 0;
+    }
+
+    /** One tick. Returns whether it goes on. */
+    boolean tick() {
+        t++;
+        while (!events.isEmpty() && events.peek().tick <= t) events.poll().what.run();
+        serve(false);
+        land.settle((cx, cz) -> sent.getOrDefault(key(cx, cz), Integer.MAX_VALUE) <= t);
+        trouble();
+        burning = t < burningUntil;
+        List<NetherFlight.Fireball> seen = new ArrayList<>();
+        for (Ball b : balls) if (b.age > oneWay()) seen.add(new NetherFlight.Fireball(b.x, b.y, b.z, b.vx, b.vy, b.vz));
+        asked = 0;
+        long began = System.nanoTime();
+        var order = flight.tick(new NetherFlight.Now(x, y, z, vx, vy, vz, onGround, inLava, gliding, burning, health, rockets, wear, spares, ping * 1, movedBack, seen));
+        long took = System.nanoTime() - began;
+        nanos += took -= asked;
+        worstNanos = Math.max(worstNanos, took);
+        if ((t & 15) == 0) tickMicros.add((int) (took / 1000));
+        movedBack = false;
+        if (order.kind() != NetherFlight.Kind.LOG_OUT && !flight.wayOut() && !onGround) noWayOut++;
+        if (flight.waiting()) waits++;
+        if (keepLog) {
+            log.add(String.format("t%d %.2f %.2f %.2f v %.2f %.2f %.2f %s%s%s%s hp %.0f | %s %.0f %.0f%s%s%s %s way %d out %b", t, x, y, z, vx, vy, vz, gliding ? "G" : "-", burning ? "R" : "-", onGround ? "g" : "-", inLava ? "L" : "-", health,
+                order.kind(), order.yaw(), order.pitch(), order.jump() ? " jump" : "", order.rocket() ? " rocket" : "", order.swap() ? " swap" : "", flight.doing(), flight.way().length, flight.wayOut()));
+            if (log.size() > 80) log.poll();
+        }
+        if (order.kind() == NetherFlight.Kind.LOG_OUT) {
+            if (!order.comeBack()) {
+                end = order.why();
+                return false;
+            }
+            rejoins++;
+            how = order.why();
+            double[] p = past.isEmpty() ? new double[]{x, y, z} : past.peekFirst();
+            x = p[0];
+            y = p[1];
+            z = p[2];
+            join();
+            flight.rejoined();
+            health = Math.min(20, health + 4);
+            return true;
+        }
+        if (order.swap() && spares > 0) later(1, () -> {
+            spares--;
+            wear = 432;
+        });
+        if (order.kind() == NetherFlight.Kind.HOLD) {
+            holds++;
+            jumpHeld = false;
+        } else {
+            move(order);
+            if (dead) return false;
+        }
+        past.add(new double[]{x, y, z, vx, vy, vz});
+        while (past.size() > ping + 4) past.poll();
+        fireballs();
+        life();
+        if (dead) return false;
+        if (Math.abs(x - stillX) + Math.abs(y - stillY) + Math.abs(z - stillZ) > 8) {
+            stillX = x;
+            stillY = y;
+            stillZ = z;
+            stillSince = t;
+        } else if (t - stillSince > 3000) {
+            stoodStill++;
+            stillSince = t;
+        }
+        return true;
+    }
+
+    // ---- the server ----
+
+    private void serve(boolean atOnce) {
+        double[] at = past.isEmpty() || past.size() < ping ? new double[]{x, y, z} : past.toArray(new double[0][])[past.size() - 1 - Math.min(past.size() - 1, oneWay())];
+        int cx = Land.chunk(at[0]), cz = Land.chunk(at[2]);
+        if (t % 20 == 0) sent.keySet().removeIf(k -> {
+            int kx = (int) (k >> 32), kz = (int) (long) k;
+            if (Math.abs(kx - cx) <= view + 1 && Math.abs(kz - cz) <= view + 1) return false;
+            later(oneWay(), () -> land.left(kx, kz));
+            return true;
+        });
+        if (faults.drought > 0 && t > noChunksUntil && random.nextDouble() < faults.drought) noChunksUntil = t + 20 + random.nextInt(20 * faults.droughtSeconds);
+        if (t < noChunksUntil && !atOnce) return;
+        budget = atOnce ? 1000 : Math.min(8, budget + chunksPerTick);
+        for (int r = 0; r <= view && budget >= 1; r++) for (int dz = -r; dz <= r; dz++) for (int dx = -r; dx <= r; dx++) {
+            if (Math.max(Math.abs(dx), Math.abs(dz)) != r || budget < 1) continue;
+            int px = cx + dx, pz = cz + dz;
+            long k = key(px, pz);
+            if (sent.containsKey(k)) continue;
+            boolean close = r <= 1;
+            if (refused.computeIfAbsent(k, q -> !close && random.nextDouble() < faults.never)) continue;
+            budget--;
+            sent.put(k, Integer.MAX_VALUE);
+            var p = terrain.at(px, pz);
+            if (atOnce) {
+                land.came(px, pz, p.blocked(), p.lava());
+                sent.put(k, 0);
+                continue;
+            }
+            later(oneWay() + late(), () -> {
+                if (!sent.containsKey(k)) return;
+                land.came(px, pz, p.blocked(), p.lava());
+                sent.put(k, t + 1 + late());
+            });
+        }
+        if (atOnce) land.settle((a, b) -> true);
+    }
+
+    private void trouble() {
+        if (random.nextDouble() < faults.moveBack) back(false);
+        if (random.nextDouble() < faults.elytraBreaks) {
+            wear = 1;
+            later(oneWay(), () -> { if (wear <= 1) gliding = false; });
+        }
+        if (random.nextDouble() < faults.kick) {
+            rejoins++;
+            join();
+            flight.rejoined();
+            return;
+        }
+        if (random.nextDouble() < faults.fireball) ghast();
+        if (gliding && t % 20 == 0 && random.nextDouble() < 0.3) {
+            wornOff++;
+            if (--wear <= 1) {
+                wear = 1;
+                gliding = false;
+            }
+        }
+    }
+
+    /** The server puts us where it saw us last, which was a while ago when we hear of it. */
+    private void back(boolean ours) {
+        if (past.isEmpty()) return;
+        backs++;
+        if (ours) ownBacks++;
+        double[] p = past.peekFirst();
+        x = p[0];
+        y = p[1];
+        z = p[2];
+        double keep = random.nextInt(3) == 0 ? 1 : 0;
+        vx = p[3] * keep;
+        vy = p[4] * keep;
+        vz = p[5] * keep;
+        fallen = 0;
+        movedBack = true;
+        onGround = false;
+        if (random.nextDouble() >= faults.loseGlide) return;
+        gliding = false;
+        // Sometimes the news about the old glide comes when the new one has begun.
+        if (random.nextDouble() < faults.lateGlideOff) later(2 + random.nextInt(ping + 2), () -> gliding = false);
+    }
+
+    private void fire(double yaw) {
+        double past = ((yaw % 90) + 90) % 90;
+        boolean lost = random.nextDouble() < faults.dud;
+        boolean early = random.nextDouble() < faults.burst || past > 64 && past < 84 && Math.sqrt(vx * vx + vy * vy + vz * vz) > 1 && random.nextInt(3) > 0;
+        int burns = early ? 2 + random.nextInt(5) : 40 + random.nextInt(6) + random.nextInt(7);
+        later(ping + late(), () -> {
+            if (lost) return;
+            rockets--;
+            usedRockets++;
+            burningUntil = Math.max(burningUntil, t + burns);
+        });
+    }
+
+    // ---- moving ----
+
+    private void move(NetherFlight.Order order) {
+        if (order.rocket() && gliding) fire(order.yaw());
+        if (Math.abs(vx) < 0.003) vx = 0;
+        if (Math.abs(vy) < 0.003) vy = 0;
+        if (Math.abs(vz) < 0.003) vz = 0;
+        boolean pressed = order.jump() && !jumpHeld;
+        jumpHeld = order.jump();
+        if (pressed && !onGround && !gliding && wear > 1) gliding = true;
+        if (order.jump() && inLava) vy += 0.04;
+        else if (pressed && onGround) vy = 0.42;
+        float p = order.pitch() * (float) (Math.PI / 180), a = -order.yaw() * (float) (Math.PI / 180);
+        double lx = sin(a) * cos(p), ly = -sin(p), lz = cos(a) * cos(p);
+        double before = Math.hypot(vx, vz);
+        double ox = x, oy = y, oz = z;
+        boolean hit;
+        if (inLava) {
+            hit = shift(vx, vy, vz);
+            vx *= 0.5;
+            vy = vy * 0.5 - 0.02;
+            vz *= 0.5;
+        } else if (gliding) {
+            glide(lx, lz, p);
+            hit = shift(vx, vy, vz);
+            double d = (before - Math.hypot(vx, vz)) * 10 - 3;
+            if (d > 0 && hit) hurt(d, "a wall");
+        } else {
+            hit = shift(vx, vy, vz);
+            double drag = onGround ? 0.546 : 0.91;
+            vx *= drag;
+            vz *= drag;
+            vy = (vy - 0.08) * 0.98;
+        }
+        double far = Math.sqrt((x - ox) * (x - ox) + (y - oy) * (y - oy) + (z - oz) * (z - oz));
+        int biome = terrain.at(Land.chunk(x), Land.chunk(z)).biome();
+        flown += far;
+        flownIn[biome] += far;
+        if (gliding && vy > -0.5) fallen = Math.min(fallen, 1);
+        if (y < oy) fallen += oy - y;
+        if (onGround) {
+            if (fallen > 3) hurt(fallen - 3, "falling");
+            fallen = 0;
+            if (gliding) landings++;
+            gliding = false;
+        }
+        if (hit) {
+            if (t - touchedAt > 20) {
+                touches++;
+                touchesIn[biome]++;
+            }
+            touchedAt = t;
+        }
+        around();
+        if (burning && gliding) {
+            vx += lx * 0.1 + (lx * 1.5 - vx) * 0.5;
+            vy += ly * 0.1 + (ly * 1.5 - vy) * 0.5;
+            vz += lz * 0.1 + (lz * 1.5 - vz) * 0.5;
+        }
+        // Into land the server doesn't count as loaded: moved back.
+        if (sent.getOrDefault(key(Land.chunk(x), Land.chunk(z)), Integer.MAX_VALUE) > t) {
+            x = ox;
+            y = oy;
+            z = oz;
+            later(ping, () -> back(true));
+        }
+    }
+
+    private static final float[] SINES = new float[65536];
+    static { for (int i = 0; i < SINES.length; i++) SINES[i] = (float) Math.sin(i * Math.PI * 2 / 65536); }
+    private static float sin(float v) { return SINES[(int) (v * 10430.378f) & 65535]; }
+    private static float cos(float v) { return SINES[(int) (v * 10430.378f + 16384f) & 65535]; }
+
+    /** The game's own order and rounding, written apart from {@link Glide} so that a mistake there shows. */
+    private void glide(double lx, double lz, float pitch) {
+        double flat = Math.sqrt(lx * lx + lz * lz), fast = Math.sqrt(vx * vx + vz * vz), c = Math.cos(pitch);
+        c *= c;
+        vy += 0.08 * (-1 + c * 0.75);
+        if (vy < 0 && flat > 0) {
+            double i = vy * -0.1 * c;
+            vx += lx * i / flat;
+            vy += i;
+            vz += lz * i / flat;
+        }
+        if (pitch < 0 && flat > 0) {
+            double i = fast * -sin(pitch) * 0.04;
+            vx += -lx * i / flat;
+            vy += i * 3.2;
+            vz += -lz * i / flat;
+        }
+        if (flat > 0) {
+            vx += (lx / flat * fast - vx) * 0.1;
+            vz += (lz / flat * fast - vz) * 0.1;
+        }
+        vx *= 0.99f;
+        vy *= 0.98f;
+        vz *= 0.99f;
+    }
+
+    private double tall() { return gliding || !fits(x, y, z, 1.8) ? 0.6 : 1.8; }
+
+    private static final double EDGE = 1e-7;
+
+    private boolean fits(double x, double y, double z, double tall) {
+        for (int bx = floor(x - 0.3 + EDGE); bx <= floor(x + 0.3 - EDGE); bx++) for (int bz = floor(z - 0.3 + EDGE); bz <= floor(z + 0.3 - EDGE); bz++)
+            for (int by = floor(y + EDGE); by <= floor(y + tall - EDGE); by++) if (terrain.block(bx, by, bz) == Terrain.SOLID) return false;
+        return true;
+    }
+
+    private static int floor(double v) { return (int) Math.floor(v); }
+
+    /** Up and down first, then the shorter way and the longer one. Whatever is hit stops that part. */
+    private boolean shift(double dx, double dy, double dz) {
+        double tall = tall();
+        double ny = slide(1, dy, tall);
+        y += ny;
+        boolean hitY = Math.abs(ny - dy) > EDGE, hitX, hitZ;
+        if (Math.abs(dx) < Math.abs(dz)) {
+            hitZ = z(dz, tall);
+            hitX = x(dx, tall);
+        } else {
+            hitX = x(dx, tall);
+            hitZ = z(dz, tall);
+        }
+        onGround = hitY && dy < 0;
+        if (hitY) vy = 0;
+        if (hitX) vx = 0;
+        if (hitZ) vz = 0;
+        return hitX || hitZ || hitY;
+    }
+
+    private boolean x(double d, double tall) {
+        double n = slide(0, d, tall);
+        x += n;
+        return Math.abs(n - d) > EDGE;
+    }
+
+    private boolean z(double d, double tall) {
+        double n = slide(2, d, tall);
+        z += n;
+        return Math.abs(n - d) > EDGE;
+    }
+
+    /** How far the player gets along one axis. */
+    private double slide(int axis, double d, double tall) {
+        if (d == 0) return 0;
+        double[] low = {x - 0.3, y, z - 0.3}, high = {x + 0.3, y + tall, z + 0.3};
+        double front = d > 0 ? high[axis] : low[axis];
+        int first = d > 0 ? (int) Math.ceil(front - EDGE) : floor(front + EDGE) - 1, last = d > 0 ? floor(front + d - EDGE) : floor(front + d + EDGE);
+        int p = (axis + 1) % 3, q = (axis + 2) % 3;
+        int p0 = floor(low[p] + EDGE), p1 = floor(high[p] - EDGE), q0 = floor(low[q] + EDGE), q1 = floor(high[q] - EDGE);
+        int[] b = new int[3];
+        for (int i = first; d > 0 ? i <= last : i >= last; i += d > 0 ? 1 : -1) for (int j = p0; j <= p1; j++) for (int k = q0; k <= q1; k++) {
+            b[axis] = i;
+            b[p] = j;
+            b[q] = k;
+            if (terrain.block(b[0], b[1], b[2]) != Terrain.SOLID) continue;
+            return d > 0 ? Math.max(0, i - front) : Math.min(0, i + 1 - front);
+        }
+        return d;
+    }
+
+    /** What the player is in. */
+    private void around() {
+        boolean lava = false, soft = false;
+        double tall = tall();
+        for (int bx = floor(x - 0.3); bx <= floor(x + 0.3); bx++) for (int bz = floor(z - 0.3); bz <= floor(z + 0.3); bz++) for (int by = floor(y); by <= floor(y + tall); by++) {
+            int kind = terrain.block(bx, by, bz);
+            lava |= kind == Terrain.LAVA;
+            soft |= kind == Terrain.SOFT;
+        }
+        // Vines are climbed, and that ends a glide.
+        if (soft && terrain.block(floor(x), floor(y), floor(z)) == Terrain.SOFT) gliding = false;
+        if (soft && t - touchedAt > 20) softTouches++;
+        if (soft) touchedAt = t;
+        inLava = lava;
+        if (!lava) return;
+        if (t - lavaAt > 200) lavaTouches++;
+        lavaAt = t;
+        lavaTicks++;
+        fallen *= 0.5;
+        onFireUntil = t + 300;
+        hurt(4, "lava");
+    }
+
+    // ---- what hurts ----
+
+    private void hurt(double d, String by) {
+        if (t - hurtAt < 10) return;
+        hurtAt = t;
+        health -= d;
+        damage += d;
+        least = Math.min(least, health);
+        if (health > 0) return;
+        dead = true;
+        end = "died of " + by;
+    }
+
+    private void life() {
+        if (t < onFireUntil && !inLava && t % 20 == 0) hurt(1, "fire");
+        if (health < 20 && t % 80 == 0) health = Math.min(20, health + 1);
+    }
+
+    /** Somewhere in sight a ghast shoots at where we are now. */
+    private void ghast() {
+        for (int i = 0; i < 20; i++) {
+            double yaw = random.nextDouble() * Math.PI * 2, far = 15 + random.nextInt(35);
+            Ball b = new Ball();
+            b.x = x + Math.sin(yaw) * far;
+            b.z = z + Math.cos(yaw) * far;
+            b.y = y + random.nextInt(30) - 15;
+            if (b.y < 5 || b.y > 120 || !free(b.x, b.y, b.z, x, y, z)) continue;
+            double dx = x - b.x, dy = y - b.y, dz = z - b.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+            b.ax = dx / d * 0.1;
+            b.ay = dy / d * 0.1;
+            b.az = dz / d * 0.1;
+            b.vx = b.ax;
+            b.vy = b.ay;
+            b.vz = b.az;
+            balls.add(b);
+            return;
+        }
+    }
+
+    private boolean free(double ax, double ay, double az, double bx, double by, double bz) {
+        for (double i = 0; i <= 1; i += 0.01) if (terrain.block(floor(ax + (bx - ax) * i), floor(ay + (by - ay) * i), floor(az + (bz - az) * i)) != Terrain.AIR) return false;
+        return true;
+    }
+
+    private void fireballs() {
+        balls.removeIf(b -> {
+            b.x += b.vx;
+            b.y += b.vy;
+            b.z += b.vz;
+            b.vx = (b.vx + b.ax) * 0.95;
+            b.vy = (b.vy + b.ay) * 0.95;
+            b.vz = (b.vz + b.az) * 0.95;
+            double dx = x - b.x, dy = y + 0.3 - b.y, dz = z - b.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+            boolean direct = d < 1.3;
+            if (!direct && terrain.block(floor(b.x), floor(b.y), floor(b.z)) == Terrain.AIR) return ++b.age > 200;
+            if (d < 3) {
+                ballHits++;
+                hurt(direct ? 9 : 4, "a fireball");
+                double push = (3 - d) / 3 / Math.max(0.3, d);
+                vx += dx * push;
+                vy += dy * push;
+                vz += dz * push;
+            }
+            return true;
+        });
+    }
+}

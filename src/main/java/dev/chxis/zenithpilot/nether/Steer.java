@@ -1,0 +1,258 @@
+package dev.chxis.zenithpilot.nether;
+
+import java.util.List;
+
+/**
+ * Chooses each tick where to look, by flying many directions ahead with the game's own numbers. It only takes one if there
+ * is still a way out one tick later, whether a rocket then burns or not. So there is always something left to do, and next
+ * tick the same is asked again.
+ */
+final class Steer {
+    /** Slower than this it takes a rocket, and when it only has to stay in the air only below the second. */
+    private static final double FIRE_BELOW = 1.2, FIRE_LOW = 0.7;
+    private static final int TICKS = 13, ENOUGH = 24, WAIT_MOST = 16, TRIES = 14, TRIES_ROCKET = 6;
+    private static final double[] MARGINS = {0.5, 0.2, 0.02};
+    private static final double[] PITCHES = {0, -8, 8, -16, 16, -28, 28, -45, 45}, YAWS = {0, 15, -15, 35, -35, 70, -70, 120, -120, 180};
+    /** Ways out without a rocket: turned from where we fly, up or down, and how much it turns on each tick. */
+    private static final double[][] FREE = {{180, -30, 0}, {180, 0, 0}, {170, -50, 0}, {-170, -50, 0}, {90, -20, 0}, {-90, -20, 0},
+        {0, -20, 9}, {0, -20, -9}, {0, 0, 12}, {0, 0, -12}, {0, -60, 0}, {180, 20, 0}, {0, -10, 25}, {0, -10, -25}};
+    /** The same with one. It pushes so hard that looking back stops us within two blocks, and turning on the spot keeps us there. */
+    private static final double[][] PUSHED = {{180, 0, 0}, {180, -2, 90}, {180, -10, 0}, {90, -10, 0}, {-90, -10, 0}, {0, -5, 20}, {0, -5, -20}, {0, -60, 0}, {180, -45, 90}, {180, 20, 0}};
+    /** Rockets used at speed burst on us with headings this far past a multiple of 90, see Glider. */
+    private static final double BURST_FROM = 61, BURST_TO = 87, BURST_SPEED = 0.9;
+    private static final double[] LAUNCH = {-50, -75, -30};
+    private static final double TOO_FAST = 1.75, BALL_NEAR = 4;
+
+    private final Land land;
+    private final Glide a = new Glide(), b = new Glide();
+    private final Glide.Look turning = new Glide.Look();
+    private final Glide.Look[] looks = new Glide.Look[PITCHES.length * YAWS.length];
+    private final double[] scores = new double[looks.length], lasts = new double[looks.length];
+    private final int[] order = new int[looks.length];
+    private double[][] balls = new double[0][];
+    /** The way out that worked last, for each case, to try it first. */
+    private int lastFree, lastPushed;
+    /** The way out kept from the tick before. */
+    private double keptYaw, keptPitch, keptTurn;
+    private boolean kept;
+
+    /** The answer. */
+    float yaw, pitch;
+    boolean fire, wayOut;
+
+    Steer(Land land) {
+        this.land = land;
+        for (int i = 0; i < looks.length; i++) looks[i] = new Glide.Look();
+    }
+
+    /**
+     * @param burning whether a rocket pushes us in this tick
+     * @param coming  whether one was used and hasn't shown up yet
+     * @param rocket  whether one may be used now
+     * @param calm    stay near the place, slowly, instead of going there
+     * @param wait    ticks until a rocket used now pushes
+     */
+    void choose(Glide now, double tx, double ty, double tz, boolean burning, boolean coming, boolean rocket, boolean calm, int wait, List<NetherFlight.Fireball> fireballs) {
+        double dx = tx - now.x, dy = ty - now.y, dz = tz - now.z, flat = Math.sqrt(dx * dx + dz * dz), far = Math.max(1, Math.sqrt(flat * flat + dy * dy));
+        double yaw0 = Math.toDegrees(Math.atan2(-dx, dz)), pitch0 = -Math.toDegrees(Math.atan2(dy, Math.max(1, flat)));
+        double speed = now.speed();
+        boolean want = rocket && speed < FIRE_BELOW && (calm ? now.y < ty - 5 : ty > now.y - 6 || speed < FIRE_LOW);
+        follow(fireballs);
+        int n = 0;
+        for (double dYaw : YAWS) for (double dPitch : PITCHES) {
+            Glide.Look look = looks[n].at(yaw0 + dYaw, Math.max(-80, Math.min(60, pitch0 + dPitch)));
+            a.set(now);
+            int free = roll(look, burning, TICKS, MARGINS[0], true);
+            double x = a.x - now.x, y = a.y - now.y, z = a.z - now.z, on = (x * dx + y * dy + z * dz) / far, end = a.speed();
+            double score = free * 1.5 - ballCost;
+            if (calm) score -= Math.sqrt((dx - x) * (dx - x) + (dy - y) * (dy - y) + (dz - z) * (dz - z)) * 0.5 + end * 5;
+            else score += on * 0.6 - Math.abs(y - dy / far * on) * 0.5 - Math.abs(x * dz - z * dx) / far * 0.3;
+            if (end > TOO_FAST) score -= (end - TOO_FAST) * 20;
+            double past = ((look.yaw % 90) + 90) % 90;
+            if ((burning || coming || want) && speed > BURST_SPEED && past > BURST_FROM && past < BURST_TO) score -= 2;
+            scores[n] = score;
+            lasts[n] = free;
+            // Best first.
+            int i = n++;
+            for (; i > 0 && scores[order[i - 1]] < score; i--) order[i] = order[i - 1];
+            order[i] = n - 1;
+        }
+        int ticks = ENOUGH + Math.min(WAIT_MOST, wait);
+        for (double margin : MARGINS) {
+            if (take(now, margin, ticks, burning, coming, want)) return;
+            // Without a rocket there is nothing left, but with one there is.
+            if (margin < MARGINS[0] && rocket && !burning && push(now, margin)) return;
+        }
+        longest(now, burning, rocket);
+    }
+
+    private boolean take(Glide now, double margin, int ticks, boolean burning, boolean coming, boolean want) {
+        int spare = -1, tried = 0;
+        for (int k = 0; k < order.length && tried < (spare < 0 ? TRIES : TRIES_ROCKET); k++) {
+            Glide.Look look = looks[order[k]];
+            b.set(now);
+            b.step(look);
+            if (!land.clear(now.x, now.y, now.z, b.x, b.y, b.z, margin)) continue;
+            if (burning) b.push(look);
+            tried++;
+            if (!out(false, ticks, margin) || (burning || coming) && !out(true, ticks, margin)) continue;
+            if (!want || out(true, ticks, margin)) {
+                answer(look, want, true);
+                return true;
+            }
+            if (spare < 0) spare = order[k];
+        }
+        if (spare < 0) return false;
+        answer(looks[spare], false, true);
+        return true;
+    }
+
+    /** A direction that only works once a rocket pushes. */
+    private boolean push(Glide now, double margin) {
+        for (int k = 0; k < TRIES; k++) {
+            Glide.Look look = looks[order[k]];
+            b.set(now);
+            b.step(look);
+            if (!land.clear(now.x, now.y, now.z, b.x, b.y, b.z, margin) || !out(true, ENOUGH, margin)) continue;
+            answer(look, true, false);
+            return true;
+        }
+        return false;
+    }
+
+    /** No way out is known: whatever stays free the longest, first of all the way out kept from before, and a rocket to have a choice again. */
+    private void longest(Glide now, boolean burning, boolean rocket) {
+        double most = -1;
+        double margin = MARGINS[MARGINS.length - 1];
+        if (kept) {
+            a.set(now);
+            most = turn(keptYaw, keptPitch, keptTurn, burning, ENOUGH, margin) + 0.5;
+            yaw = (float) keptYaw;
+            pitch = (float) keptPitch;
+        }
+        double heading = now.yaw();
+        for (double[] way : burning ? PUSHED : FREE) {
+            a.set(now);
+            int free = turn(heading + way[0], way[1], way[2], burning, ENOUGH, margin);
+            if (free <= most) continue;
+            most = free;
+            yaw = (float) (heading + way[0]);
+            pitch = (float) way[1];
+            keptTurn = way[2];
+        }
+        for (Glide.Look look : looks) {
+            a.set(now);
+            int free = roll(look, burning, ENOUGH, margin, false);
+            if (free <= most) continue;
+            most = free;
+            yaw = look.yaw;
+            pitch = look.pitch;
+            keptTurn = 0;
+        }
+        keep(yaw + keptTurn, pitch, keptTurn);
+        fire = rocket && !burning;
+        wayOut = false;
+    }
+
+    private void answer(Glide.Look look, boolean fire, boolean wayOut) {
+        yaw = look.yaw;
+        pitch = look.pitch;
+        this.fire = fire;
+        this.wayOut = wayOut;
+    }
+
+    private void keep(double yaw, double pitch, double turn) {
+        keptYaw = yaw;
+        keptPitch = pitch;
+        keptTurn = turn;
+        kept = true;
+    }
+
+    /** Whether some way out from b stays free. */
+    private boolean out(boolean pushed, int ticks, double margin) {
+        double[][] ways = pushed ? PUSHED : FREE;
+        int first = pushed ? lastPushed : lastFree;
+        double heading = b.yaw();
+        for (int i = -1; i < ways.length; i++) {
+            if (i == first) continue;
+            int k = i < 0 ? first : i;
+            double[] way = ways[k];
+            a.set(b);
+            if (turn(heading + way[0], way[1], way[2], pushed, ticks, margin) < ticks) continue;
+            if (pushed) lastPushed = k;
+            else {
+                lastFree = k;
+                keep(heading + way[0], way[1], way[2]);
+            }
+            return true;
+        }
+        return false;
+    }
+
+    /** Flies a on and returns the ticks it stays free. */
+    private int turn(double yaw, double pitch, double turn, boolean pushed, int ticks, double margin) {
+        turning.at(yaw, pitch);
+        if (turn == 0) return roll(turning, pushed, ticks, margin, false);
+        for (int t = 0; t < ticks; t++) {
+            if (t > 0) turning.at(yaw + turn * t, pitch);
+            if (roll(turning, pushed, 1, margin, false) == 0) return t;
+        }
+        return ticks;
+    }
+
+    /** On the ground: the direction with the most room to fly off with a rocket, rather towards where we want to go. */
+    void launch(Glide now, double tx, double tz) {
+        double yaw0 = Math.toDegrees(Math.atan2(-(tx - now.x), tz - now.z)), most = -1;
+        for (int k = 0; k < 16; k++) for (double p : LAUNCH) {
+            double turned = (k % 2 == 0 ? k / 2 : -(k + 1) / 2) * 22.5;
+            a.set(now.x, now.y + 1, now.z, 0, 0, 0);
+            double score = turn(yaw0 + turned, p, 0, true, ENOUGH, MARGINS[2]) - Math.abs(turned) / 90;
+            if (score <= most) continue;
+            most = score;
+            yaw = (float) (yaw0 + turned);
+            pitch = (float) p;
+        }
+        fire = false;
+    }
+
+    private double ballCost;
+
+    private int roll(Glide.Look look, boolean pushed, int ticks, double margin, boolean watchBalls) {
+        if (watchBalls) ballCost = 0;
+        for (int t = 0; t < ticks; t++) {
+            double x = a.x, y = a.y, z = a.z;
+            a.step(look);
+            if (!land.clear(x, y, z, a.x, a.y, a.z, margin)) {
+                a.x = x;
+                a.y = y;
+                a.z = z;
+                return t;
+            }
+            if (watchBalls) for (double[] ball : balls) {
+                double bx = ball[t * 3] - a.x, by = ball[t * 3 + 1] - a.y, bz = ball[t * 3 + 2] - a.z, d = Math.sqrt(bx * bx + by * by + bz * bz);
+                if (d < BALL_NEAR) ballCost = Math.max(ballCost, (BALL_NEAR - d) * 10);
+            }
+            if (pushed) a.push(look);
+        }
+        return ticks;
+    }
+
+    /** Where the fireballs will be. They get faster along the way they fly. */
+    private void follow(List<NetherFlight.Fireball> fireballs) {
+        balls = new double[fireballs.size()][];
+        for (int i = 0; i < balls.length; i++) {
+            var ball = fireballs.get(i);
+            double x = ball.x(), y = ball.y(), z = ball.z(), vx = ball.vx(), vy = ball.vy(), vz = ball.vz();
+            double speed = Math.max(1e-6, Math.sqrt(vx * vx + vy * vy + vz * vz)), ax = vx / speed * 0.1, ay = vy / speed * 0.1, az = vz / speed * 0.1;
+            balls[i] = new double[TICKS * 3];
+            for (int t = 0; t < TICKS; t++) {
+                balls[i][t * 3] = x += vx;
+                balls[i][t * 3 + 1] = y += vy;
+                balls[i][t * 3 + 2] = z += vz;
+                vx = (vx + ax) * 0.95;
+                vy = (vy + ay) * 0.95;
+                vz = (vz + az) * 0.95;
+            }
+        }
+    }
+}

@@ -1,0 +1,154 @@
+package dev.chxis.zenithpilot.nether;
+
+import java.io.BufferedInputStream;
+import java.io.DataInputStream;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.zip.GZIPInputStream;
+
+/** The real land the simulated bot flies through, of which it only gets to see what has loaded. Rock all around. */
+final class Terrain {
+    static final int AIR = 0, SOLID = 1, SOFT = 2, LAVA = 3;
+    static final String[] BIOMES = {"wastes", "soul sand", "crimson", "warped", "basalt", "other"};
+
+    interface Blocks { int at(int x, int y, int z); }
+
+    /** Arrays as {@link Land} wants them. Solid is what stops a player. */
+    record Piece(long[] solid, long[] blocked, long[] lava, int biome) { }
+
+    private static final long[] NONE = new long[Land.LONGS], ALL = new long[Land.LONGS];
+    static { Arrays.fill(ALL, -1); }
+    private static final Piece ROCK = new Piece(ALL, ALL, NONE, 5);
+
+    final int x, z, width, length;
+    private final Piece[] pieces;
+
+    private Terrain(int x, int z, int width, int length) {
+        this.x = x;
+        this.z = z;
+        this.width = width;
+        this.length = length;
+        pieces = new Piece[width * length];
+    }
+
+    Piece at(int cx, int cz) {
+        int a = cx - x, b = cz - z;
+        return a < 0 || b < 0 || a >= width || b >= length ? ROCK : pieces[b * width + a];
+    }
+
+    boolean is(long[] bits, int x, int y, int z) { return (bits[((z & 15) * 16 + (x & 15)) * 2 + (y >> 6)] >>> y & 1) != 0; }
+
+    int block(int x, int y, int z) {
+        if (y < 0 || y >= Land.HEIGHT) return y < 0 ? SOLID : AIR;
+        Piece p = at(x >> 4, z >> 4);
+        return is(p.lava, x, y, z) ? LAVA : is(p.solid, x, y, z) ? SOLID : is(p.blocked, x, y, z) ? SOFT : AIR;
+    }
+
+    /** The largest connected room, in the same cells the search uses: a bit for each one that belongs to it. */
+    private long[] room;
+
+    private int cell(int cx, int cy, int cz) { return (cz * width * 4 + cx) * 32 + cy; }
+    private boolean inRoom(int i) { return (room[i >> 6] >>> i & 1) != 0; }
+
+    /** Whether one can fly from most other places to near this one. */
+    boolean reachable(double x, double z, double near) {
+        int cx = (int) Math.floor(x / 4) - this.x * 4, cz = (int) Math.floor(z / 4) - this.z * 4, r = (int) (near / 4) + 1;
+        for (int c = Math.max(0, cz - r); c <= Math.min(length * 4 - 1, cz + r); c++) for (int a = Math.max(0, cx - r); a <= Math.min(width * 4 - 1, cx + r); a++) {
+            double dx = (a + this.x * 4) * 4 + 2 - x, dz = (c + this.z * 4) * 4 + 2 - z;
+            if (dx * dx + dz * dz > near * near) continue;
+            for (int y = 1; y < 31; y++) if (inRoom(cell(a, y, c))) return true;
+        }
+        return false;
+    }
+
+    boolean inRoom(double x, double y, double z) { return inRoom(cell((int) Math.floor(x / 4) - this.x * 4, (int) y / 4, (int) Math.floor(z / 4) - this.z * 4)); }
+
+    Terrain findRoom() {
+        int wide = width * 4, along = length * 4, all = wide * along * 32;
+        int[] free = new int[wide * along];
+        Land land = new Land();
+        for (int i = 0; i < pieces.length; i++) {
+            land.came(0, 0, pieces[i].blocked, pieces[i].lava);
+            int[] cells = land.seen(0, 0).free;
+            for (int k = 0; k < 16; k++) free[(i / width * 4 + k / 4) * wide + i % width * 4 + k % 4] = cells[k] & 0x7FFFFFFE;
+        }
+        long[] done = new long[all / 64 + 1];
+        int most = 0;
+        for (int tries = 0, seed = all / 2; tries < 2000; tries++, seed = (int) ((seed + 7_654_321L) % all)) {
+            if ((free[seed >> 5] >>> seed & 1) == 0 || (done[seed >> 6] >>> seed & 1) != 0) continue;
+            long[] found = new long[done.length];
+            int[] queue = new int[1 << 16];
+            int tail = 0, count = 0;
+            queue[tail++] = seed;
+            found[seed >> 6] |= 1L << seed;
+            while (count < tail) {
+                int u = queue[count++], cy = u & 31, cx = (u >> 5) % wide, cz = (u >> 5) / wide;
+                for (int k = 0; k < 6; k++) {
+                    int a = cx + (k == 0 ? 1 : k == 1 ? -1 : 0), b = cy + (k == 2 ? 1 : k == 3 ? -1 : 0), c = cz + (k == 4 ? 1 : k == 5 ? -1 : 0);
+                    if (a < 0 || c < 0 || b < 0 || a >= wide || c >= along || b > 31) continue;
+                    int v = cell(a, b, c);
+                    if ((free[v >> 5] >>> v & 1) == 0 || (found[v >> 6] >>> v & 1) != 0) continue;
+                    found[v >> 6] |= 1L << v;
+                    if (tail == queue.length) queue = Arrays.copyOf(queue, tail * 2);
+                    queue[tail++] = v;
+                }
+            }
+            for (int i = 0; i < done.length; i++) done[i] |= found[i];
+            if (count <= most) continue;
+            most = count;
+            room = found;
+        }
+        return this;
+    }
+
+    static Terrain made(int chunksWide, int chunksLong, Blocks blocks) {
+        Terrain t = new Terrain(0, 0, chunksWide, chunksLong);
+        for (int i = 0; i < t.pieces.length; i++) {
+            int cx = i % chunksWide * 16, cz = i / chunksWide * 16;
+            t.pieces[i] = piece((x, y, z) -> blocks.at(cx + x, y, cz + z), 5);
+        }
+        return t;
+    }
+
+    private static Piece piece(Blocks blocks, int biome) {
+        long[] solid = new long[Land.LONGS], blocked = new long[Land.LONGS], lava = new long[Land.LONGS];
+        boolean soft = false, hot = false;
+        for (int i = 0; i < 256; i++) for (int y = 0; y < Land.HEIGHT; y++) {
+            int kind = blocks.at(i & 15, y, i >> 4), at = i * 2 + (y >> 6);
+            if (kind == AIR) continue;
+            blocked[at] |= 1L << y;
+            if (kind == SOLID) solid[at] |= 1L << y;
+            else soft = true;
+            if (kind != LAVA) continue;
+            lava[at] |= 1L << y;
+            hot = true;
+        }
+        return new Piece(solid, soft ? blocked : solid, hot ? lava : NONE, biome);
+    }
+
+    /** A strip made by the terrain generator, which isn't in the repo: a head of 4 ints, and per chunk its biome and 8 sections. */
+    static Terrain read(Path file) throws IOException {
+        try (var in = new DataInputStream(new BufferedInputStream(new GZIPInputStream(Files.newInputStream(file), 1 << 16), 1 << 16))) {
+            Terrain t = new Terrain(in.readInt(), in.readInt(), in.readInt(), in.readInt());
+            byte[][] sections = new byte[8][];
+            int[] same = new int[8];
+            byte[][] room = new byte[8][1024];
+            for (int i = 0; i < t.pieces.length; i++) {
+                int biome = in.readByte();
+                for (int s = 0; s < 8; s++) {
+                    same[s] = in.readByte();
+                    sections[s] = same[s] == 4 ? room[s] : null;
+                    if (sections[s] != null) in.readFully(sections[s]);
+                }
+                t.pieces[i] = piece((x, y, z) -> {
+                    byte[] b = sections[y >> 4];
+                    int at = (y & 15) << 8 | z << 4 | x;
+                    return b == null ? same[y >> 4] : b[at >> 2] >> (at & 3) * 2 & 3;
+                }, biome);
+            }
+            return t;
+        }
+    }
+}

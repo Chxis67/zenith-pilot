@@ -1,0 +1,251 @@
+package dev.chxis.zenithpilot.nether;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.TreeMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * Many flights through real nether, run by hand: folder of strips, which ones (a part of the name, or all), which faults,
+ * kilometres for each strip, threads, first seed. "one" instead of a number of kilometres flies only that seed and shows it.
+ */
+public final class NetherSim {
+    static FakeGame.Faults faults(String name) {
+        var f = new FakeGame.Faults();
+        switch (name) {
+            case "normal" -> { }
+            case "all" -> {
+                f.pingFrom = 50;
+                f.pingTo = 800;
+                f.jitter = 4;
+                f.viewFrom = 4;
+                f.viewTo = 9;
+                f.chunksFrom = 15;
+                f.chunksTo = 100;
+                f.drought = 1 / 1200.0;
+                f.droughtSeconds = 15;
+                f.never = 0.002;
+                f.moveBack = 0.002;
+                f.lateGlideOff = 0.2;
+                f.dud = 0.15;
+                f.burst = 0.15;
+                f.fireball = 1 / 600.0;
+                f.elytraBreaks = 1 / 6000.0;
+                f.kick = 1 / 12000.0;
+                f.startFalling = true;
+                f.routeTicks = 20;
+            }
+            case "slow" -> {
+                f.chunksFrom = 10;
+                f.chunksTo = 35;
+                f.drought = 1 / 600.0;
+                f.droughtSeconds = 30;
+                f.never = 0.005;
+            }
+            case "backs" -> {
+                f.pingFrom = 200;
+                f.pingTo = 800;
+                f.moveBack = 0.004;
+                f.loseGlide = 0.6;
+                f.lateGlideOff = 0.4;
+            }
+            default -> throw new IllegalArgumentException(name);
+        }
+        return f;
+    }
+
+    /** A start in the open and a goal some way off, or null when this seed gives none. */
+    static FakeGame game(Terrain land, String faults, long seed, RouteSearch search, double shortest, double longest) {
+        Random r = new Random(seed * 7919);
+        int wide = land.width * 16, along = land.length * 16;
+        for (int tries = 0; tries < 2000; tries++) {
+            double x = land.x * 16 + 40 + r.nextInt(wide - 80) + 0.5, z = land.z * 16 + 40 + r.nextInt(along - 80) + 0.5, y = 34 + r.nextInt(70);
+            double gx = land.x * 16 + 40 + r.nextInt(wide - 80), gz = z + (r.nextBoolean() ? 1 : -1) * (shortest + r.nextDouble() * (longest - shortest));
+            if (gz < land.z * 16 + 40 || gz > (land.z + land.length) * 16 - 40) continue;
+            boolean open = true;
+            for (int i = 0; i < 9 * 9 * 9 && open; i++) open = land.block((int) x + i % 9 - 4, (int) y + i / 9 % 9 - 4, (int) z + i / 81 - 4) == Terrain.AIR;
+            double tolerance = 16 + r.nextInt(85);
+            // Goals that can't be reached are only for trying out how it says so.
+            if (open && land.inRoom(x, y, z) && land.reachable(gx, gz, tolerance - 5) != Boolean.getBoolean("unreachable")) return new FakeGame(land, faults(faults), seed, search, x, y, z, gx, gz, tolerance);
+        }
+        return null;
+    }
+
+    private static final class Sum {
+        double net, flown, damage, least = 20, seconds;
+        int flights, arrived, dead, gaveUp, late, still, touches, soft, landings, lava, lavaTicks, rockets, worn, backs, own, holds, waits, noOut, rejoins, ballHits;
+        long ticks, nanos, worst, searches, searchNanos, worstSearch;
+        final double[] in = new double[Terrain.BIOMES.length];
+        final int[] touchesIn = new int[Terrain.BIOMES.length];
+        final Map<String, Integer> why = new TreeMap<>();
+        final List<Integer> search = new ArrayList<>(), tick = new ArrayList<>();
+
+        synchronized void add(FakeGame g, double net, boolean late) {
+            flights++;
+            this.net += net;
+            flown += g.flown;
+            damage += g.damage;
+            least = Math.min(least, g.least);
+            if (g.dead) dead++;
+            else if (g.flight.arrived()) arrived++;
+            else if (late) this.late++;
+            else gaveUp++;
+            if (g.end != null) why.merge(g.end.replaceAll("[0-9]+", "#"), 1, Integer::sum);
+            still += g.stoodStill;
+            touches += g.touches;
+            soft += g.softTouches;
+            landings += g.landings;
+            lava += g.lavaTouches;
+            lavaTicks += g.lavaTicks;
+            rockets += g.usedRockets;
+            worn += g.wornOff;
+            backs += g.backs;
+            own += g.ownBacks;
+            holds += g.holds;
+            waits += g.waits;
+            noOut += g.noWayOut;
+            rejoins += g.rejoins;
+            ballHits += g.ballHits;
+            ticks += g.t;
+            nanos += g.nanos;
+            worst = Math.max(worst, g.worstNanos);
+            searches += g.searches;
+            searchNanos += g.searchNanos;
+            worstSearch = Math.max(worstSearch, g.worstSearch);
+            for (int i = 0; i < in.length; i++) {
+                in[i] += g.flownIn[i];
+                touchesIn[i] += g.touchesIn[i];
+            }
+            if (search.size() < 400_000) search.addAll(g.searchMicros);
+            if (tick.size() < 400_000) tick.addAll(g.tickMicros);
+        }
+
+        synchronized void add(Sum o) {
+            net += o.net; flown += o.flown; damage += o.damage; least = Math.min(least, o.least); flights += o.flights; arrived += o.arrived; dead += o.dead; gaveUp += o.gaveUp; late += o.late; still += o.still;
+            touches += o.touches; soft += o.soft; landings += o.landings; lava += o.lava; lavaTicks += o.lavaTicks; rockets += o.rockets; worn += o.worn; backs += o.backs; own += o.own; holds += o.holds; waits += o.waits;
+            noOut += o.noOut; rejoins += o.rejoins; ballHits += o.ballHits; ticks += o.ticks; nanos += o.nanos; worst = Math.max(worst, o.worst); searches += o.searches; searchNanos += o.searchNanos; worstSearch = Math.max(worstSearch, o.worstSearch);
+            for (int i = 0; i < in.length; i++) {
+                in[i] += o.in[i];
+                touchesIn[i] += o.touchesIn[i];
+            }
+            o.why.forEach((k, v) -> why.merge(k, v, Integer::sum));
+            if (search.size() < 400_000) search.addAll(o.search);
+            if (tick.size() < 400_000) tick.addAll(o.tick);
+        }
+
+        private static String spread(List<Integer> micros) {
+            if (micros.isEmpty()) return "-";
+            Collections.sort(micros);
+            return String.format("middle %.2f, 99%% %.2f, 99.9%% %.2f", micros.get(micros.size() / 2) / 1e3, micros.get((int) (micros.size() * 0.99)) / 1e3, micros.get((int) (micros.size() * 0.999)) / 1e3);
+        }
+
+        void show(String name) {
+            double km = flown / 1000;
+            System.out.printf("%s: %d flights, %.0f km flown (%.0f km as the crow flies) at %.1f blocks/s | arrived %d, DEAD %d, gave up %d, too late %d, stood still %d%n", name, flights, km, net / 1000, flown / ticks * 20, arrived, dead, gaveUp, late, still);
+            System.out.printf("   per 1000 km: touches %.2f (%d), soft %.2f, landed %.2f, lava %.2f (%d), damage %.1f | lowest health %.0f%n", touches / km * 1000, touches, soft / km * 1000, landings / km * 1000, lava / km * 1000, lava, damage / km * 1000, least);
+            System.out.printf("   per 1000 blocks: %.1f rockets, %.1f elytra | moved back %d (own fault %d), joined again %d, fireball hits %d | waiting %.2f%%, held %.2f%%, no way out %.3f%% of ticks%n", rockets / km, worn / km, backs, own, rejoins, ballHits, 100.0 * waits / ticks, 100.0 * holds / ticks, 100.0 * noOut / ticks);
+            System.out.printf("   ms a tick: mean %.3f, %s, worst %.1f | ms a search: mean %.2f, %s, worst %.1f%n", nanos / 1e6 / ticks, spread(tick), worst / 1e6, searchNanos / 1e6 / Math.max(1, searches), spread(search), worstSearch / 1e6);
+            StringBuilder s = new StringBuilder("   km in");
+            for (int i = 0; i < in.length; i++) if (in[i] > 0) s.append(String.format(" %s %.0f (%d touches)", Terrain.BIOMES[i], in[i] / 1000, touchesIn[i]));
+            System.out.println(s);
+            if (!why.isEmpty()) System.out.println("   ended: " + why);
+        }
+    }
+
+    public static void main(String[] a) throws Exception {
+        List<Path> files;
+        try (var all = Files.list(Path.of(a[0]))) {
+            files = all.filter(f -> f.toString().endsWith(".strip") && (a[1].equals("all") || List.of(a[1].split(",")).stream().anyMatch(n -> f.getFileName().toString().startsWith(n)))).sorted().toList();
+        }
+        long first = Long.parseLong(a[5]);
+        int threads = Integer.parseInt(a[4]);
+        double shortest = Double.parseDouble(System.getProperty("shortest", "1500")), longest = Double.parseDouble(System.getProperty("longest", "7000"));
+        boolean trace = Boolean.getBoolean("trace");
+        Sum total = new Sum();
+        for (Path file : files) {
+            Terrain land = Terrain.read(file).findRoom();
+            String name = file.getFileName().toString().replace(".strip", "");
+            if (a[3].equals("one")) {
+                one(land, a[2], first, shortest, longest);
+                continue;
+            }
+            double km = Double.parseDouble(a[3]);
+            Sum sum = new Sum();
+            long[] next = {first};
+            var pool = Executors.newFixedThreadPool(threads, r -> {
+                Thread t = new Thread(r);
+                t.setPriority(Thread.MIN_PRIORITY);
+                return t;
+            });
+            for (int i = 0; i < threads; i++) pool.submit(() -> {
+                RouteSearch search = new RouteSearch();
+                while (true) {
+                    long seed;
+                    synchronized (next) {
+                        synchronized (sum) { if (sum.flown >= km * 1000) return; }
+                        seed = next[0]++;
+                    }
+                    try {
+                        FakeGame g = game(land, a[2], seed, search, shortest, longest);
+                        if (g == null) continue;
+                        g.keepLog = trace;
+                        double x = g.x, z = g.z;
+                        boolean late = fly(g);
+                        if (g.dead || g.touches > 0 || g.lavaTicks > 0 || late || g.stoodStill > 0 || !g.flight.arrived())
+                            synchronized (System.out) { System.out.printf("   . %s seed %d: %s, touches %d, lava ticks %d, health %.0f, t %d, at %.0f %.0f %.0f, left %.0f%s%n", name, seed, g.end != null ? g.end : late ? "TOO LATE " + g.flight.doing() : "arrived", g.touches, g.lavaTicks, g.least, g.t, g.x, g.y, g.z, g.flight.left(g.x, g.z), g.stoodStill > 0 ? ", stood still" : ""); }
+                        sum.add(g, Math.hypot(g.x - x, g.z - z), late);
+                    } catch (Throwable e) {
+                        synchronized (System.out) { System.out.println("   . " + name + " seed " + seed + " BROKE"); e.printStackTrace(System.out); }
+                    }
+                }
+            });
+            pool.shutdown();
+            pool.awaitTermination(10, TimeUnit.HOURS);
+            sum.show(name + " " + a[2]);
+            total.add(sum);
+        }
+        if (files.size() > 1 && total.flights > 0) total.show("TOTAL " + a[2]);
+    }
+
+    /** Returns whether it took far too long. After arriving it still has to circle for a while. */
+    static boolean fly(FakeGame g) {
+        int most = 20 * 3600, circled = 0;
+        while (g.t < most) {
+            if (!g.tick()) return false;
+            if (g.flight.arrived() && ++circled > FakeGame.CIRCLES) return false;
+        }
+        return true;
+    }
+
+    private static void one(Terrain land, String faults, long seed, double shortest, double longest) {
+        FakeGame g = game(land, faults, seed, new RouteSearch(), shortest, longest);
+        g.keepLog = true;
+        int touches = 0, circled = 0, lava = 0, rejoins = 0;
+        int from = Integer.getInteger("from", -1), to = Integer.getInteger("to", -1);
+        while (g.t < 20 * 3600) {
+            boolean on = g.tick();
+            if (g.t >= from && g.t <= to) System.out.println(g.log.peekLast());
+            if (from < 0 && g.t % 200 == 0) {
+                double[][] way = g.flight.way();
+                System.out.println(g.log.peekLast() + String.format(" left %.0f ", g.flight.left(g.x, g.z)) + (way.length > 0 ? java.util.Arrays.toString(way[way.length - 1]) + (g.land.ready(way[way.length - 1][0], way[way.length - 1][2]) ? " seen" : "") : ""));
+            }
+            if (from < 0 && (g.touches + g.softTouches > touches || g.lavaTicks > 0 && lava == 0)) {
+                System.out.println("---- " + (g.touches + g.softTouches > touches ? "touch" : "lava"));
+                g.log.forEach(System.out::println);
+                System.out.println("----");
+                touches = g.touches + g.softTouches;
+                lava = g.lavaTicks;
+            }
+            if (g.rejoins > rejoins) System.out.println("joined again: " + g.how);
+            rejoins = g.rejoins;
+            if (!on || g.flight.arrived() && ++circled > FakeGame.CIRCLES) break;
+        }
+        System.out.println("END " + g.end + " t " + g.t);
+    }
+}
