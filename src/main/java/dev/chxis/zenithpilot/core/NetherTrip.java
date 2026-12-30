@@ -1,0 +1,91 @@
+package dev.chxis.zenithpilot.core;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.function.Predicate;
+
+/**
+ * What a trip through the nether takes, next to what the account has. It only counts, nothing flies.
+ *
+ * <p>The numbers for rockets and elytras come from a simulator with bad lag, and will be replaced when the flying is tested.
+ *
+ * @param blocks           overworld blocks to go
+ * @param seconds          through the nether, with portals, landing and taking off
+ * @param overworldSeconds the usual way
+ * @param reach            overworld blocks that the rockets and elytras it has are enough for
+ */
+public record NetherTrip(double blocks, double seconds, double overworldSeconds, double reach, List<Need> needs) {
+    /**
+     * @param have  within reach
+     * @param boxed more of it in shulker boxes, which it can't take out by itself
+     */
+    public record Need(String name, int need, int have, int boxed) {
+        public boolean enough() { return have >= need; }
+        public int missing() { return Math.max(0, need - have); }
+    }
+
+    /** Below this the portals take longer than the way. */
+    public static final double WORTH = 30_000;
+    private static final int SCALE = 8;
+    private static final double ROCKETS = 25 / 1000.0;
+    /** Spare ones, and two take-offs. */
+    private static final int ROCKETS_KEPT = 64 + 20;
+    /** Nether blocks a second. */
+    private static final double SPEED = 23.6;
+    private static final double OVERWORLD_SPEED = 30, PORTALS = 8 * 60;
+    /** Seconds one point of durability lasts without Unbreaking. Each level of it adds as much again. */
+    private static final double POINT = 60 / 18.0 / 4;
+    private static final int UNBREAKING = 3, NEW = 432, WORN = 40, SPARE = 100;
+    /** Landing twice, and something for a way that isn't straight. */
+    private static final double LANDINGS = 120, DETOURS = 1.25;
+    /** What a new elytra with Unbreaking III lasts. */
+    private static final double ELYTRA = (NEW - WORN) * (1 + UNBREAKING) * POINT;
+    private static final Set<String> FILL = Set.of("cobblestone", "netherrack", "cobbled_deepslate", "stone", "dirt", "blackstone", "deepslate", "andesite", "diorite", "granite", "tuff", "basalt");
+
+    /** @param from,to in overworld blocks */
+    public static NetherTrip of(double fromX, double fromZ, double toX, double toZ, List<Item> items) {
+        double blocks = Math.hypot(toX - fromX, toZ - fromZ), nether = blocks / SCALE;
+        int rockets = count(items, named("firework_rocket"));
+        // In elytras that are new and have Unbreaking III, because that is what people count in.
+        double wings = items.stream().mapToDouble(NetherTrip::life).sum() / ELYTRA;
+        var needs = new ArrayList<Need>();
+        needs.add(need("Rockets", (int) Math.ceil(nether * ROCKETS) + ROCKETS_KEPT, items, named("firework_rocket")));
+        needs.add(new Need("Elytras, counted as new ones", elytras(nether), (int) (wings + 1e-9), boxed(items, NetherTrip::good)));
+        needs.add(new Need("Good elytras, with a spare", 2, count(items, NetherTrip::good), boxed(items, NetherTrip::good)));
+        needs.add(need("Obsidian", 30, items, named("obsidian")));
+        needs.add(need("Blocks such as cobblestone", 32, items, i -> FILL.contains(i.name())));
+        needs.add(need("Flint and steel", 1, items, i -> i.name().equals("flint_and_steel") && i.left() >= 10));
+        needs.add(need("Diamond or netherite pickaxe", 1, items, i -> (i.name().equals("diamond_pickaxe") || i.name().equals("netherite_pickaxe")) && i.left() >= 200));
+        needs.add(need("Totems", 2, items, named("totem_of_undying")));
+        needs.add(need("Golden apples", 8, items, named("golden_apple")));
+        needs.add(need("Enchanted golden apples or fire resistance", 2, items, i -> i.name().equals("enchanted_golden_apple") || i.name().equals("potion") && String.valueOf(i.look().potion()).contains("fire_resistance")));
+        double byRockets = Math.max(0, rockets - ROCKETS_KEPT) / ROCKETS, byWings = Math.max(0, wings * ELYTRA / DETOURS - LANDINGS) * SPEED;
+        return new NetherTrip(blocks, nether / SPEED + PORTALS, blocks / OVERWORLD_SPEED, Math.min(byRockets, byWings) * SCALE, List.copyOf(needs));
+    }
+
+    /** From where the account is, or null if it can't go from there. */
+    public static NetherTrip from(PilotState s, List<Item> items, double x, double z) {
+        if (s == null || !s.online() || s.inQueue() || s.dimension() == null || s.dimension().endsWith("the_end")) return null;
+        int scale = s.dimension().endsWith("the_nether") ? SCALE : 1;
+        return of(s.x() * scale, s.z() * scale, x, z, items);
+    }
+
+    public boolean enough() { return needs.stream().allMatch(Need::enough); }
+    public boolean worth() { return blocks >= WORTH; }
+
+    private static int elytras(double nether) { return (int) Math.ceil((nether / SPEED + LANDINGS) * DETOURS / ELYTRA); }
+
+    /** Seconds in the air until it has to be changed. */
+    private static double life(Item i) { return i.name().equals("elytra") ? Math.max(0, i.left() - WORN) * (1 + unbreaking(i)) * POINT : 0; }
+
+    private static int unbreaking(Item i) {
+        return i.look().enchantments().stream().filter(e -> e.name().equals("unbreaking")).mapToInt(Item.Enchantment::level).map(l -> Math.clamp(l, 0, UNBREAKING)).findFirst().orElse(0);
+    }
+
+    private static boolean good(Item i) { return i.name().equals("elytra") && i.left() >= SPARE; }
+    private static Predicate<Item> named(String name) { return i -> i.name().equals(name); }
+    private static Need need(String name, int need, List<Item> items, Predicate<Item> what) { return new Need(name, need, count(items, what), boxed(items, what)); }
+    private static int count(List<Item> items, Predicate<Item> what) { return items.stream().filter(what).mapToInt(Item::count).sum(); }
+    private static int boxed(List<Item> items, Predicate<Item> what) { return items.stream().mapToInt(i -> count(i.look().inside(), what)).sum(); }
+}

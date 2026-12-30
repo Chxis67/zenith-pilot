@@ -10,6 +10,7 @@ import com.zenith.command.api.CommandUsage;
 import com.zenith.discord.Embed;
 import dev.chxis.zenithpilot.core.Finds;
 import dev.chxis.zenithpilot.core.Leads;
+import dev.chxis.zenithpilot.core.NetherTrip;
 import dev.chxis.zenithpilot.core.Pilot;
 import dev.chxis.zenithpilot.core.PilotState;
 import dev.chxis.zenithpilot.core.Tasks.After;
@@ -70,6 +71,7 @@ public final class PilotCommand extends Command {
                         "lanes <x> <z> [gap] [length] [north/east/south/west]",
                         "box <x1> <z1> <x2> <z2> [gap]",
                         "estimate <x1> <z1> <x2> <z2> [gap]",
+                        "nether <x> <z>",
                         "trail",
                         "trail <x> <z> <yaw>",
                         "zigzags <leave/follow>",
@@ -107,6 +109,7 @@ public final class PilotCommand extends Command {
                         .then(number("x").then(place("z", c -> tasks.lanes(x(c), z(c), 0, 0, Float.NaN)).then(lanes(true)))))
                 .then(literal("box").then(corners(c -> box(c, 0), c -> box(c, getInteger(c, "gap")))))
                 .then(literal("estimate").then(corners(c -> estimate(c, 0), c -> estimate(c, getInteger(c, "gap")))))
+                .then(literal("nether").then(number("x").then(number("z").executes(c -> { nether(c.getSource(), x(c), z(c)); }))))
                 .then(answer(literal("trail"), c -> tasks.trail())
                         .then(number("x").then(number("z").then(answer(argument("yaw", integer(-360, 360)), c -> tasks.trail(x(c), z(c), getInteger(c, "yaw")))))))
                 .then(literal("zigzags").then(answer(literal("leave"), c -> tasks.zigzags(true))).then(answer(literal("follow"), c -> tasks.zigzags(false))))
@@ -215,6 +218,24 @@ public final class PilotCommand extends Command {
             text.append(line);
         }
         title(c, all.size() + (all.size() == 1 ? " find" : " finds"), Tone.INFO).description(text.toString());
+    }
+
+    /** Only counts what a trip would take. */
+    private void nether(CommandContext c, double x, double z) {
+        NetherTrip trip = NetherTrip.from(pilot.state(), pilot.items(), x, z);
+        if (trip == null) {
+            title(c, "The account has to be in the overworld or the nether to work this out", Tone.WARNING);
+            return;
+        }
+        StringBuilder text = new StringBuilder(String.format(Locale.ROOT, "%,.0f blocks. About %s, or %s through the overworld.", trip.blocks(), Times.text(trip.seconds()), Times.text(trip.overworldSeconds())));
+        if (!trip.worth()) text.append(" That is too short to be worth it.");
+        text.append(String.format(Locale.ROOT, "\nIts rockets and elytras are enough for about %,.0f blocks.\n", trip.reach()));
+        for (NetherTrip.Need n : trip.needs()) {
+            text.append(n.enough() ? "\n\u2705 " : "\n\u274c ").append(String.format(Locale.ROOT, "%s: needs %,d, has %,d", n.name(), n.need(), n.have()));
+            if (!n.enough() && n.boxed() > 0) text.append(String.format(Locale.ROOT, " (%,d more in shulker boxes)", n.boxed()));
+        }
+        text.append("\n\nThis only counts. It can't fly through the nether yet, and the numbers are from a simulator.");
+        title(c, trip.enough() ? "It has enough for this trip" : "Something is missing for this trip", trip.enough() ? Tone.GOOD : Tone.WARNING).description(text.toString());
     }
 
     /** In the dimension the account is in, or else the overworld. */

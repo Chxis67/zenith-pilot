@@ -22,6 +22,10 @@ It's drawn like the game's own, with the game's pictures. Those belong to Mojang
 
 Every five minutes it looks through the saved map for places worth a visit: trails that go on into land nobody has loaded, and wide areas of old chunks. The website lists the best with a reason, and `.pilot suggest` does the same in Discord. "Follow it" (`.pilot trail <x> <z> <yaw>`) flies to a trail and follows it from there. It only reads the map, so nothing flies anywhere by itself.
 
+## What a nether trip takes
+
+Mark a place in the overworld on the website and press "Nether trip", or use `.pilot nether <x> <z>`. It lists the rockets, elytras and other things a trip there takes, next to what the account carries. It only counts: the flying isn't there yet, and the numbers in `core/NetherTrip.java` come from a simulator with bad lag.
+
 ## Bringing in a Xaero map
 
 `gradlew importXaero -Pfrom=<...\world-map\Multiplayer_...> -Pinto=<folder> -Pthreads=2` makes map tiles from Xaero's World Map and the ages XaeroPlus found. It only reads the source, and goes on where it stopped when it is started again. Chunks that XaeroPlus has no age for stay unknown.

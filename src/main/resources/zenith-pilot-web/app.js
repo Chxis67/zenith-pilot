@@ -395,9 +395,33 @@ function place(x, z, find) {
     make('button', 'Fly here', {onclick: () => flyCard(x, z)}),
     make('button', 'Spiral here', {onclick: () => spiralCard(x, z)}),
     make('button', 'Lanes here', {onclick: () => lanesCard(x, z)})];
+  // It only counts, so it works from another dimension too.
+  const nether = map.dimension === 'overworld' && make('button', 'Nether trip', {onclick: () => netherCard(x, z)});
   if (elsewhere) for (const b of buttons) b.disabled = true;
   show(title, find && make('p', `${number(find.x)}, ${number(find.y)}, ${number(find.z)}`), find && make('p', find.why),
-    elsewhere && make('p', `The account is in the ${NAMES[state.dimension] ?? 'other dimension'}, so it can\u2019t fly here.`), row(...buttons));
+    elsewhere && make('p', `The account is in the ${NAMES[state.dimension] ?? 'other dimension'}, so it can\u2019t fly here.`), row(...buttons, ...(nether ? [nether] : [])));
+}
+
+/** What a trip through the nether takes, and what the account has of it. */
+async function netherCard(x, z) {
+  const title = `Nether trip to ${number(x)}, ${number(z)}`, buttons = row(back(x, z)), mine = card;
+  show(title, make('p', 'Counting\u2026'), buttons);
+  let t;
+  try { t = await ask(`/api/nether?x=${x}&z=${z}`); } catch { t = null; }
+  // Another card may be open by now.
+  if (card !== mine || !buttons.isConnected) return;
+  if (!t?.known) return show(title, make('p', t ? 'The account has to be online, in the overworld or the nether, to work this out.' : 'No contact with the server.'), buttons);
+  const list = make('ul', '', {className: 'needs'});
+  list.append(...t.needs.map(n => {
+    const at = make('li', '', {className: n.enough ? 'good' : 'bad'}), count = make('b', `has ${number(n.have)}, needs ${number(n.need)}`);
+    at.append(make('span', n.name), count);
+    if (!n.enough) at.append(make('small', `${number(n.need - n.have)} missing` + (n.boxed ? `, ${number(n.boxed)} in shulker boxes` : '')));
+    return at;
+  }));
+  show(title, make('p', `${number(t.blocks)} blocks. About ${time(t.seconds)}, or ${time(t.overworldSeconds)} through the overworld.` + (t.worth ? '' : ' That is too short to be worth it.')),
+    make('p', t.enough ? 'It has enough for this trip.' : 'Something is missing for this trip.', {className: t.enough ? 'yes' : 'no'}), list,
+    make('p', `Its rockets and elytras are enough for about ${number(t.reach)} blocks.`),
+    make('p', 'This only counts. It can\u2019t fly through the nether yet, and the numbers are from a simulator.'), buttons);
 }
 
 function away(x, z) {

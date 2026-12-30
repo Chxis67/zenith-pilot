@@ -123,6 +123,7 @@ class PilotCommandTest {
         does("pilot box 0 0 3200 1600 20", "gap 20");
         does("pilot estimate 0 0 3200 1600 20", "About ");
         does("pilot trail", "trail");
+        does("pilot nether 80800 -1600", "80,000 blocks", "Rockets: needs 334, has 0", "Obsidian: needs 30", "only counts");
         does("pilot trail 8000 -160 90", "Flying to the trail at X 8000, Z -160");
         does("pilot height 240", "above Y 240");
         does("pilot pause", "Paused");

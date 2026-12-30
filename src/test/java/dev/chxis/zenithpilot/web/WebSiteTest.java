@@ -78,7 +78,7 @@ class WebSiteTest {
     private static JsonNode json(HttpResponse<String> answer) { return WebSettings.JSON.readTree(answer.body()); }
 
     @Test void nothingWithoutLogin() throws Exception {
-        for (String path : List.of("/api/state", "/api/items", "/api/plan", "/api/finds", "/api/leads?dimension=overworld", "/api/route", "/api/tiles", "/api/estimate", "/tile/terrain/overworld/1/0/0.png", "/item-pack/index.json", "/item-pack/b1.png?v=1", "/other")) {
+        for (String path : List.of("/api/state", "/api/items", "/api/plan", "/api/finds", "/api/leads?dimension=overworld", "/api/route", "/api/tiles", "/api/estimate", "/api/nether?x=1&z=1", "/tile/terrain/overworld/1/0/0.png", "/item-pack/index.json", "/item-pack/b1.png?v=1", "/other")) {
             var answer = send(to(path));
             assertEquals(401, answer.statusCode(), path);
             assertFalse(answer.body().contains("Tester"));
@@ -239,6 +239,9 @@ class WebSiteTest {
         assertEquals(204, send(to("/tile/terrain/overworld/1/50/50.png").header("Cookie", cookie)).statusCode());
         assertEquals(1, json(send(to("/api/finds").header("Cookie", cookie))).path("finds").size());
         assertEquals(4, json(send(to("/api/plan").header("Cookie", cookie))).path("line").size());
+        JsonNode trip = json(send(to("/api/nether?x=80000&z=0").header("Cookie", cookie)));
+        assertFalse(trip.path("known").asBoolean(), "in the queue: " + trip);
+        assertEquals(400, send(to("/api/nether?x=80000").header("Cookie", cookie)).statusCode());
         assertEquals(77, json(send(to("/api/estimate?x1=0&z1=0&x2=9&z2=9&gap=5").header("Cookie", cookie))).path("seconds").asInt());
         assertEquals(200, send(to("/api/route?dimension=overworld&x1=0&z1=0&x2=9&z2=9&step=4").header("Cookie", cookie)).statusCode());
     }

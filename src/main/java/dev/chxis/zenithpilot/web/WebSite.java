@@ -4,6 +4,7 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import dev.chxis.zenithpilot.core.Finds;
 import dev.chxis.zenithpilot.core.Leads;
+import dev.chxis.zenithpilot.core.NetherTrip;
 import dev.chxis.zenithpilot.core.Pilot;
 import dev.chxis.zenithpilot.core.PilotState;
 import dev.chxis.zenithpilot.core.Tasks;
@@ -218,6 +219,7 @@ public final class WebSite {
             case "/api/route" -> json(exchange, 200, route(query(exchange)));
             case "/api/tiles" -> json(exchange, 200, tiles(query(exchange)));
             case "/api/estimate" -> json(exchange, 200, estimate(query(exchange)));
+            case "/api/nether" -> json(exchange, 200, nether(query(exchange)));
             default -> throw new Refused(404, "There is nothing here.");
         }
     }
@@ -451,6 +453,19 @@ public final class WebSite {
         ObjectNode out = named();
         if (seconds.isPresent()) out.put("seconds", seconds.getAsLong());
         else out.putNull("seconds");
+        return out;
+    }
+
+    /** What a trip through the nether to a place in the overworld takes. */
+    private ObjectNode nether(Map<String, String> q) {
+        double x = number(q, "x", -EDGE, EDGE), z = number(q, "z", -EDGE, EDGE);
+        NetherTrip trip = NetherTrip.from(pilot.state(), pilot.items(), x, z);
+        ObjectNode out = named().put("known", trip != null);
+        if (trip == null) return out;
+        out.put("blocks", Math.round(trip.blocks())).put("seconds", Math.round(trip.seconds())).put("overworldSeconds", Math.round(trip.overworldSeconds()))
+            .put("reach", Math.round(trip.reach())).put("worth", trip.worth()).put("enough", trip.enough());
+        var needs = out.putArray("needs");
+        for (NetherTrip.Need n : trip.needs()) needs.addObject().put("name", n.name()).put("need", n.need()).put("have", n.have()).put("boxed", n.boxed()).put("enough", n.enough());
         return out;
     }
 
