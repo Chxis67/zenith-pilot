@@ -80,8 +80,11 @@ public final class FlyModule extends Module implements Pilot {
     private static final int GIVE_UP_WAITING = 2400;
     /** Wait this long for a chunk with the chestplate on. The server kicks whoever floats without a glide for 80 ticks. */
     private static final int WAIT_WITH_PLATE = 20, WAIT_TO_TELL = 10, WAIT_TO_LOOK = 30;
-    /** After a wait this long, how long to be careful in climbs. On 2b2t the longest so far was about 27 ticks. */
-    private static final int LONG_WAIT = 40, CAREFUL = 2400;
+    /**
+     * After a wait or a silence about the glide this long, how long to be careful in climbs. The server kicks after 80 ticks
+     * of rising without a glide. On 2b2t there are about 14 such silences an hour, and none of the waits so far.
+     */
+    private static final int LONG = 60, CAREFUL_WAIT = 2400, CAREFUL_SILENCE = 200;
     /** Our own answers are sent this many ticks before the account gets to a chunk that needs them. */
     private static final int ANSWER_AHEAD = 5;
     /** How far from where it will be the account might end up instead. */
@@ -310,6 +313,7 @@ public final class FlyModule extends Module implements Pilot {
         boolean airborne = groundTicks < 3 && !BOT.isTouchingWater() && !BOT.isTouchingLava();
         steady.early(airborne);
         steady.atEdge(atEdge());
+        if (steady.silence() >= LONG) careful = Math.max(careful, CAREFUL_SILENCE);
         if (danger(airborne)) return;
         if (airborne && flying && !mayMoveOn()) return;
         missingTicks = 0;
@@ -335,7 +339,7 @@ public final class FlyModule extends Module implements Pilot {
     private void waitForChunk(boolean answer) {
         waited++;
         ticks++;
-        if (missingTicks >= LONG_WAIT) careful = CAREFUL;
+        if (missingTicks >= LONG) careful = CAREFUL_WAIT;
         if (flying) steady.hold(answer, missingTicks > WAIT_WITH_PLATE, BOT.getYaw(), BOT.getPitch());
         // The server only looks for a glide when something comes from us. Without one, this would count as floating.
         if (flying && !steady.plate() && missingTicks == WAIT_TO_LOOK) Bag.send(new ServerboundMovePlayerRotPacket(false, false, BOT.getYaw(), BOT.getPitch()));
@@ -414,7 +418,7 @@ public final class FlyModule extends Module implements Pilot {
 
     /**
      * A long wait in a climb with the chestplate on ends with a kick for floating, and next to missing land the glide can't
-     * be started again to avoid that. So climb there with the elytra on when no chunks come, or waits have been long lately.
+     * be started again to avoid that. So climb there with the elytra on when no chunks come, or it has just been like that for long.
      */
     private boolean riskyClimb(float pitch) {
         if (careful > 0) careful--;

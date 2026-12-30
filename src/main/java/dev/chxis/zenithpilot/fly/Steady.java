@@ -102,6 +102,9 @@ final class Steady {
     /** The server should have told us by now that the glide is over. */
     boolean silent() { return plate && !ended && sinceOut > SILENT_TICKS; }
 
+    /** For how many ticks it has been missing. */
+    int silence() { return silent() ? sinceOut : 0; }
+
     /** The message got lost. */
     private boolean messageLost() { return !ended && Math.min(sinceOut, sinceEdge) > ANSWER_MAX; }
 
