@@ -1,0 +1,83 @@
+package dev.chxis.zenithpilot.ground;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
+/**
+ * Where a portal goes. Columns 0 to 3 go along X or Z, row 0 stands on the ground, and the corners are left out:
+ * <pre>
+ * row 4   h  O  O  .
+ * row 3   O  .  .  O
+ * row 2   O  .  .  O
+ * row 1   O  .  h* O
+ * row 0   h  O  O  h
+ * col     0  1  2  3
+ * </pre>
+ * O is obsidian, h holds something else up, and h* is only a step and goes again. The account stands in column 2.
+ */
+public record Frame(Cell start, boolean alongX) {
+    static final int HIGH = 5, WIDE = 4;
+    /** Nothing that burns this close. */
+    private static final int SPARE = 4;
+    static final int[][] OBSIDIAN = {{2, 0}, {1, 0}, {0, 1}, {3, 1}, {0, 2}, {3, 2}, {0, 3}, {3, 3}, {1, 4}, {2, 4}};
+    static final int[][] INSIDE = {{1, 1}, {2, 1}, {1, 2}, {2, 2}, {1, 3}, {2, 3}};
+
+    Cell cell(int column, int row) { return start.add(alongX ? column : 0, row, alongX ? 0 : column); }
+    Cell cell(int[] at) { return cell(at[0], at[1]); }
+    int column(Cell c) { return alongX ? c.x() - start.x() : c.z() - start.z(); }
+    int row(Cell c) { return c.y() - start.y(); }
+    /** Blocks in front of the frame or, below 0, behind it. */
+    int off(Cell c) { return alongX ? c.z() - start.z() : c.x() - start.x(); }
+    Cell before(int column, int row, int off) { return cell(column, row).add(alongX ? 0 : off, 0, alongX ? off : 0); }
+
+    boolean complete(Blocks b) {
+        for (int[] o : OBSIDIAN) if (b.at(cell(o)) != Kind.OBSIDIAN) return false;
+        return true;
+    }
+
+    public boolean lit(Blocks b) {
+        for (int[] i : INSIDE) if (b.at(cell(i)) != Kind.PORTAL) return false;
+        return true;
+    }
+
+    /** How many of the ten are there. */
+    public int done(Blocks b) {
+        int n = 0;
+        for (int[] o : OBSIDIAN) if (b.at(cell(o)) == Kind.OBSIDIAN) n++;
+        return n;
+    }
+
+    /** Why it can't stand here, or null: level, firm ground below, room for it and for walking around it. */
+    String wrong(Blocks b) {
+        for (int c = 0; c < WIDE; c++) {
+            if (!b.at(cell(c, -1)).firm()) return "no firm ground";
+            for (int r = 0; r <= HIGH; r++) {
+                Kind k = b.at(cell(c, r));
+                if (k != Kind.AIR && !(k == Kind.PLANT && r < 2)) return "something in the way";
+            }
+        }
+        for (int off = -1; off <= 1; off += 2) for (int c = 0; c < WIDE; c++) {
+            if (!b.at(before(c, -1, off)).firm()) return "no firm ground";
+            for (int r = 0; r < 3; r++) if (!b.at(before(c, r, off)).free()) return "something in the way";
+        }
+        for (int c = -SPARE; c < WIDE + SPARE; c++) for (int off = -SPARE; off <= SPARE; off++) for (int r = -2; r <= HIGH + SPARE; r++) {
+            Kind k = b.at(before(c, r, off));
+            if (k == Kind.LAVA || k == Kind.FIRE || k == Kind.HARM) return "lava or something else that hurts is close";
+        }
+        return null;
+    }
+
+    /** The nearest place around someone standing there, or null. */
+    public static Frame near(Blocks b, Cell feet, int reach) {
+        List<Frame> all = new ArrayList<>();
+        for (int dx = -reach; dx <= reach; dx++) for (int dz = -reach; dz <= reach; dz++) for (int dy = -1; dy <= 1; dy++)
+            for (int along = 0; along < 2; along++) {
+                Cell stand = feet.add(dx, dy, dz);
+                all.add(new Frame(stand.add(along == 0 ? -2 : 0, 0, along == 0 ? 0 : -2), along == 0));
+            }
+        all.sort(Comparator.comparingDouble(f -> f.cell(2, 0).distance(feet)));
+        for (Frame f : all) if (f.wrong(b) == null && Walk.next(b, feet, f.cell(2, 0)) != null) return f;
+        return null;
+    }
+}

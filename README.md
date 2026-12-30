@@ -14,6 +14,16 @@ It stays on the trail it is on. Where another one crosses, it goes on where its 
 
 When a trail ends it takes the nearest saved one, and rather one that leads away from the middle of the world. A trail that goes back and forth is usually someone searching. The bot says so, and follows it anyway. `.pilot zigzags leave` makes it take a better saved trail instead, if there is one within 25,000 blocks.
 
+## On the ground
+
+All of this is off until `.pilot ground on` (`fly.ground`), and nothing of it starts by itself.
+
+- `.pilot land` lands at the next good place by day, puts the chestplate on and stays there. On the ground it just stays.
+- `.pilot portal` does the same, then builds a nether portal with 10 obsidian and 4 other blocks, and lights it from outside. `.pilot portal through` also goes through, after an enchanted golden apple or a potion of fire resistance.
+- Any order to fly (`.pilot resume`) ends that and takes off, with about two rockets instead of climbing on them all the way.
+
+On the ground it eats by itself, keeps the totem in the offhand, and logs out when a monster or a stranger comes close, when it gets dark, when its health is low, or when something keeps hitting it so it can't eat. In water, lava or fire it first gets out. After a disconnect it looks at the world and goes on where it was. The order is in `plugins/config/zenith-pilot/ground.json`. The decisions are in the package `ground`, without any Zenith code, and `fly/GroundWork.java` carries them out. `gradlew test -Pmany=7` tries over 10,000 made-up landings and portals instead of the usual few.
+
 ## The inventory on the website
 
 It's drawn like the game's own, with the game's pictures. Those belong to Mojang, so they are never in git or in the plugin. `gradlew itemPack -Pgame=<...\minecraft-1.21.11-client.jar> -Pinto=<item-pack.zip>` makes them from an installed game, which it only reads. Put the file in `plugins/config/zenith-pilot/item-pack.zip`; that works without a restart. Without it there are simple shapes instead.

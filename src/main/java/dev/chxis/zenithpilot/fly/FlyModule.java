@@ -29,6 +29,9 @@ import dev.chxis.zenithpilot.core.Course;
 import dev.chxis.zenithpilot.core.Item;
 import dev.chxis.zenithpilot.core.Pilot;
 import dev.chxis.zenithpilot.core.PilotState;
+import dev.chxis.zenithpilot.core.Tasks.Answer;
+import dev.chxis.zenithpilot.ground.Ascent;
+import dev.chxis.zenithpilot.ground.Lander;
 import dev.chxis.zenithpilot.task.ZenithLink;
 import org.geysermc.mcprotocollib.protocol.data.ProtocolState;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.player.GameMode;
@@ -119,6 +122,7 @@ public final class FlyModule extends Module implements Pilot {
     private final Trail trail = new Trail();
     private final Arrivals arrivals = new Arrivals();
     private final Recorder recorder;
+    private final GroundWork ground;
 
     private volatile Course course;
     private volatile boolean paused;
@@ -142,6 +146,7 @@ public final class FlyModule extends Module implements Pilot {
     private boolean launching;
     private float launchYaw;
     private double launchFrom;
+    private int rocketsBefore;
     private volatile int tries;
 
     private boolean flying, chunkMissing;
@@ -155,6 +160,7 @@ public final class FlyModule extends Module implements Pilot {
     public FlyModule(Config.Fly config, Path records) {
         this.config = config;
         recorder = new Recorder(records);
+        ground = new GroundWork(this, config, records.resolveSibling("ground.json"));
     }
 
     @Override public boolean enabledSetting() { return config.enabled; }
@@ -187,10 +193,13 @@ public final class FlyModule extends Module implements Pilot {
             if (!Steady.gliding()) tell("Can't take off: someone is playing on the account. Tell it again when they have left.");
             return;
         }
+        ground.cancel();
         checked = false;
         tries = 0;
         ordered = true;
     }
+
+    @Override public void startAgain() { if (!ground.busy()) takeOff(); }
 
     @Override public PilotState state() {
         var proxy = Proxy.getInstance();
@@ -270,6 +279,78 @@ public final class FlyModule extends Module implements Pilot {
 
     private boolean guest() { return System.currentTimeMillis() < guestUntil; }
 
+    // ---- for the ground ----
+
+    public GroundWork ground() { return ground; }
+    @Override public Answer land() { return ground.land(); }
+    @Override public Answer portal(boolean through) { return ground.portal(through); }
+
+    @Override public void groundWork(boolean on) {
+        config.ground = on;
+        saveConfigAsync();
+        if (!on) ground.cancel();
+        ground.syncEnabledFromConfig();
+    }
+
+    void doing(String text) { doing = text; }
+    void say(String text) { tell(text); }
+
+    /** One tick in the air the way the landing wants it, with the elytra on. */
+    void glide(Lander.Look look) {
+        if (!mayMoveOn()) return;
+        missingTicks = 0;
+        flying = true;
+        ticks++;
+        measure();
+        changeElytra();
+        float yaw = Angles.yaw(look.yaw(), BOT.getYaw()), pitch = Angles.pitch(look.pitch());
+        steady.tick(false, config.restartTicks, true, false, 0, -BOT.getVelocity().getY(), yaw, pitch);
+        INPUTS.submit(InputRequest.builder().owner(this).priority(INPUT_PRIORITY).yaw(yaw).pitch(pitch)
+            .input(Input.builder().jumping(steady.jump()).clickTarget(ClickTarget.None.INSTANCE).build()).build());
+    }
+
+    void landed() {
+        steady.tick(false, config.restartTicks, false, false, 0, 0, BOT.getYaw(), BOT.getPitch());
+        stop();
+        ordered = launching = false;
+    }
+
+    /** Back up from a landing, like from the ground. */
+    void climbAway() {
+        launchYaw = runway();
+        if (Float.isNaN(launchYaw)) launchYaw = BOT.getYaw();
+        launching = flying = true;
+        launchFrom = BOT.getY();
+        rocketsBefore = glider.used();
+        heading = BOT.getYaw();
+        glider.start();
+        glider.launch(true);
+        safety.low();
+    }
+
+    /** Everything that makes it leave in the air, except for the height. @return whether it has */
+    boolean hurt() {
+        boolean totem = totemUsed && config.logOutOnTotem;
+        totemUsed = false;
+        if (sinceJoin < JOIN_WAIT && !totem) return false;
+        String why = safety.check(CACHE.getPlayerCache().getThePlayer().getHealth(), config.logOutHealth, totem, goodElytras(), config.fewestElytras, true);
+        if (why != null) dangerOut(why);
+        return why != null;
+    }
+
+    boolean totemOut() {
+        boolean totem = totemUsed && config.logOutOnTotem;
+        totemUsed = false;
+        if (totem) dangerOut("a totem was used");
+        return totem;
+    }
+
+    /** @param minutes until it comes back, or 0 for not at all */
+    void out(String why, int minutes) {
+        if (minutes <= 0) dangerOut(why);
+        else leave(why, "It comes back in " + minutes + (minutes == 1 ? " minute." : " minutes."), () -> logOutFor.accept(minutes));
+    }
+
     /** Zenith stops the bot on another thread, and tells the player where and how fast they are right after this. */
     private void awaitHandOver() {
         var client = Proxy.getInstance().getClient();
@@ -288,6 +369,7 @@ public final class FlyModule extends Module implements Pilot {
         var v = BOT.getVelocity();
         CACHE.getPlayerCache().setVelX(v.getX()).setVelY(v.getY()).setVelZ(v.getZ());
         guestUntil = 0;
+        if (Proxy.getInstance().hasActivePlayer()) ground.cancel();
         ordered = launching = false;
         steady.handOver(BOT.getYaw(), BOT.getPitch());
         stop();
@@ -301,6 +383,7 @@ public final class FlyModule extends Module implements Pilot {
         safety.reset();
         watch.reset();
         totemUsed = false;
+        ground.forget();
         sinceJoin = groundTicks = missingTicks = careful = 0;
         blocksPerSecond = 0;
         lastX = BOT.getX();
@@ -309,7 +392,7 @@ public final class FlyModule extends Module implements Pilot {
 
     // ---- each tick ----
 
-    private boolean canAct() {
+    boolean canAct() {
         var p = CACHE.getPlayerCache();
         return p.getThePlayer().isAlive() && !Proxy.getInstance().isInQueue()
                 && (p.getGameMode() == GameMode.SURVIVAL || p.getGameMode() == GameMode.ADVENTURE)
@@ -317,12 +400,13 @@ public final class FlyModule extends Module implements Pilot {
     }
 
     private void first() {
-        if (flying || ordered) INVENTORY.submit(InventoryActionRequest.noAction(this, INVENTORY_PRIORITY));
+        if (flying || ordered || ground.busy()) INVENTORY.submit(InventoryActionRequest.noAction(this, INVENTORY_PRIORITY));
     }
 
     private void tick() {
         if (!canAct()) {
             stop();
+            if (!CACHE.getPlayerCache().getThePlayer().isAlive()) ground.cancel(); // it would go on somewhere else, with nothing
             doing = CACHE.getPlayerCache().getThePlayer().isAlive() ? "Waiting" : "Dead";
             return;
         }
@@ -339,6 +423,7 @@ public final class FlyModule extends Module implements Pilot {
         steady.early(airborne);
         steady.atEdge(atEdge());
         if (steady.silence() >= LONG) careful = Math.max(careful, CAREFUL_SILENCE);
+        if (ground.tick(airborne)) return;
         if (danger(airborne)) return;
         if (airborne && flying && !mayMoveOn()) return;
         missingTicks = 0;
@@ -508,6 +593,7 @@ public final class FlyModule extends Module implements Pilot {
 
         int lower = config.lowestY + DIP;
         boolean gliding = Steady.gliding(), elytraOn = gliding && !steady.plate() && Bag.elytra(Bag.worn());
+        if (config.ground && !launching && BOT.getY() < config.lowestY && ticks % 5 == 0 && Bag.count(Bag::rocket) > 0 && ground.tooLow()) climbAway();
         if (launching) launch(lower);
         else climb(lower);
         var status = glider.tick(lower, config.emergencyRockets, gliding, elytraOn);
@@ -545,7 +631,10 @@ public final class FlyModule extends Module implements Pilot {
     private void fromGround() {
         doing = "Getting ready to take off";
         boolean wet = BOT.isTouchingWater() || BOT.isTouchingLava();
-        if (sinceJoin < JOIN_WAIT || groundTicks < SETTLED && !wet) return;
+        if (sinceJoin < JOIN_WAIT || groundTicks < SETTLED && !wet) {
+            stayPut();
+            return;
+        }
         if (!checked) {
             String wrong = tries >= TRIES ? "it landed again " + TRIES + " times" : missing();
             if (wrong != null) {
@@ -560,6 +649,7 @@ public final class FlyModule extends Module implements Pilot {
                 int slot = Bag.fetch(this::good);
                 if (slot >= 0) Bag.changeWorn(slot);
             }
+            stayPut();
             return;
         }
         float turn = wrap(launchYaw - BOT.getYaw()), tilt = Runway.PITCH - BOT.getPitch();
@@ -572,28 +662,38 @@ public final class FlyModule extends Module implements Pilot {
         launching = true;
         checked = false;
         launchFrom = BOT.getY();
+        rocketsBefore = glider.used();
         groundTicks = 0;
+    }
+
+    /** AntiAFK would walk around, and an anti-cheat refuses clicks in the inventory from someone who walks. */
+    private void stayPut() {
+        if (config.ground) INPUTS.submit(InputRequest.builder().owner(this).priority(INPUT_PRIORITY).yaw(BOT.getYaw()).pitch(BOT.getPitch()).input(new Input()).build());
     }
 
     /** What a take-off needs and isn't there, or null. Also picks the direction. */
     private String missing() {
         List<String> wrong = new ArrayList<>();
         int elytras = goodElytras(), rockets = Bag.count(Bag::rocket);
-        int needed = config.keepRockets + (int) Math.ceil(Math.max(0, config.lowestY + DIP - BOT.getY()) / BLOCKS_PER_ROCKET);
+        int needed = config.ground ? Ascent.ROCKETS : config.keepRockets + (int) Math.ceil(Math.max(0, config.lowestY + DIP - BOT.getY()) / BLOCKS_PER_ROCKET);
         if (BOT.isTouchingWater() || BOT.isTouchingLava()) wrong.add("it isn't on dry ground");
         if (elytras < Math.max(1, config.fewestElytras)) wrong.add(elytras == 0 ? "no good elytra" : "only " + elytras + " good elytras");
         if (rockets < needed) wrong.add("only " + rockets + " rockets without stars, and it needs " + needed);
         if (config.saveElytra && Bag.count(Bag::chestplate) == 0 && !Bag.chestplate(Bag.worn())) wrong.add("no chestplate for saving the elytra");
         if (World.getCurrentDimension().name().contains("nether") && BOT.getY() < 128) wrong.add("it is under the Nether roof");
         else {
-            launchYaw = Runway.find(BOT.getX(), BOT.getY(), BOT.getZ(), wanted(BOT.getYaw()), World.getCurrentDimension().buildHeight(),
-                (x, y, z) -> World.isChunkLoadedBlockPos(x, z) && solid(World.getBlockStateId(x, y, z)));
+            launchYaw = runway();
             if (Float.isNaN(launchYaw)) wrong.add("something is above it");
         }
         return wrong.isEmpty() ? null : String.join(", ", wrong);
     }
 
-    private static boolean standing() {
+    private float runway() {
+        return Runway.find(BOT.getX(), BOT.getY(), BOT.getZ(), wanted(BOT.getYaw()), World.getCurrentDimension().buildHeight(),
+            (x, y, z) -> World.isChunkLoadedBlockPos(x, z) && solid(World.getBlockStateId(x, y, z)));
+    }
+
+    static boolean standing() {
         for (int i = 0; i < 4; i++) {
             int x = (int) Math.floor(BOT.getX() + (i < 2 ? -0.3 : 0.3)), z = (int) Math.floor(BOT.getZ() + (i % 2 == 0 ? -0.3 : 0.3));
             // Fences reach half a block above their own.
@@ -606,6 +706,13 @@ public final class FlyModule extends Module implements Pilot {
 
     /** Up to where no blocks can be, and from there as always. */
     private void launch(int lower) {
+        if (config.ground && Bag.count(Bag::rocket) > 0) {
+            if (!Ascent.highEnough(BOT.getY() - launchFrom, BOT.getVelocity().getY(), glider.used() - rocketsBefore, glider.pushed())) return;
+            launching = false;
+            glider.launch(false);
+            climbingTo = lower; // Pitch40 climbs on by itself
+            return;
+        }
         if (BOT.getY() < Math.min(lower, World.getCurrentDimension().buildHeight()) && Bag.count(Bag::rocket) > 0) return;
         launching = false;
         glider.launch(false);
@@ -623,7 +730,7 @@ public final class FlyModule extends Module implements Pilot {
     private void climb(int lower) {
         int rockets = Bag.count(Bag::rocket);
         if (climbingTo != lower) {
-            if (config.climbWithRockets && BOT.getY() < lower - CLIMB_FROM && rockets > config.keepRockets) glider.rocketClimb(true);
+            if (config.climbWithRockets && !config.ground && BOT.getY() < lower - CLIMB_FROM && rockets > config.keepRockets) glider.rocketClimb(true);
             climbingTo = lower;
         }
         if (glider.rocketClimbing() && (rockets <= config.keepRockets || BOT.getY() >= lower)) glider.rocketClimb(false);
@@ -713,14 +820,14 @@ public final class FlyModule extends Module implements Pilot {
         totemUsed = false;
         if (sinceJoin < JOIN_WAIT && !totem) return false;
         String why = safety.check(CACHE.getPlayerCache().getThePlayer().getHealth(), config.logOutHealth, totem, goodElytras(), config.fewestElytras, airborne);
-        if (why == null) why = safety.checkHeight(BOT.getY(), config.logOutBelowY, config.lowestY, airborne);
-        if (why == null) return strangerOut();
+        if (why == null) why = safety.checkHeight(BOT.getY(), config.logOutBelowY, config.lowestY, airborne, config.ground);
+        if (why == null) return strangerOut(config.strangerBlocks);
         dangerOut(why);
         return true;
     }
 
-    private boolean strangerOut() {
-        if (config.strangerBlocks <= 0) return false;
+    boolean strangerOut(int blocks) {
+        if (blocks <= 0) return false;
         EntityPlayer nearest = null;
         double distance = Double.POSITIVE_INFINITY;
         for (var entity : CACHE.getEntityCache().getEntities().values()) {
@@ -730,7 +837,7 @@ public final class FlyModule extends Module implements Pilot {
             distance = d;
             nearest = other;
         }
-        if (!Safety.strangerNear(distance, config.strangerBlocks)) return false;
+        if (!Safety.strangerNear(distance, blocks)) return false;
         int minutes = Math.max(1, config.strangerMinutes);
         var entry = CACHE.getTabListCache().get(nearest.getUuid());
         String why = entry.map(e -> e.getName()).orElse("someone") + " was " + Math.round(distance) + " blocks away";

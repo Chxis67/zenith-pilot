@@ -1,0 +1,92 @@
+package dev.chxis.zenithpilot.ground;
+
+import dev.chxis.zenithpilot.ground.Care.Body;
+import dev.chxis.zenithpilot.ground.Care.Carried;
+import dev.chxis.zenithpilot.ground.Care.Do;
+import org.junit.jupiter.api.Test;
+
+import java.util.Random;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class CareTest {
+    private static final Carried ALL = new Carried(16, 6, 2, 2), NOTHING = new Carried(0, 0, 0, 0);
+    private static final double FAR = Double.POSITIVE_INFINITY;
+
+    private static Do choose(float health, float extra, int food, boolean hurting, Carried c) {
+        return Care.choose(new Body(health, extra, food, false, false, false, hurting, false), c, 8, 1000);
+    }
+
+    @Test void choosesByDanger() {
+        assertEquals(Do.NOTHING, choose(20, 0, 20, false, ALL));
+        assertEquals(Do.FOOD, choose(20, 0, 15, false, ALL));
+        assertEquals(Do.APPLE, choose(13, 0, 20, false, ALL));
+        assertEquals(Do.NOTHING, choose(13, 4, 20, false, ALL), "one works already");
+        assertEquals(Do.ENCHANTED, choose(9, 0, 20, true, ALL));
+        assertEquals(Do.APPLE, choose(9, 0, 20, true, new Carried(5, 3, 0, 0)));
+        assertEquals(Do.OUT, choose(7, 0, 20, true, ALL), "a meal takes longer than the next hits");
+        assertEquals(Do.ENCHANTED, choose(7, 0, 20, false, ALL), "nothing hits it, so it heals");
+        assertEquals(Do.NOTHING, choose(7, 0, 20, false, NOTHING));
+    }
+
+    @Test void notTwoApplesInARow() {
+        assertEquals(Do.NOTHING, Care.choose(new Body(13, 0, 20, false, false, false, false, false), ALL, 8, 50));
+    }
+
+    @Test void fireAndLava() {
+        assertEquals(Do.ENCHANTED, Care.choose(new Body(5, 0, 20, true, true, false, true, false), ALL, 8, 0), "never leaves in lava while something helps");
+        assertEquals(Do.FIRE_POTION, Care.choose(new Body(5, 0, 20, true, true, false, true, false), new Carried(9, 9, 0, 1), 8, 0));
+        assertEquals(Do.OUT, Care.choose(new Body(5, 0, 20, true, true, false, true, false), NOTHING, 8, 0));
+        assertEquals(Do.APPLE, Care.choose(new Body(18, 0, 20, true, false, false, true, false), ALL, 8, 1000));
+        assertEquals(Do.NOTHING, Care.choose(new Body(18, 0, 20, true, false, false, true, true), ALL, 8, 1000));
+        assertEquals(Do.ENCHANTED, Care.before(new Body(20, 0, 20, false, false, false, false, false), ALL));
+        assertEquals(Do.OUT, Care.before(new Body(20, 0, 20, false, false, false, false, false), NOTHING));
+    }
+
+    /** Whatever the state, what it chooses is there, and at low health with hits it never stays to eat. */
+    @Test void neverChoosesWhatIsNotThere() {
+        Random r = new Random(1);
+        for (int i = 0; i < 100_000; i++) {
+            Carried c = new Carried(r.nextInt(2), r.nextInt(2), r.nextInt(2), r.nextInt(2));
+            Body b = new Body(r.nextInt(1, 21), r.nextInt(3) * 4, r.nextInt(21), r.nextInt(4) == 0, r.nextInt(6) == 0, r.nextInt(6) == 0, r.nextBoolean(), r.nextInt(4) == 0);
+            Do what = Care.choose(b, c, 8, r.nextInt(300));
+            switch (what) {
+                case FOOD -> assertTrue(c.food() > 0);
+                case APPLE -> assertTrue(c.apples() > 0);
+                case ENCHANTED -> assertTrue(c.enchanted() > 0);
+                case FIRE_POTION -> assertTrue(c.firePotions() > 0);
+                default -> { }
+            }
+            if (b.health() <= 8 && b.hurting() && !b.inLava() && !b.falling()) assertEquals(Do.OUT, what);
+        }
+    }
+
+    @Test void leavesInTime() {
+        var fine = new Danger.Seen(FAR, FAR, FAR, 0, 3000, false, true);
+        assertNull(Danger.check(fine, 100));
+        assertNotNull(Danger.check(new Danger.Seen(9, FAR, FAR, 0, 3000, false, true), 1));
+        assertNotNull(Danger.check(new Danger.Seen(FAR, 19, FAR, 0, 3000, false, true), 1));
+        assertNotNull(Danger.check(new Danger.Seen(FAR, FAR, FAR, 1300, 3000, false, true), 1));
+        assertEquals(0, Danger.check(fine, 13_000).minutes());
+        var dark = Danger.check(new Danger.Seen(FAR, FAR, FAR, 0, 13_000, false, true), 1);
+        assertTrue(Site.day(13_000 + dark.minutes() * 1200L, false), "back by day");
+        assertNull(Danger.check(new Danger.Seen(FAR, FAR, FAR, 0, 13_000, false, false), 1), "no day in the Nether");
+    }
+
+    @Test void fewRockets() {
+        assertFalse(Ascent.highEnough(60, 1.5, 2, false));
+        assertFalse(Ascent.highEnough(120, 1.5, 3, true));
+        assertTrue(Ascent.highEnough(120, 0.3, 4, false));
+        assertTrue(Ascent.highEnough(60, 0.3, 6, false), "never more than that");
+    }
+
+    @Test void upAgainWhenTheGroundIsClose() {
+        var land = new Flat();
+        assertFalse(Ascent.tooLow(land, 0, 164, 0, 0, 1), "high enough");
+        assertTrue(Ascent.tooLow(land, 0, 100, 0, 0, 1), "cut in a take-off");
+        land.set(0, 89, 60, Kind.GROUND);
+        assertTrue(Ascent.tooLow(land, 0, 130, 0, 0, 1), "a hill in the way");
+        assertFalse(Ascent.tooLow(land, 0, 130, 0, 0, -1), "a hill behind it");
+        assertFalse(Ascent.tooLow(land, 500, 70, 0, 0, 1), "nothing is known there");
+    }
+}

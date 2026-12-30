@@ -1,0 +1,30 @@
+package dev.chxis.zenithpilot.ground;
+
+/** The account and the world, as the work on the ground sees and changes them. Blocks we have put or dug count at once. */
+public interface Game extends Blocks {
+    double x();
+    /** Of the feet. */
+    double y();
+    double z();
+    double vx();
+    double vz();
+    /** Where the server knows us to look. */
+    float yaw();
+    float pitch();
+    double eye();
+    boolean onGround();
+    int has(Stuff what);
+    /** @return whether it is in the hand now. Otherwise it may take a few ticks. */
+    boolean hold(Stuff what);
+    /**
+     * Right-clicks a block. Must be right for where the server knows us to be and to look.
+     * @param put where what we hold ends up, or null when it isn't a block
+     */
+    void click(Reach.Spot spot, Cell put, Kind as);
+    /** Where to look for hitting something that doesn't fill its block, such as a flower. */
+    default double[] middle(Cell c) { return new double[]{c.middleX(), c.y() + 0.5, c.middleZ()}; }
+    /** The number of the last thing we did to a block. */
+    int sequence();
+    /** Whether the server has dealt with everything up to that number, so that the world is what the server says. */
+    boolean answered(int sequence);
+}

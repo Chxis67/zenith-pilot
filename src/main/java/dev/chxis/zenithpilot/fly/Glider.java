@@ -69,6 +69,8 @@ final class Glider {
     }
     boolean rocketClimbing() { return logic.rocketClimbing(); }
     int used() { return used; }
+    /** A rocket is there, or one was used just now. */
+    boolean pushed() { return rocketSeen > 0 || unproven >= 0; }
     double turnLimit() { return last == null ? 3 : last.turnLimit(); }
     float turned() { return turned; }
     float pitch() { return (float) last.pitch(); }

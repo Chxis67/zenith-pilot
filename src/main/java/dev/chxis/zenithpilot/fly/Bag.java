@@ -128,6 +128,18 @@ final class Bag {
         return to;
     }
 
+    /** The same without the offhand, which is kept for the totem. */
+    static int fetchHand(Predicate<ItemStack> what) {
+        if (what.test(item(held()))) return held();
+        for (int i = HOTBAR; i < OFFHAND; i++) if (what.test(item(i))) return i;
+        int from = inBackpack(what);
+        if (from < 0) return -1;
+        int to = spare();
+        click(from, to);
+        closeWindow();
+        return to;
+    }
+
     /** The hotbar slot whose contents can best be moved away. */
     private static int spare() {
         for (int i = HOTBAR; i < OFFHAND; i++) if (item(i) == null) return i;

@@ -13,6 +13,14 @@ public interface Pilot {
     void flyAbove(int y);
     /** Someone told it to fly, so it may take off if it stands on the ground. It never does that by itself. */
     default void takeOff() {}
+    /** Someone started the account again, or it came back by itself. It goes on with what it did, in the air or on the ground. */
+    default void startAgain() { takeOff(); }
+    /** Lands at the next good place and stays there. */
+    default Tasks.Answer land() { return new Tasks.Answer(false, "This can't land."); }
+    /** Lands and builds a portal. @param through whether it goes to the other side */
+    default Tasks.Answer portal(boolean through) { return land(); }
+    /** Whether it takes the two orders above. */
+    default void groundWork(boolean on) {}
     /** Logs out for a while when a stranger is closer than this many blocks. 0 turns it off. */
     default void strangers(int blocks) {}
     /** What the account has with it. Only for looking. */

@@ -54,7 +54,11 @@ dependencies {
 }
 
 tasks {
-    test { useJUnitPlatform() }
+    test {
+        useJUnitPlatform()
+        // -Pmany=<n>: how many times as much the tests with made-up worlds do
+        systemProperty("many", findProperty("many") ?: "1")
+    }
     shadowJar {
         /**
          * relocate shaded dependencies to avoid conflicts with other plugins

@@ -135,6 +135,10 @@ class PilotCommandTest {
         does("pilot height 240", "above Y 240");
         does("pilot pause", "Paused");
         does("pilot resume", "Going on");
+        does("pilot land", "can't land");
+        does("pilot portal", "can't land");
+        does("pilot portal through", "can't land");
+        does("pilot ground off", "doesn't land");
         does("pilot updates 30", "every 30 min");
         does("pilot updates 0", "No more");
         does("pilot logout", "stays out");

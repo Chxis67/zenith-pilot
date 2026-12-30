@@ -1,0 +1,293 @@
+package dev.chxis.zenithpilot.ground;
+
+import java.util.ArrayDeque;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Random;
+
+/**
+ * A server with one account on foot, and what that account knows about it. Answers come late, some clicks are refused, and
+ * whatever the real server or an anti-cheat wouldn't allow makes the test fail.
+ */
+final class World implements Game {
+    private static final class Wrong extends RuntimeException {
+        Wrong(String text) { super(text); }
+    }
+
+    final Random random;
+    /** What the server has, and what the account sees. */
+    final Map<Cell, Kind> real = new HashMap<>(), seen = new HashMap<>();
+    /** Put or dug by us, not answered yet: what we take it for, and the number of the click. */
+    private final Map<Cell, Kind> guess = new HashMap<>();
+    private final Map<Cell, Integer> guessed = new HashMap<>();
+    final Map<Stuff, Integer> bag = new EnumMap<>(Stuff.class);
+    private final ArrayDeque<Runnable> toServer = new ArrayDeque<>(), toClient = new ArrayDeque<>();
+    private final ArrayDeque<Integer> toServerAt = new ArrayDeque<>(), toClientAt = new ArrayDeque<>();
+    private final Blocks base;
+    int delay, tick, clicks, refused;
+    double refuse, silent;
+    private int silence;
+    double x, y, z, vx, vy, vz, fell, worstFall;
+    float yaw, pitch;
+    boolean onGround = true, sneak;
+    private int sequence, answered;
+    private Stuff hand;
+    private Cell digging;
+    private int digTicks;
+
+    private record Saved(Map<Cell, Kind> real, Map<Stuff, Integer> bag, double x, double y, double z) { }
+    private Saved saved;
+
+    World(Blocks base, Random random) {
+        this.base = base;
+        this.random = random;
+        bag.put(Stuff.OBSIDIAN, 30);
+        bag.put(Stuff.FILLER, 32);
+        bag.put(Stuff.LIGHTER, 1);
+        bag.put(Stuff.PICKAXE, 1);
+    }
+
+    void stand(double x, double y, double z) {
+        this.x = x;
+        this.y = y;
+        this.z = z;
+        vx = vy = vz = 0;
+    }
+
+    Kind real(Cell c) { return real.getOrDefault(c, base.at(c)); }
+
+    // ---- the account's side ----
+
+    @Override public Kind at(int x, int y, int z) {
+        Cell c = new Cell(x, y, z);
+        Kind k = guess.get(c);
+        if (k == null) k = seen.get(c);
+        return k != null ? k : base.at(x, y, z);
+    }
+    @Override public int top(int x, int z) { return base.top(x, z); }
+    @Override public double x() { return x; }
+    @Override public double y() { return y; }
+    @Override public double z() { return z; }
+    @Override public double vx() { return vx; }
+    @Override public double vz() { return vz; }
+    @Override public float yaw() { return yaw; }
+    @Override public float pitch() { return pitch; }
+    @Override public double eye() { return y + (sneak ? 1.27 : 1.62); }
+    @Override public boolean onGround() { return onGround; }
+    @Override public int has(Stuff what) { return bag.get(what); }
+    @Override public int sequence() { return sequence; }
+    @Override public boolean answered(int sequence) { return answered >= sequence; }
+
+    @Override public boolean hold(Stuff what) {
+        if (what == null || hand == what) return true;
+        if (random.nextInt(3) == 0) hand = what;
+        return false;
+    }
+
+    @Override public void click(Reach.Spot spot, Cell put, Kind as) {
+        int n = ++sequence;
+        clicks++;
+        if (put != null) guess(put, as, n);
+        double px = x, py = y, pz = z, ey = eye();
+        float a = yaw, p = pitch;
+        Stuff with = hand;
+        send(() -> clicked(spot, put, with, n, px, py, pz, ey, a, p));
+    }
+
+    private void guess(Cell c, Kind k, int n) {
+        guess.put(c, k);
+        guessed.put(c, n);
+    }
+
+    private void send(Runnable r) {
+        toServer.add(r);
+        toServerAt.add(tick + 1 + random.nextInt(delay + 1));
+    }
+
+    private void answer(Runnable r) {
+        toClient.add(r);
+        toClientAt.add(tick + 1 + random.nextInt(delay + 1));
+    }
+
+    // ---- the server's side ----
+
+    private void clicked(Reach.Spot spot, Cell put, Stuff with, int n, double px, double py, double pz, double ey, float a, float p) {
+        Blocks world = new Blocks() {
+            @Override public Kind at(int x, int y, int z) { return real(new Cell(x, y, z)); }
+            @Override public int top(int x, int z) { return base.top(x, z); }
+        };
+        var hit = Reach.looking(world, px, ey, pz, a, p);
+        boolean refuses = random.nextDouble() < refuse;
+        // The world may have changed under us only when an earlier click was refused.
+        boolean fits = hit != null && hit.on().equals(spot.on()) && hit.side() == spot.side();
+        if (!fits && refused == 0) throw new Wrong("clicked " + spot + " but looks at " + hit);
+        if (Reach.distance(spot, px, ey, pz) > 4.5) throw new Wrong("too far: " + spot);
+        if (refuses) refused++;
+        if (fits && !refuses) {
+            if (put == null) {
+                if (with != Stuff.LIGHTER) throw new Wrong("lights with " + with);
+                light(spot.on().to(spot.side()));
+            } else {
+                if (with != Stuff.OBSIDIAN && with != Stuff.FILLER) throw new Wrong("puts " + with);
+                if (!put.equals(spot.on().to(spot.side()))) throw new Wrong("would end up elsewhere: " + put);
+                if (real(put) != Kind.AIR && real(put) != Kind.PLANT) throw new Wrong("not free: " + put);
+                if (Reach.overlaps(put, px, py, pz)) throw new Wrong("in its own way: " + put + " from " + px + " " + py + " " + pz);
+                bag.merge(with, -1, Integer::sum);
+                set(put, with == Stuff.OBSIDIAN ? Kind.OBSIDIAN : Kind.BLOCK);
+            }
+        }
+        reply(n);
+    }
+
+    private void set(Cell c, Kind k) {
+        real.put(c, k);
+        answer(() -> seen.put(c, k));
+    }
+
+    private void reply(int n) {
+        answer(() -> {
+            answered = Math.max(answered, n);
+            guessed.entrySet().removeIf(e -> {
+                if (e.getValue() > n) return false;
+                guess.remove(e.getKey());
+                return true;
+            });
+        });
+    }
+
+    Frame frame;
+
+    private void light(Cell fire) {
+        boolean ok = frame.complete(new Blocks() {
+            @Override public Kind at(int x, int y, int z) { return real(new Cell(x, y, z)); }
+            @Override public int top(int x, int z) { return 0; }
+        });
+        for (int[] i : Frame.INSIDE) ok &= real(frame.cell(i)) == Kind.AIR;
+        if (!ok) throw new Wrong("lit too early");
+        for (int[] i : Frame.INSIDE) set(frame.cell(i), Kind.PORTAL);
+    }
+
+    // ---- each tick ----
+
+    void run(Act act) {
+        tick++;
+        if (silence > 0) silence--;
+        else if (random.nextDouble() < silent) silence = random.nextInt(20, 120);
+        if (act.dig() != null) dig(act.dig());
+        else digging = null;
+        yaw += (float) Math.IEEEremainder(act.yaw() - yaw, 360); // so it can be more than a full turn
+        pitch = act.pitch();
+        sneak = act.sneak();
+        move(act);
+        while (silence == 0 && !toServer.isEmpty() && toServerAt.peek() <= tick) {
+            toServerAt.remove();
+            toServer.remove().run();
+        }
+        while (!toClient.isEmpty() && toClientAt.peek() <= tick) {
+            toClientAt.remove();
+            toClient.remove().run();
+        }
+    }
+
+    boolean alive() { return silence == 0; }
+
+    private void dig(Cell c) {
+        var hit = Reach.looking(this, x, eye(), z, yaw, pitch);
+        if (hit == null || !hit.on().equals(c)) throw new Wrong("digs " + c + " but looks at " + hit);
+        if (!c.equals(digging)) digTicks = 0;
+        digging = c;
+        if (at(c) == Kind.AIR || ++digTicks < (at(c) == Kind.OBSIDIAN ? 190 : 8)) return;
+        if (at(c) == Kind.OBSIDIAN) throw new Wrong("breaks obsidian");
+        int n = ++sequence;
+        guess(c, Kind.AIR, n);
+        digTicks = 0;
+        send(() -> {
+            if (random.nextDouble() < refuse) refused++;
+            else set(c, Kind.AIR);
+            reply(n);
+        });
+    }
+
+    private boolean solid(Cell c) { return at(c).full() || at(c) == Kind.PART; }
+
+    private boolean free(double x, double y, double z) {
+        for (int cx = (int) Math.floor(x - 0.3); cx <= (int) Math.ceil(x + 0.3) - 1; cx++) for (int cz = (int) Math.floor(z - 0.3); cz <= (int) Math.ceil(z + 0.3) - 1; cz++)
+            for (int cy = (int) Math.floor(y); cy <= (int) Math.ceil(y + 1.8) - 1; cy++) if (solid(new Cell(cx, cy, cz))) return false;
+        return true;
+    }
+
+    /** Close to the game's own movement, in small steps so that nothing is passed through. */
+    private void move(Act a) {
+        if (a.jump() && onGround) vy = 0.42;
+        double push = (onGround ? 0.1 : 0.02) * 0.98 * (a.forward() ? a.sneak() ? 0.3 : 1 : 0), r = Math.toRadians(a.yaw());
+        vx -= Math.sin(r) * push;
+        vz += Math.cos(r) * push;
+        if (a.sneak() && onGround && vy <= 0) {
+            while (vx != 0 && free(x + vx, y - 0.6, z)) vx = Math.abs(vx) < 0.05 ? 0 : vx - Math.signum(vx) * 0.05;
+            while (vz != 0 && free(x, y - 0.6, z + vz)) vz = Math.abs(vz) < 0.05 ? 0 : vz - Math.signum(vz) * 0.05;
+        }
+        boolean was = onGround;
+        double dy = vy;
+        onGround = false;
+        for (int i = 0; i < 8; i++) {
+            if (free(x, y + dy / 8, z)) y += dy / 8;
+            else {
+                if (dy < 0) {
+                    y = Math.floor(y + 1e-6);
+                    onGround = true;
+                }
+                vy = 0;
+                break;
+            }
+        }
+        if (onGround) {
+            worstFall = Math.max(worstFall, fell);
+            fell = 0;
+        } else fell = Math.max(0, fell - dy);
+        for (int i = 0; i < 8; i++) {
+            if (free(x + vx / 8, y, z)) x += vx / 8; else vx = 0;
+            if (free(x, y, z + vz / 8)) z += vz / 8; else vz = 0;
+        }
+        vy = (vy - 0.08) * 0.98;
+        double drag = was ? 0.546 : 0.91;
+        vx *= drag;
+        vz *= drag;
+    }
+
+    // ---- disconnects ----
+
+    void save() { saved = new Saved(new HashMap<>(real), new EnumMap<>(bag), x, y, z); }
+
+    /** The connection is gone and comes back. What was on its way to the server may or may not get there. */
+    void cut(boolean rollback) {
+        while (!toServer.isEmpty()) {
+            var r = toServer.remove();
+            if (random.nextBoolean()) r.run();
+        }
+        toServerAt.clear();
+        toClient.clear();
+        toClientAt.clear();
+        if (rollback && saved != null) {
+            real.clear();
+            real.putAll(saved.real);
+            bag.putAll(saved.bag);
+            stand(saved.x, saved.y, saved.z);
+        }
+        guess.clear();
+        guessed.clear();
+        seen.clear();
+        seen.putAll(real);
+        sequence = answered = 0;
+        refused = 0;
+        hand = null;
+        silence = 0;
+        vx = vy = vz = 0;
+        fell = 0;
+        onGround = true; // Zenith thinks so after joining
+        // The server moves whoever is inside a block out of it, upwards.
+        while (!free(x, y, z)) y = Math.floor(y) + 1;
+    }
+
+    int count(Kind k) { return (int) real.values().stream().filter(v -> v == k).count(); }
+}
