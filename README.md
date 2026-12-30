@@ -10,7 +10,7 @@ Packages `dev.chxis.stashfinder.*` are copies from Chxis Tools without any game 
 
 ## Which trail it follows
 
-It stays on the trail it is on. Where another one crosses, it goes on where its own most likely goes on: whoever flies mostly flies straight. When it isn't sure, it flies a circle around the place to see all of it, and turns back if it took the wrong one. The other trail is saved for later. Where a trail only splits there is no wrong way, so it takes one and saves the other. All of this is in `follow/Crossing.java`, and `follow/TrailBrain.java` says when to look.
+It stays on the trail it is on. Where another one crosses, it goes on where its own most likely goes on: whoever flies mostly flies straight. When it isn't sure, it flies a circle around the place to see all of it, and turns back if it took the wrong one. The other trail is saved for later. Where a trail only splits there is no wrong way, so it takes one and saves the other. Where its own stops at another one, it looks whether it goes on behind a gap. All of this is in `follow/Crossing.java`, and `follow/TrailBrain.java` says when to look.
 
 When a trail ends it takes the nearest saved one, and rather one that leads away from the middle of the world. A trail that goes back and forth is usually someone searching. The bot says so, and follows it anyway. `.pilot zigzags leave` makes it take a better saved trail instead, if there is one within 25,000 blocks.
 
