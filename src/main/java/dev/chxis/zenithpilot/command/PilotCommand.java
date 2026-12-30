@@ -72,6 +72,7 @@ public final class PilotCommand extends Command {
                         "height <y>",
                         "pause",
                         "resume",
+                        "import",
                         "logout",
                         "start",
                         "map [blocks across]",
@@ -104,6 +105,7 @@ public final class PilotCommand extends Command {
                 .then(literal("height").then(answer(argument("y", integer()), c -> tasks.height(getInteger(c, "y")))))
                 .then(answer(literal("pause"), c -> tasks.pause()))
                 .then(answer(literal("resume"), c -> tasks.resume()))
+                .then(answer(literal("import"), c -> tasks.importPattern()))
                 .then(answer(literal("logout"), c -> tasks.logOut()))
                 .then(answer(literal("start"), c -> tasks.start()))
                 .then(literal("map").executes(c -> { map(c.getSource(), ACROSS); })

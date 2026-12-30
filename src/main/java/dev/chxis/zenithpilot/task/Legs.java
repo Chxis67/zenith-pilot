@@ -2,6 +2,8 @@ package dev.chxis.zenithpilot.task;
 
 import dev.chxis.stashfinder.core.Vec2;
 import dev.chxis.stashfinder.flight.Box;
+import dev.chxis.stashfinder.flight.Heading;
+import dev.chxis.stashfinder.flight.Pattern;
 
 /**
  * A pattern of straight legs, worked out one leg at a time so the gap can change underway without leaving holes or
@@ -30,6 +32,8 @@ final class Legs {
     private int laneGap;
     /** Box: its size along the lanes and across them. */
     private double length, depth;
+    /** Box from Chxis Tools: how much closer to the far edge its last lane is than here. */
+    private double shifted;
 
     private Legs() { }
 
@@ -71,6 +75,39 @@ final class Legs {
         return l;
     }
 
+    /**
+     * A pattern from Chxis Tools at the same leg, with every line where it was.
+     *
+     * @param box the area for a box, otherwise null
+     * @return null when the lines wouldn't be the same
+     */
+    static Legs of(Pattern p, Box box, long leg) {
+        double yaw = switch (p.first()) { case SOUTH -> 0; case WEST -> 90; case NORTH -> 180; case EAST -> -90; };
+        Shape shape = switch (p.kind()) { case SPIRAL -> Shape.SPIRAL; case BACK_AND_FORTH -> Shape.LANES; case BOX -> Shape.BOX; };
+        Legs l = new Legs(shape, p.start().x(), p.start().z(), yaw, p.right(), p.gapChunks());
+        l.far = p.laneLength();
+        if (box != null) {
+            // The corner it began in is behind the first direction and away from the side the lanes go to.
+            Heading first = p.first(), side = p.heading(1);
+            l.x = (first.dx + side.dx > 0 ? box.left() : box.right() + 1) * 16.0;
+            l.z = (first.dz + side.dz > 0 ? box.top() : box.bottom() + 1) * 16.0;
+            l.length = (first.dx != 0 ? box.width() : box.depth()) * 16.0;
+            l.depth = (first.dx != 0 ? box.depth() : box.width()) * 16.0;
+            l.ends();
+            l.a = l.near;
+            // Its lanes lie in the middle of the box, as far from one edge as from the other.
+            l.s = Math.abs((p.start().x() - l.x) * side.dx + (p.start().z() - l.z) * side.dz);
+            l.shifted = l.gap * 8.0 - l.s;
+        }
+        l.aim();
+        if (!l.start().equals(p.start())) return null;
+        while (l.leg < leg) if (!l.next()) {
+            l.leaveBox();
+            l.next();
+        }
+        return l.start().distance(p.corner(leg)) < 0.01 && l.end().distance(p.corner(leg + 1)) < 0.01 ? l : null;
+    }
+
     private void ends() {
         near = Math.max(0, Math.min(length, gap * 16.0) / 2 - TURN);
         far = length - near;
@@ -94,7 +131,7 @@ final class Legs {
         else {
             toS = s + (laneGap + gap) * 8.0;
             // The last lane goes no further out than it has to.
-            if (shape == Shape.BOX) toS = Math.min(toS, Math.max(depth - gap * 8.0, s + laneGap * 8.0));
+            if (shape == Shape.BOX) toS = Math.min(toS, Math.max(depth - gap * 8.0 + shifted, s + laneGap * 8.0));
         }
     }
 
@@ -123,6 +160,7 @@ final class Legs {
     void setGap(int chunks, double progress) {
         double oldA = toA, oldS = toS;
         gap = chunks;
+        shifted = 0;
         if (shape == Shape.BOX) ends();
         aim();
         // Already past the new corner, or the leg turned around.
@@ -190,14 +228,14 @@ final class Legs {
         l.a = a; l.s = s; l.toA = toA; l.toS = toS;
         l.out = out.clone();
         l.seen = seen.clone();
-        l.near = near; l.far = far; l.laneGap = laneGap; l.length = length; l.depth = depth;
+        l.near = near; l.far = far; l.laneGap = laneGap; l.length = length; l.depth = depth; l.shifted = shifted;
         return l;
     }
 
     /** Whether this came whole from a file. */
     boolean valid() {
         return shape != null && gap > 0 && laneGap > 0 && leg >= 0 && out != null && out.length == 4 && seen != null && seen.length == 4
-                && Double.isFinite(x + z + yaw + a + s + toA + toS + near + far + depth) && length() > 0
+                && Double.isFinite(x + z + yaw + a + s + toA + toS + near + far + depth + shifted) && length() > 0
                 && (shape != Shape.BOX || depth > 0 && length > 0);
     }
 }
