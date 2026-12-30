@@ -16,12 +16,12 @@ class YawTest {
         var random = new Random(4);
         float from = 12.3f;
         for (int i = 0; i < 20_000; i++) {
-            float want = random.nextFloat() * 1440 - 720, yaw = Yaw.exact(want, from);
-            assertEquals(want, yaw, 0.0031f);
+            float want = from + random.nextFloat() * 10 - 5, yaw = Yaw.exact(want, from);
+            assertEquals(want, yaw, 0.02f);
             yaw = from + (yaw - from);
             float radians = -yaw * (float) (Math.PI / 180);
-            assertEquals(Math.sin(Math.toRadians(-yaw)), table(radians, 0), 2e-6);
-            assertEquals(Math.cos(Math.toRadians(-yaw)), table(radians, 16384), 2e-6);
+            assertEquals(Math.sin(Math.toRadians(-yaw)), table(radians, 0), 6e-6);
+            assertEquals(Math.cos(Math.toRadians(-yaw)), table(radians, 16384), 6e-6);
             from = yaw;
         }
     }

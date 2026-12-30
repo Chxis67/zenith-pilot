@@ -112,7 +112,9 @@ public final class FlyModule extends Module implements Pilot {
         var proxy = Proxy.getInstance();
         var s = state;
         boolean queue = proxy.isInQueue(), player = proxy.hasActivePlayer();
-        boolean online = proxy.isConnected() && proxy.getClient().isOnline() && !queue;
+        // Others ask from their own threads, and the connection can go away meanwhile.
+        var client = proxy.getClient();
+        boolean online = client != null && client.isConnected() && client.isOnline() && !queue;
         String name = CONFIG.authentication.username, now = queue ? "In the queue"
                 : !online ? out.isEmpty() ? "Offline" : "Logged out: " + out : player ? "Someone is playing" : doing;
         if (s == null) return new PilotState(name, online, queue, proxy.getQueuePosition(), player, false, paused, "", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, now, warning);
