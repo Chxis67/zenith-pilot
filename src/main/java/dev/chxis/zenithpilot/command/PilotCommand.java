@@ -68,6 +68,7 @@ public final class PilotCommand extends Command {
                         "box <x1> <z1> <x2> <z2> [gap]",
                         "estimate <x1> <z1> <x2> <z2> [gap]",
                         "trail",
+                        "zigzags <leave/follow>",
                         "gap <chunks/auto>",
                         "height <y>",
                         "strangers <blocks/off>",
@@ -102,6 +103,7 @@ public final class PilotCommand extends Command {
                 .then(literal("box").then(corners(c -> box(c, 0), c -> box(c, getInteger(c, "gap")))))
                 .then(literal("estimate").then(corners(c -> estimate(c, 0), c -> estimate(c, getInteger(c, "gap")))))
                 .then(answer(literal("trail"), c -> tasks.trail()))
+                .then(literal("zigzags").then(answer(literal("leave"), c -> tasks.zigzags(true))).then(answer(literal("follow"), c -> tasks.zigzags(false))))
                 .then(literal("gap").then(gap(c -> tasks.gap(getInteger(c, "gap")))).then(answer(literal("auto"), c -> tasks.gap(0))))
                 .then(literal("height").then(answer(argument("y", integer()), c -> tasks.height(getInteger(c, "y")))))
                 .then(literal("strangers").then(answer(argument("blocks", integer()), c -> tasks.strangers(getInteger(c, "blocks"))))

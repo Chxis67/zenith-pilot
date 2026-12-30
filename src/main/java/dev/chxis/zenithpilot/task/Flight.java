@@ -8,7 +8,7 @@ import java.util.List;
 
 /** A course that can be saved and drawn. The bot's thread flies it while other threads ask about it. */
 abstract class Flight implements Course {
-    enum Kind { ARRIVED, BOX_DONE, TRAIL_FOUND, TRAIL_FOUND_AGAIN, TRAIL_LOST, TRAIL_ENDED, BRANCH_SAVED, BRANCH_TAKEN, TRAIL_FINISHED, STOP, FAILED }
+    enum Kind { ARRIVED, BOX_DONE, TRAIL_FOUND, TRAIL_FOUND_AGAIN, TRAIL_LOST, TRAIL_ENDED, BRANCH_SAVED, BRANCH_TAKEN, TRAIL_FINISHED, STOP, ZIGZAG, ZIGZAG_LEFT, CORRECTED, FAILED }
     /** @param followed blocks of trail, or 0 */
     record Event(Kind kind, Vec2 at, double followed) { }
 

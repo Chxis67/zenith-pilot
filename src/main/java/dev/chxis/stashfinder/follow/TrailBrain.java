@@ -14,10 +14,12 @@ public final class TrailBrain {
     /** What to do once the trail has really ended. */
     public enum AtEnd { SPIRAL, FIND_NEW_TRAIL, SAVED_BRANCH, FINISH }
     /** Which saved branch comes first. The others stay saved. */
-    public enum BranchOrder { NEAREST, FIRST_FOUND }
+    public enum BranchOrder { NEAREST, FIRST_FOUND, /** Close by, and rather away from the middle of the world than towards it. */ OUTWARDS }
 
     public enum Phase { LOOKING, FOLLOWING, CROSSING, LOST, SPIRALLING, SWEEPING, TO_BRANCH, FINISHED }
-    public enum EventType { FOUND, LOST, FOUND_AGAIN, ENDED, BRANCH_SAVED, BRANCH_TAKEN, FINISHED, /** Someone stood still or logged in here; the middle of the square that left. */ STOPPED }
+    public enum EventType { FOUND, LOST, FOUND_AGAIN, ENDED, BRANCH_SAVED, BRANCH_TAKEN, FINISHED, /** Someone stood still or logged in here; the middle of the square that left. */ STOPPED,
+        /** The trail goes back and forth, and there is no better one to take. */ ZIGZAG, /** It does, and we leave it for a better one. */ LEFT,
+        /** We had gone on along a trail that only crosses ours, and turn back to ours. */ CORRECTED }
 
     /** @param followed blocks of trail followed so far */
     public record Event(EventType type, Vec2 at, double followed) { }
@@ -25,8 +27,12 @@ public final class TrailBrain {
     /** @param heading Minecraft yaw to continue in from there */
     public record Branch(Vec2 at, float heading) { }
 
-    /** @param searchRadius chunks to search outwards before giving up, or 0 to never give up */
-    public record Options(Follow follow, AtEnd atEnd, int searchRadius, BranchOrder order) {
+    /**
+     * @param searchRadius  chunks to search outwards before giving up, or 0 to never give up
+     * @param leaveZigzags  leave a trail that goes back and forth when a better one is known, and come back when there is none left
+     */
+    public record Options(Follow follow, AtEnd atEnd, int searchRadius, BranchOrder order, boolean leaveZigzags) {
+        public Options(Follow follow, AtEnd atEnd, int searchRadius, BranchOrder order) { this(follow, atEnd, searchRadius, order, false); }
         public Options(Follow follow, AtEnd atEnd, int searchRadius) { this(follow, atEnd, searchRadius, BranchOrder.NEAREST); }
     }
 
@@ -87,10 +93,16 @@ public final class TrailBrain {
     private static final float HINT = 720;
     /** The same for a square whose far side we never saw. */
     private static final float UNSURE = 2 * HINT;
+    /** The same for a zigzag we left. */
+    private static final float LEFT = 3 * HINT;
+    /** Blocks we fly at most to swap a zigzag for something better. About a quarter of an hour. */
+    private static final double SWAP_RANGE = 25_000;
+    /** Blocks of extra way that a trail towards the middle of the world counts as. */
+    private static final double INWARDS = 8000;
     /** Blocks we fly on before we look back for squares, so that all we'll see of them has arrived. */
     private static final double LOOK_BACK = 700;
 
-    private enum Mode { START, FOLLOW, SEARCH, BRANCH, DONE }
+    private enum Mode { START, FOLLOW, AROUND, SEARCH, BRANCH, DONE }
     private record Sample(double x, double z, int cells) { }
     private static final class Hint {
         final Branch branch;
@@ -113,6 +125,32 @@ public final class TrailBrain {
     private final List<Hint> hints = new ArrayList<>();
     /** Where branches were reported, so no place is reported twice. */
     private final Deque<Branch> reported = new ArrayDeque<>();
+    /** Zigzags we left for something better, where we stopped following them. */
+    private final List<Branch> left = new ArrayList<>();
+    private final TrailShape shape = new TrailShape();
+    /** The way along this trail as x, z, blocks followed and width, a chunk or more between points, to look back at crossings. */
+    private final List<double[]> trace = new ArrayList<>();
+    /** The next point of it to look back at, and the points of the crossing it is at. */
+    private int looked;
+    private final List<double[]> crossing = new ArrayList<>();
+    /** How many of these had ways out to four sides. */
+    private int crossed;
+    /** Crossings we have looked back at. */
+    private final Deque<double[]> crossings = new ArrayDeque<>();
+    /** Share of this trail's chunks from before 1.17. */
+    private double ancient = -1;
+    /** Its width where nothing crosses it, in chunks. */
+    private double ownWidth = 7;
+    /** Blocks followed when it last looked like itself, with nothing beside it. */
+    private double ownAt = -1e9;
+    /** Where that was, and the direction we flew in there, or null. */
+    private double[] clean;
+    /** The circle around the crossing we are looking at. */
+    private Search around;
+    /** After it: 2 on the way back to the crossing, 1 from there to where we were, and 0 otherwise. */
+    private int returning;
+    /** We said that this trail is a zigzag. */
+    private boolean toldShape;
     private final Deque<Vec2> path = new ArrayDeque<>(), uncommitted = new ArrayDeque<>();
     private final Deque<Sample> samples = new ArrayDeque<>();
 
@@ -243,7 +281,8 @@ public final class TrailBrain {
             startYaw = memory.heading();
             followed = resumedAt = memory.followed();
             if (memory.branches() != null) for (Branch b : memory.branches()) {
-                if (b.heading() > HINT + 360) hints.add(new Hint(new Branch(b.at(), b.heading() - UNSURE), true));
+                if (b.heading() > UNSURE + 360) left.add(new Branch(b.at(), b.heading() - LEFT));
+                else if (b.heading() > HINT + 360) hints.add(new Hint(new Branch(b.at(), b.heading() - UNSURE), true));
                 else if (b.heading() > 360) hints.add(new Hint(new Branch(b.at(), b.heading() - HINT)));
                 else branches.add(b);
             }
@@ -301,17 +340,19 @@ public final class TrailBrain {
         last = position;
         boolean fresh = lastChunk >= 0 && now - lastChunk < LAG_MS;
         if (startedAt < 0 && lastChunk >= 0) startedAt = now;
-        if (fresh) idle += moved;
+        // While circling a crossing we stand still, as far as the trail is concerned.
+        double on = mode == Mode.AROUND ? 0 : moved;
+        if (fresh) idle += on;
         // Without any chunks it may be lag, so wait longer, but not forever: a chunk can get lost too.
-        if (hasGoal && (waiting || fresh && Math.hypot(goalX + .5 - px, goalZ + .5 - pz) < 5)) nearGoal += waiting ? moved * (fresh ? .5 : .12) : moved;
-        sinceArea += moved;
-        sinceBlock += moved;
+        if (mode != Mode.AROUND && hasGoal && (waiting || fresh && Math.hypot(goalX + .5 - px, goalZ + .5 - pz) < 5)) nearGoal += waiting ? moved * (fresh ? .5 : .12) : moved;
+        sinceArea += on;
+        sinceBlock += on;
         flown += moved;
         follow = options.follow();
         order = options.order();
         switches *= 0.9985;
-        sinceWide += moved;
-        if (areaEnd) edgeFlown += moved;
+        sinceWide += on;
+        if (areaEnd) edgeFlown += on;
         if (mode == Mode.BRANCH && branch.at().distance(position) < 192) branchNear += moved;
         if (++ticks % 200 == 0) forget();
         searchRadius = options.searchRadius();
@@ -332,10 +373,10 @@ public final class TrailBrain {
             planner.load((int) Math.floor(px), (int) Math.floor(pz), options.follow());
             switch (mode) {
                 case START -> start(options);
-                case FOLLOW -> follow(options);
+                case FOLLOW -> { follow(options); if (!wrongWay()) judge(options); }
                 case SEARCH -> { if (fresh) seek(); }
                 case BRANCH -> arrive(options);
-                case DONE -> { }
+                case AROUND, DONE -> { }
             }
         }
 
@@ -345,6 +386,7 @@ public final class TrailBrain {
         double[] aim = switch (mode) {
             case START -> restored || trailAt != null ? trailAt() : null;
             case FOLLOW -> along(ax, az, ahead);
+            case AROUND -> around(ahead, fresh);
             case SEARCH -> searching(ahead, turnRate, fresh, options);
             case BRANCH -> new double[]{branch.at().x() / 16, branch.at().z() / 16};
             case DONE -> search.aim(px, pz, ahead, 1, false);
@@ -364,6 +406,7 @@ public final class TrailBrain {
     private List<Branch> saved() {
         List<Branch> l = new ArrayList<>(branches);
         for (Hint h : hints) l.add(new Branch(h.branch.at(), h.branch.heading() + (h.square ? UNSURE : HINT)));
+        for (Branch b : left) l.add(new Branch(b.at(), b.heading() + LEFT));
         return List.copyOf(l);
     }
 
@@ -371,6 +414,7 @@ public final class TrailBrain {
 
     private Phase phase() {
         if (mode == Mode.FOLLOW && confirmed) shown = area || areaEnd ? Phase.CROSSING : Phase.FOLLOWING;
+        else if (mode == Mode.AROUND) shown = Phase.CROSSING;
         else if (mode == Mode.SEARCH) shown = switch (search.kind) {
             case RING -> Phase.LOST;
             case SPIRAL -> Phase.SPIRALLING;
@@ -391,7 +435,7 @@ public final class TrailBrain {
     private void event(EventType t, double x, double z) {
         // Whatever makes us give up a trail for a branch, say where it ended first.
         if (t == EventType.BRANCH_TAKEN && unended) events.add(new Event(EventType.ENDED, blocks(lastX, lastZ), followed));
-        if (t != EventType.BRANCH_SAVED && t != EventType.STOPPED) unended = t == EventType.FOUND || t == EventType.FOUND_AGAIN || t == EventType.LOST;
+        if (t != EventType.BRANCH_SAVED && t != EventType.STOPPED && t != EventType.ZIGZAG && t != EventType.LEFT) unended = t == EventType.FOUND || t == EventType.FOUND_AGAIN || t == EventType.LOST;
         events.add(new Event(t, blocks(x, z), followed));
     }
 
@@ -607,6 +651,7 @@ public final class TrailBrain {
         Vec2 at = blocks(mx, mz);
         if (path.isEmpty() || path.peekLast().distance(at) >= PATH_STEP) {
             path.add(at);
+            shape.add(at);
             uncommitted.add(at);
             if (!homeSure && home != null) {
                 double hx = mx - home[0], hz = mz - home[1], l = Math.hypot(hx, hz);
@@ -643,6 +688,8 @@ public final class TrailBrain {
         area = full && !broad && !(across < 12 && joinNine * 2 >= joinSamples);
         if (area) sinceArea = 0;
 
+        if (trace.isEmpty() || Math.hypot(mx - trace.getLast()[0], mz - trace.getLast()[1]) >= 1) trace.add(new double[]{mx, mz, followed, across});
+        if (trace.size() > 200) { trace.subList(0, 80).clear(); looked = Math.max(0, looked - 80); }
         Sample s = samples.peekLast();
         if (s != null && Math.hypot(mx - s.x, mz - s.z) < 1) return;
         if (step < 4 && counted != null) followed += Math.min(4, Math.hypot(mx - counted[0], mz - counted[1])) * 16;
@@ -974,7 +1021,7 @@ public final class TrailBrain {
     }
 
     private boolean told(Stops.Square q) {
-        return squares.stream().anyMatch(q::same) || toldStops.stream().anyMatch(p -> q.holds(p.x() / 16, p.z() / 16, 4)) || before.stream().anyMatch(p -> q.holds(p.x() / 16, p.z() / 16, 8));
+        return squares.stream().anyMatch(q::same) || toldStops.stream().anyMatch(p -> q.holds(p.x() / 16, p.z() / 16, 8)) || before.stream().anyMatch(p -> q.holds(p.x() / 16, p.z() / 16, 8));
     }
 
     /** Is this place in a square that we saw all around, and that nothing leaves? */
@@ -1246,6 +1293,7 @@ public final class TrailBrain {
     private void takeBranch() {
         Branch b = next(Double.MAX_VALUE);
         if (b == null) b = nearest(hints.stream().filter(h -> !h.square).map(h -> h.branch).toList(), HINT_RANGE);
+        if (b == null) b = nearest(left, Double.MAX_VALUE);
         // What we have seen all of by now needs no visit.
         if (b == null) hints.removeIf(h -> h.square && closed(h.branch.at().x() / 16, h.branch.at().z() / 16));
         if (b == null) b = nearest(hints.stream().filter(h -> h.square).map(h -> h.branch).toList(), Double.MAX_VALUE);
@@ -1279,7 +1327,193 @@ public final class TrailBrain {
 
     /** The saved branch whose turn it is, if it is within some blocks. */
     private Branch next(double within) {
+        if (order == BranchOrder.OUTWARDS) return outwards(within);
         return nearest(order == BranchOrder.FIRST_FOUND && !branches.isEmpty() ? branches.subList(0, 1) : branches, within);
+    }
+
+    /**
+     * Bases lie far out, so of trails about as far away the one that leads away from the middle of the world is the better one.
+     * Nothing else about a trail can be seen from its first chunks.
+     */
+    private Branch outwards(double within) {
+        Branch best = null;
+        double min = Double.MAX_VALUE;
+        for (Branch b : branches) {
+            double d = b.at().distance(last), out = Math.hypot(b.at().x(), b.at().z()), r = Math.toRadians(b.heading());
+            if (d >= within) continue;
+            double along = out < 1000 ? 0 : (-Math.sin(r) * b.at().x() + Math.cos(r) * b.at().z()) / out;
+            double cost = d + INWARDS * (1 - along) / 2;
+            if (cost < min) { min = cost; best = b; }
+        }
+        return best;
+    }
+
+    /** A trail can't be judged where it splits, only after following it for a while. */
+    private void judge(Options options) {
+        if (!options.leaveZigzags() || mode != Mode.FOLLOW || !confirmed || area || areaEnd || shape.kind() != TrailShape.Kind.ZIGZAG) return;
+        Branch better = next(SWAP_RANGE);
+        if (better == null) {
+            if (!toldShape) event(EventType.ZIGZAG, lastX, lastZ);
+            toldShape = true;
+            return;
+        }
+        left.add(new Branch(blocks(lastX, lastZ), yaw(dirX, dirZ)));
+        event(EventType.LEFT, lastX, lastZ);
+        unended = false;
+        // As after losing it, for when nothing is found over there.
+        search = new Search(lastX, lastZ, dirX, dirZ, ringRadius(1.5));
+        hasGoal = false;
+        route = List.of();
+        take(better);
+    }
+
+    /** Chunks past a place when all around it has been received. */
+    private static final double PAST = 11;
+
+    /** Looks back at the crossings we passed. Turns back when the way we took there belongs to a trail that only crosses ours. */
+    private boolean wrongWay() {
+        if (mode != Mode.FOLLOW || areaEnd) return false;
+        for (; looked < trace.size(); looked++) {
+            double[] at = trace.get(looked), end = trace.getLast();
+            if (Math.hypot(end[0] - at[0], end[1] - at[1]) < PAST) return false;
+            List<Junction.Arm> arms = Junction.arms(at[0], at[1], ownWidth, this::kind);
+            if (arms.size() == 2 && at[3] < ORDINARY) {
+                double share = (arms.get(0).ancient() + arms.get(1).ancient()) / 2;
+                ancient = ancient < 0 ? share : ancient + (share - ancient) * .1;
+                ownWidth += (Math.max(4, at[3]) - ownWidth) * .1;
+                ownAt = at[2];
+                int back = looked;
+                while (back > 0 && Math.hypot(trace.get(back)[0] - at[0], trace.get(back)[1] - at[1]) < 14) back--;
+                double dx = at[0] - trace.get(back)[0], dz = at[1] - trace.get(back)[1], l = Math.hypot(dx, dz);
+                clean = l < 14 ? null : new double[]{at[0], at[1], dx / l, dz / l};
+            }
+            // In an explored area, or on a trail so wide that we fly along its side, there are no crossings to tell apart.
+            if (at[2] - ownAt > 100 * 16) { crossing.clear(); crossed = 0; continue; }
+            if (arms.size() >= 3) {
+                crossing.add(at);
+                if (arms.size() >= 4) crossed++;
+                if (crossing.size() < 24) continue;
+            }
+            if (crossing.isEmpty()) continue;
+            double[] middle = crossing.get(crossing.size() / 2);
+            int full = crossed;
+            crossing.clear();
+            crossed = 0;
+            // With three ways out it only splits, and that has no wrong way.
+            if (full < 2 || crossings.stream().anyMatch(c -> Math.hypot(c[0] - middle[0], c[1] - middle[1]) < 16)) continue;
+            crossings.add(middle);
+            if (crossings.size() > 64) crossings.poll();
+            if (!crossable(middle[0], middle[1], false)) continue;
+            Crossing.Look look = ours(middle[0], middle[1], false);
+            if (look == null) continue;
+            if (look.way() == null && look.sure()) continue;
+            // Turning back for nothing is worse than a circle, so see all of it first.
+            around = new Search(middle[0], middle[1], dirX, dirZ, Math.max(8, ringRadius(1)));
+            around.start(Search.Kind.RING);
+            mode = Mode.AROUND; // and keep the goal, for when we go on
+            return true;
+        }
+        return false;
+    }
+
+    /** Flies around a crossing until all of it has been seen, and only then says which way is ours. */
+    private double[] around(double ahead, boolean fresh) {
+        if (returning > 0) {
+            // Along our own way through the crossing, so that we come back in the direction we left in.
+            boolean first = returning == 2;
+            double x = first ? around.x : lastX, z = first ? around.z : lastZ, d = Math.hypot(x - px, z - pz);
+            if (first && d < 5) returning = 1;
+            if (!first && (d < 3 || (px - lastX) * dirX + (pz - lastZ) * dirZ > 0 && d < 8)) { returning = 0; mode = Mode.FOLLOW; changed = true; }
+            return new double[]{x, z};
+        }
+        double[] aim = around.aim(px, pz, ahead, 1, fresh);
+        if (around.turned() < 330) return aim;
+        Crossing.Look look = crossable(around.x, around.z, true) ? ours(around.x, around.z, true) : null;
+        Crossing.Way way = look == null ? null : look.way();
+        // Not when we went that way already, and not to where we have been before. Where we just flew out of the
+        // crossing doesn't count as that, it may be right beside our way.
+        if (way != null && !on(way) && ((grid.get((int) Math.floor(way.x()), (int) Math.floor(way.z())) & Grid.VISITED) == 0 || justAt(way))) turnBack(way);
+        else returning = 2;
+        return aim;
+    }
+
+    /** Is it the way that we were on before we circled? */
+    private boolean on(Crossing.Way way) {
+        double dx = lastX - way.x(), dz = lastZ - way.z(), c = Math.cos(way.angle()), s = Math.sin(way.angle());
+        return dx * c + dz * s > -3 && Math.abs(dx * s - dz * c) < 3;
+    }
+
+    /** Were we near it a moment ago? */
+    private boolean justAt(Crossing.Way way) {
+        for (int i = Math.max(0, trace.size() - 25); i < trace.size(); i++) if (Math.hypot(trace.get(i)[0] - way.x(), trace.get(i)[1] - way.z()) < 11) return true;
+        return false;
+    }
+
+    /** Not where someone stood still, in an explored area, or where another part of our own way is close by.
+     *  @param seen we have flown around it, so what we did not see there is not there */
+    private boolean crossable(double x, double z, boolean seen) {
+        if (toldStops.stream().anyMatch(s -> Math.hypot(s.x() / 16 - x, s.z() / 16 - z) < 26) || find(x, z, 8, true, s -> false) != null) return false;
+        if (grid.count((int) Math.floor(x), (int) Math.floor(z), 8, follow) > 240) return false;
+        // Two trails that cross make four ways out. A corner has two and a split has three, and neither has a wrong one.
+        // Not from closer by: there the tip of a sharp corner looks like one more.
+        if (Math.max(Junction.count(x, z, 16, ownWidth, !seen, this::kind), Junction.count(x, z, 20, ownWidth, !seen, this::kind)) < 4) return false;
+        double[] first = null;
+        for (double[] t : trace) {
+            if (Math.hypot(t[0] - x, t[1] - z) > 10) continue;
+            if (first == null) first = t;
+            else if (t[2] - first[2] > 34 * 16) return false;
+        }
+        return true;
+    }
+
+    private int kind(int x, int z) {
+        int c = grid.get(x, z) & Grid.KIND;
+        return c >= 2 && !Planner.isTrail(c, follow) ? 1 : c;
+    }
+
+    /** Which way ours goes on from a crossing, or null when we didn't fly through it. */
+    private Crossing.Look ours(double x, double z, boolean around) {
+        double[] came = null, went = null;
+        int near = 0;
+        for (int i = 1; i < trace.size(); i++) if (Math.hypot(trace.get(i)[0] - x, trace.get(i)[1] - z) < Math.hypot(trace.get(near)[0] - x, trace.get(near)[1] - z)) near = i;
+        for (int i = near; i >= 0 && came == null; i--) if (Math.hypot(trace.get(i)[0] - x, trace.get(i)[1] - z) > 10) came = trace.get(i);
+        for (int i = near; i < trace.size() && went == null; i++) if (Math.hypot(trace.get(i)[0] - x, trace.get(i)[1] - z) > 10) went = trace.get(i);
+        if (came == null || went == null) return null;
+        // Going back nearly the way we came is a sharp corner of our own.
+        if (Crossing.between(Math.atan2(came[1] - z, came[0] - x), Math.atan2(went[1] - z, went[0] - x)) < Math.toRadians(45)) return null;
+        // The line we flew before the crossing began, when we still are on it. Inside, the other trail pulls us aside.
+        double[] line = clean;
+        if (line != null) for (int i = near; i >= 0 && line != null; i--) {
+            double dx = trace.get(i)[0] - clean[0], dz = trace.get(i)[1] - clean[1], along = dx * clean[2] + dz * clean[3];
+            if (along < 0) break;
+            if (Math.abs(dx * clean[3] - dz * clean[2]) > 3 + along * .2) line = null;
+        }
+        // Further back, where the crossing doesn't pull our way aside yet.
+        for (int i = trace.indexOf(came); i >= 0 && Math.hypot(trace.get(i)[0] - x, trace.get(i)[1] - z) < 20; i--) came = trace.get(i);
+        double[] local = {x, z, Math.atan2(came[1] - z, came[0] - x)};
+        double[][] lines = line == null ? new double[][]{local} : new double[][]{local, {line[0], line[1], Math.atan2(-line[3], -line[2])}};
+        return Crossing.ours(x, z, lines, Math.atan2(went[1] - z, went[0] - x), ownWidth, ancient < .1 ? 0 : ancient > .8 ? 1 : -1, around, this::kind);
+    }
+
+    private void turnBack(Crossing.Way ours) {
+        double x = ours.x(), z = ours.z();
+        branches.removeIf(b -> at(b, x, z));
+        hints.removeIf(h -> at(h.branch, x, z));
+        branches.add(new Branch(blocks(lastX, lastZ), yaw(dirX, dirZ)));
+        event(EventType.CORRECTED, x, z);
+        goOn(x, z, yaw(Math.cos(ours.angle()), Math.sin(ours.angle())));
+    }
+
+    /** Flies to a place on our own trail and follows it from there. */
+    private void goOn(double x, double z, float heading) {
+        hasGoal = false;
+        route = List.of();
+        search = new Search(lastX, lastZ, dirX, dirZ, ringRadius(1.5));
+        boolean told = unended;
+        unended = false;
+        take(new Branch(blocks(x, z), heading));
+        events.removeLast(); // it is no side trail
+        unended = told;
     }
 
     /** Is this a saved branch whose turn hasn't come? When we search forever its turn never comes, so then it is as good as any. */
@@ -1303,7 +1537,16 @@ public final class TrailBrain {
         branch = b;
         branchNear = 0;
         branches.remove(b);
+        left.remove(b);
         hints.removeIf(h -> h.branch == b);
+        shape.reset();
+        toldShape = false;
+        trace.clear();
+        crossing.clear();
+        crossed = 0;
+        looked = 0;
+        clean = null;
+        returning = 0;
         mode = Mode.BRANCH;
         event(EventType.BRANCH_TAKEN, branch.at().x() / 16, branch.at().z() / 16);
     }

@@ -32,6 +32,7 @@ final class SavedTask {
     boolean trail;
     TrailBrain.Memory memory;
     String trailDimension;
+    boolean leaveZigzags;
 
     boolean paused, loggedOut;
     /** When it logs in again by itself, or 0. */

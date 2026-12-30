@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 
 /** Follows a trail of old chunks. The map says which chunks are old. */
@@ -26,11 +27,14 @@ final class TrailFlight extends Flight {
     /** Answers this far away are forgotten, and given again when the account comes back. */
     private static final int FORGET = 128;
     /** Nobody is watching, so what is saved is searched before giving up, and then the caller goes on with a spiral. */
-    private static final TrailBrain.Options OPTIONS = new TrailBrain.Options(TrailBrain.Follow.BOTH, TrailBrain.AtEnd.SAVED_BRANCH, 100);
+    private static TrailBrain.Options options(boolean leaveZigzags) {
+        return new TrailBrain.Options(TrailBrain.Follow.BOTH, TrailBrain.AtEnd.SAVED_BRANCH, 100, TrailBrain.BranchOrder.OUTWARDS, leaveZigzags);
+    }
 
     private final Ages ages;
     private final Loaded loaded;
     private final LongSupplier millis;
+    private final BooleanSupplier leaveZigzags;
     private final float firstYaw;
     private final Map<Long, Cell> told = new HashMap<>();
     /** Chunks that are loaded now, so one that arrives again is told again. */
@@ -42,12 +46,13 @@ final class TrailFlight extends Flight {
     private boolean over;
 
     /** @param memory to go on with, or null for the trail the account is flying along */
-    TrailFlight(TrailBrain.Memory memory, float yaw, Ages ages, Loaded loaded, LongSupplier millis) {
+    TrailFlight(TrailBrain.Memory memory, float yaw, Ages ages, Loaded loaded, LongSupplier millis, BooleanSupplier leaveZigzags) {
         this.memory = memory;
         this.firstYaw = yaw;
         this.ages = ages;
         this.loaded = loaded;
         this.millis = millis;
+        this.leaveZigzags = leaveZigzags;
     }
 
     @Override float steer(Vec2 pos) {
@@ -56,7 +61,7 @@ final class TrailFlight extends Flight {
             if (brain == null) brain = new TrailBrain(pos, firstYaw, memory);
             chunks((int) Math.floor(pos.x() / 16), (int) Math.floor(pos.z() / 16));
             Vec2 moved = last == null || last.distance(pos) > JUMP ? new Vec2(0, 0) : new Vec2(pos.x() - last.x(), pos.z() - last.z());
-            output = brain.tick(millis.getAsLong(), pos, moved, output == null ? firstYaw : output.yaw(), TURN, OPTIONS);
+            output = brain.tick(millis.getAsLong(), pos, moved, output == null ? firstYaw : output.yaw(), TURN, options(leaveZigzags.getAsBoolean()));
             for (TrailBrain.Event e : output.events()) {
                 Kind kind = kind(e.type());
                 event(kind, e.at(), e.followed());
@@ -82,6 +87,9 @@ final class TrailFlight extends Flight {
             case BRANCH_TAKEN -> Kind.BRANCH_TAKEN;
             case FINISHED -> Kind.TRAIL_FINISHED;
             case STOPPED -> Kind.STOP;
+            case ZIGZAG -> Kind.ZIGZAG;
+            case LEFT -> Kind.ZIGZAG_LEFT;
+            case CORRECTED -> Kind.CORRECTED;
         };
     }
 

@@ -14,6 +14,8 @@ public interface Tasks {
     Answer lanes(double x, double z, int gap, int laneLengthChunks, float yaw);
     Answer box(double x1, double z1, double x2, double z2, int gap);
     Answer trail();
+    /** Whether to leave trails that go back and forth when a better one is known. */
+    Answer zigzags(boolean leave);
     Answer gap(int chunks);
     Answer height(int y);
     /** Logs out for a while when a stranger is closer than this many blocks. 0 turns it off. */

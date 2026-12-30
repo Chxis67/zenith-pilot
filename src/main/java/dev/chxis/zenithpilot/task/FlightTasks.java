@@ -62,6 +62,8 @@ public final class FlightTasks implements Tasks {
     /** When to log in again by itself, or 0. */
     private volatile long backAt;
     private volatile Integer height;
+    /** Leave trails that go back and forth when a better one is known. */
+    private volatile boolean leaveZigzags;
     private volatile int side, statusMinutes;
     private volatile double pace;
 
@@ -88,6 +90,7 @@ public final class FlightTasks implements Tasks {
         loggedOut = saved.loggedOut;
         backAt = saved.backAt;
         height = saved.height;
+        leaveZigzags = saved.leaveZigzags;
         side = saved.side;
         pace = saved.pace > 0 ? saved.pace : USUAL_PACE;
         statusMinutes = saved.statusMinutes == null ? STATUS_MINUTES : Math.max(0, saved.statusMinutes);
@@ -224,6 +227,12 @@ public final class FlightTasks implements Tasks {
         trailDimension = current;
         fly(trail(memory, heading()));
         return yes(goOn ? "Going on with the trail from " + Flight.text(memory.lastTrail()) + "." : "Following the trail it is flying along.");
+    }
+
+    @Override public Answer zigzags(boolean leave) {
+        leaveZigzags = leave;
+        save();
+        return yes(leave ? "It leaves a trail that zigzags when it knows a better one, and comes back later." : "It stays on trails that zigzag.");
     }
 
     /** Goes on with a pattern that Chxis Tools saved, on the same lines and from the same spot. The file stays. */
@@ -415,6 +424,9 @@ public final class FlightTasks implements Tasks {
             case BRANCH_SAVED -> tell(false, Tone.INFO, "The trail splits, saved the other branch", at, e);
             case BRANCH_TAKEN -> tell(false, Tone.INFO, "Going to check a side trail", at, e);
             case STOP -> tell(false, Tone.INFO, "Someone stopped or logged in here", at, e);
+            case ZIGZAG -> tell(false, Tone.INFO, "This trail zigzags", at + "." + followed + " No better trail is known, so it goes on until it finds one.", e);
+            case CORRECTED -> tell(false, Tone.INFO, "Turned back to its own trail", at + ". Another trail crosses it there, saved for later.", e);
+            case ZIGZAG_LEFT -> tell(false, Tone.INFO, "Left a zigzag for a better trail", at + "." + followed + " Saved, and followed later when there is nothing better.", e);
             case TRAIL_FINISHED, FAILED -> {
                 boolean failed = e.kind() == Flight.Kind.FAILED;
                 rememberTrail();
@@ -435,6 +447,7 @@ public final class FlightTasks implements Tasks {
             case TRAIL_ENDED -> note(e, "Trail ended", followed.trim());
             case BRANCH_SAVED -> note(e, "Side trail", "The trail splits here.");
             case STOP -> note(e, "Someone stopped here", "They stood still or logged in. Can be wrong on wide trails.");
+            case ZIGZAG_LEFT -> note(e, "Left a zigzag", "The trail goes back and forth here. Saved for later.");
             default -> { }
         }
         save();
@@ -452,7 +465,7 @@ public final class FlightTasks implements Tasks {
 
     private Flight trail(TrailBrain.Memory memory, float yaw) {
         String where = trailDimension == null ? current : trailDimension;
-        return new TrailFlight(memory, yaw, (x, z) -> map.age(where, x, z), link::chunkLoaded, () -> System.nanoTime() / 1_000_000);
+        return new TrailFlight(memory, yaw, (x, z) -> map.age(where, x, z), link::chunkLoaded, () -> System.nanoTime() / 1_000_000, () -> leaveZigzags);
     }
 
     private void fly(Flight next) {
@@ -489,6 +502,7 @@ public final class FlightTasks implements Tasks {
         s.loggedOut = loggedOut;
         s.backAt = backAt;
         s.height = height;
+        s.leaveZigzags = leaveZigzags;
         s.side = side;
         s.pace = pace;
         s.statusMinutes = statusMinutes;

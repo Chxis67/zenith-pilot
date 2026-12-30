@@ -279,6 +279,7 @@ class WebSiteTest {
             @Override public Answer lanes(double x, double z, int gap, int length, float yaw) { return ok("lanes " + x + " " + z + " " + gap + " " + length + " " + yaw); }
             @Override public Answer box(double x1, double z1, double x2, double z2, int gap) { return ok("box " + x1 + " " + z1 + " " + x2 + " " + z2 + " " + gap); }
             @Override public Answer trail() { return new Answer(false, "No trail here."); }
+            @Override public Answer zigzags(boolean leave) { return new Answer(false, "No trail here."); }
             @Override public Answer gap(int chunks) { return ok("gap " + chunks); }
             @Override public Answer height(int y) { return ok("height " + y); }
             @Override public Answer strangers(int blocks) { return ok("strangers " + blocks); }
