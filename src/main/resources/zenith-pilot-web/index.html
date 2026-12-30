@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0e0f13">
+<title>Zenith Pilot</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/style.css">
+<script src="/map.js" defer></script>
+<script src="/app.js" defer></script>
+</head>
+<body>
+
+<main id="login" hidden>
+  <form id="login-form">
+    <img src="/icon.svg" alt="" width="48" height="48">
+    <h1>Zenith Pilot</h1>
+    <label for="password">Password</label>
+    <input id="password" type="password" autocomplete="current-password" required>
+    <button class="main" type="submit">Log in</button>
+    <p id="login-text" class="bad" role="alert"></p>
+  </form>
+</main>
+
+<div id="site" hidden>
+  <div id="map-side">
+    <canvas id="map" tabindex="0" aria-label="Map"></canvas>
+
+    <div id="map-top">
+      <select id="dimension" aria-label="Dimension">
+        <option value="overworld">Overworld</option>
+        <option value="the_nether">Nether</option>
+        <option value="the_end">End</option>
+      </select>
+      <button id="layers-button" aria-expanded="false" aria-controls="layers">Layers</button>
+      <button id="box-button" aria-pressed="false">Search a box</button>
+      <fieldset id="layers" hidden>
+        <legend>Show on the map</legend>
+        <label><input type="checkbox" data-layer="terrain"> Terrain</label>
+        <label><input type="checkbox" data-layer="fresh"><i class="swatch fresh"></i> New chunks</label>
+        <label><input type="checkbox" data-layer="old"><i class="swatch old"></i> Old chunks</label>
+        <label><input type="checkbox" data-layer="ancient"><i class="swatch ancient"></i> 1.12 chunks</label>
+        <label><input type="checkbox" data-layer="route"><i class="swatch route"></i> Flown route</label>
+        <label><input type="checkbox" data-layer="plan"><i class="swatch plan"></i> Planned route</label>
+        <label><input type="checkbox" data-layer="finds"><i class="swatch finds"></i> Finds</label>
+      </fieldset>
+    </div>
+
+    <div id="map-buttons">
+      <button id="zoom-in" aria-label="Zoom in">+</button>
+      <button id="zoom-out" aria-label="Zoom out">&minus;</button>
+      <button id="follow" aria-label="Follow the account" aria-pressed="true"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="5"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg></button>
+    </div>
+
+    <div id="map-foot"><span id="scale"></span><span id="cursor"></span></div>
+    <p id="hint" hidden>Drag on the map to draw the box.</p>
+    <section id="card" hidden aria-live="polite"></section>
+    <p id="toast" role="status" hidden></p>
+  </div>
+
+  <aside id="panel">
+    <header>
+      <div id="who"><h1 id="account"></h1><select id="accounts" aria-label="Account" hidden></select><span id="chip" class="chip"></span></div>
+      <button id="more" aria-expanded="false" aria-controls="rest">More</button>
+    </header>
+    <p id="doing"></p>
+    <p id="warning" hidden></p>
+    <dl id="queue" hidden>
+      <div><dt>Place in the queue</dt><dd id="queue-place"></dd></div>
+      <div><dt>Time left</dt><dd id="queue-time"></dd></div>
+    </dl>
+    <dl id="stats">
+      <div><dt>Health</dt><dd id="s-health"></dd></div>
+      <div><dt>Speed</dt><dd id="s-speed"></dd></div>
+      <div><dt>Elytras</dt><dd id="s-elytras"></dd></div>
+      <div><dt>Rockets</dt><dd id="s-rockets"></dd></div>
+      <div><dt>Height</dt><dd id="s-height"></dd></div>
+      <div><dt>Totems</dt><dd id="s-totems"></dd></div>
+    </dl>
+
+    <div id="rest">
+      <section>
+        <h2>Controls</h2>
+        <div class="row">
+          <button id="pause">Pause</button>
+          <button id="trail">Follow a trail</button>
+          <button id="power">Log out</button>
+        </div>
+        <div id="power-sure" class="sure" hidden>
+          <span id="power-text"></span>
+          <button id="power-yes" class="main">Log out</button>
+          <button id="power-no">Cancel</button>
+        </div>
+        <form id="gap-form" class="set"><label for="gap">Gap, in chunks</label><input id="gap" type="number" inputmode="numeric" min="1" max="256" step="1" required><button type="submit">Set</button><label class="check"><input id="gap-auto" type="checkbox"> Choose the gap for me</label></form>
+        <form id="height-form" class="set"><label for="height">Fly above, in blocks</label><input id="height" type="number" inputmode="numeric" min="-64" max="1000" step="1" required placeholder="Y"><button type="submit">Set</button></form>
+      </section>
+      <section>
+        <h2>Finds <span id="find-count"></span></h2>
+        <ul id="finds"></ul>
+      </section>
+      <footer><span id="disk"></span><button id="sign-out" class="link">Log out of the website</button></footer>
+    </div>
+  </aside>
+</div>
+<noscript>This page needs JavaScript.</noscript>
+</body>
+</html>

@@ -1,0 +1,456 @@
+package dev.chxis.zenithpilot.web;
+
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import dev.chxis.zenithpilot.core.Finds;
+import dev.chxis.zenithpilot.core.Pilot;
+import dev.chxis.zenithpilot.core.PilotState;
+import dev.chxis.zenithpilot.core.Tasks;
+import dev.chxis.zenithpilot.world.SavedWorldMap;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.OptionalLong;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.function.IntToLongFunction;
+import java.util.zip.CRC32;
+
+/** The owner's website. Everything but the empty page itself needs a login. */
+public final class WebSite {
+    private static final Logger LOG = LoggerFactory.getLogger("ZenithPilot");
+    private static final int THREADS = 6, MOST_BYTES = 4096, PLAN = 400, FINDS = 1000;
+    private static final double EDGE = 30_000_000;
+    private static final List<String> DIMENSIONS = List.of("overworld", "the_nether", "the_end");
+    private static final Map<String, String> FILES = Map.of("/", "index.html", "/app.js", "app.js", "/map.js", "map.js", "/style.css", "style.css", "/icon.svg", "icon.svg");
+
+    private record Page(byte[] bytes, String type) { }
+
+    /** Something the visitor did wrong, told to them as it is. */
+    private static final class Refused extends RuntimeException {
+        final int code;
+        Refused(int code, String text) {
+            super(text, null, false, false);
+            this.code = code;
+        }
+    }
+
+    private final WebSettings settings;
+    private final Pilot pilot;
+    private final Tasks tasks;
+    private final Finds finds;
+    private final SavedWorldMap map;
+    private final IntToLongFunction queueSeconds;
+    private final Logins logins;
+    private final Map<String, Page> pages = new HashMap<>();
+    private HttpServer server;
+    private ExecutorService threads;
+
+    /** @param queueSeconds from a place in the queue to the time left, or less than 0 when that isn't known */
+    public WebSite(WebSettings settings, Pilot pilot, Tasks tasks, Finds finds, SavedWorldMap map, IntToLongFunction queueSeconds) throws IOException {
+        this.settings = settings;
+        this.pilot = pilot;
+        this.tasks = tasks;
+        this.finds = finds;
+        this.map = map;
+        this.queueSeconds = queueSeconds;
+        logins = new Logins(settings.passwordHash, System::currentTimeMillis);
+        for (var file : FILES.entrySet()) {
+            String name = file.getValue();
+            try (InputStream in = WebSite.class.getResourceAsStream("/zenith-pilot-web/" + name)) {
+                if (in == null) throw new IOException("The plugin has no " + name);
+                pages.put(file.getKey(), new Page(in.readAllBytes(), type(name)));
+            }
+        }
+    }
+
+    private static String type(String name) {
+        return switch (name.substring(name.lastIndexOf('.'))) {
+            case ".html" -> "text/html; charset=utf-8";
+            case ".js" -> "text/javascript; charset=utf-8";
+            case ".css" -> "text/css; charset=utf-8";
+            default -> "image/svg+xml";
+        };
+    }
+
+    public synchronized void start() throws IOException {
+        if (server != null) return;
+        // Seconds. Without these a visitor who sends nothing holds a thread for ever.
+        limit("sun.net.httpserver.maxReqTime", "20");
+        limit("sun.net.httpserver.maxRspTime", "60");
+        limit("jdk.httpserver.maxConnections", "200");
+        var at = new InetSocketAddress(settings.address, settings.port);
+        if (at.isUnresolved()) throw new IOException("The website's address " + settings.address + " doesn't exist");
+        server = HttpServer.create(at, 50);
+        threads = Executors.newFixedThreadPool(THREADS, r -> {
+            Thread thread = new Thread(r, "ZenithPilot website");
+            thread.setDaemon(true);
+            return thread;
+        });
+        server.setExecutor(threads);
+        server.createContext("/", this::handle);
+        server.start();
+        LOG.info("Website on http://{}:{}", settings.address, port());
+        if (Files.exists(settings.folder.resolve(WebSettings.PASSWORD_FILE))) {
+            LOG.info("The website's password is in {}, until the first login", settings.folder.resolve(WebSettings.PASSWORD_FILE));
+        }
+    }
+
+    private static void limit(String name, String value) {
+        if (System.getProperty(name) == null) System.setProperty(name, value);
+    }
+
+    public synchronized void stop() {
+        if (server == null) return;
+        server.stop(0);
+        threads.shutdownNow();
+        try {
+            threads.awaitTermination(3, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        server = null;
+    }
+
+    synchronized int port() { return server.getAddress().getPort(); }
+
+    private void handle(HttpExchange exchange) {
+        try (exchange) {
+            var headers = exchange.getResponseHeaders();
+            headers.set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; "
+                + "base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+            headers.set("X-Content-Type-Options", "nosniff");
+            headers.set("X-Frame-Options", "DENY");
+            headers.set("Referrer-Policy", "no-referrer");
+            headers.set("Cross-Origin-Resource-Policy", "same-origin");
+            headers.set("Cache-Control", "no-store");
+            try {
+                answer(exchange);
+            } catch (Refused e) {
+                json(exchange, e.code, said(false, e.getMessage()));
+            } catch (JacksonException e) {
+                json(exchange, 400, said(false, "That wasn't understood."));
+            } catch (RuntimeException e) {
+                LOG.error("The website had a problem", e);
+                json(exchange, 500, said(false, "Something went wrong. The log says more."));
+            }
+        } catch (IOException e) {
+            // The visitor left.
+        }
+    }
+
+    private void answer(HttpExchange exchange) throws IOException {
+        String path = exchange.getRequestURI().getPath(), method = exchange.getRequestMethod();
+        if (path == null) throw new Refused(404, "There is nothing here.");
+        boolean post = method.equals("POST");
+        if (!post && !method.equals("GET")) throw new Refused(405, "Only GET and POST work here.");
+        if (post) checkOrigin(exchange);
+
+        Page page = pages.get(path);
+        if (page != null && !post) {
+            exchange.getResponseHeaders().set("Cache-Control", "no-cache");
+            send(exchange, page.type(), page.bytes());
+            return;
+        }
+        if (path.equals("/api/login") && post) {
+            login(exchange);
+            return;
+        }
+        String cookie = cookie(exchange);
+        if (!logins.isOpen(cookie)) throw new Refused(401, "Log in first.");
+
+        if (path.startsWith("/tile/") && !post) tile(exchange, path);
+        else if (post) switch (path) {
+            case "/api/logout" -> {
+                logins.close(cookie);
+                setCookie(exchange, "", 0);
+                json(exchange, 200, named().put("ok", true).put("text", "Logged out of the website."));
+            }
+            case "/api/do" -> {
+                Tasks.Answer answer = act(body(exchange));
+                json(exchange, 200, named().put("ok", answer.ok()).put("text", answer.text()));
+            }
+            default -> throw new Refused(404, "There is nothing here.");
+        }
+        else switch (path) {
+            case "/api/state" -> json(exchange, 200, state());
+            case "/api/plan" -> json(exchange, 200, plan());
+            case "/api/finds" -> json(exchange, 200, finds());
+            case "/api/route" -> json(exchange, 200, route(query(exchange)));
+            case "/api/estimate" -> json(exchange, 200, estimate(query(exchange)));
+            default -> throw new Refused(404, "There is nothing here.");
+        }
+    }
+
+    // Safety
+
+    /** Other sites can make a browser send a request here, but not with this header, and the browser says where it's from. */
+    private static void checkOrigin(HttpExchange exchange) {
+        var headers = exchange.getRequestHeaders();
+        String origin = headers.getFirst("Origin"), from = headers.getFirst("Sec-Fetch-Site");
+        boolean ok = "1".equals(headers.getFirst("X-Zenith-Pilot")) && (from == null || from.equals("same-origin"));
+        if (origin != null) {
+            try {
+                ok &= String.valueOf(URI.create(origin).getAuthority()).equalsIgnoreCase(headers.getFirst("Host"));
+            } catch (IllegalArgumentException e) {
+                ok = false;
+            }
+        }
+        if (!ok) throw new Refused(403, "This has to come from the website itself.");
+    }
+
+    private void login(HttpExchange exchange) throws IOException {
+        String password = body(exchange).path("password").asString("");
+        String address = exchange.getRemoteAddress().getAddress().getHostAddress();
+        switch (logins.check(password, address)) {
+            case WAIT -> throw new Refused(429, "Too many tries. Wait 15 minutes.");
+            case WRONG -> {
+                LOG.warn("Wrong website password from {}", address);
+                throw new Refused(401, "Wrong password.");
+            }
+            case OK -> {
+                setCookie(exchange, logins.open(), Logins.LASTS / 1000);
+                boolean first = settings.forgetPassword();
+                LOG.info("Website login from {}", address);
+                json(exchange, 200, named().put("ok", true).put("text", first ? "The password file on the server is now deleted, so save the password." : ""));
+            }
+        }
+    }
+
+    /** Cookies are shared by all ports of a machine, so each account's website has its own name for it. */
+    private String cookieName() { return "zenith_pilot_" + port(); }
+
+    private void setCookie(HttpExchange exchange, String value, long seconds) {
+        exchange.getResponseHeaders().add("Set-Cookie", cookieName() + "=" + value + "; Path=/; HttpOnly; SameSite=Strict; Max-Age=" + seconds
+            + (settings.https ? "; Secure" : ""));
+    }
+
+    private String cookie(HttpExchange exchange) {
+        for (String line : exchange.getRequestHeaders().getOrDefault("Cookie", List.of())) for (String one : line.split(";")) {
+            String[] parts = one.trim().split("=", 2);
+            if (parts.length == 2 && parts[0].equals(cookieName())) return parts[1];
+        }
+        return null;
+    }
+
+    private static JsonNode body(HttpExchange exchange) throws IOException {
+        byte[] bytes = exchange.getRequestBody().readNBytes(MOST_BYTES + 1);
+        if (bytes.length > MOST_BYTES) throw new Refused(413, "That was too long.");
+        JsonNode all = WebSettings.JSON.readTree(bytes);
+        if (all == null || !all.isObject()) throw new Refused(400, "That wasn't understood.");
+        return all;
+    }
+
+    private static Map<String, String> query(HttpExchange exchange) {
+        String raw = exchange.getRequestURI().getRawQuery();
+        var all = new HashMap<String, String>();
+        if (raw != null) for (String one : raw.split("&")) {
+            int at = one.indexOf('=');
+            if (at > 0) all.put(one.substring(0, at), one.substring(at + 1));
+        }
+        return all;
+    }
+
+    // What can be asked
+
+    private Tasks.Answer act(JsonNode b) {
+        return switch (b.path("do").asString("")) {
+            case "fly" -> tasks.flyTo(place(b, "x"), place(b, "z"), after(b));
+            case "spiral" -> tasks.spiral(orHere(b, "x"), orHere(b, "z"), gap(b));
+            case "lanes" -> tasks.lanes(orHere(b, "x"), orHere(b, "z"), gap(b), (int) number(b, "length", 1, 100_000), (float) number(b, "yaw", -360, 360));
+            case "box" -> tasks.box(place(b, "x1"), place(b, "z1"), place(b, "x2"), place(b, "z2"), gap(b));
+            case "trail" -> tasks.trail();
+            case "gap" -> tasks.gap(gap(b));
+            case "height" -> tasks.height((int) number(b, "y", -64, 1000));
+            case "pause" -> tasks.pause();
+            case "resume" -> tasks.resume();
+            case "logout" -> tasks.logOut();
+            case "start" -> tasks.start();
+            default -> throw new Refused(400, "That isn't something it can do.");
+        };
+    }
+
+    private static Tasks.After after(JsonNode b) {
+        try {
+            return Tasks.After.valueOf(b.path("after").asString("CIRCLE"));
+        } catch (IllegalArgumentException e) {
+            throw new Refused(400, "It doesn't know what to do after that.");
+        }
+    }
+
+    /** 0 lets the pilot choose. */
+    private static int gap(JsonNode b) { return (int) number(b, "gap", 0, 1000); }
+    private static double place(JsonNode b, String name) { return number(b, name, -EDGE, EDGE); }
+    /** NaN means where the account is. Both have to be left out for that. */
+    private static double orHere(JsonNode b, String name) { return b.has("x") || b.has("z") ? place(b, name) : Double.NaN; }
+
+    private static double number(JsonNode b, String name, double least, double most) {
+        JsonNode value = b.path(name);
+        return checked(name, value.isNumber() ? value.asDouble() : Double.NaN, least, most);
+    }
+
+    private static double number(Map<String, String> query, String name, double least, double most) {
+        try {
+            return checked(name, Double.parseDouble(query.getOrDefault(name, "")), least, most);
+        } catch (NumberFormatException e) {
+            throw new Refused(400, name + " has to be a number.");
+        }
+    }
+
+    private static double checked(String name, double value, double least, double most) {
+        if (value >= least && value <= most) return value;
+        throw new Refused(400, name + " has to be a number from " + (long) least + " to " + (long) most + ".");
+    }
+
+    private ObjectNode state() {
+        PilotState s = pilot.state();
+        ObjectNode out = named();
+        if (s == null) return out.put("known", false);
+        out.put("known", true).put("online", s.online()).put("inQueue", s.inQueue()).put("queuePosition", s.queuePosition());
+        long wait = s.inQueue() && s.queuePosition() > 0 ? queueSeconds.applyAsLong(s.queuePosition()) : -1;
+        out.put("queueSeconds", wait).put("playerInControl", s.playerInControl()).put("gliding", s.gliding()).put("paused", s.paused());
+        out.put("dimension", SavedWorldMap.dimension(s.dimension()));
+        put(out, "x", s.x());
+        put(out, "y", s.y());
+        put(out, "z", s.z());
+        put(out, "yaw", s.yaw());
+        put(out, "speed", s.blocksPerSecond());
+        put(out, "health", s.health());
+        out.put("food", s.food()).put("elytras", s.goodElytras()).put("elytraDurability", s.elytraDurability()).put("rockets", s.rockets()).put("totems", s.totems());
+        out.put("doing", s.doing()).put("warning", s.warning());
+        out.put("mapMegabytes", map.megabytes()).put("mapFull", map.isFull());
+        List<Finds.Find> all = finds.all();
+        out.put("finds", all.size()).put("lastFind", all.isEmpty() ? 0 : all.getLast().time());
+        var others = out.putArray("accounts");
+        for (WebSettings.Account a : settings.accounts) others.addObject().put("name", a.name()).put("address", a.address());
+        return out;
+    }
+
+    /** JSON has no word for NaN. */
+    private static void put(ObjectNode out, String name, double value) {
+        if (Double.isFinite(value)) out.put(name, Math.round(value * 100) / 100.0);
+        else out.putNull(name);
+    }
+
+    private ObjectNode plan() {
+        ObjectNode out = named();
+        PilotState s = pilot.state();
+        out.put("dimension", s == null ? null : SavedWorldMap.dimension(s.dimension()));
+        var line = out.putArray("line");
+        double[] points = tasks.plan(PLAN);
+        if (points != null) for (int i = 0; i + 1 < points.length; i += 2) {
+            if (Double.isFinite(points[i]) && Double.isFinite(points[i + 1])) line.add(Math.round(points[i])).add(Math.round(points[i + 1]));
+        }
+        return out;
+    }
+
+    private ObjectNode finds() {
+        ObjectNode out = named();
+        var list = out.putArray("finds");
+        List<Finds.Find> all = finds.all();
+        for (Finds.Find f : all.subList(Math.max(0, all.size() - FINDS), all.size())) {
+            list.addObject().put("time", f.time()).put("dimension", SavedWorldMap.dimension(f.dimension())).put("x", f.x()).put("y", f.y()).put("z", f.z())
+                .put("title", f.title()).put("why", f.why()).put("big", f.big());
+        }
+        return out;
+    }
+
+    private ObjectNode route(Map<String, String> q) {
+        ObjectNode out = named();
+        String dimension = dimension(q.get("dimension"));
+        var lines = out.put("dimension", dimension).putArray("lines");
+        for (int[] line : map.route(dimension, number(q, "x1", -EDGE * 2, EDGE * 2), number(q, "z1", -EDGE * 2, EDGE * 2),
+                number(q, "x2", -EDGE * 2, EDGE * 2), number(q, "z2", -EDGE * 2, EDGE * 2), number(q, "step", 0, EDGE))) {
+            var to = lines.addArray();
+            for (int v : line) to.add(v);
+        }
+        return out;
+    }
+
+    private ObjectNode estimate(Map<String, String> q) {
+        OptionalLong seconds = tasks.estimate(number(q, "x1", -EDGE, EDGE), number(q, "z1", -EDGE, EDGE), number(q, "x2", -EDGE, EDGE), number(q, "z2", -EDGE, EDGE),
+            (int) number(q, "gap", 0, 1000));
+        ObjectNode out = named();
+        if (seconds.isPresent()) out.put("seconds", seconds.getAsLong());
+        else out.putNull("seconds");
+        return out;
+    }
+
+    private static String dimension(String name) {
+        if (!DIMENSIONS.contains(name)) throw new Refused(400, "There is no such dimension.");
+        return name;
+    }
+
+    /** /tile/terrain/overworld/1/0/0.png, or /tile/ages/... with ?show=1 for new, 2 for old and 4 for 1.12, added up. */
+    private void tile(HttpExchange exchange, String path) throws IOException {
+        String[] parts = path.split("/");
+        if (parts.length != 7 || !parts[6].endsWith(".png")) throw new Refused(404, "There is nothing here.");
+        String dimension = dimension(parts[3]);
+        int level, x, z;
+        try {
+            level = Integer.parseInt(parts[4]);
+            x = Integer.parseInt(parts[5]);
+            z = Integer.parseInt(parts[6].substring(0, parts[6].length() - 4));
+        } catch (NumberFormatException e) {
+            throw new Refused(404, "There is nothing here.");
+        }
+        if (level < SavedWorldMap.FIRST_LEVEL || level > SavedWorldMap.LAST_LEVEL) throw new Refused(404, "There is nothing here.");
+        byte[] png = switch (parts[2]) {
+            case "terrain" -> map.terrain(dimension, level, x, z);
+            case "ages" -> {
+                int show = (int) number(query(exchange), "show", 0, 7);
+                yield map.ages(dimension, level, x, z, (show & 1) != 0, (show & 2) != 0, (show & 4) != 0);
+            }
+            default -> throw new Refused(404, "There is nothing here.");
+        };
+        exchange.getResponseHeaders().set("Cache-Control", "private, no-cache");
+        if (png == null) {
+            exchange.sendResponseHeaders(204, -1);
+            return;
+        }
+        CRC32 sum = new CRC32();
+        sum.update(png);
+        String tag = "\"" + Long.toHexString(sum.getValue()) + "-" + png.length + "\"";
+        exchange.getResponseHeaders().set("ETag", tag);
+        if (tag.equals(exchange.getRequestHeaders().getFirst("If-None-Match"))) exchange.sendResponseHeaders(304, -1);
+        else send(exchange, "image/png", png);
+    }
+
+    // Answers
+
+    private ObjectNode named() {
+        PilotState s = pilot.state();
+        return WebSettings.JSON.createObjectNode().put("account", s == null || s.account() == null ? "" : s.account());
+    }
+
+    private static ObjectNode said(boolean ok, String text) {
+        // Who isn't logged in doesn't get to know whose website this is.
+        return WebSettings.JSON.createObjectNode().put("ok", ok).put("text", text);
+    }
+
+    private static void json(HttpExchange exchange, int code, JsonNode answer) throws IOException {
+        byte[] bytes = answer.toString().getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+        exchange.sendResponseHeaders(code, bytes.length);
+        exchange.getResponseBody().write(bytes);
+    }
+
+    private static void send(HttpExchange exchange, String type, byte[] bytes) throws IOException {
+        exchange.getResponseHeaders().set("Content-Type", type);
+        exchange.sendResponseHeaders(200, bytes.length);
+        exchange.getResponseBody().write(bytes);
+    }
+}

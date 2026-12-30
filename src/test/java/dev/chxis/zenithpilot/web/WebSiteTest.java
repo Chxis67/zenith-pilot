@@ -1,0 +1,207 @@
+package dev.chxis.zenithpilot.web;
+
+import dev.chxis.zenithpilot.core.Course;
+import dev.chxis.zenithpilot.core.Finds;
+import dev.chxis.zenithpilot.core.Pilot;
+import dev.chxis.zenithpilot.core.PilotState;
+import dev.chxis.zenithpilot.core.Tasks;
+import dev.chxis.zenithpilot.world.SavedWorldMap;
+import dev.chxis.zenithpilot.world.SavedWorldMapTest;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import tools.jackson.databind.JsonNode;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpRequest.BodyPublishers;
+import java.net.http.HttpResponse;
+import java.net.http.HttpResponse.BodyHandlers;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.OptionalLong;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class WebSiteTest {
+    @TempDir Path folder;
+    private final HttpClient client = HttpClient.newHttpClient();
+    private final List<String> asked = new ArrayList<>();
+    private SavedWorldMap map;
+    private WebSite site;
+    private String password;
+
+    @BeforeEach void start() throws IOException {
+        Files.writeString(folder.resolve("website.json"), "{\"port\": 0, \"accounts\": [{\"name\": \"Second\", \"address\": \"http://192.168.0.2:8643\"}]}");
+        WebSettings settings = WebSettings.load(folder);
+        password = Files.readString(folder.resolve(WebSettings.PASSWORD_FILE)).trim();
+        PilotState state = new PilotState("Tester", true, true, 30, false, true, false, "minecraft:overworld", 100.123, Double.NaN, 100, 0, 30, 20, 20, 5, 400, 100, 1, "Testing", null);
+        List<Finds.Find> finds = List.of(new Finds.Find(5, "overworld", 1, 2, 3, "<b>Stash</b>", "why", true));
+        map = new SavedWorldMap(folder.resolve("map"), 100, () -> new PilotState("Tester", true, false, 0, false, true, false, "overworld", 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, "", null), () -> null, () -> finds);
+        SavedWorldMapTest.fill(map);
+        map.close();
+        site = new WebSite(settings, pilot(state), tasks(), () -> finds, map, place -> place * 60L);
+        site.start();
+    }
+
+    @AfterEach void stop() { site.stop(); }
+
+    private HttpRequest.Builder to(String path) { return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + site.port() + path)); }
+    private HttpResponse<String> send(HttpRequest.Builder request) throws Exception { return client.send(request.build(), BodyHandlers.ofString()); }
+    private HttpRequest.Builder post(String path, String body) { return to(path).header("X-Zenith-Pilot", "1").POST(BodyPublishers.ofString(body)); }
+
+    private String login() throws Exception {
+        var answer = send(post("/api/login", "{\"password\":\"" + password + "\"}"));
+        assertEquals(200, answer.statusCode());
+        String cookie = answer.headers().firstValue("Set-Cookie").orElseThrow();
+        assertTrue(cookie.contains("HttpOnly") && cookie.contains("SameSite=Strict"));
+        return cookie.substring(0, cookie.indexOf(';'));
+    }
+
+    private static JsonNode json(HttpResponse<String> answer) { return WebSettings.JSON.readTree(answer.body()); }
+
+    @Test void nothingWithoutLogin() throws Exception {
+        for (String path : List.of("/api/state", "/api/plan", "/api/finds", "/api/route", "/api/estimate", "/tile/terrain/overworld/1/0/0.png", "/other")) {
+            var answer = send(to(path));
+            assertEquals(401, answer.statusCode(), path);
+            assertFalse(answer.body().contains("Tester"));
+        }
+        assertEquals(401, send(post("/api/do", "{\"do\":\"pause\"}")).statusCode());
+        assertEquals(401, send(to("/api/state").header("Cookie", "zenith_pilot_" + site.port() + "=guess")).statusCode());
+        assertTrue(asked.isEmpty());
+        var page = send(to("/"));
+        assertEquals(200, page.statusCode());
+        assertTrue(page.headers().firstValue("Content-Security-Policy").orElse("").contains("frame-ancestors 'none'"));
+    }
+
+    @Test void loginAndLogout() throws Exception {
+        assertEquals(401, send(post("/api/login", "{\"password\":\"wrong\"}")).statusCode());
+        String cookie = login();
+        assertFalse(Files.exists(folder.resolve(WebSettings.PASSWORD_FILE)));
+        JsonNode state = json(send(to("/api/state").header("Cookie", cookie)));
+        assertEquals("Tester", state.path("account").asString());
+        assertEquals("overworld", state.path("dimension").asString());
+        assertEquals(1800, state.path("queueSeconds").asInt());
+        assertEquals(100.12, state.path("x").asDouble());
+        assertTrue(state.path("y").isNull());
+        assertEquals("Second", state.path("accounts").path(0).path("name").asString());
+        assertEquals(200, send(post("/api/logout", "{}").header("Cookie", cookie)).statusCode());
+        assertEquals(401, send(to("/api/state").header("Cookie", cookie)).statusCode());
+    }
+
+    @Test void guessingStops() throws Exception {
+        for (int i = 0; i < Logins.TRIES; i++) assertEquals(401, send(post("/api/login", "{\"password\":\"wrong\"}")).statusCode());
+        assertEquals(429, send(post("/api/login", "{\"password\":\"" + password + "\"}")).statusCode());
+    }
+
+    @Test void otherSitesCantSend() throws Exception {
+        String cookie = login();
+        assertEquals(403, send(to("/api/do").header("Cookie", cookie).POST(BodyPublishers.ofString("{\"do\":\"logout\"}"))).statusCode());
+        assertEquals(403, send(post("/api/do", "{\"do\":\"logout\"}").header("Cookie", cookie).header("Origin", "http://evil.example")).statusCode());
+        assertEquals(403, send(post("/api/do", "{\"do\":\"logout\"}").header("Cookie", cookie).header("Origin", "null")).statusCode());
+        assertEquals(403, send(post("/api/do", "{\"do\":\"logout\"}").header("Cookie", cookie).header("Sec-Fetch-Site", "same-site")).statusCode());
+        assertTrue(asked.isEmpty());
+        assertEquals(200, send(post("/api/do", "{\"do\":\"logout\"}").header("Cookie", cookie).header("Origin", "http://127.0.0.1:" + site.port())).statusCode());
+        assertEquals(List.of("logOut"), asked);
+    }
+
+    @Test void ordersReachTheTasks() throws Exception {
+        String cookie = login();
+        for (String body : List.of("{\"do\":\"fly\",\"x\":10,\"z\":-20,\"after\":\"SPIRAL\"}", "{\"do\":\"spiral\",\"gap\":12}", "{\"do\":\"spiral\",\"x\":1,\"z\":2,\"gap\":12}",
+                "{\"do\":\"lanes\",\"x\":1,\"z\":2,\"gap\":3,\"length\":600,\"yaw\":-90}", "{\"do\":\"box\",\"x1\":1,\"z1\":2,\"x2\":3,\"z2\":4,\"gap\":5}", "{\"do\":\"height\",\"y\":200}", "{\"do\":\"gap\",\"gap\":0}")) {
+            JsonNode answer = json(send(post("/api/do", body).header("Cookie", cookie)));
+            assertTrue(answer.path("ok").asBoolean(), body);
+            assertEquals("Tester", answer.path("account").asString());
+        }
+        assertEquals(List.of("fly 10.0 -20.0 SPIRAL", "spiral NaN NaN 12", "spiral 1.0 2.0 12", "lanes 1.0 2.0 3 600 -90.0", "box 1.0 2.0 3.0 4.0 5", "height 200", "gap 0"), asked);
+        assertFalse(json(send(post("/api/do", "{\"do\":\"trail\"}").header("Cookie", cookie))).path("ok").asBoolean());
+    }
+
+    @Test void badInputIsRefused() throws Exception {
+        String cookie = login();
+        for (String body : List.of("", "[]", "{", "{\"do\":\"nothing\"}", "{\"do\":\"fly\",\"x\":10}", "{\"do\":\"fly\",\"x\":1e99,\"z\":0}", "{\"do\":\"fly\",\"x\":\"NaN\",\"z\":0}",
+                "{\"do\":\"spiral\",\"x\":5,\"gap\":12}", "{\"do\":\"gap\",\"gap\":-1}", "{\"do\":\"fly\",\"x\":1,\"z\":1,\"after\":\"FALL\"}")) {
+            assertEquals(400, send(post("/api/do", body).header("Cookie", cookie)).statusCode(), body);
+        }
+        assertEquals(413, send(post("/api/do", "{\"do\":\"" + "a".repeat(5000) + "\"}").header("Cookie", cookie)).statusCode());
+        assertEquals(405, send(to("/api/state").header("Cookie", cookie).DELETE()).statusCode());
+        assertTrue(asked.isEmpty());
+        for (String path : List.of("/../website.json", "/%2e%2e/website.json", "/website.json", "/tile/terrain/../1/0/0.png", "/tile/terrain/overworld/99/0/0.png",
+                "/tile/terrain/overworld/1/0/x.png", "/tile/secret/overworld/1/0/0.png", "/api/route?dimension=..%2F..", "/api/estimate?x1=1")) {
+            int code = send(to(path).header("Cookie", cookie)).statusCode();
+            assertTrue(code == 404 || code == 400, path + " gave " + code);
+        }
+    }
+
+    @Test void mapComesAsTiles() throws Exception {
+        String cookie = login();
+        var tile = send(to("/tile/terrain/overworld/1/0/0.png").header("Cookie", cookie));
+        assertEquals(200, tile.statusCode());
+        assertEquals("image/png", tile.headers().firstValue("Content-Type").orElse(""));
+        String tag = tile.headers().firstValue("ETag").orElseThrow();
+        assertEquals(304, send(to("/tile/terrain/overworld/1/0/0.png").header("Cookie", cookie).header("If-None-Match", tag)).statusCode());
+        assertEquals(200, send(to("/tile/ages/overworld/1/0/0.png?show=6").header("Cookie", cookie)).statusCode());
+        assertEquals(204, send(to("/tile/terrain/overworld/1/50/50.png").header("Cookie", cookie)).statusCode());
+        assertEquals(1, json(send(to("/api/finds").header("Cookie", cookie))).path("finds").size());
+        assertEquals(4, json(send(to("/api/plan").header("Cookie", cookie))).path("line").size());
+        assertEquals(77, json(send(to("/api/estimate?x1=0&z1=0&x2=9&z2=9&gap=5").header("Cookie", cookie))).path("seconds").asInt());
+        assertEquals(200, send(to("/api/route?dimension=overworld&x1=0&z1=0&x2=9&z2=9&step=4").header("Cookie", cookie)).statusCode());
+    }
+
+    @Test void settings() throws IOException {
+        String text = Files.readString(folder.resolve("website.json"));
+        assertFalse(text.contains(password));
+        assertTrue(text.contains("pbkdf2$"));
+        // The same password still works after a restart.
+        assertTrue(Passwords.matches(password, WebSettings.load(folder).passwordHash));
+        Files.writeString(folder.resolve("website.json"), text.replace("\"newPassword\" : \"\"", "\"newPassword\" : \"my own password\""));
+        assertTrue(Passwords.matches("my own password", WebSettings.load(folder).passwordHash));
+        assertFalse(Files.readString(folder.resolve("website.json")).contains("my own password"));
+        assertFalse(Files.exists(folder.resolve(WebSettings.PASSWORD_FILE)));
+        Files.writeString(folder.resolve("website.json"), "{\"newPassword\": \"secret words here\", oops}");
+        assertFalse(assertThrows(IOException.class, () -> WebSettings.load(folder)).toString().contains("secret"));
+        Files.writeString(folder.resolve("website.json"), "{\"accounts\": [{\"name\": \"a\", \"address\": \"javascript:alert(1)\"}]}");
+        assertThrows(IOException.class, () -> WebSettings.load(folder));
+    }
+
+    private static Pilot pilot(PilotState state) {
+        return new Pilot() {
+            @Override public void follow(Course course) { }
+            @Override public Course course() { return null; }
+            @Override public void pause(boolean paused) { }
+            @Override public boolean paused() { return false; }
+            @Override public void flyAbove(int y) { }
+            @Override public PilotState state() { return state; }
+        };
+    }
+
+    private Tasks tasks() {
+        return new Tasks() {
+            private Answer ok(String what) {
+                asked.add(what);
+                return new Answer(true, what);
+            }
+            @Override public Answer flyTo(double x, double z, After after) { return ok("fly " + x + " " + z + " " + after); }
+            @Override public Answer spiral(double x, double z, int gap) { return ok("spiral " + x + " " + z + " " + gap); }
+            @Override public Answer lanes(double x, double z, int gap, int length, float yaw) { return ok("lanes " + x + " " + z + " " + gap + " " + length + " " + yaw); }
+            @Override public Answer box(double x1, double z1, double x2, double z2, int gap) { return ok("box " + x1 + " " + z1 + " " + x2 + " " + z2 + " " + gap); }
+            @Override public Answer trail() { return new Answer(false, "No trail here."); }
+            @Override public Answer gap(int chunks) { return ok("gap " + chunks); }
+            @Override public Answer height(int y) { return ok("height " + y); }
+            @Override public Answer pause() { return ok("pause"); }
+            @Override public Answer resume() { return ok("resume"); }
+            @Override public Answer logOut() { return ok("logOut"); }
+            @Override public Answer start() { return ok("start"); }
+            @Override public OptionalLong estimate(double x1, double z1, double x2, double z2, int gap) { return OptionalLong.of(77); }
+            @Override public double[] plan(int points) { return new double[]{0, 0, 100, 100}; }
+        };
+    }
+}
