@@ -105,7 +105,7 @@ public final class NetherSim {
 
     private static final class Sum {
         double net, flown, damage, least = 20, seconds;
-        int flights, arrived, dead, gaveUp, late, still, touches, soft, landings, lava, lavaTicks, rockets, worn, backs, own, holds, stops, waits, noOut, rejoins, ballHits;
+        int pages, flights, arrived, dead, gaveUp, late, still, touches, soft, landings, lava, lavaTicks, rockets, worn, backs, own, holds, stops, waits, noOut, rejoins, shots, ballHits;
         long ticks, nanos, worst, searches, searchNanos, worstSearch;
         final double[] in = new double[Terrain.BIOMES.length];
         final int[] touchesIn = new int[Terrain.BIOMES.length];
@@ -138,6 +138,7 @@ public final class NetherSim {
             waits += g.waits;
             noOut += g.noWayOut;
             rejoins += g.rejoins;
+            shots += g.shots;
             ballHits += g.ballHits;
             ticks += g.t;
             nanos += g.nanos;
@@ -154,9 +155,9 @@ public final class NetherSim {
         }
 
         synchronized void add(Sum o) {
-            net += o.net; flown += o.flown; damage += o.damage; least = Math.min(least, o.least); flights += o.flights; arrived += o.arrived; dead += o.dead; gaveUp += o.gaveUp; late += o.late; still += o.still;
+            pages = Math.max(pages, o.pages); net += o.net; flown += o.flown; damage += o.damage; least = Math.min(least, o.least); flights += o.flights; arrived += o.arrived; dead += o.dead; gaveUp += o.gaveUp; late += o.late; still += o.still;
             touches += o.touches; soft += o.soft; landings += o.landings; lava += o.lava; lavaTicks += o.lavaTicks; rockets += o.rockets; worn += o.worn; backs += o.backs; own += o.own; holds += o.holds; stops += o.stops; waits += o.waits;
-            noOut += o.noOut; rejoins += o.rejoins; ballHits += o.ballHits; ticks += o.ticks; nanos += o.nanos; worst = Math.max(worst, o.worst); searches += o.searches; searchNanos += o.searchNanos; worstSearch = Math.max(worstSearch, o.worstSearch);
+            noOut += o.noOut; rejoins += o.rejoins; shots += o.shots; ballHits += o.ballHits; ticks += o.ticks; nanos += o.nanos; worst = Math.max(worst, o.worst); searches += o.searches; searchNanos += o.searchNanos; worstSearch = Math.max(worstSearch, o.worstSearch);
             for (int i = 0; i < in.length; i++) {
                 in[i] += o.in[i];
                 touchesIn[i] += o.touchesIn[i];
@@ -176,8 +177,8 @@ public final class NetherSim {
             double km = flown / 1000;
             System.out.printf("%s: %d flights, %.0f km flown (%.0f km as the crow flies) at %.1f blocks/s | arrived %d, DEAD %d, gave up %d, too late %d, stood still %d%n", name, flights, km, net / 1000, flown / ticks * 20, arrived, dead, gaveUp, late, still);
             System.out.printf("   per 1000 km: touches %.2f (%d), soft %.2f, landed %.2f, lava %.2f (%d), damage %.1f | lowest health %.0f%n", touches / km * 1000, touches, soft / km * 1000, landings / km * 1000, lava / km * 1000, lava, damage / km * 1000, least);
-            System.out.printf("   per 1000 blocks: %.1f rockets, %.1f elytra | moved back %d (own fault %d), joined again %d, fireball hits %d | waiting %.2f%%, held %.2f%%, stopped in the air %d times, no way out %.3f%% of ticks%n", rockets / km, worn / km, backs, own, rejoins, ballHits, 100.0 * waits / ticks, 100.0 * holds / ticks, stops, 100.0 * noOut / ticks);
-            System.out.printf("   ms a tick: mean %.3f, %s, worst %.1f | ms a search: mean %.2f, %s, worst %.1f%n", nanos / 1e6 / ticks, spread(tick), worst / 1e6, searchNanos / 1e6 / Math.max(1, searches), spread(search), worstSearch / 1e6);
+            System.out.printf("   per 1000 blocks: %.1f rockets, %.1f elytra | moved back %d (own fault %d), joined again %d, fireballs %d, hits %d | waiting %.2f%%, held %.2f%%, stopped in the air %d times, no way out %.3f%% of ticks%n", rockets / km, worn / km, backs, own, rejoins, shots, ballHits, 100.0 * waits / ticks, 100.0 * holds / ticks, stops, 100.0 * noOut / ticks);
+            System.out.printf("   ms a tick: mean %.3f, %s, worst %.1f | ms a search: mean %.2f, %s, worst %.1f, most pages %d%n", nanos / 1e6 / ticks, spread(tick), worst / 1e6, searchNanos / 1e6 / Math.max(1, searches), spread(search), worstSearch / 1e6, pages);
             StringBuilder s = new StringBuilder("   km in");
             for (int i = 0; i < in.length; i++) if (in[i] > 0) s.append(String.format(" %s %.0f (%d touches)", Terrain.BIOMES[i], in[i] / 1000, touchesIn[i]));
             System.out.println(s);
@@ -213,6 +214,7 @@ public final class NetherSim {
             for (int i = 0; i < threads; i++) pool.submit(() -> {
                 RouteSearch search = new RouteSearch();
                 while (true) {
+                    synchronized (sum) { sum.pages = Math.max(sum.pages, search.most); }
                     long seed;
                     synchronized (next) {
                         synchronized (sum) { if (sum.flown >= km * 1000) return; }

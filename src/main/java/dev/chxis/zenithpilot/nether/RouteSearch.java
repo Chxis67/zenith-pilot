@@ -9,9 +9,9 @@ import java.util.List;
  */
 final class RouteSearch {
     static final int CELL = 4;
-    private static final int LAYERS = Land.HEIGHT / CELL, NODES = 3_000_000;
+    private static final int LAYERS = Land.HEIGHT / CELL, NODES = 1_500_000;
     /** Chunks along each side of the square it can look at, with the start in the middle, and what is kept for each one it gets to. */
-    private static final int SPAN = 256, SIDE = SPAN * 4, PAGE = 16 * LAYERS, PAGES_KEPT = 4096;
+    private static final int SPAN = 256, SIDE = SPAN * 4, PAGE = 16 * LAYERS, PAGES_KEPT = 2048, PAGES_MOST = 8192, HEAP_KEPT = 1 << 16;
     /** Looking a bit more for the short way than for the best finds it much sooner. */
     private static final double EAGER = 1.15;
     /** The lava sea's top is at 31. Below LOW it costs extra, and so does flying low over any lava. */
@@ -51,6 +51,8 @@ final class RouteSearch {
     /** For each chunk of the square its page plus 1, or 0. A page is made when the search gets there, so most cost nothing. */
     private final int[] pages = new int[SPAN * SPAN];
     private int used;
+    /** The most pages it ever had, each about 5 kB. */
+    int most;
     private int[] pageAt = new int[256];
     private float[] cost = new float[256 * PAGE], prices = new float[256 * PAGE];
     /** The step that led to a cell, -1 for the start. */
@@ -84,13 +86,18 @@ final class RouteSearch {
         boolean arrives = false, cut = false;
         double[] rest = null;
         double best = -1;
-        while (queued > 0 && looked < NODES) {
+        while (queued > 0) {
             long next = pop();
             int u = (int) next;
             int cy = u % LAYERS, cx = cellX(u), cz = cellZ(u);
             // Reached for less since.
             if (Float.intBitsToFloat((int) (next >>> 32)) > cost[u] + ahead(w, cx, cz) + 0.01) continue;
-            looked++;
+            // Enough for one search, also for the memory: up to the best it has so far, and on from there.
+            if (++looked > NODES || used > PAGES_MOST - 16) {
+                end = u;
+                cut = true;
+                break;
+            }
             double x = middle(cx + left), z = middle(cz + top);
             if (Math.sqrt((x - w.goalX) * (x - w.goalX) + (z - w.goalZ) * (z - w.goalZ)) <= w.reach) {
                 end = u;
@@ -129,14 +136,13 @@ final class RouteSearch {
         }
         double[][] points = end < 0 ? new double[0][] : trace(end);
         land = null;
-        if (pageAt.length > PAGES_KEPT) {
-            room(PAGES_KEPT);
-            heap = new long[4096];
-        }
-        return new Route(points, arrives, cut || end < 0 && queued > 0, rest, looked, System.nanoTime() - began);
+        if (pageAt.length > PAGES_KEPT) room(PAGES_KEPT);
+        if (heap.length > HEAP_KEPT) heap = new long[HEAP_KEPT];
+        return new Route(points, arrives, cut, rest, looked, System.nanoTime() - began);
     }
 
     private void room(int pages) {
+        most = Math.max(most, pages);
         pageAt = Arrays.copyOf(pageAt, pages);
         cost = Arrays.copyOf(cost, pages * PAGE);
         prices = Arrays.copyOf(prices, pages * PAGE);
@@ -155,7 +161,7 @@ final class RouteSearch {
 
     private int page(int chunk) {
         int page = used++, x = (left >> 2) + chunk % SPAN, z = (top >> 2) + chunk / SPAN;
-        if (page == pageAt.length) room(page * 2);
+        if (page == pageAt.length) room(Math.min(PAGES_MOST + 64, page * 2));
         pages[chunk] = page + 1;
         pageAt[page] = chunk;
         Land.Chunk c = land.seen(x, z);

@@ -70,7 +70,7 @@ final class FakeGame {
     // What came of it.
     String name = "", end, how = "";
     boolean dead;
-    int touches, landings, lavaTicks, lavaTouches, usedRockets, wornOff, backs, ownBacks, holds, stops, waits, noWayOut, rejoins, ballHits, softTouches, stoodStill;
+    int touches, landings, lavaTicks, lavaTouches, usedRockets, wornOff, backs, ownBacks, holds, stops, waits, noWayOut, rejoins, shots, ballHits, softTouches, stoodStill;
     double flown, damage, least = 20;
     long nanos, worstNanos, searchNanos, worstSearch;
     int searches;
@@ -544,6 +544,7 @@ final class FakeGame {
             b.vy = b.ay;
             b.vz = b.az;
             balls.add(b);
+            shots++;
             return;
         }
     }
