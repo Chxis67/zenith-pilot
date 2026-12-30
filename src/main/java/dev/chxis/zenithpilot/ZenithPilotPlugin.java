@@ -12,6 +12,8 @@ import dev.chxis.zenithpilot.web.WebSite;
 import dev.chxis.zenithpilot.world.BlockFacts;
 import dev.chxis.zenithpilot.world.ChunkListener;
 import dev.chxis.zenithpilot.world.SavedWorldMap;
+import dev.chxis.zenithpilot.xaero.SurfaceLog;
+import dev.chxis.zenithpilot.xaero.XaeroBlocks;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -29,7 +31,7 @@ import static com.zenith.Globals.CONFIG;
 public class ZenithPilotPlugin implements ZenithProxyPlugin {
     /** Every account has a Zenith folder of its own, and this is inside it. */
     private static final Path FOLDER = Path.of("plugins", "config", BuildConstants.PLUGIN_ID);
-    private static final int MAP_MEGABYTES = 10_000, PLAN = 400;
+    private static final int MAP_MEGABYTES = 10_000, XAERO_MEGABYTES = 4000, PLAN = 400;
 
     private volatile PilotParts parts;
     private WebSite site;
@@ -48,8 +50,19 @@ public class ZenithPilotPlugin implements ZenithProxyPlugin {
         } catch (IOException e) {
             log.error("The saved task can't be read, so there are no tasks, no pilot command and no website. It only flies straight on", e);
         }
+        XaeroBlocks xaero = null;
+        SurfaceLog surfaces = null;
+        try {
+            xaero = XaeroBlocks.ofGame();
+            surfaces = new SurfaceLog(FOLDER.resolve("xaero"), XAERO_MEGABYTES, xaero);
+            surfaces.start();
+            map.keepSurfaces(surfaces);
+        } catch (IOException | RuntimeException e) {
+            log.error("Nothing is kept for the Xaero map, everything else goes on", e);
+            xaero = null;
+        }
         map.start();
-        PacketCodecRegistries.CLIENT_REGISTRY.register(new ChunkListener(map, BlockFacts.ofGame()).codec());
+        PacketCodecRegistries.CLIENT_REGISTRY.register(new ChunkListener(map, BlockFacts.ofGame(), xaero).codec());
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             if (site != null) site.stop();
             map.close();

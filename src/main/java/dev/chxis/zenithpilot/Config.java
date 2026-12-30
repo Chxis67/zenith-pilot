@@ -20,6 +20,8 @@ public class Config {
         /** 20 is full. 0 turns it off. */
         public int logOutHealth = 8;
         public boolean logOutOnTotem = true;
+        /** Logs out when it sinks below this after having been well above it. Lower when it is told to fly low. 0 turns it off. */
+        public int logOutBelowY = 300;
         /** Logs out when fewer good elytras than this are left. */
         public int fewestElytras = 1;
         /** One line about the flight every second, for finding out what went wrong. */

@@ -70,14 +70,16 @@ public final class FlyModule extends Module implements Pilot {
     /** About how far up one rocket takes us, on the low side. */
     private static final int BLOCKS_PER_ROCKET = 30;
     private static final int GIVE_UP_WAITING = 2400;
-    private static final int PULL_WINDOW = 200, PULLS_MOST = 4, PULL_REST = 12_000;
+    /** Rests longer than this are worth a message. */
+    private static final int LONG_REST = 3 * SaverWatch.MINUTE;
     /** Health, items and where we are have to arrive first. */
     private static final int JOIN_WAIT = 40;
     private static final long GUEST_MS = 1200, GUEST_CHECK_MS = 25;
 
     private final Config.Fly config;
     private final Pongs pongs = new Pongs();
-    private final Steady steady = new Steady(pongs);
+    private final SaverWatch watch = new SaverWatch();
+    private final Steady steady = new Steady(pongs, watch);
     private final Glider glider = new Glider();
     private final Meal meal = new Meal();
     private final Safety safety = new Safety();
@@ -106,7 +108,6 @@ public final class FlyModule extends Module implements Pilot {
     private boolean flying, chunkMissing;
     private float heading;
     private int missingTicks, climbingTo, sinceJoin, sinceChange, sinceFetch, noWayUp, groundTicks, ticks;
-    private int pulls, pullTicks;
     private double blocksPerSecond, lastX, lastZ;
 
     public FlyModule(Config.Fly config) { this.config = config; }
@@ -179,6 +180,7 @@ public final class FlyModule extends Module implements Pilot {
         warning = out = "";
         trail.forget();
         safety.reset();
+        watch.reset();
         totemUsed = false;
     }
 
@@ -238,6 +240,7 @@ public final class FlyModule extends Module implements Pilot {
         var v = trail.speed();
         if (v != null) BOT.getVelocity().set(v.x(), v.y(), v.z());
         safety.reset();
+        watch.reset();
         totemUsed = false;
         sinceJoin = groundTicks = missingTicks = 0;
         blocksPerSecond = 0;
@@ -344,6 +347,9 @@ public final class FlyModule extends Module implements Pilot {
         boolean eat = meal.tick(calm && gliding && !steady.plate() && steady.mayClick() && !guest, config.eatAtFood);
         boolean save = config.saveElytra && calm && !low && !guest && !meal.wants() && !meal.eating() && hasChestplate();
         steady.tick(save, config.restartTicks, true, meal.eating(), glider.room(), -BOT.getVelocity().getY(), yaw, pitch);
+        int flown = steady.flownWith();
+        watch.tick(steady.plate(), flown < 0 ? -1 : Bag.left(Bag.item(flown)));
+        restNews();
         if (!meal.eating()) glider.fire(gliding && !steady.plate(), steady.mayClick(), yaw, pitch);
 
         INPUTS.submit(InputRequest.builder().owner(this).priority(INPUT_PRIORITY).yaw(yaw).pitch(pitch)
@@ -435,8 +441,6 @@ public final class FlyModule extends Module implements Pilot {
         lastX = BOT.getX();
         lastZ = BOT.getZ();
         if (moved < 200) blocksPerSecond = blocksPerSecond == 0 ? moved : blocksPerSecond + (moved - blocksPerSecond) / 100;
-        if (++pullTicks < PULL_WINDOW) return;
-        pullTicks = pulls = 0;
     }
 
     /** Rockets take us up when a flight starts low or the height is raised. After that it flies without. */
@@ -533,6 +537,7 @@ public final class FlyModule extends Module implements Pilot {
         totemUsed = false;
         if (sinceJoin < JOIN_WAIT && !totem) return false;
         String why = safety.check(CACHE.getPlayerCache().getThePlayer().getHealth(), config.logOutHealth, totem, goodElytras(), config.fewestElytras, airborne);
+        if (why == null) why = safety.checkHeight(BOT.getY(), config.logOutBelowY, config.lowestY, airborne);
         if (why == null) return false;
         dangerOut(why);
         return true;
@@ -618,10 +623,15 @@ public final class FlyModule extends Module implements Pilot {
     /** The server moved us back. */
     private void pulled() {
         if (!flying || sinceJoin < JOIN_WAIT) return;
-        pulls++;
-        if (pulls < PULLS_MOST || steady.resting() || !config.saveElytra) return;
-        steady.rest(PULL_REST);
-        tell("The server keeps moving the account back, so it wears the elytra normally for 10 minutes.");
+        watch.pulled();
+    }
+
+    private void restNews() {
+        String why = watch.news();
+        if (why == null) return;
+        String text = why + ", so it wears the elytra normally for " + watch.rest() / 20 + " seconds.";
+        if (watch.rest() > LONG_REST) tell(text);
+        else info(text);
     }
 
     // ---- what others see ----
@@ -633,8 +643,8 @@ public final class FlyModule extends Module implements Pilot {
         boolean player = Proxy.getInstance().hasActivePlayer();
         state = new PilotState("", true, false, 0, player, Steady.gliding(), paused, "minecraft:" + World.getCurrentDimension().name(), p.getX(), p.getY(), p.getZ(), p.getYaw(),
                 blocksPerSecond, me.getHealth(), me.getFood(), goodElytras(), flown < 0 ? 0 : Bag.left(Bag.item(flown)), Bag.count(Bag::rocket), Bag.count(Bag::totem), "", "");
-        if (config.logFlight && !player && flying && ticks % 20 == 0) info("fly y={} v={} vy={} pitch={} yaw={} dur={} elytras={} rockets={} food={} hp={} plate={} rounds={} missed={} pulls={} x={} z={} ping={} | {}",
+        if (config.logFlight && !player && flying && ticks % 20 == 0) info("fly y={} v={} vy={} pitch={} yaw={} dur={} elytras={} rockets={} food={} hp={} plate={} rounds={} missed={} pulls={} bursts={} x={} z={} ping={} | {}",
                 Math.round(BOT.getY()), Math.round(blocksPerSecond * 10) / 10.0, Math.round(BOT.getVelocity().getY() * 100) / 100.0, Math.round(BOT.getPitch()), Math.round(BOT.getYaw()),
-                state.elytraDurability(), state.goodElytras(), state.rockets(), state.food(), state.health(), steady.plate(), steady.rounds(), steady.missed(), pulls, Math.round(BOT.getX()), Math.round(BOT.getZ()), Glider.pingTicks(), doing);
+                state.elytraDurability(), state.goodElytras(), state.rockets(), state.food(), state.health(), steady.plate(), steady.rounds(), steady.missed(), watch.pulls(), watch.bursts(), Math.round(BOT.getX()), Math.round(BOT.getZ()), Glider.pingTicks(), doing);
     }
 }
