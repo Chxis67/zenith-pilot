@@ -1,0 +1,203 @@
+package dev.chxis.zenithpilot.task;
+
+import dev.chxis.stashfinder.core.Vec2;
+import dev.chxis.stashfinder.flight.Box;
+
+/**
+ * A pattern of straight legs, worked out one leg at a time so the gap can change underway without leaving holes or
+ * starting over. Positions are kept as blocks along the first direction (a) and to its side (s). Saved as JSON.
+ *
+ * <p>A lane is taken to see half a gap to each side.
+ */
+final class Legs {
+    enum Shape { SPIRAL, LANES, BOX }
+
+    /** Lanes in a box stop this much later than half a gap before the edge, because turning starts before the corner. */
+    private static final int TURN = 64;
+
+    private Shape shape;
+    private double x, z, yaw;
+    private boolean right;
+    private int gap;
+    private long leg;
+    /** The current leg. */
+    private double a, s, toA, toS;
+    /** Spiral: how far out the last line on each side is, and the gap it was flown with. */
+    private double[] out = new double[4];
+    private int[] seen = new int[4];
+    /** Lanes: where they start and end, and the gap of the last one. */
+    private double near, far;
+    private int laneGap;
+    /** Box: its size along the lanes and across them. */
+    private double length, depth;
+
+    private Legs() { }
+
+    private Legs(Shape shape, double x, double z, double yaw, boolean right, int gap) {
+        this.shape = shape;
+        this.x = x;
+        this.z = z;
+        this.yaw = yaw;
+        this.right = right;
+        this.gap = laneGap = gap;
+        java.util.Arrays.fill(seen, gap);
+    }
+
+    static Legs spiral(Vec2 start, double yaw, int gap) {
+        Legs l = new Legs(Shape.SPIRAL, start.x(), start.z(), yaw, true, gap);
+        l.aim();
+        return l;
+    }
+
+    static Legs lanes(Vec2 start, double yaw, int gap, double length) {
+        Legs l = new Legs(Shape.LANES, start.x(), start.z(), yaw, true, gap);
+        l.far = length;
+        l.aim();
+        return l;
+    }
+
+    /** Lanes along the longer side, from the corner closest to the player. */
+    static Legs box(Box box, Vec2 player, int gap) {
+        double x1 = box.left() * 16.0, x2 = (box.right() + 1) * 16.0, z1 = box.top() * 16.0, z2 = (box.bottom() + 1) * 16.0;
+        boolean west = player.x() < (x1 + x2) / 2, north = player.z() < (z1 + z2) / 2, alongX = box.width() >= box.depth();
+        double yaw = alongX ? west ? -90 : 90 : north ? 0 : 180;
+        Legs l = new Legs(Shape.BOX, west ? x1 : x2, north ? z1 : z2, yaw, alongX == (west == north), gap);
+        l.length = Math.max(box.width(), box.depth()) * 16.0;
+        l.depth = Math.min(box.width(), box.depth()) * 16.0;
+        l.ends();
+        l.a = l.near;
+        l.s = Math.min(gap * 8.0, l.depth / 2);
+        l.aim();
+        return l;
+    }
+
+    private void ends() {
+        near = Math.max(0, Math.min(length, gap * 16.0) / 2 - TURN);
+        far = length - near;
+    }
+
+    /** Where the current leg goes. */
+    private void aim() {
+        int way = (int) (leg % 4);
+        toA = a;
+        toS = s;
+        if (shape == Shape.SPIRAL) {
+            double line = out[way] + (seen[way] + gap) * 8.0;
+            switch (way) {
+                case 0 -> toA = line;
+                case 1 -> toS = line;
+                case 2 -> toA = -line;
+                default -> toS = -line;
+            }
+        } else if (way == 0) toA = far;
+        else if (way == 2) toA = near;
+        else {
+            toS = s + (laneGap + gap) * 8.0;
+            // The last lane goes no further out than it has to.
+            if (shape == Shape.BOX) toS = Math.min(toS, Math.max(depth - gap * 8.0, s + laneGap * 8.0));
+        }
+    }
+
+    /** Goes to the next leg. False, and nothing changes, when the box is done. */
+    boolean next() {
+        if (last()) return false;
+        if (shape == Shape.SPIRAL) {
+            int way = (int) (leg % 4);
+            out[way] = Math.abs(way % 2 == 0 ? toA : toS);
+            seen[way] = gap;
+        } else if (leg % 2 == 1) laneGap = gap;
+        a = toA;
+        s = toS;
+        leg++;
+        aim();
+        return true;
+    }
+
+    /** Whether nothing of the box is left after this leg. */
+    private boolean last() { return shape == Shape.BOX && leg % 2 == 0 && s + laneGap * 8.0 >= depth - 0.5; }
+
+    /** Goes on with lanes beside the box. */
+    void leaveBox() { if (shape == Shape.BOX) shape = Shape.LANES; }
+
+    /** The line being flown keeps its place. What comes after it gets the new gap. */
+    void setGap(int chunks, double progress) {
+        double oldA = toA, oldS = toS;
+        gap = chunks;
+        if (shape == Shape.BOX) ends();
+        aim();
+        // Already past the new corner, or the leg turned around.
+        if (length() < progress || (toA - a) * (oldA - a) < 0 || length() == 0) {
+            toA = oldA;
+            toS = oldS;
+        }
+    }
+
+    Shape shape() { return shape; }
+    int gap() { return gap; }
+    long leg() { return leg; }
+    /** Counted from 1. A spiral's legs are all lanes. */
+    long lane() { return shape == Shape.SPIRAL ? leg + 1 : leg / 2 + 1; }
+    double length() { return Math.abs(toA - a) + Math.abs(toS - s); }
+
+    Vec2 start() { return at(a, s); }
+    Vec2 end() { return at(toA, toS); }
+
+    /** Blocks along the current leg. Negative before it, more than the length after it. */
+    double progress(Vec2 p) {
+        Vec2 from = start(), to = end();
+        double l = length();
+        return ((p.x() - from.x()) * (to.x() - from.x()) + (p.z() - from.z()) * (to.z() - from.z())) / l;
+    }
+
+    /** A point on the line of the current leg, also beyond its ends. */
+    Vec2 point(double progress) {
+        double f = progress / length();
+        return at(a + (toA - a) * f, s + (toS - s) * f);
+    }
+
+    /** Turns the first direction and its side into the world. */
+    private Vec2 at(double a, double s) {
+        double r = Math.toRadians(yaw), sin = round(Math.sin(r)), cos = round(Math.cos(r)), side = right ? s : -s;
+        return new Vec2(x - sin * a - cos * side, z + cos * a - sin * side);
+    }
+
+    /** Exactly 0 or 1 for the four main directions. */
+    private static double round(double v) { return Math.abs(v - Math.rint(v)) < 1e-9 ? Math.rint(v) : v; }
+
+    /** How much of the box is searched, from 0 to 1. */
+    double share(double progress) {
+        double lane = laneGap * 16.0, before = s - lane / 2, now = leg % 2 == 0 ? lane * clamp(progress / length()) : lane;
+        return clamp((before + now) / depth);
+    }
+
+    private static double clamp(double v) { return Math.max(0, Math.min(1, v)); }
+
+    /** Blocks to fly after the current leg. Only a box ends. */
+    double after() {
+        if (shape != Shape.BOX) return Double.POSITIVE_INFINITY;
+        Legs l = copy();
+        double sum = 0;
+        while (l.next()) sum += l.length();
+        return sum;
+    }
+
+    /** Chunks across what a spiral has searched. */
+    long across() { return Math.round((out[1] + out[3]) / 16) + gap; }
+
+    Legs copy() {
+        Legs l = new Legs(shape, x, z, yaw, right, gap);
+        l.leg = leg;
+        l.a = a; l.s = s; l.toA = toA; l.toS = toS;
+        l.out = out.clone();
+        l.seen = seen.clone();
+        l.near = near; l.far = far; l.laneGap = laneGap; l.length = length; l.depth = depth;
+        return l;
+    }
+
+    /** Whether this came whole from a file. */
+    boolean valid() {
+        return shape != null && gap > 0 && laneGap > 0 && leg >= 0 && out != null && out.length == 4 && seen != null && seen.length == 4
+                && Double.isFinite(x + z + yaw + a + s + toA + toS + near + far + depth) && length() > 0
+                && (shape != Shape.BOX || depth > 0 && length > 0);
+    }
+}

@@ -1,0 +1,171 @@
+package dev.chxis.zenithpilot.command;
+
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.zenith.command.api.CommandContext;
+import com.zenith.command.api.CommandSource;
+import com.zenith.discord.Embed;
+import dev.chxis.zenithpilot.core.Course;
+import dev.chxis.zenithpilot.core.Finds;
+import dev.chxis.zenithpilot.core.Pilot;
+import dev.chxis.zenithpilot.core.PilotState;
+import dev.chxis.zenithpilot.core.WorldMap;
+import dev.chxis.zenithpilot.task.Disk;
+import dev.chxis.zenithpilot.task.FlightTasks;
+import dev.chxis.zenithpilot.task.Link;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class PilotCommandTest {
+    @TempDir Path folder;
+    private final List<Throwable> problems = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private final Disk disk = new Disk((text, e) -> problems.add(e));
+    private final List<String> asked = new ArrayList<>();
+    private final CommandDispatcher<CommandContext> dispatcher = new CommandDispatcher<>();
+    private FlightTasks tasks;
+    private Course course;
+    private boolean pictures = true;
+
+    private final Pilot pilot = new Pilot() {
+        @Override public void follow(Course c) { course = c; }
+        @Override public Course course() { return course; }
+        @Override public void pause(boolean paused) { asked.add("pause " + paused); }
+        @Override public boolean paused() { return false; }
+        @Override public void flyAbove(int y) { asked.add("height " + y); }
+        @Override public PilotState state() {
+            return new PilotState("Some_One", true, false, 0, false, true, false, "overworld", 800, 210, -1600, 0, 31, 18, 20, 6, 390, 640, 1, "Climbing", "");
+        }
+    };
+    private final WorldMap map = new WorldMap() {
+        @Override public Age age(String dimension, int x, int z) { return Age.UNKNOWN; }
+        @Override public byte[] picture(String dimension, int x, int z, int across, int pixels) {
+            asked.add("map " + x + " " + z + " " + across);
+            return pictures ? new byte[]{1} : null;
+        }
+    };
+
+    @BeforeEach void register() throws IOException {
+        Link link = new Link() {
+            @Override public void logOut() { asked.add("out"); }
+            @Override public void logIn() { asked.add("in"); }
+            @Override public boolean chunkLoaded(int x, int z) { return true; }
+        };
+        tasks = new FlightTasks(folder, pilot, map, link, (ping, tone, title, text, d, x, z) -> { }, f -> { }, disk);
+        Finds finds = () -> List.of(new Finds.Find(0, "minecraft:overworld", 1, 2, 3, "Stash", "", false), new Finds.Find(9, "minecraft:the_nether", 4, 5, 6, "Big base", "", true));
+        dispatcher.register(new PilotCommand(tasks, finds, pilot, map).register());
+    }
+
+    @AfterEach void written() {
+        disk.awaitDone();
+        problems.forEach(Throwable::printStackTrace);
+        assertEquals(List.of(), problems);
+    }
+
+    private record Source(boolean owner) implements CommandSource {
+        @Override public String name() { return "Test"; }
+        @Override public boolean validateAccountOwner(CommandContext c) { return owner; }
+        @Override public void logEmbed(CommandContext c, Embed e) { }
+    }
+
+    private Embed run(String command) throws CommandSyntaxException {
+        CommandContext c = CommandContext.create(command, new Source(true));
+        dispatcher.execute(command, c);
+        return c.getEmbed();
+    }
+
+    private void does(String command, String... words) throws CommandSyntaxException {
+        String text = run(command).description();
+        for (String w : words) assertTrue(text.contains(w), command + ": " + text);
+    }
+
+    @Test void everythingCanBeTyped() throws CommandSyntaxException {
+        does("pilot goto 1000 -2000", "X 1000, Z -2000", "a spiral");
+        does("pilot goto 1000 -2000 lanes", "lanes with gap");
+        does("pilot goto 1000 -2000 circle", "circling");
+        does("pilot goto 1000 -2000.5 straight", "straight on");
+        does("pilot spiral", "Spiral from here");
+        does("pilot spiral 14", "from here", "gap 14");
+        does("pilot spiral 1000 200", "around X 1000, Z 200");
+        does("pilot spiral 1000 200 9", "around X 1000, Z 200", "gap 9");
+        does("pilot spiral 10 20", "around X 10, Z 20");
+        does("pilot gap 12", "gap is 12");
+        does("pilot gap auto", "gap is");
+        does("pilot lanes", "from here");
+        does("pilot lanes 9", "from here", "gap 9");
+        does("pilot lanes here 9 400 west", "from here", "400 chunks long", "gap 9");
+        does("pilot lanes 100 200 9 400", "X 100, Z 200", "400 chunks long");
+        does("pilot box 0 0 3200 1600", "201 x 101 chunks");
+        does("pilot box 0 0 3200 1600 20", "gap 20");
+        does("pilot estimate 0 0 3200 1600 20", "About ");
+        does("pilot trail", "trail");
+        does("pilot height 240", "above Y 240");
+        does("pilot pause", "Paused");
+        does("pilot resume", "Going on");
+        does("pilot updates 30", "every 30 min");
+        does("pilot updates 0", "No more");
+        does("pilot logout", "stays out");
+        does("pilot start", "online");
+        does("pilot finds", "Big base", "in the nether");
+        assertTrue(asked.containsAll(List.of("height 240", "out")));
+    }
+
+    @Test void wrongOnesChangeNothing() {
+        for (String c : List.of("pilot spiral 1000", "pilot goto 5", "pilot gap 0", "pilot goto 1 2 dance", "pilot box 1 2 3", "pilot lanes 9 400 50 0")) {
+            assertThrows(CommandSyntaxException.class, () -> run(c), c);
+        }
+        assertNull(course);
+    }
+
+    @Test void statusHasWhatMattersAndAMap() throws CommandSyntaxException {
+        for (String c : List.of("pilot", "pilot status")) {
+            Embed e = run(c);
+            assertEquals("Some\\_One: Online", e.title());
+            List<String> names = e.fields().stream().map(Embed.Field::name).toList();
+            assertTrue(names.containsAll(List.of("Position", "Now", "Task", "Speed", "Good elytras", "Rockets", "Health")), names.toString());
+            assertTrue(e.fields().getFirst().value().startsWith("X 800, Y 210, Z -1600 in the overworld\nNether: X 100, Z -200"));
+            assertEquals("attachment://map.png", e.image());
+        }
+        pictures = false;
+        assertNull(run("pilot").image());
+        assertEquals("Nothing is on the map there yet.", run("pilot map 5 6").description());
+    }
+
+    @Test void mapsOfAnyPlace() throws CommandSyntaxException {
+        run("pilot map");
+        run("pilot map 2000");
+        run("pilot map -50 60");
+        run("pilot map -50 60 900");
+        assertEquals(List.of("map 800 -1600 4096", "map 800 -1600 2000", "map -50 60 4096", "map -50 60 900"), asked);
+    }
+
+    @Test void onlyTheOwner() {
+        CommandContext c = CommandContext.create("pilot status", new Source(false));
+        assertThrows(CommandSyntaxException.class, () -> dispatcher.execute("pilot status", c));
+        assertEquals("Not Authorized!", c.getEmbed().title());
+        assertTrue(c.getEmbed().fields().isEmpty());
+    }
+
+    @Test void discordTroubleStaysThere() throws Exception {
+        CompletableFuture<String> second = new CompletableFuture<>();
+        List<String> problems = new ArrayList<>();
+        DiscordNews news = new DiscordNews(pilot, map, (ping, e) -> {
+            if (e.title().contains("Stash")) throw new IllegalStateException("off");
+            second.complete(ping + " " + e.title());
+        }, (text, e) -> problems.add(text));
+        news.find(new Finds.Find(0, "minecraft:overworld", 1, 2, 3, "Stash", "", false));
+        news.find(new Finds.Find(0, "minecraft:overworld", 1, 2, 3, "Big base", "", true));
+        assertEquals("true Some\\_One: Big base found", second.get(5, TimeUnit.SECONDS));
+        assertEquals(1, problems.size());
+    }
+}

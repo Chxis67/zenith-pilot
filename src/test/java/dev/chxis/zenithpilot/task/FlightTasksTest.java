@@ -1,0 +1,236 @@
+package dev.chxis.zenithpilot.task;
+
+import dev.chxis.stashfinder.core.Vec2;
+import dev.chxis.zenithpilot.core.Finds;
+import dev.chxis.zenithpilot.core.Tasks.After;
+import dev.chxis.zenithpilot.core.WorldMap;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class FlightTasksTest {
+    private static final double HERE = Double.NaN;
+    @TempDir Path folder;
+    private final List<String> news = new ArrayList<>(), connection = new ArrayList<>();
+    private final List<Finds.Find> notes = new ArrayList<>();
+    private final List<Throwable> problems = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private final Disk disk = new Disk((text, e) -> problems.add(e));
+    private WorldMap.Age[] ages = {WorldMap.Age.NEW};
+    private Sim sim = new Sim(1000, 2000, 90);
+
+    private final WorldMap map = new WorldMap() {
+        @Override public Age age(String dimension, int x, int z) {
+            // A trail 8 chunks wide to the west that bends south at -400 and ends at 900.
+            boolean trail = z >= 121 && z < 129 && x > -400 || x > -404 && x <= -396 && z >= 121 && z < 900;
+            return trail && ages[0] == WorldMap.Age.OLD ? Age.OLD : Age.NEW;
+        }
+        @Override public byte[] picture(String dimension, int x, int z, int across, int pixels) { return null; }
+    };
+
+    @AfterEach void written() {
+        disk.awaitDone();
+        problems.forEach(Throwable::printStackTrace);
+        assertEquals(List.of(), problems);
+    }
+
+    private FlightTasks tasks() throws IOException {
+        disk.awaitDone();
+        Link link = new Link() {
+            @Override public void logOut() { connection.add("out"); }
+            @Override public void logIn() { connection.add("in"); }
+            @Override public boolean chunkLoaded(int x, int z) {
+                return Math.max(Math.abs(x - (int) Math.floor(sim.x / 16)), Math.abs(z - (int) Math.floor(sim.z / 16))) <= sim.view;
+            }
+        };
+        FlightTasks t = new FlightTasks(folder, sim, map, link, (ping, tone, title, text, dim, x, z) -> news.add(title), notes::add, disk);
+        t.begin();
+        return t;
+    }
+
+    private void fly(FlightTasks t, int seconds) {
+        for (int s = 0; s < seconds; s++) {
+            sim.fly(20);
+            t.tick();
+        }
+    }
+
+    @Test void flysThereAndThenSpirals() throws IOException {
+        FlightTasks t = tasks();
+        assertTrue(t.flyTo(-8000, 6000, After.SPIRAL).ok());
+        assertTrue(t.describe().startsWith("Flying to X -8000, Z 6000, then: Spiral"), t.describe());
+        fly(t, 420);
+        assertTrue(news.contains("Arrived"));
+        assertTrue(sim.at().distance(new Vec2(-8000, 6000)) < 1500);
+        fly(t, 600);
+        for (int dx = -8; dx <= 8; dx++) for (int dz = -8; dz <= 8; dz++) assertTrue(sim.saw(-500 + dx, 375 + dz));
+        assertTrue(t.describe().startsWith("Spiral, lane "), t.describe());
+    }
+
+    @Test void circlesAndGoesStraightOn() throws IOException {
+        FlightTasks t = tasks();
+        t.flyTo(3000, 2000, After.CIRCLE);
+        fly(t, 300);
+        double most = 0, least = 1e9;
+        for (int i = 0; i < 3000; i++) {
+            sim.tick();
+            most = Math.max(most, sim.at().distance(new Vec2(3000, 2000)));
+            least = Math.min(least, sim.at().distance(new Vec2(3000, 2000)));
+        }
+        assertTrue(most < 260 && least > 80, least + " to " + most);
+        t.flyTo(6000, 2000, After.STRAIGHT);
+        while (sim.x < 6000) fly(t, 1);
+        assertEquals(2000, sim.z, 60);
+        fly(t, 200);
+        assertTrue(sim.x > 10_000);
+    }
+
+    @Test void goesOnAtTheSamePlaceAfterARestart() throws IOException {
+        FlightTasks t = tasks();
+        t.spiral(HERE, HERE, 9);
+        fly(t, 700);
+        t.height(250);
+        t.save();
+        String before = t.describe();
+        double[] plan = t.plan(10);
+        sim = new Sim(sim.x + 20, sim.z, sim.yaw);
+        FlightTasks again = tasks();
+        assertEquals(before, again.describe());
+        assertEquals(250, sim.above);
+        assertSame(sim.course != null, true);
+        double[] planAgain = again.plan(10);
+        for (int i = 2; i < 20; i++) assertEquals(plan[i], planAgain[i], 0.01);
+        fly(again, 5);
+        assertFalse(again.describe().startsWith("Flying back"));
+    }
+
+    @Test void restartOnTheWayToABoxAndInIt() throws IOException {
+        FlightTasks t = tasks();
+        assertTrue(t.box(4000, 4000, 6000, 5500, 11).ok());
+        for (int part = 0; part < 12; part++) {
+            fly(t, 60);
+            t.save();
+            t = tasks();
+        }
+        fly(t, 600);
+        assertTrue(news.contains("The whole box is searched"), t.describe());
+        for (int x = 250; x < 375; x++) for (int z = 250; z < 343; z++) assertTrue(sim.saw(x, z), x + " " + z);
+    }
+
+    @Test void gapChangesUnderway() throws IOException {
+        FlightTasks t = tasks();
+        assertFalse(t.gap(8).ok());
+        t.spiral(HERE, HERE, 9);
+        fly(t, 300);
+        assertTrue(t.gap(20).ok());
+        assertTrue(t.describe().contains("gap 20"));
+        assertFalse(t.gap(0).text().isEmpty());
+        // 13 chunks are sent across, less two for overlap.
+        assertTrue(t.describe().contains("gap 11"), t.describe());
+        assertFalse(t.gap(-3).ok());
+        assertFalse(t.gap(500).ok());
+    }
+
+    @Test void staysLoggedOutUntilStarted() throws IOException {
+        FlightTasks t = tasks();
+        t.spiral(HERE, HERE, 9);
+        t.logOut();
+        sim.online = false;
+        assertEquals(List.of("out"), connection);
+        t = tasks();
+        assertTrue(t.isLoggedOut());
+        assertEquals(List.of("out", "out"), connection);
+        t.start();
+        assertFalse(t.isLoggedOut());
+        assertEquals("in", connection.getLast());
+        assertTrue(t.describe().startsWith("Spiral"));
+        assertFalse(tasks().isLoggedOut());
+    }
+
+    @Test void pauseIsKeptAndANewTaskEndsIt() throws IOException {
+        FlightTasks t = tasks();
+        t.spiral(HERE, HERE, 9);
+        t.pause();
+        t = tasks();
+        assertTrue(sim.paused);
+        t.lanes(HERE, HERE, 0, 100, Float.NaN);
+        assertFalse(sim.paused);
+        assertTrue(t.describe().startsWith("Lanes"));
+    }
+
+    @Test void waitsInAnotherDimension() throws IOException {
+        FlightTasks t = tasks();
+        t.spiral(HERE, HERE, 9);
+        sim.dimension = "the_nether";
+        t.tick();
+        t.tick();
+        assertNull(sim.course);
+        assertEquals(List.of("The task is waiting"), news);
+        sim.dimension = "overworld";
+        t.tick();
+        assertNotNull(sim.course);
+    }
+
+    @Test void theQueueIsNoPlaceToStart() throws IOException {
+        FlightTasks t = tasks();
+        sim.queue = true;
+        sim.dimension = "the_end";
+        assertFalse(t.spiral(HERE, HERE, 0).ok());
+        assertFalse(t.trail().ok());
+        assertTrue(t.spiral(100, 100, 0).ok());
+        t.tick();
+        sim.queue = false;
+        sim.dimension = "overworld";
+        t.tick();
+        assertNotNull(sim.course);
+        assertTrue(news.isEmpty());
+    }
+
+    @Test void refusesWhatMakesNoSense() throws IOException {
+        FlightTasks t = tasks();
+        assertFalse(t.flyTo(4e7, 0, After.SPIRAL).ok());
+        assertFalse(t.flyTo(Double.NaN, 0, After.SPIRAL).ok());
+        assertFalse(t.spiral(Double.NaN, 5, 0).ok());
+        assertFalse(t.box(0, 0, Double.POSITIVE_INFINITY, 5, 0).ok());
+        assertFalse(t.height(-70).ok());
+        assertTrue(t.estimate(0, 0, 4e7, 5, 0).isEmpty());
+        assertEquals("No task, flying straight on", t.describe());
+        long sparse = t.estimate(0, 0, 16_000, 16_000, 20).orElseThrow(), dense = t.estimate(0, 0, 16_000, 16_000, 10).orElseThrow();
+        assertEquals(2, dense / (double) sparse, 0.1);
+    }
+
+    @Test void aDamagedFileIsKeptAside() throws IOException {
+        Files.writeString(folder.resolve("task.json"), "{\"version\":1,\"legs\":{\"gap\":0}");
+        assertEquals("No task, flying straight on", tasks().describe());
+        try (var files = Files.list(folder)) {
+            assertTrue(files.anyMatch(f -> f.getFileName().toString().contains("damaged")));
+        }
+    }
+
+    @Test void followsATrailAroundACornerAndGoesOnAfterwards() throws IOException {
+        ages[0] = WorldMap.Age.OLD;
+        FlightTasks t = tasks();
+        assertTrue(t.trail().ok());
+        fly(t, 200);
+        assertTrue(news.contains("Trail found"));
+        t.save();
+        t = tasks();
+        fly(t, 350);
+        // Around the corner and on the way south.
+        assertEquals(-398 * 16, sim.x, 400, t.describe());
+        assertTrue(sim.z > 4000, t.describe());
+        // Past the end it searches, gives up and spirals. The account is never without something to do.
+        fly(t, 6000);
+        assertTrue(news.contains("Trail ended"), news.toString());
+        assertTrue(news.contains("No more trail to follow"), news + " " + t.describe());
+        assertTrue(t.describe().startsWith("Spiral"), t.describe());
+        assertTrue(notes.stream().anyMatch(f -> f.title().equals("Trail ended") && Math.abs(f.z() - 900 * 16) < 400), notes.toString());
+    }
+}
