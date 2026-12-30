@@ -22,8 +22,11 @@ final class RouteSearch {
     private static final double REST_NEAR = 90;
     private static final int REST_ROOM = 4, REST_DROP = 12;
 
-    /** x, y, z of the start is the middle of a free cell. */
-    record Want(Land land, double x, double y, double z, double goalX, double goalZ, double reach, List<double[]> avoid) { }
+    /**
+     * @param starts middles of free cells it can begin in, and what it costs to get to each: x, y, z, cost. More than one, because
+     *               a gap we fit through can be the end of a room in cells.
+     */
+    record Want(Land land, double[][] starts, double goalX, double goalZ, double reach, List<double[]> avoid) { }
 
     /**
      * @param points where it goes, from the start. Empty when there is none.
@@ -55,7 +58,7 @@ final class RouteSearch {
     int most;
     private int[] pageAt = new int[256];
     private float[] cost = new float[256 * PAGE], prices = new float[256 * PAGE];
-    /** The step that led to a cell, -1 for the start. */
+    /** The step that led to a cell, -1 for a start. */
     private byte[] from = new byte[256 * PAGE];
     /** Free and lava cells per column, and whether the chunk was ever seen: 0 no, 1 yes, 2 it doesn't come. */
     private int[] free = new int[256 * 16], hot = new int[256 * 16];
@@ -74,14 +77,16 @@ final class RouteSearch {
     Route find(Want w) {
         long began = System.nanoTime();
         land = w.land;
-        left = (cell(w.x) & -4) - SIDE / 2;
-        top = (cell(w.z) & -4) - SIDE / 2;
+        left = (cell(w.starts[0][0]) & -4) - SIDE / 2;
+        top = (cell(w.starts[0][2]) & -4) - SIDE / 2;
         Arrays.fill(pages, 0);
         used = queued = 0;
-        int start = column(cell(w.x) - left, cell(w.z) - top) * LAYERS + cell(w.y);
-        cost[start] = 0;
-        from[start] = -1;
-        push(0, start);
+        for (double[] s : w.starts) {
+            int cx = cell(s[0]) - left, cz = cell(s[2]) - top, start = column(cx, cz) * LAYERS + cell(s[1]);
+            cost[start] = (float) s[3];
+            from[start] = -1;
+            push((float) (s[3] + ahead(w, cx, cz)), start);
+        }
         int looked = 0, end = -1;
         boolean arrives = false, cut = false;
         double[] rest = null;

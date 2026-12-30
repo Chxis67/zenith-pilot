@@ -23,7 +23,7 @@ class RouteSearchTest {
     }
 
     private RouteSearch.Route find(Land land, double x, double z, double goalX, double goalZ, List<double[]> avoid) {
-        return search.find(new RouteSearch.Want(land, x, 66, z, goalX, goalZ, 10, avoid));
+        return search.find(new RouteSearch.Want(land, new double[][]{{x, 66, z, 0}}, goalX, goalZ, 10, avoid));
     }
 
     @Test void findsTheHoleInTheWall() {
@@ -36,6 +36,14 @@ class RouteSearchTest {
             through |= (int) p[2] / 8 == 16 && Math.abs(p[0] - 100) <= 8;
         }
         assertTrue(through);
+    }
+
+    /** The first start is a closed room. */
+    @Test void beginsWhereThereIsAWayOut() {
+        var t = Terrain.made(8, 16, (x, y, z) -> y < 32 || y > 100 || x < 8 && z < 24 && (x > 3 || z > 19 || y < 64 || y > 67) ? Terrain.SOLID : Terrain.AIR);
+        var way = search.find(new RouteSearch.Want(seen(t, -2, 18), new double[][]{{2, 65.7, 18, 1}, {10, 65.7, 18, 8}}, 20, 230, 10, List.of()));
+        assertTrue(way.arrives());
+        assertEquals(10, way.points()[0][0]);
     }
 
     @Test void goesToTheEdgeOfWhatItKnows() {
@@ -66,7 +74,7 @@ class RouteSearchTest {
 
     @Test void answersFromItsOwnThread() throws InterruptedException {
         var router = new RouteThread();
-        router.ask(new RouteSearch.Want(seen(hall(100, 60), -2, 18), 20, 66, 20, 20, 230, 10, List.of()));
+        router.ask(new RouteSearch.Want(seen(hall(100, 60), -2, 18), new double[][]{{20, 66, 20, 0}}, 20, 230, 10, List.of()));
         assertTrue(router.busy());
         RouteSearch.Route way = null;
         for (int i = 0; i < 500 && way == null; i++) {
@@ -78,7 +86,7 @@ class RouteSearchTest {
         assertFalse(router.busy());
         assertNull(router.take());
         // Something wrong in there must not stop the flight for good.
-        router.ask(new RouteSearch.Want(null, 0, 0, 0, 0, 0, 0, List.of()));
+        router.ask(new RouteSearch.Want(null, new double[0][], 0, 0, 0, List.of()));
         for (int i = 0; i < 500 && router.busy(); i++) {
             Thread.sleep(10);
             router.take();

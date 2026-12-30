@@ -230,12 +230,12 @@ public final class NetherFlight {
         // Where the old way ended there is land now.
         boolean news = !lost && !wayArrives && land.count() != askedAt && land.ready(way[way.length - 1][0], way[way.length - 1][2]);
         if (!router.busy() && sinceAsked >= Math.max(lost || news ? ROUTE_SOON : ahead < LOOK_AHEAD_BELOW || ticks % ROUTE_EVERY == 0 && blocked() ? ROUTE_EVERY : ROUTE_CALM, searchTook)) {
-            double[] start = start(now);
-            if (start != null) {
+            double[][] starts = starts(now);
+            if (starts.length > 0) {
                 sinceAsked = 0;
                 askedAt = land.count();
                 avoid.removeIf(p -> p[3] < ticks);
-                router.ask(new RouteSearch.Want(land, start[0], start[1], start[2], goalX, goalZ, Math.max(6, tolerance - 3), List.copyOf(avoid)));
+                router.ask(new RouteSearch.Want(land, starts, goalX, goalZ, Math.max(6, tolerance - 3), List.copyOf(avoid)));
             }
         }
         boolean open = way.length > 0 && wayArrives && last == way.length - 1;
@@ -285,11 +285,10 @@ public final class NetherFlight {
         return c == null || (c.free[(z & 3) * 4 + (x & 3)] >>> y & 1) != 0;
     }
 
-    /** The middle of the nearest free cell we get to in a straight line, or else the nearest free one. */
-    private double[] start(Now now) {
+    /** The free cells around that we get to in a straight line, or if there are none all free ones. */
+    private double[][] starts(Now now) {
         int cx = RouteSearch.cell(now.x), cy = RouteSearch.cell(now.y), cz = RouteSearch.cell(now.z);
-        double[] best = null, any = null;
-        double least = Double.MAX_VALUE, leastAny = Double.MAX_VALUE;
+        List<double[]> seen = new ArrayList<>(), any = new ArrayList<>();
         for (int dz = -3; dz <= 3; dz++) for (int dx = -3; dx <= 3; dx++) {
             var c = land.seen(cx + dx >> 2, cz + dz >> 2);
             if (c == null) continue;
@@ -297,18 +296,12 @@ public final class NetherFlight {
             for (int dy = -3; dy <= 3; dy++) {
                 int y = cy + dy;
                 if (y < 1 || y > 30 || (free >>> y & 1) == 0) continue;
-                double[] p = {RouteSearch.middle(cx + dx), RouteSearch.level(y), RouteSearch.middle(cz + dz)};
-                double d = distance(now, p);
-                if (d < leastAny) {
-                    leastAny = d;
-                    any = p;
-                }
-                if (d >= least || !land.sees(now.x, now.y, now.z, p[0], p[1], p[2], 0.02)) continue;
-                least = d;
-                best = p;
+                double[] p = {RouteSearch.middle(cx + dx), RouteSearch.level(y), RouteSearch.middle(cz + dz), 0};
+                p[3] = distance(now, p);
+                (land.sees(now.x, now.y, now.z, p[0], p[1], p[2], 0.02) ? seen : any).add(p);
             }
         }
-        return best != null ? best : any;
+        return (seen.isEmpty() ? any : seen).toArray(new double[0][]);
     }
 
     /** What is wrong when it gets nowhere, or null. */
