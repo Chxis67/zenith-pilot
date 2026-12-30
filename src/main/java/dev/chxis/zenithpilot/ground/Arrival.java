@@ -1,0 +1,75 @@
+package dev.chxis.zenithpilot.ground;
+
+import java.util.List;
+import java.util.function.Predicate;
+
+/** Whether the other side of a portal is a place to go on from, and where to stand for that. */
+public final class Arrival {
+    public enum How { GOOD, BAD, UNKNOWN }
+
+    /** @param out where to go for taking off, when it is good */
+    public record Verdict(How how, Cell out, String why) { }
+
+    private static final int STEPS = 20, HURTS = 2, LOOK = 6, BUILT = 40, MOB = 16;
+    /** Free blocks around that a take-off in the nether needs. The flyer finds its own way from there. */
+    private static final int ROOM = 160, ROOM_REACH = 7, HEAD = 4;
+    private static final int AWAY = 4;
+
+    private Arrival() { }
+
+    /**
+     * @param feet  where it stands, mostly in the portal
+     * @param sky   whether it has to be under the open sky, as in the overworld
+     * @param mobs  that can see it
+     * @param built whether people or the game built that block, other than the portal
+     */
+    public static Verdict judge(Blocks b, Cell feet, boolean sky, List<Site.Thing> mobs, Predicate<Cell> built) {
+        for (int dx = -LOOK; dx <= LOOK; dx += LOOK) for (int dz = -LOOK; dz <= LOOK; dz += LOOK)
+            if (b.at(feet.add(dx, 0, dz)) == Kind.UNKNOWN) return new Verdict(How.UNKNOWN, null, "the world isn't loaded");
+        for (Site.Thing m : mobs) if (Math.hypot(Math.hypot(m.x() - feet.middleX(), m.z() - feet.middleZ()), m.y() - feet.y()) < MOB) return bad("something dangerous is near");
+        if (!sky) {
+            int n = 0;
+            for (int dx = -LOOK; dx <= LOOK; dx++) for (int dz = -LOOK; dz <= LOOK; dz++) for (int dy = -2; dy <= LOOK; dy++)
+                if (built.test(feet.add(dx, dy, dz)) && ++n >= BUILT) return bad("something is built here");
+        }
+        List<Cell> ways = Walk.around(b, Walk.exits(b, feet), STEPS);
+        if (ways.isEmpty()) return bad("the portal is closed in");
+        boolean hurts = false;
+        for (Cell c : ways) {
+            if (hurts(b, c)) hurts = true;
+            else if (sky ? open(b, c) : roomy(b, c)) return new Verdict(How.GOOD, c, "");
+        }
+        return bad(hurts ? "lava or fire is at the portal" : sky ? "it came out in a cave" : "there is no room to take off");
+    }
+
+    private static Verdict bad(String why) { return new Verdict(How.BAD, null, why); }
+
+    private static boolean hurts(Blocks b, Cell c) {
+        for (int dx = -HURTS; dx <= HURTS; dx++) for (int dz = -HURTS; dz <= HURTS; dz++) for (int dy = -1; dy <= HURTS + 1; dy++) {
+            Kind k = b.at(c.add(dx, dy, dz));
+            if (k == Kind.LAVA || k == Kind.FIRE || k == Kind.HARM && Math.abs(dx) + Math.abs(dz) < 2) return true;
+        }
+        return false;
+    }
+
+    /** Nothing above it, and nothing high to one side. On a platform there is no place away from the portal. */
+    private static boolean open(Blocks b, Cell c) {
+        if (!lower(b, c, 0, 0, c.y())) return false;
+        for (Side s : Side.FLAT) {
+            boolean free = true;
+            for (int d = 1; d <= AWAY && free; d++) for (int w = -1; w <= 1 && free; w++) free = lower(b, c, s.x * d + s.z * w, s.z * d + s.x * w, c.y() + 1);
+            if (free) return true;
+        }
+        return false;
+    }
+
+    private static boolean lower(Blocks b, Cell c, int dx, int dz, int y) {
+        Cell top = Site.surface(b, c.x() + dx, c.z() + dz);
+        return top != null && top.y() <= y;
+    }
+
+    private static boolean roomy(Blocks b, Cell c) {
+        for (int up = 0; up < HEAD; up++) if (!b.at(c.up(up)).free()) return false;
+        return Walk.space(b, c.up(2), ROOM_REACH, ROOM) >= ROOM;
+    }
+}

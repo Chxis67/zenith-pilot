@@ -77,6 +77,18 @@ public record Frame(Cell start, boolean alongX) {
         return true;
     }
 
+    /** The one that burns next to or around someone, also one that the server made, or null. */
+    public static Frame burning(Blocks b, Cell feet, int reach) {
+        Frame best = null;
+        for (int dx = -reach; dx <= reach; dx++) for (int dz = -reach; dz <= reach; dz++) for (int dy = -2; dy <= 2; dy++) for (int along = 0; along < 2; along++) {
+            Cell c = feet.add(dx, dy, dz);
+            if (b.at(c) != Kind.PORTAL) continue;
+            Frame f = new Frame(c.add(along == 0 ? -1 : 0, -1, along == 0 ? 0 : -1), along == 0);
+            if (f.lit(b) && (best == null || f.cell(2, 1).distance(feet) < best.cell(2, 1).distance(feet))) best = f;
+        }
+        return best;
+    }
+
     /** The nearest place around someone standing there, or null. */
     public static Frame near(Blocks b, Cell feet, int reach) {
         List<Frame> all = new ArrayList<>();

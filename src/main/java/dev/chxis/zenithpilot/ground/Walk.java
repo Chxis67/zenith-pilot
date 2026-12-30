@@ -1,8 +1,12 @@
 package dev.chxis.zenithpilot.ground;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Short ways on foot: a few blocks over open ground, one up or down at a time. */
 public final class Walk {
@@ -45,6 +49,52 @@ public final class Walk {
             }
         }
         return null;
+    }
+
+    /** Where someone in a portal can step to, or the place itself when it isn't one. */
+    static List<Cell> exits(Blocks b, Cell feet) {
+        if (b.at(feet) != Kind.PORTAL) return standable(b, feet) ? List.of(feet) : List.of();
+        List<Cell> all = new ArrayList<>();
+        for (int up = 0; up >= -1; up--) for (Side s : Side.FLAT) {
+            Cell c = feet.to(s).up(up);
+            if (b.at(feet.to(s)) != Kind.PORTAL && standable(b, c) && open(b, c.up(1 - up))) all.add(c);
+        }
+        return all;
+    }
+
+    /** Every place that can be walked to, the nearest first. */
+    static List<Cell> around(Blocks b, List<Cell> from, int steps) {
+        List<Cell> all = new ArrayList<>(from);
+        Set<Cell> known = new HashSet<>(from);
+        for (int i = 0, end = all.size(); steps > 0 && i < end; steps--, end = all.size()) for (; i < end; i++) {
+            Cell c = all.get(i);
+            for (Side s : Side.FLAT) for (int up = -1; up <= 1; up++) {
+                Cell to = c.add(s.x, up, s.z);
+                if (known.contains(to) || to.distance(from.getFirst()) > FAR || !standable(b, to)) continue;
+                if (up > 0 && !open(b, c.up(2)) || up < 0 && !open(b, to.up(2))) continue;
+                known.add(to);
+                all.add(to);
+            }
+        }
+        return all;
+    }
+
+    /** How many free blocks hang together around one, up to a number that is enough. */
+    static int space(Blocks b, Cell from, int reach, int enough) {
+        Set<Cell> known = new HashSet<>();
+        ArrayDeque<Cell> next = new ArrayDeque<>();
+        if (!b.at(from).free()) return 0;
+        known.add(from);
+        next.add(from);
+        while (!next.isEmpty() && known.size() < enough) {
+            Cell c = next.remove();
+            for (Side s : Side.values()) {
+                Cell to = c.to(s);
+                if (Math.abs(to.x() - from.x()) > reach || Math.abs(to.y() - from.y()) > reach || Math.abs(to.z() - from.z()) > reach) continue;
+                if (b.at(to).free() && known.add(to)) next.add(to);
+            }
+        }
+        return known.size();
     }
 
     private static boolean bad(Kind k) { return k == Kind.LAVA || k == Kind.FIRE || k == Kind.WATER; }
