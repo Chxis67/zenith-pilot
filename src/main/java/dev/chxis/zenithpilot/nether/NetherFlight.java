@@ -3,7 +3,9 @@ package dev.chxis.zenithpilot.nether;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * One flight through the nether, from where the bot is to near a place. Once per tick it is told how things are and answers
@@ -51,6 +53,7 @@ public final class NetherFlight {
     private static final int NO_PROGRESS = 1200, NO_NEARER = 24000, STRIKES = 3, NEARER = 8, NEW_LAND = 30;
     private static final int BOXED_IN = 1200, CLOSED = 600, BOXED_NEAR = 6;
     private static final int LOOK_AHEAD = 11, UNDER_CEILING = 5, SHORTEST_BURN = 40, FIRE_AGAIN = 6, STOP_BEFORE = 2, STOP_MOST = 60, SWAP_LATE = 4, SWAP_AGAIN = 6, TIDY_EVERY = 100;
+    private static final long NO_CHUNK = Long.MIN_VALUE;
     private static final double SEE_MARGIN = 0.4;
 
     private final Land land;
@@ -78,7 +81,9 @@ public final class NetherFlight {
     /** Ticks to leave between two searches when they take long, so that one core has time for other things. */
     private int searchTook;
     private boolean waiting;
-    private int waited, waitedInAll, going, held, slowUntil, comeBacks;
+    /** Ticks it waited for each chunk. */
+    private final Map<Long, Integer> waitedFor = new HashMap<>();
+    private int waitedInAll, going, held, slowUntil, comeBacks;
     private double[] rest, newRest;
     private double nearest = Double.MAX_VALUE, cameBackAt = Double.MAX_VALUE, boxX, boxZ;
     private int nearerAt, newLandAt, landThen, strikes, boxedSince, closedSince;
@@ -124,7 +129,8 @@ public final class NetherFlight {
         jumped = coming = waiting = false;
         way = new double[0][];
         rest = null;
-        waited = waitedInAll = held = closedSince = narrow = 0;
+        waitedFor.clear();
+        waitedInAll = held = closedSince = narrow = 0;
         backs.clear();
         boxedSince = nearerAt = newLandAt = ticks;
     }
@@ -232,7 +238,7 @@ public final class NetherFlight {
                 way = new double[0][];
                 // Everything it can get to is known. Unless one of the chunks that didn't come does now.
                 if (closedSince == 0 && !found.cut()) closedSince = ticks;
-                land.lookAgain();
+                lookAgain();
             }
         }
         nearestPoint(now);
@@ -257,19 +263,25 @@ public final class NetherFlight {
         boolean open = way.length > 0 && wayArrives && last == way.length - 1;
         waiting = !open && ahead < (waiting ? GO_AHEAD : WAIT_AHEAD);
         if (!waiting) {
-            waited = 0;
             if (++going > GOING_WELL) waitedInAll = 0;
             return;
         }
         going = 0;
         if (closedSince > 0) return;
         waitedInAll++;
-        if (++waited < GO_AROUND) return;
-        waited = 0;
-        if (last + 1 < way.length) {
-            int x = Land.chunk(way[last + 1][0]), z = Land.chunk(way[last + 1][2]);
+        // Counted for each chunk, also when it goes back and forth in front of it in between.
+        boolean more = last + 1 < way.length;
+        int x = more ? Land.chunk(way[last + 1][0]) : 0, z = more ? Land.chunk(way[last + 1][2]) : 0;
+        if (waitedFor.merge(more ? (long) x << 32 | z & 0xFFFFFFFFL : NO_CHUNK, 1, Integer::sum) < GO_AROUND) return;
+        if (more) {
+            waitedFor.remove((long) x << 32 | z & 0xFFFFFFFFL);
             if (land.seen(x, z) == null) land.missing(x, z);
-        } else land.lookAgain();
+        } else lookAgain();
+    }
+
+    private void lookAgain() {
+        waitedFor.clear();
+        land.lookAgain();
     }
 
     private void nearestPoint(Now now) {
@@ -348,7 +360,7 @@ public final class NetherFlight {
         if (++strikes > STRIKES || ticks - nearerAt > NO_NEARER) return no;
         newLandAt = ticks;
         avoid.add(new double[]{now.x, now.y, now.z, ticks + 2 * NO_PROGRESS});
-        land.lookAgain();
+        lookAgain();
         return null;
     }
 

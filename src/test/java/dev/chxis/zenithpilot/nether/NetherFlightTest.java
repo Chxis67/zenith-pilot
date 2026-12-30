@@ -66,6 +66,17 @@ class NetherFlightTest {
         assertEquals(0, g.touches + g.lavaTicks + g.ownBacks);
     }
 
+    @Test void goesAroundLandThatNeverComes() {
+        for (long seed = 1; seed <= 3; seed++) {
+            var holes = NetherSim.faults("normal");
+            holes.never = 0.08;
+            var g = new FakeGame(caves(seed), holes, seed, new RouteSearch(), 128.5, 66, 24.5, 128, 1230, 30);
+            assertFalse(NetherSim.fly(g));
+            assertTrue(g.flight.arrived(), g.end);
+            assertEquals(0, g.touches + g.ownBacks);
+        }
+    }
+
     @Test void saysSoWhenThereIsNoWay() {
         var open = caves(1);
         var land = Terrain.made(16, 40, (x, y, z) -> z > 400 ? Terrain.SOLID : open.block(x, y, z));

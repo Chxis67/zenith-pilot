@@ -82,7 +82,8 @@ final class RouteSearch {
         Arrays.fill(pages, 0);
         used = queued = 0;
         for (double[] s : w.starts) {
-            int cx = cell(s[0]) - left, cz = cell(s[2]) - top, start = column(cx, cz) * LAYERS + cell(s[1]);
+            int cx = cell(s[0]) - left, cy = cell(s[1]), cz = cell(s[2]) - top, column = column(cx, cz), start = column * LAYERS + cy;
+            prices[start] = (float) price(w, cx, cy, cz, column);
             cost[start] = (float) s[3];
             from[start] = -1;
             push((float) (s[3] + ahead(w, cx, cz)), start);
