@@ -12,8 +12,11 @@ final class SaverWatch {
     static final int STORM = 200, STORM_REST = 300;
     /** Every failure doubles the rest, until it has worked for long again. */
     static final int FIRST_REST = 300, LONGEST_REST = 10 * MINUTE, WORKS = 10 * MINUTE;
-    /** With this many bursts within the time, see how it goes without the saving. */
-    static final int TRIAL = 5 * MINUTE, MANY = 10, COMPARE = 3 * MINUTE, NOT_AGAIN = 60 * MINUTE;
+    /**
+     * With this many bursts within the time, see how it goes without the saving. That wears the elytra a lot, and being
+     * moved back only costs some distance, so this is for extremes: 2b2t has had about 5 in that time in a bad hour.
+     */
+    static final int TRIAL = 5 * MINUTE, MANY = 30, COMPARE = MINUTE, NOT_AGAIN = 12 * 60 * MINUTE;
     /** An elytra worn normally loses about 18 a minute. */
     static final int WEAR_MOST = 5, WEAR_STEP = 5;
 
