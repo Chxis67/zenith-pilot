@@ -1,9 +1,22 @@
 package dev.chxis.zenithpilot.ground;
 
 /** The game's own movement with an elytra, one tick at a time. */
-final class Glide {
-    double x, y, z, vx, vy, vz;
-    float yaw, pitch;
+public final class Glide {
+    public double x, y, z, vx, vy, vz;
+    public float yaw, pitch;
+
+    Glide copy() {
+        Glide g = new Glide();
+        g.x = x;
+        g.y = y;
+        g.z = z;
+        g.vx = vx;
+        g.vy = vy;
+        g.vz = vz;
+        g.yaw = yaw;
+        g.pitch = pitch;
+        return g;
+    }
 
     void tick(boolean gliding) {
         if (gliding) glide();
