@@ -5,9 +5,10 @@ import java.util.function.Predicate;
 
 /** Whether the other side of a portal is a place to go on from, and where to stand for that. */
 public final class Arrival {
-    public enum How { GOOD, BAD, UNKNOWN }
+    /** COMPANY may go away by itself. */
+    public enum How { GOOD, BAD, COMPANY, UNKNOWN }
 
-    /** @param out where to go for taking off, when it is good */
+    /** @param out where to stand for taking off, or when it isn't good, for a moment before going back in. Null without such a place */
     public record Verdict(How how, Cell out, String why) { }
 
     private static final int STEPS = 20, HURTS = 2, LOOK = 6, BUILT = 40, MOB = 16;
@@ -26,26 +27,32 @@ public final class Arrival {
     public static Verdict judge(Blocks b, Cell feet, boolean sky, List<Site.Thing> mobs, Predicate<Cell> built) {
         for (int dx = -LOOK; dx <= LOOK; dx += LOOK) for (int dz = -LOOK; dz <= LOOK; dz += LOOK)
             if (b.at(feet.add(dx, 0, dz)) == Kind.UNKNOWN) return new Verdict(How.UNKNOWN, null, "the world isn't loaded");
-        for (Site.Thing m : mobs) if (Math.hypot(Math.hypot(m.x() - feet.middleX(), m.z() - feet.middleZ()), m.y() - feet.y()) < MOB) return bad("something dangerous is near");
+        for (Site.Thing m : mobs) if (Math.hypot(Math.hypot(m.x() - feet.middleX(), m.z() - feet.middleZ()), m.y() - feet.y()) < MOB) return new Verdict(How.COMPANY, aside(b, feet), "something dangerous is near");
         if (!sky) {
             int n = 0;
             for (int dx = -LOOK; dx <= LOOK; dx++) for (int dz = -LOOK; dz <= LOOK; dz++) for (int dy = -2; dy <= LOOK; dy++)
-                if (built.test(feet.add(dx, dy, dz)) && ++n >= BUILT) return bad("something is built here");
+                if (built.test(feet.add(dx, dy, dz)) && ++n >= BUILT) return bad(b, feet, "something is built here");
         }
         List<Cell> ways = Walk.around(b, Walk.exits(b, feet), STEPS);
-        if (ways.isEmpty()) return bad("the portal is closed in");
+        if (ways.isEmpty()) return bad(b, feet, "the portal is closed in");
         boolean hurts = false;
         for (Cell c : ways) {
-            if (hurts(b, c)) hurts = true;
+            if (hurts(b, c, HURTS)) hurts = true;
             else if (sky ? open(b, c) : roomy(b, c)) return new Verdict(How.GOOD, c, "");
         }
-        return bad(hurts ? "lava or fire is at the portal" : sky ? "it came out in a cave" : "there is no room to take off");
+        return bad(b, feet, hurts ? "lava or fire is at the portal" : sky ? "it came out in a cave" : "there is no room to take off");
     }
 
-    private static Verdict bad(String why) { return new Verdict(How.BAD, null, why); }
+    private static Verdict bad(Blocks b, Cell feet, String why) { return new Verdict(How.BAD, aside(b, feet), why); }
 
-    private static boolean hurts(Blocks b, Cell c) {
-        for (int dx = -HURTS; dx <= HURTS; dx++) for (int dz = -HURTS; dz <= HURTS; dz++) for (int dy = -1; dy <= HURTS + 1; dy++) {
+    /** Right beside the portal, and not next to anything that burns. */
+    private static Cell aside(Blocks b, Cell feet) {
+        for (Cell c : Walk.exits(b, feet)) if (!hurts(b, c, 1)) return c;
+        return null;
+    }
+
+    private static boolean hurts(Blocks b, Cell c, int reach) {
+        for (int dx = -reach; dx <= reach; dx++) for (int dz = -reach; dz <= reach; dz++) for (int dy = -1; dy <= reach + 1; dy++) {
             Kind k = b.at(c.add(dx, dy, dz));
             if (k == Kind.LAVA || k == Kind.FIRE || k == Kind.HARM && Math.abs(dx) + Math.abs(dz) < 2) return true;
         }
