@@ -45,6 +45,7 @@ public class ZenithPilotPlugin implements ZenithProxyPlugin {
         var config = api.registerConfig(BuildConstants.PLUGIN_ID, Config.class);
         var pilot = new FlyModule(config.fly, FOLDER.resolve("move-backs"));
         api.registerModule(pilot);
+        api.registerModule(pilot.ground());
 
         var map = new SavedWorldMap(FOLDER, MAP_MEGABYTES, pilot::state,
             () -> parts == null ? null : parts.tasks().plan(PLAN), () -> parts == null ? List.of() : parts.finds().all());

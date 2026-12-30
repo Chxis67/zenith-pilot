@@ -357,7 +357,7 @@ public final class FlightTasks implements Tasks {
         PilotState s = pilot.state();
         loggedOut = false;
         backAt = 0;
-        pilot.takeOff();
+        pilot.startAgain();
         save();
         if (s != null && s.online()) return yes("It is already online. " + describe() + ".");
         link.logIn();

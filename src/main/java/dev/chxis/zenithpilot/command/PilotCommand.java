@@ -76,6 +76,9 @@ public final class PilotCommand extends Command {
                         "gap <chunks/auto>",
                         "height <y>",
                         "strangers <blocks/off>",
+                        "land",
+                        "portal [through]",
+                        "ground <on/off>",
                         "pause",
                         "resume",
                         "import",
@@ -114,6 +117,9 @@ public final class PilotCommand extends Command {
                 .then(literal("height").then(answer(argument("y", integer()), c -> tasks.height(getInteger(c, "y")))))
                 .then(literal("strangers").then(answer(argument("blocks", integer()), c -> tasks.strangers(getInteger(c, "blocks"))))
                         .then(answer(literal("off"), c -> tasks.strangers(0))))
+                .then(answer(literal("land"), c -> pilot.land()))
+                .then(answer(literal("portal"), c -> pilot.portal(false)).then(answer(literal("through"), c -> pilot.portal(true))))
+                .then(literal("ground").then(answer(literal("on"), c -> ground(true))).then(answer(literal("off"), c -> ground(false))))
                 .then(answer(literal("pause"), c -> tasks.pause()))
                 .then(answer(literal("resume"), c -> tasks.resume()))
                 .then(answer(literal("import"), c -> tasks.importPattern()))
@@ -127,6 +133,11 @@ public final class PilotCommand extends Command {
                         .then(argument("count", integer(1, 50)).executes(c -> { finds(c.getSource(), getInteger(c, "count")); })))
                 .then(literal("suggest").executes(c -> { suggest(c.getSource()); }))
                 .then(literal("updates").then(answer(argument("minutes", integer()), c -> tasks.statusEvery(getInteger(c, "minutes")))));
+    }
+
+    private Answer ground(boolean on) {
+        pilot.groundWork(on);
+        return new Answer(true, on ? "It can land and build a portal when you tell it to, and takes off with few rockets." : "It doesn't land any more.");
     }
 
     private interface Ask extends Function<com.mojang.brigadier.context.CommandContext<CommandContext>, Answer> { }

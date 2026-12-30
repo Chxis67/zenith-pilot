@@ -28,6 +28,10 @@ public class Config {
         public int strangerBlocks = 0;
         /** Comes back this long after that. */
         public int strangerMinutes = 10;
+        /** Takes the orders to land and to work on the ground, and takes off with few rockets. */
+        public boolean ground = false;
+        /** Ticks from one block to the next on the ground, at least. */
+        public int groundPace = 6;
         /** One line about the flight every second, for finding out what went wrong. */
         public boolean logFlight = false;
         /** Writes the last seconds before each move back to a file, without coordinates. */

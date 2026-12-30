@@ -18,6 +18,9 @@ final class Safety {
         first = -1;
     }
 
+    /** It is low on purpose, so the height counts again once it is back up. */
+    void low() { seenHigh = false; }
+
     /**
      * @param limit    height to log out below, or 0
      * @param flyAbove height it is told to stay above
