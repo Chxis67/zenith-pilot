@@ -77,7 +77,7 @@ class WebSiteTest {
     private static JsonNode json(HttpResponse<String> answer) { return WebSettings.JSON.readTree(answer.body()); }
 
     @Test void nothingWithoutLogin() throws Exception {
-        for (String path : List.of("/api/state", "/api/items", "/api/plan", "/api/finds", "/api/route", "/api/tiles", "/api/estimate", "/tile/terrain/overworld/1/0/0.png", "/other")) {
+        for (String path : List.of("/api/state", "/api/items", "/api/plan", "/api/finds", "/api/route", "/api/tiles", "/api/estimate", "/tile/terrain/overworld/1/0/0.png", "/item-pack/index.json", "/item-pack/b1.png?v=1", "/other")) {
             var answer = send(to(path));
             assertEquals(401, answer.statusCode(), path);
             assertFalse(answer.body().contains("Tester"));
@@ -142,6 +142,23 @@ class WebSiteTest {
         assertEquals(64, items.get(1).path("count").asInt());
         assertEquals(404, send(post("/api/items", "{\"slot\":9}").header("Cookie", cookie)).statusCode());
         assertTrue(asked.isEmpty());
+    }
+
+    @Test void itemPicturesNeedALoginAndARealName() throws Exception {
+        String cookie = login();
+        assertEquals(404, send(to("/item-pack/index.json").header("Cookie", cookie)).statusCode());
+        InventoryTest.pack(folder, "index.json", "flat.png", "ui.png", "b7.png", "secret.txt");
+        assertEquals(401, send(to("/item-pack/index.json")).statusCode());
+        String version = json(send(to("/api/items").header("Cookie", cookie))).path("pack").asString();
+        var picture = send(to("/item-pack/b7.png?v=" + version).header("Cookie", cookie));
+        assertEquals("b7.png", picture.body());
+        assertEquals("image/png", picture.headers().firstValue("Content-Type").orElse(""));
+        assertTrue(picture.headers().firstValue("Cache-Control").orElse("").startsWith("private, immutable"));
+        assertEquals("private, no-cache", send(to("/item-pack/b7.png?v=old").header("Cookie", cookie)).headers().firstValue("Cache-Control").orElse(""));
+        for (String name : List.of("", "b8.png", "secret.txt", "../website.json", "%2e%2e/website.json", "..%2fwebsite.json", "b7.png/", "B7.png", "b7.png%00", "b-1.png", "item-pack.zip")) {
+            assertEquals(404, send(to("/item-pack/" + name).header("Cookie", cookie)).statusCode(), name);
+        }
+        assertEquals(404, send(post("/item-pack/b7.png", "{}").header("Cookie", cookie)).statusCode());
     }
 
     @Test void badInputIsRefused() throws Exception {

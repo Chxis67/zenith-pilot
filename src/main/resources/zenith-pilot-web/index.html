@@ -8,6 +8,7 @@
 <title>Zenith Pilot</title>
 <link rel="icon" href="/icon.svg">
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/items.css">
 <script src="/marks.js" defer></script>
 <script src="/map.js" defer></script>
 <script src="/items.js" defer></script>
@@ -100,10 +101,8 @@
       </section>
       <section id="bag">
         <h2>Inventory</h2>
-        <div id="worn" class="slots"></div>
-        <div id="backpack" class="slots"></div>
-        <div id="hotbar" class="slots"></div>
-        <p id="item-text" aria-live="polite"></p>
+        <div id="bag-window" role="group" aria-label="Inventory, only for looking"></div>
+        <p id="item-text"></p>
       </section>
       <section>
         <h2>Finds <span id="find-count"></span></h2>

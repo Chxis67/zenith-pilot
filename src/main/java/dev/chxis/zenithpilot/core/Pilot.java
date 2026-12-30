@@ -17,5 +17,7 @@ public interface Pilot {
     default void strangers(int blocks) {}
     /** What the account has with it. Only for looking. */
     default List<Item> items() { return List.of(); }
+    /** The slot of what it holds, 36-44, or -1 if that isn't known. */
+    default int heldSlot() { return -1; }
     PilotState state();
 }

@@ -1,0 +1,11 @@
+/* The inventory. One of the game's pixels is --pixel wide, which items.js sets. */
+#bag-window { position: relative; display: grid; justify-content: center; margin: 0 -10px; }
+.bag-window { grid-area: 1 / 1; width: calc(176 * var(--pixel, 1px)); height: calc(166 * var(--pixel, 1px)); image-rendering: pixelated; }
+#bag-window button { grid-area: 1 / 1; position: relative; left: calc(var(--x) * var(--pixel, 1px)); top: calc(var(--y) * var(--pixel, 1px)); width: calc(18 * var(--pixel, 1px)); height: calc(18 * var(--pixel, 1px)); min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; cursor: default; touch-action: manipulation; }
+#bag-window button:focus-visible { outline-offset: 0; z-index: 1; }
+.item-tip { position: fixed; z-index: 10; pointer-events: none; image-rendering: pixelated; }
+#item-text { font-size: 13px; color: var(--dim); margin-top: 8px; }
+#item-text:empty { display: none; }
+
+/* Room for the game's window at twice its size, also beside a scroll bar. */
+@media (min-width: 761px) { #site { grid-template-columns: minmax(0, 1fr) 386px; } }

@@ -179,7 +179,7 @@ async function quietly(what) {
   try { await what(); } catch { /* the state shows when there is no contact */ }
 }
 
-const loadItems = () => quietly(async () => bag.show((await ask('/api/items')).items));
+const loadItems = () => quietly(async () => bag.update(await ask('/api/items')));
 
 const loadPlan = () => quietly(async () => {
   const answer = await ask('/api/plan');
@@ -490,7 +490,7 @@ async function enter() {
   $('login').hidden = true;
   $('site').hidden = false;
   if (!map) {
-    bag = new BagView($('worn'), $('backpack'), $('hotbar'), $('item-text'));
+    bag = new BagView($('bag-window'), $('item-text'));
     map = new MapView($('map'), {
       moved: () => { if (map) { showScale(); routeSoon(); } },
       dragged: () => { if (following) follow(false); },

@@ -117,14 +117,8 @@ public final class Demo {
             @Override public void pause(boolean paused) { }
             @Override public boolean paused() { return now[0]; }
             @Override public void flyAbove(int y) { }
-            @Override public List<Item> items() {
-                return List.of(new Item(5, "netherite_helmet", 1, 300, 407), new Item(6, "netherite_chestplate", 1, 560, 592), new Item(7, "netherite_leggings", 1, 55, 555),
-                    new Item(8, "netherite_boots", 1, 481, 481), new Item(9, "elytra", 1, 432, 432), new Item(10, "elytra", 1, 253, 432), new Item(11, "elytra", 1, 17, 432),
-                    new Item(12, "firework_rocket", 64, 0, 0), new Item(13, "firework_rocket", 64, 0, 0), new Item(20, "light_blue_shulker_box", 1, 0, 0), new Item(21, "shulker_box", 1, 0, 0),
-                    new Item(22, "ender_chest", 12, 0, 0), new Item(24, "obsidian", 64, 0, 0), new Item(30, "experience_bottle", 40, 0, 0), new Item(36, "diamond_sword", 1, 1200, 1561),
-                    new Item(37, "netherite_pickaxe", 1, 1999, 2031), new Item(38, "enchanted_golden_apple", 8, 0, 0), new Item(39, "firework_rocket", 55, 0, 0), new Item(40, "golden_carrot", 48, 0, 0),
-                    new Item(41, "ender_pearl", 16, 0, 0), new Item(44, "totem_of_undying", 1, 0, 0), new Item(45, "totem_of_undying", 1, 0, 0));
-            }
+            @Override public List<Item> items() { return DemoItems.ALL; }
+            @Override public int heldSlot() { return 37; }
             @Override public PilotState state() {
                 look.run();
                 return state[0];
