@@ -23,6 +23,8 @@ import java.util.TreeSet;
  */
 final class ChunkTimes implements AutoCloseable {
     private static final String[] FILES = {"XaeroPlusPaletteNewChunks.db", "XaeroPlusPaletteNewChunksInverse.db", "XaeroPlusOldChunks.db", "XaeroPlusModernChunks.db"};
+    /** Made after copying. The databases themselves also change when they are only read. */
+    static final String COPIED = "copied";
     private static final int FRESH = 0, OLD = 1, ANCIENT = 2, MODERN = 3;
     /** Rim looks this many chunks around, and once more around those. */
     private static final int EDGE = 6, WIDE = 32 + 2 * EDGE;
@@ -47,6 +49,7 @@ final class ChunkTimes implements AutoCloseable {
             if (whole(part.resolve(name))) break;
             if (attempt == 5) throw new IOException("No whole copy of " + name + ", because it keeps changing. Close the game and try again");
         }
+        Files.createFile(part.resolve(COPIED));
         Files.move(part, to);
     }
 

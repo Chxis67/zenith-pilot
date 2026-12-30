@@ -124,7 +124,7 @@ public final class XaeroImport {
 
     /** A region is as big as a level 1 tile. */
     private void tile(Key key, Path region, XaeroRegion reader, ChunkTimes times) throws IOException, SQLException {
-        FileTime seen = null, done = map.written(key), copied = Files.getLastModifiedTime(databases);
+        FileTime seen = null, done = map.written(key), copied = Files.getLastModifiedTime(databases.resolve(ChunkTimes.COPIED));
         try {
             seen = Files.getLastModifiedTime(region);
         } catch (NoSuchFileException e) {

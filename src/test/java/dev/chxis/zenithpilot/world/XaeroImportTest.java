@@ -49,6 +49,7 @@ class XaeroImportTest {
 
     private void sql(String name, String rows) throws Exception {
         try (Connection c = DriverManager.getConnection("jdbc:sqlite:" + source.resolve("XaeroPlus" + name + ".db")); Statement s = c.createStatement()) {
+            s.execute("PRAGMA journal_mode = WAL"); // like XaeroPlus
             if (rows != null) s.execute("INSERT INTO \"minecraft:overworld\" VALUES " + rows);
             else for (String d : new String[]{"overworld", "the_nether", "the_end"}) {
                 s.execute("CREATE TABLE \"minecraft:" + d + "\" (x INTEGER, z INTEGER, foundTime INTEGER, PRIMARY KEY (x, z)) WITHOUT ROWID");
