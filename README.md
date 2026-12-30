@@ -26,6 +26,10 @@ Every five minutes it looks through the saved map for places worth a visit: trai
 
 Mark a place in the overworld on the website and press "Nether trip", or use `.pilot nether <x> <z>`. It lists the rockets, elytras and other things a trip there takes, next to what the account carries. It only counts: the flying isn't there yet, and the numbers in `core/NetherTrip.java` come from a simulator with bad lag.
 
+## When something runs low
+
+Discord pings you once when 2 good elytras (with the one it wears), 32 rockets or no totem are left, so there is time to bring more before it has to log out.
+
 ## The daily summary
 
 Every day at 20:00 Discord gets a message with what the last day gave and cost: blocks flown, stashes and bases, durability, rockets, times it left the server, and how long the good elytras last at that pace. `.pilot today` and "Today" on the website show it so far. `.pilot summary <hour>` changes the hour, `.pilot summary off` turns the message off. The numbers are kept in `diary.json`.

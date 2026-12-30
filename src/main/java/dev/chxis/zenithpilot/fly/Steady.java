@@ -40,6 +40,11 @@ final class Steady {
     /** The message usually comes within three or four ticks. */
     private static final int SILENT_TICKS = 6;
 
+    /**
+     * Ticks between looks while standing still. One is enough until the next move, and more are only in case one comes too
+     * late. After 20 without a position an anti-cheat finds them odd, and floating ends in a kick after 80 ticks.
+     */
+    private static final int LOOK_AGAIN = 40;
     /** Degrees, so little that it doesn't matter for the glide. */
     private static final float NUDGE = 0.02f;
 
@@ -62,6 +67,7 @@ final class Steady {
     private boolean heard;
     /** Whether the last look went a little to the side. */
     private boolean nudged;
+    private int sinceLook = LOOK_AGAIN;
     private int pair = -1;
     private int sinceStart = 100, sinceOut = 100, sinceEdge = 100, clear, settle, answer = 6, failed;
     private int seenBack, joined, rounds, missed;
@@ -154,6 +160,7 @@ final class Steady {
         sinceOut++;
         joined++;
         nudged = false;
+        sinceLook = LOOK_AGAIN;
         if (jumpDown && !zenithJump) press(false); // by hold(), which Zenith doesn't know about
         if (plate) pongs.tick();
         if (airborne) glide(save, interval, usingItem, room, fall, yaw, pitch);
@@ -186,6 +193,7 @@ final class Steady {
     void hold(boolean answer, boolean wear, int round, boolean look, float yaw, float pitch) {
         sinceStart++;
         sinceOut++;
+        sinceLook++;
         if (jumpDown) {
             press(false);
             return;
@@ -195,8 +203,10 @@ final class Steady {
         else pongs.tick();
         if (!answer && !wear && !pushed && !pongs.urgent() && sinceStart < round) return;
         if (sinceStart < MIN_ROUND || !ended && !messageLost()) return;
-        // Using an item has to say the same direction as the look in that tick.
-        if (look) yaw = aside(yaw);
+        look &= sinceLook >= LOOK_AGAIN;
+        if (look) nudged = !nudged;
+        // Using an item has to say the same direction as the look in that tick, or the one before.
+        yaw = aside(yaw);
         start(!wear && !watch.resting(), yaw, pitch);
         if (!jump) return;
         jump = false;
@@ -204,15 +214,18 @@ final class Steady {
         if (look) send(yaw, pitch);
     }
 
-    void look(float yaw, float pitch) { send(aside(yaw), pitch); }
-
-    private static void send(float yaw, float pitch) { Bag.send(new ServerboundMovePlayerRotPacket(false, false, yaw, pitch)); }
-
-    /** Not exactly where it looked last: the game never sends that, and an anti-cheat knows. */
-    private float aside(float yaw) {
+    void look(float yaw, float pitch) {
         nudged = !nudged;
-        return nudged ? Angles.yaw(yaw + NUDGE, yaw) : yaw;
+        send(aside(yaw), pitch);
     }
+
+    private void send(float yaw, float pitch) {
+        sinceLook = 0;
+        Bag.send(new ServerboundMovePlayerRotPacket(false, false, yaw, pitch));
+    }
+
+    /** Where it looks. Not exactly where it looked before: the game never sends that, and an anti-cheat knows. */
+    private float aside(float yaw) { return nudged ? Angles.yaw(yaw + NUDGE, yaw) : yaw; }
 
     private static void press(boolean jump) { Bag.send(new ServerboundPlayerInputPacket(false, false, false, false, jump, false, false)); }
 
