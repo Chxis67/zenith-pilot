@@ -9,6 +9,7 @@ import com.zenith.event.client.ClientConnectEvent;
 import com.zenith.event.client.ClientDisconnectEvent;
 import com.zenith.event.client.ClientTickEvent;
 import com.zenith.event.module.TotemPopEvent;
+import com.zenith.event.player.PlayerConnectedEvent;
 import com.zenith.event.player.PlayerLoginEvent;
 import com.zenith.feature.inventory.InventoryActionRequest;
 import com.zenith.feature.player.ClickTarget;
@@ -41,6 +42,10 @@ import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.Serv
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import static com.github.rfresh2.EventConsumer.of;
 import static com.zenith.Globals.*;
@@ -64,6 +69,7 @@ public final class FlyModule extends Module implements Pilot {
     private static final float LOOK_STEP = 20;
     /** About how far up one rocket takes us, on the low side. */
     private static final int BLOCKS_PER_ROCKET = 30;
+    private static final int ASK_POSITION = 100, GIVE_UP_WAITING = 3600;
     private static final int PULL_WINDOW = 200, PULLS_MOST = 4, PULL_REST = 12_000;
     /** Health, items and where we are have to arrive first. */
     private static final int JOIN_WAIT = 40;
@@ -99,7 +105,7 @@ public final class FlyModule extends Module implements Pilot {
 
     private boolean flying, chunkMissing;
     private float heading;
-    private int climbingTo, sinceJoin, sinceChange, sinceFetch, noWayUp, groundTicks, ticks;
+    private int missingTicks, climbingTo, sinceJoin, sinceChange, sinceFetch, noWayUp, groundTicks, ticks;
     private int pulls, pullTicks;
     private double blocksPerSecond, lastX, lastZ;
 
@@ -160,6 +166,7 @@ public final class FlyModule extends Module implements Pilot {
             of(ClientBotTick.Stopped.class, LAST, e -> handOver()),
             of(ClientTickEvent.End.class, e -> look()),
             of(PlayerLoginEvent.Pre.class, this::guest),
+            of(PlayerConnectedEvent.class, LAST, e -> awaitHandOver()),
             of(TotemPopEvent.class, e -> totemUsed |= e.entityId() == CACHE.getPlayerCache().getEntityId()),
             of(ClientConnectEvent.class, e -> connected()),
             of(ClientDisconnectEvent.class, e -> gone())
@@ -202,6 +209,19 @@ public final class FlyModule extends Module implements Pilot {
         }
     }
 
+    /** Zenith stops the bot on another thread, and tells the player where and how fast they are right after this. */
+    private void awaitHandOver() {
+        var client = Proxy.getInstance().getClient();
+        if (client == null || client.getClientEventLoop().inEventLoop()) return;
+        try {
+            client.getClientEventLoop().submit(() -> { }).get(GUEST_MS, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (ExecutionException | TimeoutException | RejectedExecutionException e) {
+            warn("The account may start with a wrong speed for the player", e);
+        }
+    }
+
     /** The bot has stopped, and a player goes on from here. */
     private void handOver() {
         var v = BOT.getVelocity();
@@ -219,7 +239,7 @@ public final class FlyModule extends Module implements Pilot {
         if (v != null) BOT.getVelocity().set(v.x(), v.y(), v.z());
         safety.reset();
         totemUsed = false;
-        sinceJoin = groundTicks = 0;
+        sinceJoin = groundTicks = missingTicks = 0;
         blocksPerSecond = 0;
         lastX = BOT.getX();
         lastZ = BOT.getZ();
@@ -248,11 +268,12 @@ public final class FlyModule extends Module implements Pilot {
         // The bot doesn't move there either.
         chunkMissing = !World.isChunkLoadedBlockPos((int) Math.floor(BOT.getX()), (int) Math.floor(BOT.getZ()));
         if (chunkMissing) {
-            doing = "Waiting for the world to load";
+            waitForChunk();
             return;
         }
-        // After a teleport Zenith takes us to be on the ground for one tick.
-        groundTicks = BOT.isOnGround() ? groundTicks + 1 : 0;
+        missingTicks = 0;
+        // After a teleport Zenith takes us to be on the ground, also in the air.
+        groundTicks = BOT.isOnGround() && standing() ? groundTicks + 1 : 0;
         boolean airborne = groundTicks < 3 && !BOT.isTouchingWater() && !BOT.isTouchingLava();
         steady.early(airborne);
         if (danger(airborne)) return;
@@ -269,6 +290,19 @@ public final class FlyModule extends Module implements Pilot {
             return;
         }
         fly();
+    }
+
+    /**
+     * Mostly the server is slow. But it can also have held us back without us knowing, and then it never sends chunks for
+     * where we think we are. It corrects that when it hears a position.
+     */
+    private void waitForChunk() {
+        doing = "Waiting for the world to load";
+        missingTicks++;
+        if (missingTicks % ASK_POSITION == 0) Bag.send(new ServerboundMovePlayerPosPacket(false, false, BOT.getX(), BOT.getY(), BOT.getZ()));
+        if (missingTicks != GIVE_UP_WAITING) return;
+        warn("The world didn't load, so it joins again");
+        EXECUTOR.execute(() -> Proxy.getInstance().disconnect("The world didn't load"));
     }
 
     private void fly() {
@@ -373,6 +407,15 @@ public final class FlyModule extends Module implements Pilot {
             if (Float.isNaN(launchYaw)) wrong.add("something is above it");
         }
         return wrong.isEmpty() ? null : String.join(", ", wrong);
+    }
+
+    private static boolean standing() {
+        for (int i = 0; i < 4; i++) {
+            int x = (int) Math.floor(BOT.getX() + (i < 2 ? -0.3 : 0.3)), z = (int) Math.floor(BOT.getZ() + (i % 2 == 0 ? -0.3 : 0.3));
+            // Fences reach half a block above their own.
+            if (solid(World.getBlockStateId(x, (int) Math.floor(BOT.getY() - 0.1), z)) || solid(World.getBlockStateId(x, (int) Math.floor(BOT.getY() - 0.6), z))) return true;
+        }
+        return false;
     }
 
     private static boolean solid(int state) { return World.isFluid(state) || !BLOCK_DATA.getCollisionBoxesFromBlockStateId(state).isEmpty(); }
