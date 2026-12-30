@@ -5,6 +5,7 @@ import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.MetadataTyp
 import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.type.ByteEntityMetadata;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.player.PlayerState;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.level.ServerboundPlayerInputPacket;
+import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundMovePlayerRotPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundPlayerCommandPacket;
 
 import static com.zenith.Globals.CACHE;
@@ -39,6 +40,9 @@ final class Steady {
     /** The message usually comes within three or four ticks. */
     private static final int SILENT_TICKS = 6;
 
+    /** Degrees, so little that it doesn't matter for the glide. */
+    private static final float NUDGE = 0.02f;
+
     private final Pongs pongs;
     private final SaverWatch watch;
     /** The chestplate is on because of us, or we think so. */
@@ -54,6 +58,10 @@ final class Steady {
     private boolean ended;
     /** Started again without that message, so one that still comes is about the glide before. */
     private boolean stale;
+    /** The elytra went back on after that message, so nothing old can still come and the chestplate may go on at once. */
+    private boolean heard;
+    /** Whether the last look went a little to the side. */
+    private boolean nudged;
     private int pair = -1;
     private int sinceStart = 100, sinceOut = 100, sinceEdge = 100, clear, settle, answer = 6, failed;
     private int seenBack, joined, rounds, missed;
@@ -129,7 +137,7 @@ final class Steady {
     /** For another server, world or player in control. The gate must not stay closed. */
     void reset() {
         if (plate) pongs.open(true);
-        plate = ended = stale = pushed = jump = false;
+        plate = ended = stale = heard = pushed = jump = false;
         settle = clear = failed = joined = 0;
         sinceStart = 100;
         pair = -1;
@@ -145,6 +153,7 @@ final class Steady {
         sinceStart++;
         sinceOut++;
         joined++;
+        nudged = false;
         if (jumpDown && !zenithJump) press(false); // by hold(), which Zenith doesn't know about
         if (plate) pongs.tick();
         if (airborne) glide(save, interval, usingItem, room, fall, yaw, pitch);
@@ -157,8 +166,10 @@ final class Steady {
         boolean want = save && !watch.resting() && !usingItem && clear > (plate ? 0 : CLEAR_TICKS);
         if (plate) plate(want, interval, yaw, pitch);
         else if (!gliding()) lost(yaw, pitch);
-        else if (settle > 0) settle--;
-        else if (want && Bag.usable(Bag.worn())) {
+        else {
+            boolean settled = settle == 0 || heard;
+            if (settle > 0) settle--;
+            if (!settled || !want || !Bag.usable(Bag.worn())) return;
             pair = find(true);
             if (pair >= 0 && canStart()) plateOn(yaw, pitch);
         }
@@ -168,8 +179,11 @@ final class Steady {
      * Instead of {@link #tick} while the account stands still in the air and waits for a chunk.
      * @param answer whether the server is only waiting for the answers we keep back
      * @param wear   whether to put the elytra on until it goes on
+     * @param round  ticks between starts, also when nothing asks for one, so that no answer is kept back for long
+     * @param look   whether to look right behind a start. Then the server sees a glide, and doesn't count it as floating from
+     *               there on
      */
-    void hold(boolean answer, boolean wear, float yaw, float pitch) {
+    void hold(boolean answer, boolean wear, int round, boolean look, float yaw, float pitch) {
         sinceStart++;
         sinceOut++;
         if (jumpDown) {
@@ -179,11 +193,25 @@ final class Steady {
         if (!plate) return;
         if (answer) pongs.flush();
         else pongs.tick();
-        if (!answer && !wear && !pushed && !pongs.urgent()) return;
+        if (!answer && !wear && !pushed && !pongs.urgent() && sinceStart < round) return;
         if (sinceStart < MIN_ROUND || !ended && !messageLost()) return;
+        // Using an item has to say the same direction as the look in that tick.
+        if (look) yaw = aside(yaw);
         start(!wear && !watch.resting(), yaw, pitch);
-        if (jump) press(true);
+        if (!jump) return;
         jump = false;
+        press(true);
+        if (look) send(yaw, pitch);
+    }
+
+    void look(float yaw, float pitch) { send(aside(yaw), pitch); }
+
+    private static void send(float yaw, float pitch) { Bag.send(new ServerboundMovePlayerRotPacket(false, false, yaw, pitch)); }
+
+    /** Not exactly where it looked last: the game never sends that, and an anti-cheat knows. */
+    private float aside(float yaw) {
+        nudged = !nudged;
+        return nudged ? Angles.yaw(yaw + NUDGE, yaw) : yaw;
     }
 
     private static void press(boolean jump) { Bag.send(new ServerboundPlayerInputPacket(false, false, false, false, jump, false, false)); }
@@ -243,7 +271,8 @@ final class Steady {
             }
             Bag.wear(pair, yaw, pitch);
         }
-        stale = !ended;
+        boolean told = ended;
+        stale = !told;
         sendStart();
         ended = false;
         if (again) {
@@ -251,7 +280,10 @@ final class Steady {
             pair = find(true);
         }
         if (again && pair >= 0) plateOn(yaw, pitch);
-        else back();
+        else {
+            back();
+            heard = told;
+        }
     }
 
     private void plateOn(float yaw, float pitch) {
@@ -264,7 +296,7 @@ final class Steady {
 
     private void back() {
         if (plate) pongs.open(false);
-        plate = ended = pushed = false;
+        plate = ended = pushed = heard = false;
         settle = SETTLE_TICKS;
     }
 
@@ -283,7 +315,7 @@ final class Steady {
         }
         // Not after joining or a take-off, where the glide has never been ours.
         if (sinceOut < 2 * SETTLE_TICKS && settle > 0) watch.failed("The glide was lost");
-        stale = false;
+        stale = heard = false;
         sendStart();
         settle = SETTLE_TICKS;
     }
