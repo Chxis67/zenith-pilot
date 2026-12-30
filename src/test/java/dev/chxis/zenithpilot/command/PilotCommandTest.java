@@ -133,6 +133,8 @@ class PilotCommandTest {
         does("pilot nether 80800 -1600", "80,000 blocks", "Rockets: needs 334, has 0", "Obsidian: needs 30", "only counts");
         does("pilot goto 80800 -1600 nether", "can't fly in the nether");
         does("pilot goto 80800 -1600 nether circle", "can't fly in the nether");
+        does("pilot totems 3", "at least 3 are left", "needs 4");
+        does("pilot totems always", "after every totem");
         does("pilot nether stop", "isn't on a trip");
         does("pilot trail 8000 -160 90", "Flying to the trail at X 8000, Z -160");
         does("pilot height 240", "above Y 240");
@@ -160,7 +162,7 @@ class PilotCommandTest {
     }
 
     @Test void wrongOnesChangeNothing() {
-        for (String c : List.of("pilot spiral 1000", "pilot goto 5", "pilot gap 0", "pilot goto 1 2 dance", "pilot box 1 2 3", "pilot lanes 9 400 50 0", "pilot goto 1 2 nether dance", "pilot goto nether")) {
+        for (String c : List.of("pilot spiral 1000", "pilot goto 5", "pilot gap 0", "pilot goto 1 2 dance", "pilot box 1 2 3", "pilot lanes 9 400 50 0", "pilot goto 1 2 nether dance", "pilot goto nether", "pilot totems 0", "pilot totems never")) {
             assertThrows(CommandSyntaxException.class, () -> run(c), c);
         }
         assertNull(course);

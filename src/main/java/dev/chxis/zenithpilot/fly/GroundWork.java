@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
 import com.zenith.Proxy;
 import com.zenith.cache.data.entity.EntityStandard;
+import com.zenith.cache.data.entity.PotionEffect;
 import com.zenith.feature.player.ClickTarget;
 import com.zenith.feature.player.Input;
 import com.zenith.feature.player.InputRequest;
@@ -32,6 +33,7 @@ import dev.chxis.zenithpilot.ground.Site;
 import dev.chxis.zenithpilot.ground.SiteSearch;
 import dev.chxis.zenithpilot.ground.StepOut;
 import dev.chxis.zenithpilot.ground.Stuff;
+import dev.chxis.zenithpilot.ground.Swim;
 import dev.chxis.zenithpilot.ground.Walk;
 import dev.chxis.zenithpilot.task.Disk;
 import dev.chxis.zenithpilot.trip.Trip.Work;
@@ -73,6 +75,8 @@ public final class GroundWork extends Module implements Game {
     private static final int SPOILED_MAX = 3, OUTS_MAX = 3, MEALS_MAX = 3, FALLEN = 8, PORTAL_WAIT = 600;
     /** Whoever comes out of a portal, or logs in inside one, may have to leave it before it carries them. */
     private static final int CARRIED = 140;
+    private static final float FULL = 19.5f;
+    private static final int FULL_WAIT = 600;
     private static final int REACH_BACK = 5, FAR_FRAME = 16;
     private static final int STRANGER = 64;
     private static final int FAR_WITHOUT = 10_000;
@@ -119,11 +123,15 @@ public final class GroundWork extends Module implements Game {
     private Descent descent;
     private Builder builder;
     private StepOut stepOut;
+    private Swim swim = new Swim();
+    /** Zenith keeps how long an effect lasted when it came, not how much is left. */
+    private PotionEffect fire;
+    private long fireEnds;
     private Work work = Work.BUSY;
     private String why = "";
     /** The last input the server got has a movement key down, and then nobody can click in the inventory. */
     private boolean moving;
-    private int still, dressed;
+    private int still, dressed, waitFull;
     private int sinceJoin, sinceHurt = 1000, sinceApple = 1000, working, waitInPortal, stir, getting;
     private float lastHealth = -1;
     private double searched, lastX, lastZ;
@@ -208,7 +216,7 @@ public final class GroundWork extends Module implements Game {
         builder = null;
         stepOut = null;
         descent = null;
-        working = waitInPortal = 0;
+        working = waitInPortal = waitFull = 0;
         work = Work.BUSY;
         why = "";
         order = next;
@@ -254,7 +262,7 @@ public final class GroundWork extends Module implements Game {
         search.restart();
         blocks.forget();
         eat.reset();
-        sinceJoin = working = waitInPortal = 0;
+        sinceJoin = working = waitInPortal = waitFull = 0;
         sinceHurt = 1000;
         lastHealth = -1;
         searched = 0;
@@ -285,6 +293,17 @@ public final class GroundWork extends Module implements Game {
         sinceJoin++;
         silent++;
         health();
+        fireTicks();
+    }
+
+    /** Ticks of fire resistance left. */
+    int fireTicks() {
+        var now = CACHE.getPlayerCache().getThePlayer().getPotionEffectMap().get(Effect.FIRE_RESISTANCE);
+        if (now != fire) {
+            fire = now;
+            fireEnds = now == null ? 0 : now.getDuration() < 0 ? Long.MAX_VALUE : System.currentTimeMillis() + now.getDuration() * 50L;
+        }
+        return now == null ? 0 : (int) Math.clamp((fireEnds - System.currentTimeMillis()) / 50, 0, Integer.MAX_VALUE);
     }
 
     /** For the flight up, in which nothing else looks at the ground. */
@@ -366,15 +385,19 @@ public final class GroundWork extends Module implements Game {
 
     private boolean foot(boolean airborne) {
         boolean ready = ready();
-        if (fly.totemOut()) return true;
-        if (healthKnown && getOut()) return true;
+        // A totem brings 40 seconds of fire resistance. In lava it gets out with that first, or it would come back in there.
+        if (!BOT.isTouchingLava() && fly.totemOut()) return true;
+        if ((healthKnown || BOT.isTouchingLava()) && getOut()) return true;
         if (!ready) return still("Waiting for the world");
         if (stranger() || danger()) return true;
         boolean ground = !airborne && BOT.isOnGround(), calm = builder == null || builder.calm();
         if (eat.eating() || (ground || BOT.isTouchingLava()) && calm) {
-            var want = Care.choose(body(), Eat.carried(), config.logOutHealth, sinceApple);
+            var want = nether() ? Care.nether(body(), Eat.carried(), config.logOutHealth, sinceApple, fireTicks()) : Care.choose(body(), Eat.carried(), config.logOutHealth, sinceApple);
+            // It goes on after a totem, but its health is still low from that, and the next one is in the hand.
+            if (want == Care.Do.OUT && fly.shaken()) want = Eat.carried().enchanted() > 0 ? Care.Do.ENCHANTED : Eat.carried().apples() > 0 ? Care.Do.APPLE : Care.Do.NOTHING;
             if (want == Care.Do.OUT || eat.failed() >= MEALS_MAX && sinceHurt < HURT_TICKS) return leave("health was " + Math.round(body().health()), 0);
             if (meal(want)) return true;
+            if (fly.shaken() && body().health() < FULL) return still("Healing after a totem");
             if (World.getCurrentDimension().name().contains("overworld") && order.what != What.OUT && dress()) return still("Putting the chestplate on");
         }
         if (order.what == What.PORTAL) return portal();
@@ -408,6 +431,8 @@ public final class GroundWork extends Module implements Game {
         return order.frame == null ? finished(Work.FAILED, "The portal behind it went out") : portal();
     }
 
+    private static boolean nether() { return World.getCurrentDimension().name().contains("nether"); }
+
     private void fail(Work how, String reason) {
         work = how;
         why = reason;
@@ -419,16 +444,34 @@ public final class GroundWork extends Module implements Game {
             getting = 0;
             return false;
         }
+        if (BOT.isTouchingLava()) return lava();
         Act out = ++getting > GET_OUT ? null : Walk.out(this);
-        if (out == null) {
-            boolean eats = BOT.isTouchingLava() && Care.choose(body(), Eat.carried(), config.logOutHealth, sinceApple) != Care.Do.OUT;
-            return !eats && leave("it couldn't get out of water, lava or fire", 0);
-        }
+        if (out == null) return leave("it couldn't get out of water, lava or fire", 0);
         if (eat.eating()) sinceApple = 1000; // that one was never finished
         eat.reset();
         if (builder != null) builder.again();
         input(out, false);
         fly.doing("Getting out of water, lava or fire");
+        return true;
+    }
+
+    /** It eats while it gets out, an enchanted apple first. */
+    private boolean lava() {
+        if (builder != null) builder.again();
+        var body = body();
+        if (Care.leavesInLava(body, Eat.carried(), Bag.count(Bag::totem) > 0)) return leave("it was dying in lava and had nothing left against it", 0);
+        var want = body.fireproof() ? Care.Do.NOTHING : Care.choose(body, Eat.carried(), config.logOutHealth, sinceApple);
+        if (want == Care.Do.OUT) want = Care.Do.NOTHING;
+        fly.doing("Getting out of lava");
+        // Nobody can click in the inventory while moving.
+        if (want != Care.Do.NOTHING && !eat.eating() && moving && !Eat.atHand(want)) {
+            input(Act.look(BOT.getYaw(), BOT.getPitch()), false);
+            return true;
+        }
+        boolean was = eat.eating(), click = eat.tick(want);
+        if (!was && eat.eating() && (want == Care.Do.APPLE || want == Care.Do.ENCHANTED)) sinceApple = 0;
+        Act out = Walk.out(this);
+        input(out != null ? out : swim.tick(this), click);
         return true;
     }
 
@@ -512,9 +555,17 @@ public final class GroundWork extends Module implements Game {
 
     /** Once it burns, it is in the other world four seconds later, and that may be next to lava. */
     private boolean precaution() {
-        var what = Care.before(body(), Eat.carried());
-        if (what == Care.Do.OUT) return finished(Work.NEVER, "It didn't light the portal: it needs an enchanted golden apple or a potion of fire resistance first.");
-        return what != Care.Do.NOTHING && meal(what);
+        var body = body();
+        var what = Care.before(body, Eat.carried());
+        if (what != Care.Do.NOTHING && meal(what)) return true;
+        if (!Eat.atHand(Care.Do.ENCHANTED) && Eat.carried().enchanted() > 0) {
+            if (!moving) Eat.fetch(Care.Do.ENCHANTED);
+            return still("Getting ready for the other side");
+        }
+        boolean totem = Bag.totem(Bag.item(Bag.OFFHAND));
+        if ((!totem || body.health() < FULL) && ++waitFull < FULL_WAIT) return still("Getting healthy before it goes through");
+        // On the way out of the nether there is nothing better than going on.
+        return (!totem || body.health() < FIT) && !nether() && finished(Work.NEVER, totem ? "It isn't healthy enough to go through" : "It needs a totem in the other hand to go through");
     }
 
     /** It stays where it is, and is still looked after. */

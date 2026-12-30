@@ -32,6 +32,11 @@ final class Eat {
         return new Care.Carried(Bag.count(Eat::plain), Bag.count(Eat::apple), Bag.count(Eat::enchanted), Bag.count(Eat::firePotion));
     }
 
+    /** Whether starting on it takes no click in the inventory. */
+    static boolean atHand(Care.Do what) { return Bag.atHand(kind(what)); }
+
+    static void fetch(Care.Do what) { Bag.fetchHand(kind(what)); }
+
     /** @return whether to hold right-click this tick */
     boolean tick(Care.Do wanted) {
         if (rest > 0) rest--;

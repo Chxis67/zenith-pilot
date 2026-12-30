@@ -24,6 +24,10 @@ public interface Pilot {
     /** Through the nether to about there. The course is flown before and after it. Only when {@link #refuseTrip} has nothing against it. */
     default void beginTrip(double x, double z) {}
     default Tasks.Answer stopTrip() { return new Tasks.Answer(false, "It isn't on a trip through the nether."); }
+    /** In the nether it logs out after a totem went off when fewer than this many are left. -1 is after every one. */
+    default void totems(int limit) {}
+    /** How many totems a trip needs at the start. */
+    default int totemsNeeded() { return 3; }
     /** Which part of a trip it is on, or null when it is on none. */
     default String trip() { return null; }
     /** Whether a trip has it on the other side. Then it can't follow a course or stop. */

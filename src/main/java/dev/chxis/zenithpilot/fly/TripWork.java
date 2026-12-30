@@ -109,9 +109,10 @@ final class TripWork {
         if (Proxy.getInstance().hasActivePlayer()) return "Someone is playing on the account.";
         if (!fly.canAct()) return "The account isn't in the world.";
         if (!World.getCurrentDimension().name().contains("overworld")) return "A trip has to start in the overworld.";
-        NetherTrip needs = NetherTrip.of(BOT.getX(), BOT.getZ(), x, z, fly.items());
+        NetherTrip needs = NetherTrip.of(BOT.getX(), BOT.getZ(), x, z, fly.items(), fly.totemsNeeded());
         if (needs.blocks() < config.netherFrom) return String.format(java.util.Locale.ROOT, "That is %,.0f blocks away, and below %,d the portals take longer than the way.", needs.blocks(), config.netherFrom);
         if (!needs.enough()) return "Something is missing: " + needs.needs().stream().filter(n -> !n.enough()).map(n -> n.missing() + " x " + n.name().toLowerCase(java.util.Locale.ROOT)).collect(Collectors.joining(", ")) + ".";
+        if (!Bag.totem(Bag.item(Bag.OFFHAND))) return "It needs a totem in the other hand.";
         return null;
     }
 
@@ -233,6 +234,10 @@ final class TripWork {
                 yield false;
             }
             case STOP -> {
+                if (BOT.isTouchingLava()) {
+                    if (!ground.busy()) ground.linger("Getting out of the lava before it logs out");
+                    yield ground.tick(airborne);
+                }
                 out = true;
                 fly.out(next.text(), 0);
                 yield true;
@@ -275,7 +280,8 @@ final class TripWork {
         }
     }
 
-    private boolean unsafe() { return fly.hurt() || fly.strangerOut(config.strangerBlocks); }
+    /** In lava leaving is the last thing, and whoever has it there decides about that. */
+    private boolean unsafe() { return !BOT.isTouchingLava() && (fly.hurt() || fly.strangerOut(config.strangerBlocks)); }
 
     private Arrival.Verdict look(boolean nether) {
         if (verdict == null || ++looked >= LOOK_EVERY) {

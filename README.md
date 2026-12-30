@@ -19,7 +19,7 @@ When a trail ends it takes the nearest saved one, and rather one that leads away
 All of this is off until `.pilot ground on` (`fly.ground`), and nothing of it starts by itself.
 
 - `.pilot land` lands at the next good place by day, puts the chestplate on and stays there. On the ground it just stays.
-- `.pilot portal` does the same, then builds a nether portal with 10 obsidian and 4 other blocks, and lights it from outside. `.pilot portal through` also goes through, after an enchanted golden apple or a potion of fire resistance.
+- `.pilot portal` does the same, then builds a nether portal with 10 obsidian and 4 other blocks, and lights it from outside. `.pilot portal through` also goes through, with full health, a totem in the hand, and a potion of fire resistance if there is one.
 - Any order to fly (`.pilot resume`) ends that and takes off, with about two rockets instead of climbing on them all the way.
 
 On the ground it eats by itself, keeps the totem in the offhand, and logs out when a monster or a stranger comes close, when it gets dark, when its health is low, or when something keeps hitting it so it can't eat. In water, lava or fire it first gets out. After a disconnect it looks at the world and goes on where it was. The order is in `plugins/config/zenith-pilot/ground.json`. The decisions are in the package `ground`, without any Zenith code, and `fly/GroundWork.java` carries them out. `gradlew test -Pmany=7` tries over 10,000 made-up landings and portals instead of the usual few.
@@ -37,6 +37,8 @@ Every five minutes it looks through the saved map for places worth a visit: trai
 Mark a place in the overworld on the website and press "Nether trip", or use `.pilot nether <x> <z>`. It lists the rockets, elytras and other things a trip there takes, next to what the account carries. The numbers in `core/NetherTrip.java` come from a simulator with bad lag.
 
 `.pilot goto <x> <z> nether [spiral/lanes/circle/straight]` is the trip itself. **It refuses to start in this version, because nothing is connected yet that flies in the nether** (`trip/Wings.java`). Everything around that is there: it flies toward the mark until there is a good place, builds a portal and goes through, looks round on the other side, and near the mark lands in the nether and builds the second one. When the other side is bad (lava, closed in, a cave, monsters, a fortress) it goes back and tries at least 48 nether blocks further. After three bad arrivals it flies on through the overworld, and after two bad exits it logs out and tells. It needs `.pilot ground on`, everything on the list, and at least 30,000 blocks to go (`fly.netherFrom`).
+
+In the nether it stays at full food, and eats enchanted golden apples only in lava or when something keeps hitting it. In lava it eats while it swims to the nearest shore, and logs out there only as the very last thing. After a totem goes off it gets out of the danger, and then goes on if at least two are left, or logs out and stays out. `.pilot totems <number/always>` changes that (`fly.netherTotems`). Two within two minutes, or a stranger near, always end it. Every one is told on Discord.
 
 `.pilot nether stop` ends a trip. In the air in the nether it logs out instead, and `.pilot start` goes on with it. The trip is in `plugins/config/zenith-pilot/trip.json`; after every login the world decides where it goes on. The steps are in `trip/Trip.java`, without any Zenith code, and `fly/TripWork.java` carries them out.
 

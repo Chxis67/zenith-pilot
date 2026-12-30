@@ -77,6 +77,7 @@ public final class PilotCommand extends Command {
                         "estimate <x1> <z1> <x2> <z2> [gap]",
                         "nether <x> <z>",
                         "nether stop",
+                        "totems <number/always>",
                         "trail",
                         "trail <x> <z> <yaw>",
                         "zigzags <leave/follow>",
@@ -134,6 +135,7 @@ public final class PilotCommand extends Command {
                 .then(literal("height").then(answer(argument("y", integer()), c -> tasks.height(getInteger(c, "y")))))
                 .then(literal("strangers").then(answer(argument("blocks", integer()), c -> tasks.strangers(getInteger(c, "blocks"))))
                         .then(answer(literal("off"), c -> tasks.strangers(0))))
+                .then(literal("totems").then(answer(argument("number", integer(1, 36)), c -> totems(getInteger(c, "number")))).then(answer(literal("always"), c -> totems(-1))))
                 .then(answer(literal("land"), c -> pilot.land()))
                 .then(answer(literal("portal"), c -> pilot.portal(false)).then(answer(literal("through"), c -> pilot.portal(true))))
                 .then(literal("ground").then(answer(literal("on"), c -> ground(true))).then(answer(literal("off"), c -> ground(false))))
@@ -153,6 +155,13 @@ public final class PilotCommand extends Command {
                 .then(literal("today").executes(c -> { today(c.getSource()); }))
                 .then(literal("summary").then(answer(argument("hour", integer(0, 23)), c -> diary.every(getInteger(c, "hour"), System.currentTimeMillis())))
                         .then(answer(literal("off"), c -> diary.every(-1, System.currentTimeMillis()))));
+    }
+
+    private Answer totems(int limit) {
+        pilot.totems(limit);
+        return new Answer(true, (limit < 0 ? "In the nether it logs out after every totem that goes off."
+                : "In the nether it goes on after a totem went off while at least " + limit + (limit == 1 ? " is" : " are") + " left, with the one in the hand. A trip needs " + (limit + 1) + " to start.")
+                + " In the overworld it always logs out.");
     }
 
     private Answer ground(boolean on) {
@@ -257,7 +266,7 @@ public final class PilotCommand extends Command {
 
     /** Only counts what a trip would take. */
     private void nether(CommandContext c, double x, double z) {
-        NetherTrip trip = NetherTrip.from(pilot.state(), pilot.items(), x, z);
+        NetherTrip trip = NetherTrip.from(pilot.state(), pilot.items(), x, z, pilot.totemsNeeded());
         if (trip == null) {
             title(c, "The account has to be in the overworld or the nether to work this out", Tone.WARNING);
             return;

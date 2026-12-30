@@ -97,6 +97,12 @@ final class Bag {
         return List.copyOf(all);
     }
 
+    /** Whether it can be taken in the hand without a click in the inventory. */
+    static boolean atHand(Predicate<ItemStack> what) {
+        for (int slot = HOTBAR; slot < OFFHAND; slot++) if (what.test(item(slot))) return true;
+        return false;
+    }
+
     static int count(Predicate<ItemStack> what) {
         int n = 0;
         for (int i = 9; i <= OFFHAND; i++) if (what.test(item(i))) n += item(i).getAmount();

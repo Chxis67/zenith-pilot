@@ -32,6 +32,7 @@ import dev.chxis.zenithpilot.core.PilotState;
 import dev.chxis.zenithpilot.core.Tasks.Answer;
 import dev.chxis.zenithpilot.ground.Ascent;
 import dev.chxis.zenithpilot.ground.Lander;
+import dev.chxis.zenithpilot.ground.Totems;
 import dev.chxis.zenithpilot.task.Disk;
 import dev.chxis.zenithpilot.task.ZenithLink;
 import dev.chxis.zenithpilot.trip.Wings;
@@ -129,7 +130,11 @@ public final class FlyModule extends Module implements Pilot {
 
     private volatile Course course;
     private volatile boolean paused;
+    private static final int TOTEM_STRANGER = 64;
     private volatile boolean totemUsed;
+    /** One went off in the nether, and that has its own rule. */
+    private volatile boolean netherPop;
+    private final Totems totems = new Totems();
     /** Someone is joining, so the elytra goes on until this time. */
     private volatile long guestUntil;
     private volatile Runnable logOut = new ZenithLink()::logOut;
@@ -189,6 +194,12 @@ public final class FlyModule extends Module implements Pilot {
         saveConfigAsync();
     }
 
+    @Override public void totems(int limit) {
+        config.netherTotems = limit;
+        saveConfigAsync();
+    }
+    @Override public int totemsNeeded() { return Totems.needed(config.netherTotems); }
+
     @Override public List<Item> items() { return items; }
     @Override public int heldSlot() { return heldSlot; }
 
@@ -246,7 +257,11 @@ public final class FlyModule extends Module implements Pilot {
             of(ClientTickEvent.End.class, e -> look()),
             of(PlayerLoginEvent.Pre.class, this::guest),
             of(PlayerConnectedEvent.class, LAST, e -> awaitHandOver()),
-            of(TotemPopEvent.class, e -> totemUsed |= e.entityId() == CACHE.getPlayerCache().getEntityId()),
+            of(TotemPopEvent.class, e -> {
+                if (e.entityId() != CACHE.getPlayerCache().getEntityId()) return;
+                if (inNether()) netherPop = true;
+                else totemUsed = true;
+            }),
             of(ClientConnectEvent.class, e -> connected()),
             of(ClientDisconnectEvent.class, e -> gone())
         );
@@ -353,15 +368,41 @@ public final class FlyModule extends Module implements Pilot {
 
     /** Everything that makes it leave in the air, except for the height. @return whether it has */
     boolean hurt() {
+        if (totemLeave()) return true;
         boolean totem = totemUsed && config.logOutOnTotem;
         totemUsed = false;
         if (sinceJoin < JOIN_WAIT && !totem) return false;
-        String why = safety.check(CACHE.getPlayerCache().getThePlayer().getHealth(), config.logOutHealth, totem, goodElytras(), config.fewestElytras, true);
+        String why = safety.check(CACHE.getPlayerCache().getThePlayer().getHealth(), shaken() ? 0 : config.logOutHealth, totem, goodElytras(), config.fewestElytras, true);
         if (why != null) dangerOut(why);
         return why != null;
     }
 
+    static boolean inNether() { return World.getCurrentDimension().name().contains("nether"); }
+
+    /** Whether it goes on after a totem went off a moment ago, and its health is still low from that. */
+    boolean shaken() { return inNether() && totems.shaken(System.currentTimeMillis()); }
+
+    private void countTotems() {
+        long now = System.currentTimeMillis();
+        if (netherPop) {
+            netherPop = false;
+            totems.pop(now, strangerWithin(TOTEM_STRANGER) != null);
+        }
+        var d = totems.tick(now, Bag.count(Bag::totem), config.netherTotems);
+        if (d != null) tell("A totem went off in the nether, " + d.left() + " left. " + (d.out() == null ? "It gets out of there, eats and goes on." : "It gets out of there and then logs out, because " + d.out() + "."));
+    }
+
+    private boolean totemLeave() {
+        String why = totems.out();
+        if (why == null) return false;
+        totems.reset();
+        dangerOut(why);
+        return true;
+    }
+
+    /** Not to be asked while it is still in lava. */
     boolean totemOut() {
+        if (totemLeave()) return true;
         boolean totem = totemUsed && config.logOutOnTotem;
         totemUsed = false;
         if (totem) dangerOut("a totem was used");
@@ -441,6 +482,7 @@ public final class FlyModule extends Module implements Pilot {
             return;
         }
         sinceJoin++;
+        countTotems();
         // The bot doesn't move there either.
         chunkMissing = !World.isChunkLoadedBlockPos((int) Math.floor(BOT.getX()), (int) Math.floor(BOT.getZ()));
         if (chunkMissing) {
@@ -846,6 +888,7 @@ public final class FlyModule extends Module implements Pilot {
     // ---- danger ----
 
     private boolean danger(boolean airborne) {
+        if (!BOT.isTouchingLava() && totemLeave()) return true;
         boolean totem = totemUsed && config.logOutOnTotem;
         totemUsed = false;
         if (sinceJoin < JOIN_WAIT && !totem) return false;
@@ -856,8 +899,9 @@ public final class FlyModule extends Module implements Pilot {
         return true;
     }
 
-    boolean strangerOut(int blocks) {
-        if (blocks <= 0) return false;
+    private record Stranger(EntityPlayer who, double distance) { }
+
+    private Stranger strangerWithin(int blocks) {
         EntityPlayer nearest = null;
         double distance = Double.POSITIVE_INFINITY;
         for (var entity : CACHE.getEntityCache().getEntities().values()) {
@@ -867,10 +911,15 @@ public final class FlyModule extends Module implements Pilot {
             distance = d;
             nearest = other;
         }
-        if (!Safety.strangerNear(distance, blocks)) return false;
+        return Safety.strangerNear(distance, blocks) ? new Stranger(nearest, distance) : null;
+    }
+
+    boolean strangerOut(int blocks) {
+        var near = blocks <= 0 ? null : strangerWithin(blocks);
+        if (near == null) return false;
         int minutes = Math.max(1, config.strangerMinutes);
-        var entry = CACHE.getTabListCache().get(nearest.getUuid());
-        String why = entry.map(e -> e.getName()).orElse("someone") + " was " + Math.round(distance) + " blocks away";
+        var entry = CACHE.getTabListCache().get(near.who.getUuid());
+        String why = entry.map(e -> e.getName()).orElse("someone") + " was " + Math.round(near.distance) + " blocks away";
         leave(why, "It comes back in " + minutes + (minutes == 1 ? " minute." : " minutes."), () -> logOutFor.accept(minutes));
         return true;
     }

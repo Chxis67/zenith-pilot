@@ -7,6 +7,8 @@ public final class StepOut {
     private static final int LONGEST = 400;
 
     private final Cell goal;
+    /** The step it is taking. In a jump it goes on with that. */
+    private Cell to, from;
     private int ticks, outside;
     private boolean failed;
 
@@ -18,13 +20,15 @@ public final class StepOut {
     public Act tick(Game g) {
         if (++ticks > LONGEST) failed = true;
         Cell feet = Walk.feet(g);
-        if (failed || !g.onGround()) return Act.still(g);
+        if (failed) return Act.still(g);
+        if (!g.onGround()) return to == null ? Act.still(g) : Walk.to(g, to, from);
         if (feet.equals(goal) && Walk.inMiddle(g, feet)) {
             outside++;
             return Act.still(g);
         }
         outside = 0;
-        Cell to = null;
+        to = null;
+        from = feet;
         if (g.at(feet) != Kind.PORTAL) to = Walk.next(g, feet, goal);
         else for (Cell c : Walk.exits(g, feet)) if (to == null && (c.equals(goal) || Walk.next(g, c, goal) != null)) to = c;
         if (to != null) return Walk.to(g, to, feet);

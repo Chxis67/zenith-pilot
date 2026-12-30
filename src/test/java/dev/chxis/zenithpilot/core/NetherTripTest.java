@@ -22,7 +22,7 @@ class NetherTripTest {
 
     private static List<Item> all(int rockets) {
         var l = kit(rockets);
-        l.addAll(List.of(new Item(18, "totem_of_undying", 1, 0, 0), new Item(19, "golden_apple", 8, 0, 0), new Item(20, "enchanted_golden_apple", 2, 0, 0)));
+        l.addAll(List.of(new Item(18, "totem_of_undying", 1, 0, 0), new Item(21, "totem_of_undying", 1, 0, 0), new Item(19, "golden_apple", 8, 0, 0), new Item(20, "enchanted_golden_apple", 2, 0, 0)));
         return l;
     }
 
@@ -35,7 +35,8 @@ class NetherTripTest {
         t = NetherTrip.of(0, 0, 80_000, 0, kit(333));
         assertFalse(t.enough());
         assertEquals(1, need(t, "Rockets").missing());
-        assertEquals(1, need(t, "Totems").missing());
+        assertEquals(2, need(t, "Totems").missing(), "one goes off, and two have to be left");
+        assertEquals(5, need(NetherTrip.of(0, 0, 80_000, 0, kit(333), 5), "Totems").need());
         assertEquals(8, need(t, "Golden apples").missing());
         assertFalse(NetherTrip.of(0, 0, 10_000, 0, all(334)).worth());
     }

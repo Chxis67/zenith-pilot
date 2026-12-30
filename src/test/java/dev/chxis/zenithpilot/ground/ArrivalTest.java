@@ -127,6 +127,30 @@ class ArrivalTest {
         assertEquals(Arrival.How.GOOD, judge(platform(Kind.WATER), true).how(), "a platform over the sea");
     }
 
+    /** The ones it builds itself stand on the ground, so it is a step down. */
+    @Test void standingOnTheGround() {
+        for (int seed = 0; seed < 60; seed++) {
+            Random r = new Random(seed);
+            Made m = new Made(Kind.AIR);
+            m.fill(-20, 60, -20, 20, 63, 20, Kind.GROUND);
+            for (int i = 0; i < seed; i++) m.set(r.nextInt(-12, 13), 64, r.nextInt(-12, 13), r.nextInt(3) == 0 ? Kind.GROUND : Kind.PLANT);
+            m.portal();
+            m.set(0, 64, 0, Kind.BLOCK);
+            var v = judge(m, true);
+            if (v.how() == Arrival.How.GOOD) walk(m, v.out());
+        }
+    }
+
+    /** On a ledge, where the only place with open sky is a step up. */
+    @Test void upAStep() {
+        Made m = new Made(Kind.AIR);
+        m.fill(-20, 55, -2, 20, 63, 0, Kind.GROUND);
+        m.fill(4, 64, -9, 20, 64, 9, Kind.GROUND);
+        m.portal();
+        walk(m, new Cell(5, 65, -1));
+        walk(m, new Cell(9, 65, -4));
+    }
+
     @Test void notLoaded() {
         Made m = platform(null);
         m.set(7, 65, 6, Kind.UNKNOWN);

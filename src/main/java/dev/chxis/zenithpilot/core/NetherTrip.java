@@ -28,6 +28,7 @@ public record NetherTrip(double blocks, double seconds, double overworldSeconds,
     /** Below this the portals take longer than the way. */
     public static final double WORTH = 30_000;
     private static final int SCALE = 8;
+    private static final int TOTEMS = 3;
     private static final double ROCKETS = 25 / 1000.0;
     /** Spare ones, and two take-offs. */
     private static final int ROCKETS_KEPT = 64 + 20;
@@ -44,7 +45,10 @@ public record NetherTrip(double blocks, double seconds, double overworldSeconds,
     private static final Set<String> FILL = Set.of("cobblestone", "netherrack", "cobbled_deepslate", "stone", "dirt", "blackstone", "deepslate", "andesite", "diorite", "granite", "tuff", "basalt");
 
     /** @param from,to in overworld blocks */
-    public static NetherTrip of(double fromX, double fromZ, double toX, double toZ, List<Item> items) {
+    public static NetherTrip of(double fromX, double fromZ, double toX, double toZ, List<Item> items) { return of(fromX, fromZ, toX, toZ, items, TOTEMS); }
+
+    /** @param totems one more than it has to have left after the first one goes off */
+    public static NetherTrip of(double fromX, double fromZ, double toX, double toZ, List<Item> items, int totems) {
         double blocks = Math.hypot(toX - fromX, toZ - fromZ), nether = blocks / SCALE;
         int rockets = count(items, named("firework_rocket"));
         // In elytras that are new and have Unbreaking III, because that is what people count in.
@@ -57,7 +61,7 @@ public record NetherTrip(double blocks, double seconds, double overworldSeconds,
         needs.add(need("Blocks such as cobblestone", 32, items, i -> FILL.contains(i.name())));
         needs.add(need("Flint and steel", 1, items, i -> i.name().equals("flint_and_steel") && i.left() >= 10));
         needs.add(need("Diamond or netherite pickaxe", 1, items, i -> (i.name().equals("diamond_pickaxe") || i.name().equals("netherite_pickaxe")) && i.left() >= 200));
-        needs.add(need("Totems", 2, items, named("totem_of_undying")));
+        needs.add(need("Totems", totems, items, named("totem_of_undying")));
         needs.add(need("Golden apples", 8, items, named("golden_apple")));
         needs.add(need("Enchanted golden apples or fire resistance", 2, items, i -> i.name().equals("enchanted_golden_apple") || i.name().equals("potion") && String.valueOf(i.look().potion()).contains("fire_resistance")));
         double byRockets = Math.max(0, rockets - ROCKETS_KEPT) / ROCKETS, byWings = Math.max(0, wings * ELYTRA / DETOURS - LANDINGS) * SPEED;
@@ -65,10 +69,12 @@ public record NetherTrip(double blocks, double seconds, double overworldSeconds,
     }
 
     /** From where the account is, or null if it can't go from there. */
-    public static NetherTrip from(PilotState s, List<Item> items, double x, double z) {
+    public static NetherTrip from(PilotState s, List<Item> items, double x, double z) { return from(s, items, x, z, TOTEMS); }
+
+    public static NetherTrip from(PilotState s, List<Item> items, double x, double z, int totems) {
         if (s == null || !s.online() || s.inQueue() || s.dimension() == null || s.dimension().endsWith("the_end")) return null;
         int scale = s.dimension().endsWith("the_nether") ? SCALE : 1;
-        return of(s.x() * scale, s.z() * scale, x, z, items);
+        return of(s.x() * scale, s.z() * scale, x, z, items, totems);
     }
 
     public boolean enough() { return needs.stream().allMatch(Need::enough); }

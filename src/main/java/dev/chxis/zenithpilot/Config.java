@@ -32,6 +32,8 @@ public class Config {
         public boolean ground = false;
         /** Ticks from one block to the next on the ground, at least. */
         public int groundPace = 6;
+        /** In the nether it goes on after a totem went off while at least this many are left. -1 leaves after every one. */
+        public int netherTotems = 2;
         /** Overworld blocks from which on it takes a trip through the nether. Lower is only for tests. */
         public int netherFrom = 30_000;
         /** One line about the flight every second, for finding out what went wrong. */
