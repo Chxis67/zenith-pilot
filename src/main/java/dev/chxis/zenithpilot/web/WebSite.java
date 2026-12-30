@@ -295,7 +295,7 @@ public final class WebSite {
             case "spiral" -> tasks.spiral(orHere(b, "x"), orHere(b, "z"), gap(b));
             case "lanes" -> tasks.lanes(orHere(b, "x"), orHere(b, "z"), gap(b), (int) number(b, "length", 1, 100_000), (float) number(b, "yaw", -360, 360));
             case "box" -> tasks.box(place(b, "x1"), place(b, "z1"), place(b, "x2"), place(b, "z2"), gap(b));
-            case "trail" -> tasks.trail();
+            case "trail" -> b.has("x") || b.has("z") ? tasks.trail(place(b, "x"), place(b, "z"), (float) number(b, "yaw", -360, 360)) : tasks.trail();
             case "gap" -> tasks.gap(gap(b));
             case "hide" -> suggestions().hide(b.path("id").asString(""));
             case "show-hidden" -> suggestions().showHidden();

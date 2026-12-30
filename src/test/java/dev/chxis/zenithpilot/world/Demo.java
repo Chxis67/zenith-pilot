@@ -156,6 +156,7 @@ public final class Demo {
             @Override public Answer lanes(double x, double z, int gap, int length, float yaw) { return ok("Lanes with gap " + gap + ", " + length + " chunks long, yaw " + yaw + "."); }
             @Override public Answer box(double x1, double z1, double x2, double z2, int gap) { return ok("Searching the box with gap " + gap + "."); }
             @Override public Answer trail() { return new Answer(false, "There is no trail here."); }
+            @Override public Answer trail(double x, double z, float yaw) { return ok("Flying to the trail, then following it."); }
             @Override public Answer zigzags(boolean leave) { return new Answer(false, "There is no trail here."); }
             @Override public Answer gap(int chunks) { return ok("The gap is now " + chunks + " chunks."); }
             @Override public Answer height(int y) { return ok("Flying above " + y + "."); }

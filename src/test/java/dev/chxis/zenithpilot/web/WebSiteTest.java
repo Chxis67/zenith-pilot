@@ -131,6 +131,12 @@ class WebSiteTest {
             assertEquals("Tester", answer.path("account").asString());
         }
         assertEquals(List.of("fly 10.0 -20.0 SPIRAL", "spiral NaN NaN 12", "spiral 1.0 2.0 12", "lanes 1.0 2.0 3 600 -90.0", "box 1.0 2.0 3.0 4.0 5", "height 200", "gap 0"), asked);
+        asked.clear();
+        assertTrue(json(send(post("/api/do", "{\"do\":\"trail\",\"x\":8,\"z\":-24,\"yaw\":-45}").header("Cookie", cookie))).path("ok").asBoolean());
+        assertEquals(List.of("trail 8.0 -24.0 -45.0"), asked);
+        // A place without a direction, or half a place, is a mistake and not "here".
+        assertEquals(400, send(post("/api/do", "{\"do\":\"trail\",\"x\":8,\"z\":-24}").header("Cookie", cookie)).statusCode());
+        assertEquals(400, send(post("/api/do", "{\"do\":\"trail\",\"x\":8,\"yaw\":1}").header("Cookie", cookie)).statusCode());
         assertFalse(json(send(post("/api/do", "{\"do\":\"trail\"}").header("Cookie", cookie))).path("ok").asBoolean());
     }
 
@@ -316,6 +322,7 @@ class WebSiteTest {
             @Override public Answer lanes(double x, double z, int gap, int length, float yaw) { return ok("lanes " + x + " " + z + " " + gap + " " + length + " " + yaw); }
             @Override public Answer box(double x1, double z1, double x2, double z2, int gap) { return ok("box " + x1 + " " + z1 + " " + x2 + " " + z2 + " " + gap); }
             @Override public Answer trail() { return new Answer(false, "No trail here."); }
+            @Override public Answer trail(double x, double z, float yaw) { return ok("trail " + x + " " + z + " " + yaw); }
             @Override public Answer zigzags(boolean leave) { return new Answer(false, "No trail here."); }
             @Override public Answer gap(int chunks) { return ok("gap " + chunks); }
             @Override public Answer height(int y) { return ok("height " + y); }

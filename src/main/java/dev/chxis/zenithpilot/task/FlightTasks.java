@@ -217,16 +217,34 @@ public final class FlightTasks implements Tasks {
         if (from == null) return no("The account isn't in the world now. Start a trail while it flies along one.");
         rememberTrail();
         boolean goOn = lastTrail != null && current.equals(trailDimension) && TrailFlight.distance(lastTrail, from) <= TRAIL_RESUME;
-        if (lastTrail != null && !goOn) {
-            // Its branches are never lost.
-            String old = SavedTask.GSON.toJson(lastTrail);
-            disk.replace(folder.resolve("trail-" + System.currentTimeMillis() + ".json"), () -> old);
-        }
+        if (!goOn) putAsideTrail();
         TrailBrain.Memory memory = goOn ? lastTrail : null;
         lastTrail = memory;
         trailDimension = current;
         fly(trail(memory, heading()));
         return yes(goOn ? "Going on with the trail from " + Flight.text(memory.lastTrail()) + "." : "Following the trail it is flying along.");
+    }
+
+    @Override public synchronized Answer trail(double x, double z, float yaw) {
+        if (!inWorld(x, z)) return no("That is outside the world.");
+        if (!Float.isFinite(yaw)) return no("Give the direction it goes on in.");
+        Vec2 to = new Vec2(x, z), from = place();
+        rememberTrail();
+        putAsideTrail();
+        // What it knows about other trails around here is still worth something when this one ends.
+        boolean same = lastTrail != null && current.equals(trailDimension);
+        List<TrailBrain.Branch> near = same ? lastTrail.branches().stream().filter(b -> b.at().distance(to) <= TRAIL_RESUME).toList() : List.of();
+        lastTrail = new TrailBrain.Memory(to, yaw, 0, near, List.of(), same ? lastTrail.stops() : null);
+        trailDimension = current;
+        fly(trail(lastTrail, yaw));
+        return yes("Flying to the trail at " + Flight.text(to) + way(from, to) + ", then following it." + offline());
+    }
+
+    /** Its branches are never lost. */
+    private void putAsideTrail() {
+        if (lastTrail == null) return;
+        String old = SavedTask.GSON.toJson(lastTrail);
+        disk.replace(folder.resolve("trail-" + System.currentTimeMillis() + ".json"), () -> old);
     }
 
     @Override public Answer zigzags(boolean leave) {

@@ -71,6 +71,7 @@ public final class PilotCommand extends Command {
                         "box <x1> <z1> <x2> <z2> [gap]",
                         "estimate <x1> <z1> <x2> <z2> [gap]",
                         "trail",
+                        "trail <x> <z> <yaw>",
                         "zigzags <leave/follow>",
                         "gap <chunks/auto>",
                         "height <y>",
@@ -106,7 +107,8 @@ public final class PilotCommand extends Command {
                         .then(number("x").then(place("z", c -> tasks.lanes(x(c), z(c), 0, 0, Float.NaN)).then(lanes(true)))))
                 .then(literal("box").then(corners(c -> box(c, 0), c -> box(c, getInteger(c, "gap")))))
                 .then(literal("estimate").then(corners(c -> estimate(c, 0), c -> estimate(c, getInteger(c, "gap")))))
-                .then(answer(literal("trail"), c -> tasks.trail()))
+                .then(answer(literal("trail"), c -> tasks.trail())
+                        .then(number("x").then(number("z").then(answer(argument("yaw", integer(-360, 360)), c -> tasks.trail(x(c), z(c), getInteger(c, "yaw")))))))
                 .then(literal("zigzags").then(answer(literal("leave"), c -> tasks.zigzags(true))).then(answer(literal("follow"), c -> tasks.zigzags(false))))
                 .then(literal("gap").then(gap(c -> tasks.gap(getInteger(c, "gap")))).then(answer(literal("auto"), c -> tasks.gap(0))))
                 .then(literal("height").then(answer(argument("y", integer()), c -> tasks.height(getInteger(c, "y")))))
@@ -226,6 +228,7 @@ public final class PilotCommand extends Command {
                     .append(Look.place(l.dimension(), l.x(), 0, l.z()).replace(", Y 0", "").replace("\n", ", "));
             if (Double.isFinite(l.away())) text.append(String.format(Locale.ROOT, ", %,.0f blocks away", l.away()));
             text.append("\n").append(l.why()).append("\n");
+            if (Float.isFinite(l.yaw())) text.append(String.format(Locale.ROOT, "`.pilot trail %d %d %d` follows it\n", l.x(), l.z(), Math.round(l.yaw())));
         }
         if (best.isEmpty()) text.append(leads.ready() ? "Nothing worth searching on the map yet." : "Still looking through the map. Try again in a few minutes.");
         title(c, "Where to search", Tone.INFO).description(text.toString());

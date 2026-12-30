@@ -14,6 +14,8 @@ public interface Tasks {
     Answer lanes(double x, double z, int gap, int laneLengthChunks, float yaw);
     Answer box(double x1, double z1, double x2, double z2, int gap);
     Answer trail();
+    /** Flies to a trail and follows it from there. @param yaw the direction it goes on in */
+    Answer trail(double x, double z, float yaw);
     /** Whether to leave trails that go back and forth when a better one is known. */
     Answer zigzags(boolean leave);
     Answer gap(int chunks);

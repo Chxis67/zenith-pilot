@@ -238,6 +238,44 @@ class FlightTasksTest {
         }
     }
 
+    @Test void fliesToATrailAndFollowsItTheRightWay() throws IOException {
+        ages[0] = WorldMap.Age.OLD;
+        sim = new Sim(4000, -9000, 90);
+        FlightTasks t = tasks();
+        assertTrue(t.trail(-1000, 125 * 16, 90).text().startsWith("Flying to the trail at X -1000, Z 2000"));
+        fly(t, 60);
+        assertTrue(t.describe().contains("flying to it"), t.describe());
+        // A restart on the way there changes nothing.
+        t = tasks();
+        fly(t, 360);
+        assertTrue(news.contains("Trail found"), news + " " + t.describe());
+        double x = sim.x;
+        assertTrue(x < -1200, "it went back east: " + x + " " + t.describe());
+        fly(t, 700);
+        assertTrue(news.contains("Trail ended"), news + " " + t.describe());
+        assertTrue(notes.stream().anyMatch(f -> f.title().equals("Trail ended") && Math.abs(f.z() - 900 * 16) < 400), notes.toString());
+    }
+
+    @Test void refusesATrailWithoutAPlaceOrDirection() throws IOException {
+        FlightTasks t = tasks();
+        assertFalse(t.trail(Double.NaN, 0, 0).ok());
+        assertFalse(t.trail(4e7, 0, 0).ok());
+        assertFalse(t.trail(0, 0, Float.NaN).ok());
+    }
+
+    /** What was saved along the trail before is put aside, and what lies near the new one still counts. */
+    @Test void keepsTheTrailBefore() throws IOException {
+        ages[0] = WorldMap.Age.OLD;
+        FlightTasks t = tasks();
+        t.trail();
+        fly(t, 60);
+        t.trail(-1000, 125 * 16, 90);
+        disk.awaitDone();
+        try (var files = Files.list(folder)) {
+            assertEquals(1, files.filter(f -> f.getFileName().toString().startsWith("trail-")).count());
+        }
+    }
+
     @Test void followsATrailAroundACornerAndGoesOnAfterwards() throws IOException {
         ages[0] = WorldMap.Age.OLD;
         FlightTasks t = tasks();

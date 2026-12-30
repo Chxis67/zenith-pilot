@@ -64,6 +64,8 @@ final class TrailFlight extends Flight {
             output = brain.tick(millis.getAsLong(), pos, moved, output == null ? firstYaw : output.yaw(), TURN, options(leaveZigzags.getAsBoolean()));
             for (TrailBrain.Event e : output.events()) {
                 Kind kind = kind(e.type());
+                // Sent to a trail and just arrived: it was never on this one before.
+                if (kind == Kind.TRAIL_FOUND_AGAIN && e.followed() == 0) kind = Kind.TRAIL_FOUND;
                 event(kind, e.at(), e.followed());
                 over |= kind == Kind.TRAIL_FINISHED;
             }
@@ -133,7 +135,7 @@ final class TrailFlight extends Flight {
     @Override public synchronized String describe() {
         if (output == null) return "Following a trail: looking for it";
         String doing = switch (output.phase()) {
-            case LOOKING -> "looking for it";
+            case LOOKING -> memory != null && last != null && memory.lastTrail().distance(last) > 200 ? "flying to it" : "looking for it";
             case FOLLOWING -> "on it";
             case CROSSING -> "crossing an explored area";
             case LOST -> "lost, searching close by";

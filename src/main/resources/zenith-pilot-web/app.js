@@ -277,7 +277,9 @@ function leadButtons(l) {
     hide.disabled = false;
     loadLeads();
   });
-  return row(once('Fly there', () => ({do: 'fly', x, z, after: 'CIRCLE'})), once('Spiral here', () => ({do: 'spiral', x, z, gap})), hide);
+  // A trail has a direction, and a place that is open all around has none.
+  const go = l.yaw === null ? once('Fly there', () => ({do: 'fly', x, z, after: 'CIRCLE'})) : once('Follow it', () => ({do: 'trail', x, z, yaw: l.yaw}));
+  return row(go, once('Spiral here', () => ({do: 'spiral', x, z, gap})), hide);
 }
 
 function leadCard(l) {
