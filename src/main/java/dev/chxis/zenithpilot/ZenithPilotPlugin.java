@@ -1,0 +1,72 @@
+package dev.chxis.zenithpilot;
+
+import com.zenith.feature.queue.Queue;
+import com.zenith.network.codec.PacketCodecRegistries;
+import com.zenith.plugin.api.Plugin;
+import com.zenith.plugin.api.PluginAPI;
+import com.zenith.plugin.api.ZenithProxyPlugin;
+import dev.chxis.zenithpilot.command.PilotParts;
+import dev.chxis.zenithpilot.fly.FlyModule;
+import dev.chxis.zenithpilot.web.WebSettings;
+import dev.chxis.zenithpilot.web.WebSite;
+import dev.chxis.zenithpilot.world.BlockFacts;
+import dev.chxis.zenithpilot.world.ChunkListener;
+import dev.chxis.zenithpilot.world.SavedWorldMap;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.List;
+
+import static com.zenith.Globals.CONFIG;
+
+@Plugin(
+    id = BuildConstants.PLUGIN_ID,
+    version = BuildConstants.VERSION,
+    description = "Keeps an account flying by itself",
+    authors = {"Chxis"},
+    mcVersions = {BuildConstants.MC_VERSION}
+)
+public class ZenithPilotPlugin implements ZenithProxyPlugin {
+    /** Every account has a Zenith folder of its own, and this is inside it. */
+    private static final Path FOLDER = Path.of("plugins", "config", BuildConstants.PLUGIN_ID);
+    private static final int MAP_MEGABYTES = 10_000, PLAN = 400;
+
+    private volatile PilotParts parts;
+    private WebSite site;
+
+    @Override
+    public void onLoad(PluginAPI api) {
+        var log = api.getLogger();
+        var config = api.registerConfig(BuildConstants.PLUGIN_ID, Config.class);
+        var pilot = new FlyModule(config.fly);
+        api.registerModule(pilot);
+
+        var map = new SavedWorldMap(FOLDER, MAP_MEGABYTES, pilot::state,
+            () -> parts == null ? null : parts.tasks().plan(PLAN), () -> parts == null ? List.of() : parts.finds().all());
+        try {
+            parts = new PilotParts(FOLDER, pilot, map, log);
+        } catch (IOException e) {
+            log.error("The saved task can't be read, so there are no tasks, no pilot command and no website. It only flies straight on", e);
+        }
+        map.start();
+        PacketCodecRegistries.CLIENT_REGISTRY.register(new ChunkListener(map, BlockFacts.ofGame()).codec());
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            if (site != null) site.stop();
+            map.close();
+        }, "Zenith Pilot map shutdown"));
+        if (parts == null) return;
+
+        pilot.onDanger(parts.tasks()::logOut);
+        api.registerModule(parts.module());
+        api.registerCommand(parts.command());
+        parts.begin();
+        // Zenith connects after an update even with autoConnect off.
+        if (parts.tasks().isLoggedOut()) CONFIG.autoUpdater.shouldReconnectAfterAutoUpdate = false;
+        try {
+            site = new WebSite(WebSettings.load(FOLDER), pilot, parts.tasks(), parts.finds(), map, Queue::getQueueWait);
+            site.start();
+        } catch (Exception e) {
+            log.error("The website didn't start, so it flies on without", e);
+        }
+    }
+}

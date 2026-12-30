@@ -1,0 +1,279 @@
+package dev.chxis.zenithpilot.fly;
+
+import com.zenith.cache.data.entity.EntityPlayer;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.MetadataTypes;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.type.ByteEntityMetadata;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.player.PlayerState;
+import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundPlayerCommandPacket;
+
+import static com.zenith.Globals.CACHE;
+
+/**
+ * Keeps the glide going. While it may save durability it glides with the chestplate on, and the elytra is only worn while
+ * the glide is started, for no tick at all.
+ *
+ * <p>The server ends such a glide on its next tick and tells us. We glide on, and keep back our answers to its pings from
+ * there on, so that an anti-cheat doesn't count the message as seen yet. Every few ticks all of it goes out at once: the
+ * answers, elytra on, start, chestplate on.
+ *
+ * <p>Using an item tells the server where we look, so {@link #tick} gets the direction of the coming movement.
+ */
+final class Steady {
+    private static final byte GLIDING = (byte) 0x80;
+    /** Longest wait for the server to say that the glide is over. */
+    private static final int ANSWER_MAX = 40;
+    /** Jump must be released, and that sent, between two starts. */
+    private static final int MIN_ROUND = 2;
+    /** Seeing the elytra on for longer than this means that the server refused the chestplate. */
+    private static final int REFUSED_TICKS = 8;
+    private static final int SHOWN_WRONG_TICKS = 20;
+    private static final int FAILED_MAX = 3, REST_TICKS = 300;
+    /** After the elytra is back on, a glide that is lost within this time is started again. */
+    private static final int SETTLE_TICKS = 40;
+    private static final int CLEAR_BELOW = 12, CLEAR_TICKS = 10;
+    /** Asking for a glide during one ends it, so give the server time to answer. */
+    private static final int ASK_AGAIN = 5;
+    /** After joining, the inventory and the glide have to arrive first. */
+    private static final int JOIN_WAIT = 5;
+
+    private final Pongs pongs;
+    /** The chestplate is on because of us, or we think so. */
+    private volatile boolean plate;
+    /** The server pushed us, and an anti-cheat wants to see that from the next answer on. Set on the network thread. */
+    private volatile boolean pushed;
+    /** Whether the last input the server got has jump pressed. */
+    private volatile boolean jumpDown;
+    private boolean jump;
+    /** The server's message has been applied here, and undone. */
+    private boolean ended;
+    /** Started again without that message, so one that still comes is about the glide before. */
+    private boolean stale;
+    private int pair = -1;
+    private int sinceStart = 100, sinceOut, clear, settle, answer = 6, failed, rest;
+    private int seenBack, joined, rounds, missed;
+
+    Steady(Pongs pongs) { this.pongs = pongs; }
+
+    int rounds() { return rounds; }
+    int missed() { return missed; }
+    boolean plate() { return plate; }
+    /** Whether we may click in the inventory: nobody can do that with a movement key down. */
+    boolean mayClick() { return !jumpDown && !jump; }
+    /** Press jump this tick. */
+    boolean jump() { return jump; }
+
+    // ---- packets ----
+
+    void pushed() {
+        if (!plate) return;
+        pushed = true;
+        pongs.open(true);
+    }
+
+    /** The server compares our answer to a teleport with the ones before it. */
+    void teleported() { if (plate) pongs.open(true); }
+
+    void inputSent(boolean jump) { jumpDown = jump; }
+
+    // ---- each tick ----
+
+    private static EntityPlayer player() { return CACHE.getPlayerCache().getThePlayer(); }
+
+    static boolean gliding() { return player().getMetadata().get(0) instanceof ByteEntityMetadata b && (b.getPrimitiveValue() & GLIDING) != 0; }
+
+    private static void setGliding(boolean on) {
+        byte flags = player().getMetadata().get(0) instanceof ByteEntityMetadata b ? b.getPrimitiveValue() : 0;
+        player().getMetadata().put(0, new ByteEntityMetadata(0, MetadataTypes.BYTE, (byte) (on ? flags | GLIDING : flags & ~GLIDING)));
+    }
+
+    /** First of all, so that everything else sees a glide without gaps. */
+    void early(boolean airborne) {
+        jump = false;
+        if (!plate || gliding() || !airborne) return;
+        setGliding(true);
+        if (!ended) answer = Math.max(1, Math.min(ANSWER_MAX, sinceOut));
+        ended = true;
+    }
+
+    /** Someone takes over right now, so the elytra has to be on. */
+    void handOver(float yaw, float pitch) {
+        if (!plate) return;
+        pongs.open(false);
+        if (!Bag.elytra(Bag.worn()) && (pair = find(false)) >= 0) Bag.wear(pair, yaw, pitch);
+        if (Bag.elytra(Bag.worn())) sendStart();
+        plate = false;
+    }
+
+    /** For another server, world or player in control. The gate must not stay closed. */
+    void reset() {
+        if (plate) pongs.open(true);
+        plate = ended = stale = pushed = jump = false;
+        settle = clear = failed = rest = joined = 0;
+        sinceStart = 100;
+        pair = -1;
+    }
+
+    /**
+     * @param save     whether to have the chestplate on; when false the elytra is put back on for good
+     * @param interval ticks between starts
+     * @param room     blocks of free space below
+     * @param fall     blocks per tick we go down
+     */
+    void tick(boolean save, int interval, boolean airborne, boolean usingItem, double room, double fall, float yaw, float pitch) {
+        sinceStart++;
+        sinceOut++;
+        joined++;
+        if (rest > 0) rest--;
+        if (plate) pongs.tick();
+        if (!airborne) {
+            landed(yaw, pitch);
+            return;
+        }
+        clear = room > CLEAR_BELOW + Math.max(0, fall) * (answer + 8) ? clear + 1 : 0;
+        boolean want = save && rest == 0 && !usingItem && clear > (plate ? 0 : CLEAR_TICKS);
+        if (plate) plate(want, interval, yaw, pitch);
+        else if (!gliding()) lost(yaw, pitch);
+        else if (settle > 0) settle--;
+        else if (want && Bag.usable(Bag.worn())) {
+            pair = find(true);
+            if (pair >= 0 && canStart()) plateOn(yaw, pitch);
+        }
+    }
+
+    private boolean canStart() { return sinceStart >= MIN_ROUND && !jumpDown; }
+
+    private void plate(boolean want, int interval, float yaw, float pitch) {
+        seenBack = Bag.elytra(Bag.worn()) ? seenBack + 1 : 0;
+        if (seenBack > 0) {
+            // Mostly it is only shown for a moment: a durability update crossed our swap, or that arrived in two parts.
+            boolean refused = !ended && find(true) >= 0;
+            if (refused && seenBack > REFUSED_TICKS) {
+                failed();
+                back();
+                return;
+            }
+            if (!refused && seenBack > SHOWN_WRONG_TICKS && fits(pair, false) && canStart()) {
+                // Shown twice and never corrected. A click in the inventory is answered with what the server really has.
+                missed++;
+                pongs.open(false);
+                Bag.click(Bag.CHEST, pair);
+                Bag.closeWindow();
+                stale = !ended;
+                sendStart();
+                back();
+                return;
+            }
+            if (seenBack <= SHOWN_WRONG_TICKS) return;
+        }
+        if (!canStart()) return;
+        boolean lost = !ended && sinceOut > ANSWER_MAX;
+        if (!ended && !lost) return;
+        boolean due = pushed || pongs.urgent() || !want || lost || sinceStart >= interval;
+        if (!due) return;
+        if (lost) failed();
+        start(want && rest == 0, yaw, pitch);
+    }
+
+    /** All in one go: the answers we kept, elytra on, start, and chestplate on again. */
+    private void start(boolean again, float yaw, float pitch) {
+        if (!Bag.elytra(Bag.worn())) pair = find(false);
+        pongs.open(false);
+        pushed = false;
+        if (!Bag.elytra(Bag.worn())) {
+            if (pair < 0) {
+                // Used up or thrown away. Nothing to glide with, so don't pretend.
+                plate = ended = false;
+                setGliding(false);
+                return;
+            }
+            Bag.wear(pair, yaw, pitch);
+        }
+        stale = !ended;
+        sendStart();
+        ended = false;
+        if (again) {
+            failed = 0;
+            pair = find(true);
+        }
+        if (again && pair >= 0) plateOn(yaw, pitch);
+        else back();
+    }
+
+    private void plateOn(float yaw, float pitch) {
+        Bag.wear(pair, yaw, pitch);
+        pongs.close();
+        plate = true;
+        ended = false;
+        sinceOut = seenBack = 0;
+    }
+
+    private void back() {
+        if (plate) pongs.open(false);
+        plate = ended = pushed = false;
+        settle = SETTLE_TICKS;
+    }
+
+    /** Falling: put an elytra on if it isn't, and start. */
+    private void lost(float yaw, float pitch) {
+        if (stale && settle > 0) {
+            stale = false; // about the glide before: the server has us gliding, and another start would end that
+            setGliding(true);
+            return;
+        }
+        if (joined < JOIN_WAIT || !canStart() || settle == 0 && sinceStart < ASK_AGAIN) return;
+        if (!Bag.usable(Bag.worn())) {
+            pair = Bag.elytra(Bag.worn()) ? -1 : Bag.fetch(Bag::usable);
+            if (pair < 0) return;
+            Bag.wear(pair, yaw, pitch);
+        }
+        stale = false;
+        sendStart();
+        settle = SETTLE_TICKS;
+    }
+
+    private void sendStart() {
+        setGliding(true);
+        Bag.send(new ServerboundPlayerCommandPacket(CACHE.getPlayerCache().getEntityId(), PlayerState.START_ELYTRA_FLYING));
+        jump = true; // a glide is started by jumping, so the input sent this tick says so too
+        rounds++;
+        sinceStart = 0;
+    }
+
+    private void landed(float yaw, float pitch) {
+        clear = settle = 0;
+        if (!plate) return;
+        pongs.open(false);
+        plate = ended = stale = pushed = false;
+        pair = find(false);
+        if (!Bag.elytra(Bag.worn()) && pair >= 0) Bag.wear(pair, yaw, pitch);
+    }
+
+    private void failed() {
+        missed++;
+        if (++failed < FAILED_MAX) return;
+        failed = 0;
+        rest = REST_TICKS;
+    }
+
+    /** The server keeps moving us back, so leave the elytra on for this long. */
+    void rest(int ticks) { rest = Math.max(rest, ticks); }
+    boolean resting() { return rest > 0; }
+
+    // ---- items ----
+
+    /** Slot of the elytra it flies with, worn or not, or -1. */
+    int flownWith() {
+        if (Bag.elytra(Bag.worn())) return Bag.CHEST;
+        return plate && pair >= 0 && Bag.elytra(Bag.item(pair)) ? pair : -1;
+    }
+
+    /** Slot of a chestplate or a usable elytra in the hotbar or offhand, or -1. The one from last time first. */
+    private int find(boolean chestplate) {
+        if (pair >= 0 && fits(pair, chestplate)) return pair;
+        return Bag.inReach(chestplate ? Bag::chestplate : Bag::usable);
+    }
+
+    private static boolean fits(int slot, boolean chestplate) {
+        return slot >= 0 && (chestplate ? Bag.chestplate(Bag.item(slot)) : Bag.usable(Bag.item(slot)));
+    }
+}
