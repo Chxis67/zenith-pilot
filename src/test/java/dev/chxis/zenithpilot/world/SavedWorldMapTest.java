@@ -1,0 +1,139 @@
+package dev.chxis.zenithpilot.world;
+
+import dev.chxis.zenithpilot.core.Finds;
+import dev.chxis.zenithpilot.core.PilotState;
+import dev.chxis.zenithpilot.core.WorldMap.Age;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.Arrays;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+public class SavedWorldMapTest {
+    private static final long NOW = 1_760_000_000_000L;
+    @TempDir Path folder;
+
+    static PilotState state(boolean online, boolean queue) {
+        return new PilotState("Tester", online, queue, 0, false, true, false, "minecraft:overworld", 100, 200, 100, 0, 30, 20, 20, 5, 400, 100, 1, "", null);
+    }
+
+    private SavedWorldMap map(PilotState state) {
+        return new SavedWorldMap(folder, 100, () -> state, () -> new double[]{100, 100, 200, 100}, () -> List.of(new Finds.Find(NOW, "overworld", 64, 60, 64, "Stash", "", true)));
+    }
+
+    public static void fill(SavedWorldMap map) {
+        for (int x = 0; x < 16; x++) for (int z = 0; z < 16; z++) {
+            byte[] colors = new byte[64];
+            Arrays.fill(colors, (byte) (1 << 2 | 2));
+            map.arrived(new SavedWorldMap.Look("overworld", x, z, colors, x == 8 ? Age.OLD : Age.NEW, NOW));
+        }
+    }
+
+    @Test void drawsAPicture() throws IOException {
+        SavedWorldMap map = map(state(true, false));
+        fill(map);
+        map.close();
+        byte[] png = map.picture("minecraft:overworld", 128, 128, 512, 512);
+        BufferedImage image = ImageIO.read(new ByteArrayInputStream(png));
+        assertEquals(512, image.getWidth());
+        assertEquals(SavedWorldMap.UNSEEN, image.getRGB(20, 20) & 0xffffff);
+        assertEquals(MapColors.RGB[1 << 2 | 2], image.getRGB(330, 330) & 0xffffff);
+        int old = image.getRGB(128 + 8 * 16 + 8, 330);
+        assertEquals(true, (old >> 16 & 255) > (old >> 8 & 255));
+        assertEquals(0xf43f5e, image.getRGB(228, 228) & 0xffffff);
+        assertEquals(0xfacc15, image.getRGB(192, 192) & 0xffffff);
+        assertNull(map.picture("overworld", 900_000, 0, 512, 512));
+        assertNull(map.picture("../secret", 0, 0, 512, 512));
+    }
+
+    @Test void tilesAreReadablePictures() throws IOException {
+        SavedWorldMap map = map(state(true, false));
+        fill(map);
+        map.close();
+        BufferedImage terrain = ImageIO.read(new ByteArrayInputStream(map.terrain("overworld", 1, 0, 0)));
+        assertEquals(256, terrain.getWidth());
+        assertEquals(0xff000000 | MapColors.RGB[1 << 2 | 2], terrain.getRGB(5, 5));
+        assertEquals(0, terrain.getRGB(200, 200) >>> 24);
+        BufferedImage ages = ImageIO.read(new ByteArrayInputStream(map.ages("overworld", 1, 0, 0, false, true, true)));
+        assertEquals(32, ages.getWidth());
+        assertEquals(0, ages.getRGB(3, 3) >>> 24);
+        assertEquals(0xe5343f, ages.getRGB(8, 3) & 0xffffff);
+        assertNull(map.terrain("overworld", 1, 9, 9));
+    }
+
+    @Test void theQueueStaysOffTheMap() {
+        SavedWorldMap map = map(state(false, true));
+        fill(map);
+        assertEquals(Age.UNKNOWN, map.age("overworld", 3, 3));
+        map.close();
+        assertNull(map.terrain("overworld", 1, 0, 0));
+    }
+
+    private static Age soon(SavedWorldMap map, int x, int z) throws InterruptedException {
+        for (int i = 0; i < 200 && map.age("minecraft:overworld", x, z) == Age.UNKNOWN; i++) Thread.sleep(10);
+        return map.age("overworld", x, z);
+    }
+
+    @Test void agesAreKnownWhileFlyingAndAfterARestart() throws InterruptedException {
+        SavedWorldMap map = map(state(true, false));
+        fill(map);
+        assertEquals(Age.OLD, soon(map, 8, 3));
+        assertEquals(Age.NEW, soon(map, 3, 3));
+        map.close();
+        SavedWorldMap again = map(state(true, false));
+        assertEquals(Age.UNKNOWN, again.age("overworld", 8, 3));
+        assertEquals(Age.OLD, soon(again, 8, 3));
+        assertEquals(Age.NEW, soon(again, 3, 3));
+        // Sent again from the server's disk.
+        again.arrived(new SavedWorldMap.Look("overworld", 3, 3, new byte[64], Age.OLD, NOW + 3_600_000));
+        again.close();
+        assertEquals(Age.NEW, again.age("overworld", 3, 3));
+        assertNotNull(again.terrain("overworld", 14, 0, 0));
+    }
+
+    @Test void askingForAgesNeverWaits() throws Exception {
+        SavedWorldMap map = map(state(true, false));
+        fill(map);
+        assertEquals(Age.OLD, soon(map, 8, 3));
+        CountDownLatch locked = new CountDownLatch(1), done = new CountDownLatch(1);
+        // As if writing took very long.
+        Thread busy = new Thread(() -> {
+            synchronized (map.tiles) {
+                locked.countDown();
+                try {
+                    done.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        });
+        busy.start();
+        assertTrue(locked.await(5, TimeUnit.SECONDS));
+        try {
+            assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
+                for (int i = 0; i < 200_000; i++) {
+                    assertEquals(Age.OLD, map.age("minecraft:overworld", 8, 3));
+                    assertEquals(Age.UNKNOWN, map.age("overworld", 5000 + i % 3000, i / 100));
+                }
+            });
+        } finally {
+            done.countDown();
+            busy.join();
+            map.close();
+        }
+    }
+}
