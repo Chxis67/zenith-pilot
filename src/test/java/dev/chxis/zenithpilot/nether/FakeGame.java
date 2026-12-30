@@ -103,7 +103,6 @@ final class FakeGame {
                 busy = true;
                 found = search.find(want);
                 asked += found.nanos();
-                if (Boolean.getBoolean("ways")) System.out.printf("t%d ask from %.0f %.0f %.0f avoid %d: %d points, end %s, cut %b, looked %d%n", t, want.x(), want.y(), want.z(), want.avoid().size(), found.points().length, found.points().length == 0 ? "-" : java.util.Arrays.toString(found.points()[found.points().length - 1]), found.cut(), found.looked());
                 at = t + 1 + random.nextInt(FakeGame.this.faults.routeTicks);
                 searches++;
                 searchNanos += found.nanos();
@@ -161,7 +160,7 @@ final class FakeGame {
         for (Ball b : balls) if (b.age > oneWay()) seen.add(new NetherFlight.Fireball(b.x, b.y, b.z, b.vx, b.vy, b.vz));
         asked = 0;
         long began = System.nanoTime();
-        var order = flight.tick(new NetherFlight.Now(x, y, z, vx, vy, vz, onGround, inLava, gliding, burning, health, rockets, wear, spares, ping * 1, movedBack, seen));
+        var order = flight.tick(new NetherFlight.Now(x, y, z, vx, vy, vz, onGround, inLava, gliding, burning, health, rockets, wear, spares, ping, movedBack, seen));
         long took = System.nanoTime() - began;
         nanos += took -= asked;
         worstNanos = Math.max(worstNanos, took);
@@ -360,8 +359,10 @@ final class FakeGame {
         double far = Math.sqrt((x - ox) * (x - ox) + (y - oy) * (y - oy) + (z - oz) * (z - oz));
         int biome = terrain.at(Land.chunk(x), Land.chunk(z)).biome();
         // Going round in circles while it waits is no distance.
-        if (!flight.waiting() && !flight.arrived()) flown += far;
-        if (!flight.waiting() && !flight.arrived()) flownIn[biome] += far;
+        if (!flight.waiting() && !flight.arrived()) {
+            flown += far;
+            flownIn[biome] += far;
+        }
         if (gliding && vy > -0.5) fallen = Math.min(fallen, 1);
         if (y < oy) fallen += oy - y;
         if (onGround) {

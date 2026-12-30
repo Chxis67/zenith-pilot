@@ -154,8 +154,25 @@ class NetherFlightTest {
             air();
             int swaps = 0;
             for (int t = 0; t < 30; t++) if (f.tick(new Now(8, 70, 8, 0, 0, 0, false, false, false, false, 20, 100, 1, 2, ping, false, List.of())).swap()) swaps++;
-            assertTrue(swaps >= 2 && swaps <= 5, swaps + " at " + ping);
+            assertTrue(swaps >= 4 && swaps <= 8, swaps + " at " + ping);
         }
+    }
+
+    @Test void leavesInTheAirInsteadOfHittingTheGround() {
+        long[] ground = new long[Land.LONGS];
+        for (int i = 0; i < ground.length; i += 2) ground[i] = (1L << 41) - 1;
+        for (int x = -4; x <= 4; x++) for (int z = -4; z <= 4; z++) land.came(x, z, ground, new long[Land.LONGS]);
+        land.settle((x, z) -> true);
+        double y = 90, vy = 0;
+        NetherFlight.Order order;
+        do {
+            order = flight.tick(new Now(8, y, 8, 0, vy, 0, false, false, false, false, 20, 100, 1, 1, 4, false, List.of()));
+            y += vy;
+            vy = (vy - 0.08) * 0.98;
+        } while (order.kind() == Kind.FLY && y > 41);
+        assertEquals(Kind.LOG_OUT, order.kind());
+        assertTrue(order.comeBack());
+        assertTrue(y < 50, "not before it has to, at " + y);
     }
 
     @Test void getsOutOfLava() {
