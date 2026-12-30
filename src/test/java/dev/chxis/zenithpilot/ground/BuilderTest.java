@@ -22,6 +22,7 @@ class BuilderTest {
         // Bumps and plants around, so that not every place fits.
         for (int i = 0; i < r.nextInt(12); i++) f.set(r.nextInt(-7, 8), 64, r.nextInt(-7, 8), r.nextInt(4) == 0 ? Kind.GROUND : Kind.PLANT);
         w.stand(r.nextDouble(-2, 2), 65, r.nextDouble(-2, 2));
+        w.yaw = r.nextInt(-3, 4) * 360;
         for (int i = 0; i < 20; i++) w.run(Act.look(0, 0));
         return w;
     }

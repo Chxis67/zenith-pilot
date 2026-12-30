@@ -11,7 +11,7 @@ public final class Builder {
     private static final int TRIES = 3;
     /** Without an answer for this long, although the server is there, it is asked again. */
     private static final int NO_ANSWER = 100;
-    private static final int LONGEST_DIG = 300, LONGEST_WALK = 200, LONGEST_JUMP = 40, LIGHT_WAIT = 40;
+    private static final int LONGEST_DIG = 300, LONGEST_WALK = 200, LONGEST_STEP = 400, LONGEST_JUMP = 40, LIGHT_WAIT = 40;
     /** The portal comes with the fire, but gets here with the block updates. */
     private static final int AFTER_TRY = 20;
 
@@ -79,7 +79,7 @@ public final class Builder {
             if (job == null || !job.equals(next)) ticks = job != null && next.what() == job.what() ? ticks : 0;
             job = next;
         }
-        ticks++;
+        if (++ticks > LONGEST_STEP) return failed(g, "a step took too long");
         return switch (job.what()) {
             case DONE -> end(g, State.DONE, "");
             case STUCK -> end(g, State.FAILED, job.why());
@@ -180,7 +180,7 @@ public final class Builder {
         Act settle = settle(g);
         if (settle != null) return settle;
         Act look = jumpLook(g);
-        boolean there = Math.abs(look.pitch() - g.pitch()) < 0.1 && Math.abs(look.yaw() - g.yaw()) < 0.1;
+        boolean there = Math.abs(look.pitch() - g.pitch()) < 0.1 && Math.abs(Math.IEEEremainder(look.yaw() - g.yaw(), 360)) < 0.1;
         if (!g.hold(job.with()) || since < pace || !there) return look;
         jumped = 0;
         clicked = false;

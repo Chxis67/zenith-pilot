@@ -176,7 +176,7 @@ final class World implements Game {
         else if (random.nextDouble() < silent) silence = random.nextInt(20, 120);
         if (act.dig() != null) dig(act.dig());
         else digging = null;
-        yaw = act.yaw();
+        yaw += (float) Math.IEEEremainder(act.yaw() - yaw, 360); // so it can be more than a full turn
         pitch = act.pitch();
         sneak = act.sneak();
         move(act);

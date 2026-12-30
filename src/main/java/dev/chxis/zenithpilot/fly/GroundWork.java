@@ -388,8 +388,9 @@ public final class GroundWork extends Module implements Game {
     }
 
     private void input(Act a, boolean use) {
-        float yaw = Angles.yaw(a.yaw(), BOT.getYaw()), pitch = Math.abs(a.pitch()) >= 90 ? a.pitch() : Angles.pitch(a.pitch());
-        if (Math.abs(FlyModule.wrap(yaw - BOT.getYaw())) < 0.01f) yaw = BOT.getYaw();
+        // The short way round, like someone with a mouse.
+        float yaw = Angles.yaw(BOT.getYaw() + FlyModule.wrap(a.yaw() - BOT.getYaw()), BOT.getYaw()), pitch = Math.abs(a.pitch()) >= 90 ? a.pitch() : Angles.pitch(a.pitch());
+        if (Math.abs(yaw - BOT.getYaw()) < 0.01f) yaw = BOT.getYaw();
         if (Math.abs(pitch - BOT.getPitch()) < 0.01f) pitch = BOT.getPitch();
         var in = Input.builder().pressingForward(a.forward()).jumping(a.jump()).sneaking(a.sneak()).rightClick(use).hand(Hand.MAIN_HAND);
         if (a.dig() == null) in.clickTarget(ClickTarget.None.INSTANCE);

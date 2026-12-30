@@ -398,6 +398,7 @@ public final class FlyModule extends Module implements Pilot {
     private void tick() {
         if (!canAct()) {
             stop();
+            if (!CACHE.getPlayerCache().getThePlayer().isAlive()) ground.cancel(); // it would go on somewhere else, with nothing
             doing = CACHE.getPlayerCache().getThePlayer().isAlive() ? "Waiting" : "Dead";
             return;
         }
