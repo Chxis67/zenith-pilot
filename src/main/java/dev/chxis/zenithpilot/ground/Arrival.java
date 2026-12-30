@@ -46,7 +46,7 @@ public final class Arrival {
     private static Verdict bad(Blocks b, Cell feet, String why) { return new Verdict(How.BAD, aside(b, feet), why); }
 
     /** Right beside the portal, and not next to anything that burns. */
-    private static Cell aside(Blocks b, Cell feet) {
+    public static Cell aside(Blocks b, Cell feet) {
         for (Cell c : Walk.exits(b, feet)) if (!hurts(b, c, 1)) return c;
         return null;
     }

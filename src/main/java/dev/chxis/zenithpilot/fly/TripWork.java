@@ -1,0 +1,290 @@
+package dev.chxis.zenithpilot.fly;
+
+import com.google.gson.Gson;
+import com.google.gson.JsonParseException;
+import com.zenith.Proxy;
+import com.zenith.feature.player.World;
+import dev.chxis.zenithpilot.Config;
+import dev.chxis.zenithpilot.core.NetherTrip;
+import dev.chxis.zenithpilot.core.Tasks.Answer;
+import dev.chxis.zenithpilot.ground.Arrival;
+import dev.chxis.zenithpilot.ground.Cell;
+import dev.chxis.zenithpilot.ground.Chute;
+import dev.chxis.zenithpilot.ground.Glide;
+import dev.chxis.zenithpilot.ground.NetherSites;
+import dev.chxis.zenithpilot.ground.Stuff;
+import dev.chxis.zenithpilot.task.Disk;
+import dev.chxis.zenithpilot.trip.Trip;
+import dev.chxis.zenithpilot.trip.Trip.Do;
+import dev.chxis.zenithpilot.trip.Trip.What;
+import dev.chxis.zenithpilot.trip.Trip.Work;
+import dev.chxis.zenithpilot.trip.Wings;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.stream.Collectors;
+
+import static com.zenith.Globals.*;
+
+/** Carries out a {@link Trip}: the ground work walks and builds, the wings fly in the nether, and the usual flight does the rest. */
+final class TripWork {
+    /** Looking around costs something, and little changes in a few ticks. */
+    private static final int LOOK_EVERY = 5;
+    private static final int LONGEST_SEARCH = 2400;
+    private static final Gson GSON = new Gson();
+
+    private final FlyModule fly;
+    private final GroundWork ground;
+    private final Config.Fly config;
+    private final Path file;
+    private final Disk disk;
+    private final NetherSites sites = new NetherSites();
+    private final Chute chute = new Chute();
+
+    private volatile Trip trip;
+    /** Null while nobody can fly in the nether, and then there are no trips. */
+    private volatile Wings wings;
+    private Do now;
+    private Work flown = Work.BUSY;
+    private Arrival.Verdict verdict;
+    private int looked, searching;
+    private boolean out;
+
+    TripWork(FlyModule fly, GroundWork ground, Config.Fly config, Path file, Disk disk) {
+        this.fly = fly;
+        this.ground = ground;
+        this.config = config;
+        this.file = file;
+        this.disk = disk;
+        try {
+            Trip.Saved saved = Files.exists(file) ? GSON.fromJson(Files.readString(file), Trip.Saved.class) : null;
+            if (saved != null && saved.valid()) trip = new Trip(saved, this::save);
+        } catch (IOException | JsonParseException e) {
+            fly.error("The trip through the nether can't be read, so there is none", e);
+        }
+    }
+
+    void wings(Wings w) { wings = w; }
+
+    private void save() {
+        Trip t = trip;
+        String text = t == null ? "null" : GSON.toJson(t.saved());
+        disk.replace(file, () -> text);
+    }
+
+    // ---- orders ----
+
+    boolean busy() { return trip != null; }
+
+    /** On the other side, where nothing else can fly. */
+    boolean deep() {
+        Trip t = trip;
+        return t != null && (t.saved().leg == Trip.Leg.IN || t.saved().leg == Trip.Leg.FLY || t.saved().leg == Trip.Leg.LAST);
+    }
+
+    /** Which part it is on, or null without a trip. */
+    String part() {
+        Trip t = trip;
+        return t == null ? null : switch (t.saved().leg) {
+            case GOING -> "to the first portal";
+            case IN -> "arriving in the nether";
+            case FLY -> "in the nether";
+            case LAST -> "to the second portal";
+            case OUT -> "coming out";
+        };
+    }
+
+    /** @return why it can't go there, or null */
+    String refuse(double x, double z) {
+        if (busy()) return "It is on a trip already. End that with: pilot nether stop";
+        if (!config.ground) return "It has to land and build for this, and work on the ground is turned off. Turn it on with: pilot ground on";
+        if (wings == null) return "It can't fly in the nether yet in this version.";
+        if (Proxy.getInstance().hasActivePlayer()) return "Someone is playing on the account.";
+        if (!fly.canAct()) return "The account isn't in the world.";
+        if (!World.getCurrentDimension().name().contains("overworld")) return "A trip has to start in the overworld.";
+        NetherTrip needs = NetherTrip.of(BOT.getX(), BOT.getZ(), x, z, fly.items());
+        if (needs.blocks() < config.netherFrom) return String.format(java.util.Locale.ROOT, "That is %,.0f blocks away, and below %,d the portals take longer than the way.", needs.blocks(), config.netherFrom);
+        if (!needs.enough()) return "Something is missing: " + needs.needs().stream().filter(n -> !n.enough()).map(n -> n.missing() + " x " + n.name().toLowerCase(java.util.Locale.ROOT)).collect(Collectors.joining(", ")) + ".";
+        return null;
+    }
+
+    void begin(double x, double z) {
+        var s = new Trip.Saved();
+        s.x = x;
+        s.z = z;
+        s.shortest = config.netherFrom / 3.0;
+        s.started = System.currentTimeMillis();
+        onBot(() -> {
+            forget();
+            ground.cancel();
+            trip = new Trip(s, this::save);
+            save();
+        });
+    }
+
+    Answer stop() {
+        if (!busy()) return new Answer(false, "It isn't on a trip through the nether.");
+        boolean inside = deep(), stands = fly.canAct() && BOT.isOnGround();
+        if (inside && !stands) {
+            onBot(() -> { if (trip != null) trip.halt("it was told to stop in the air, where it can't wait"); });
+            return new Answer(true, "It can't wait in the air in the nether, so it logs out. When you start it, it goes on with the trip.");
+        }
+        onBot(() -> {
+            end();
+            if (stands) ground.stand("The trip is ended");
+        });
+        return new Answer(true, "The trip is ended. " + (stands ? "It stays where it stands." : "It flies on through the overworld."));
+    }
+
+    /** It died, and wakes up somewhere else with nothing. */
+    void died() {
+        if (!busy()) return;
+        end();
+        fly.out("it died on the trip through the nether", 0);
+    }
+
+    /** Someone plays or gives another order. In the nether it is kept, or it would fall down there afterwards. */
+    void cancel() { if (busy() && !deep()) end(); }
+
+    private void end() {
+        trip = null;
+        forget();
+        ground.cancel();
+        save();
+    }
+
+    private static void onBot(Runnable work) { EXECUTOR.execute(() -> Proxy.getInstance().getClient().executeInEventLoop(work)); }
+
+    /** Someone wants it to go on, and that is also so when it connects again after it stopped: nobody else does that. */
+    void again() {
+        Trip t = trip;
+        if (t != null) t.again();
+    }
+
+    /** Another connection, or the other side of a portal. */
+    void forget() {
+        if (trip != null) trip.forget();
+        now = null;
+        verdict = null;
+        looked = searching = 0;
+        flown = Work.BUSY;
+        out = false;
+        sites.restart();
+        chute.stop();
+        if (wings != null) wings.stop();
+    }
+
+    // ---- each tick ----
+
+    /** @return whether this tick is taken care of. If not, the usual flight does. */
+    boolean tick(boolean airborne) {
+        if (out) return true; // the connection is about to close
+        ground.count();
+        boolean air = airborne && !(BOT.isOnGround() && FlyModule.standing()), nether = World.getCurrentDimension().name().contains("nether");
+        if (wings == null || World.getCurrentDimension().name().contains("end")) {
+            end();
+            fly.out("it can't go on with the trip here", 0);
+            return true;
+        }
+        Work work = now == null ? Work.BUSY : switch (now.what()) {
+            case PORTAL, STEP_OUT, BACK -> ground.work();
+            case FLY, LAND -> flown;
+            default -> Work.BUSY;
+        };
+        String why = now != null && (now.what() == What.FLY || now.what() == What.LAND) ? now.what() == What.FLY ? wings.why() : "no good place was found" : ground.why();
+        Do next = trip.tick(new Trip.Seen(nether, ground.ready(), air, BOT.getX(), BOT.getZ(), work, why, air ? null : look(nether), Bag.count(GroundWork.stuff(Stuff.OBSIDIAN))));
+        boolean fresh = !next.equals(now);
+        if (fresh) begin(next, now);
+        now = next;
+        fly.doing(next.text());
+        return switch (next.what()) {
+            case WAIT, PORTAL, STEP_OUT, BACK -> ground.tick(airborne);
+            case ONWARD -> false;
+            case FLY -> {
+                if (unsafe()) yield true;
+                flown = wings.tick(next.x(), next.z());
+                yield true;
+            }
+            case LAND -> {
+                if (!unsafe()) land(next);
+                yield true;
+            }
+            case FINISH -> {
+                end();
+                fly.say(next.text() + ".");
+                fly.takeOff();
+                yield false;
+            }
+            case STOP -> {
+                out = true;
+                fly.out(next.text(), 0);
+                yield true;
+            }
+        };
+    }
+
+    private void begin(Do next, Do before) {
+        flown = Work.BUSY;
+        searching = 0;
+        chute.stop();
+        sites.restart();
+        // From flying to landing it stays in the same hands until there is a place.
+        boolean flies = next.what() == What.FLY || next.what() == What.LAND;
+        if (!flies && before != null && (before.what() == What.FLY || before.what() == What.LAND)) {
+            wings.stop();
+            fly.landed();
+        }
+        switch (next.what()) {
+            case WAIT -> ground.linger(next.text());
+            case PORTAL -> ground.build();
+            case STEP_OUT -> ground.stepOut(next.at());
+            case BACK -> ground.back(next.at());
+            case ONWARD -> {
+                ground.cancel();
+                fly.order();
+            }
+            default -> ground.cancel();
+        }
+    }
+
+    private boolean unsafe() { return fly.hurt() || fly.strangerOut(config.strangerBlocks); }
+
+    private Arrival.Verdict look(boolean nether) {
+        if (verdict == null || ++looked >= LOOK_EVERY) {
+            looked = 0;
+            Cell feet = Cell.at(BOT.getX(), BOT.getY() + 0.01, BOT.getZ());
+            verdict = Arrival.judge(ground, feet, !nether, ground.seen(), c -> WorldBlocks.built(c.x(), c.y(), c.z()));
+        }
+        return verdict;
+    }
+
+    private void land(Do to) {
+        double x = BOT.getX(), y = BOT.getY(), z = BOT.getZ();
+        sites.look(ground, x, z);
+        var v = BOT.getVelocity();
+        Glide g = new Glide();
+        g.x = x;
+        g.y = y;
+        g.z = z;
+        g.vx = v.getX();
+        g.vy = v.getY();
+        g.vz = v.getZ();
+        g.yaw = BOT.getYaw();
+        g.pitch = BOT.getPitch();
+        boolean was = chute.site() != null;
+        var look = Steady.gliding() || was ? chute.tick(ground, g, sites.found().stream().filter(c -> !trip.spoiled(c.x(), c.z())).toList()) : null;
+        if (look != null) {
+            if (!was) wings.stop();
+            fly.glide(look);
+            fly.doing("Landing in the nether, " + Math.round(Math.max(0, y - chute.site().y())) + " blocks above the ground");
+            return;
+        }
+        if (++searching > LONGEST_SEARCH) flown = Work.FAILED;
+        if (wings.tick(to.x(), to.z()) == Work.FAILED) {
+            // Not the place's fault.
+            out = true;
+            fly.out(wings.why(), 0);
+        }
+    }
+}

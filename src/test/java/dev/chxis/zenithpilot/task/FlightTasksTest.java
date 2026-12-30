@@ -295,4 +295,36 @@ class FlightTasksTest {
         assertTrue(t.describe().startsWith("Spiral"), t.describe());
         assertTrue(notes.stream().anyMatch(f -> f.title().equals("Trail ended") && Math.abs(f.z() - 900 * 16) < 400), notes.toString());
     }
+
+    @Test void throughTheNether() throws IOException {
+        FlightTasks t = tasks();
+        sim.refuses = "Something is missing: 3 x totems.";
+        assertEquals(sim.refuses, t.goThroughNether(50_000, 0, After.CIRCLE).text());
+        assertNull(sim.trip);
+        assertNull(sim.course, "and nothing else changes either");
+        sim.refuses = null;
+        assertTrue(t.goThroughNether(50_000, 0, After.CIRCLE).ok());
+        assertNotNull(sim.course, "the usual flight takes it to the first portal");
+        assertTrue(t.describe().contains("to the first portal"), t.describe());
+
+        sim.dimension = "the_nether";
+        t.tick();
+        assertNull(sim.course, "its places are for the overworld");
+        assertFalse(news.contains("The task is waiting"), "it knows that it is there");
+        int before = sim.tookOff;
+        for (var a : List.of(t.flyTo(1, 2, After.SPIRAL), t.spiral(HERE, HERE, 0), t.lanes(1, 2, 0, 0, 0), t.box(0, 0, 900, 900, 0), t.trail(), t.trail(1, 2, 0), t.pause(), t.importPattern())) {
+            assertFalse(a.ok());
+            assertTrue(a.text().contains("nether stop"), a.text());
+        }
+        assertTrue(t.resume().ok());
+        assertEquals(before, sim.tookOff, "taking off by itself would end the trip");
+
+        sim.dimension = "overworld";
+        sim.trip = null;
+        t.tick();
+        assertNotNull(sim.course, "and the same course goes on afterwards");
+        sim.dimension = "the_nether";
+        t.tick();
+        assertTrue(news.contains("The task is waiting"));
+    }
 }

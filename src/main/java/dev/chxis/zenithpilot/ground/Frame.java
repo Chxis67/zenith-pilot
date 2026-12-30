@@ -25,7 +25,7 @@ public record Frame(Cell start, boolean alongX) {
     static final int[][] OBSIDIAN = {{2, 0}, {1, 0}, {0, 1}, {3, 1}, {0, 2}, {3, 2}, {0, 3}, {3, 3}, {1, 4}, {2, 4}};
     static final int[][] INSIDE = {{1, 1}, {2, 1}, {1, 2}, {2, 2}, {1, 3}, {2, 3}};
 
-    Cell cell(int column, int row) { return start.add(alongX ? column : 0, row, alongX ? 0 : column); }
+    public Cell cell(int column, int row) { return start.add(alongX ? column : 0, row, alongX ? 0 : column); }
     Cell cell(int[] at) { return cell(at[0], at[1]); }
     int column(Cell c) { return alongX ? c.x() - start.x() : c.z() - start.z(); }
     int row(Cell c) { return c.y() - start.y(); }

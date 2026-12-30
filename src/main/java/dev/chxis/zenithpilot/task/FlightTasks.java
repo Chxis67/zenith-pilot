@@ -141,10 +141,25 @@ public final class FlightTasks implements Tasks {
     /** What it was told to do and how that goes. */
     public String describe() {
         Flight now = flight;
-        return loggedOut ? "Logged out until you start it" : (paused ? "Paused, circling. " : "") + (now == null ? "No task, flying straight on" : now.describe());
+        return loggedOut ? "Logged out until you start it" : (paused ? "Paused, circling. " : "") + (pilot.trip() == null ? "" : "On a trip through the nether, " + pilot.trip() + ". Its course: ")
+                + (now == null ? "No task, flying straight on" : now.describe());
     }
 
+    @Override public synchronized Answer goThroughNether(double x, double z, After after) {
+        if (!inWorld(x, z)) return no("That is outside the world.");
+        String why = pilot.refuseTrip(x, z);
+        if (why != null) return no(why);
+        Answer way = flyTo(x, z, after);
+        if (way.ok()) pilot.beginTrip(x, z);
+        return way.ok() ? yes("Through the nether to about " + Flight.text(new Vec2(x, z)) + ". It lands at the next good place by day and makes a portal, and another one near the mark to come out. Then: "
+                + after.name().toLowerCase(Locale.ROOT) + ". End it with: pilot nether stop") : way;
+    }
+
+    /** Nothing else can be flown from in there, and it can't wait in the air. */
+    private Answer inside() { return pilot.inTheNether() ? no("It is on a trip and in the nether now. Wait until it is through, or end the trip with: pilot nether stop") : null; }
+
     @Override public synchronized Answer flyTo(double x, double z, After after) {
+        if (inside() != null) return inside();
         if (!inWorld(x, z)) return no("That is outside the world.");
         Vec2 to = new Vec2(x, z), from = place();
         // From nowhere known any direction is fine.
@@ -171,7 +186,7 @@ public final class FlightTasks implements Tasks {
 
     @Override public synchronized Answer spiral(double x, double z, int gap) {
         boolean here = Double.isNaN(x) && Double.isNaN(z);
-        Answer wrong = check(here, x, z, gap);
+        Answer wrong = inside() != null ? inside() : check(here, x, z, gap);
         if (wrong != null) return wrong;
         int chunks = gap == 0 ? usualGap() : gap;
         Vec2 start = here ? place() : new Vec2(x, z);
@@ -181,7 +196,7 @@ public final class FlightTasks implements Tasks {
 
     @Override public synchronized Answer lanes(double x, double z, int gap, int laneLengthChunks, float yaw) {
         boolean here = Double.isNaN(x) && Double.isNaN(z);
-        Answer wrong = check(here, x, z, gap);
+        Answer wrong = inside() != null ? inside() : check(here, x, z, gap);
         if (wrong != null) return wrong;
         if (laneLengthChunks < 0 || laneLengthChunks > 100_000) return no("Give a lane length from 1 to 100000 chunks.");
         int chunks = gap == 0 ? usualGap() : gap, length = laneLengthChunks == 0 ? LANE : laneLengthChunks;
@@ -197,6 +212,7 @@ public final class FlightTasks implements Tasks {
     }
 
     @Override public synchronized Answer box(double x1, double z1, double x2, double z2, int gap) {
+        if (inside() != null) return inside();
         if (!inWorld(x1, z1) || !inWorld(x2, z2)) return no("That is outside the world.");
         if (gap < 0 || gap > MAX_GAP) return no("Give a gap from 1 to " + MAX_GAP + " chunks.");
         int chunks = gap == 0 ? usualGap() : gap;
@@ -213,6 +229,7 @@ public final class FlightTasks implements Tasks {
     private static int chunk(double v) { return (int) Math.floor(v / 16); }
 
     @Override public synchronized Answer trail() {
+        if (inside() != null) return inside();
         Vec2 from = place();
         if (from == null) return no("The account isn't in the world now. Start a trail while it flies along one.");
         rememberTrail();
@@ -226,6 +243,7 @@ public final class FlightTasks implements Tasks {
     }
 
     @Override public synchronized Answer trail(double x, double z, float yaw) {
+        if (inside() != null) return inside();
         if (!inWorld(x, z)) return no("That is outside the world.");
         if (!Float.isFinite(yaw)) return no("Give the direction it goes on in.");
         Vec2 to = new Vec2(x, z), from = place();
@@ -255,6 +273,7 @@ public final class FlightTasks implements Tasks {
 
     /** Goes on with a pattern that Chxis Tools saved, on the same lines and from the same spot. The file stays. */
     public synchronized Answer importPattern() {
+        if (inside() != null) return inside();
         Path from = folder.resolve(IMPORT);
         if (Files.notExists(from)) return no("There is no " + IMPORT + " in this account's folder. Copy the pattern file from Chxis Tools there first.");
         PatternFile p;
@@ -321,6 +340,7 @@ public final class FlightTasks implements Tasks {
     }
 
     @Override public synchronized Answer pause() {
+        if (inside() != null) return inside();
         paused = true;
         pilot.pause(true);
         save();
@@ -330,7 +350,8 @@ public final class FlightTasks implements Tasks {
     @Override public synchronized Answer resume() {
         paused = false;
         pilot.pause(false);
-        pilot.takeOff();
+        if (pilot.trip() == null) pilot.takeOff();
+        else pilot.startAgain();
         save();
         return yes("Going on. " + describe() + "." + offline());
     }
@@ -406,9 +427,9 @@ public final class FlightTasks implements Tasks {
         boolean fits = current.equals(dimension);
         if (fits && pilot.course() != flight) pilot.follow(flight);
         if (!fits && pilot.course() == flight) pilot.follow(null);
-        if (!fits && !toldWaiting) news.tell(true, Tone.WARNING, "The task is waiting", "It belongs to " + dimension + ", but the account is in " + current
+        if (!fits && !toldWaiting && pilot.trip() == null) news.tell(true, Tone.WARNING, "The task is waiting", "It belongs to " + dimension + ", but the account is in " + current
                 + " now. It flies straight on until it is back or gets a new task.", null, Double.NaN, Double.NaN);
-        toldWaiting = !fits;
+        toldWaiting = !fits && pilot.trip() == null;
     }
 
     /** Counted two chunks behind the account, because the newest rows may still be on their way. */

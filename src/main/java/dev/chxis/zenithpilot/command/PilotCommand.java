@@ -68,6 +68,7 @@ public final class PilotCommand extends Command {
                 .usageLines(
                         "status",
                         "goto <x> <z> [spiral/lanes/circle/straight]",
+                        "goto <x> <z> nether [spiral/lanes/circle/straight]",
                         "spiral [gap]",
                         "spiral <x> <z> [gap]",
                         "lanes [gap] or lanes here <gap> <length> [north/east/south/west]",
@@ -75,6 +76,7 @@ public final class PilotCommand extends Command {
                         "box <x1> <z1> <x2> <z2> [gap]",
                         "estimate <x1> <z1> <x2> <z2> [gap]",
                         "nether <x> <z>",
+                        "nether stop",
                         "trail",
                         "trail <x> <z> <yaw>",
                         "zigzags <leave/follow>",
@@ -101,7 +103,13 @@ public final class PilotCommand extends Command {
 
     @Override public LiteralArgumentBuilder<CommandContext> register() {
         var goToZ = place("z", c -> tasks.flyTo(x(c), z(c), After.SPIRAL));
-        for (After after : After.values()) goToZ.then(answer(literal(after.name().toLowerCase(Locale.ROOT)), c -> tasks.flyTo(x(c), z(c), after)));
+        var through = answer(literal("nether"), c -> tasks.goThroughNether(x(c), z(c), After.SPIRAL));
+        for (After after : After.values()) {
+            String name = after.name().toLowerCase(Locale.ROOT);
+            goToZ.then(answer(literal(name), c -> tasks.flyTo(x(c), z(c), after)));
+            through.then(answer(literal(name), c -> tasks.goThroughNether(x(c), z(c), after)));
+        }
+        goToZ.then(through);
 
         return command("pilot").requires(Command::validateAccountOwner)
                 .executes(c -> { status(c.getSource()); })
@@ -117,7 +125,8 @@ public final class PilotCommand extends Command {
                         .then(number("x").then(place("z", c -> tasks.lanes(x(c), z(c), 0, 0, Float.NaN)).then(lanes(true)))))
                 .then(literal("box").then(corners(c -> box(c, 0), c -> box(c, getInteger(c, "gap")))))
                 .then(literal("estimate").then(corners(c -> estimate(c, 0), c -> estimate(c, getInteger(c, "gap")))))
-                .then(literal("nether").then(number("x").then(number("z").executes(c -> { nether(c.getSource(), x(c), z(c)); }))))
+                .then(literal("nether").then(number("x").then(number("z").executes(c -> { nether(c.getSource(), x(c), z(c)); })))
+                        .then(answer(literal("stop"), c -> pilot.stopTrip())))
                 .then(answer(literal("trail"), c -> tasks.trail())
                         .then(number("x").then(number("z").then(answer(argument("yaw", integer(-360, 360)), c -> tasks.trail(x(c), z(c), getInteger(c, "yaw")))))))
                 .then(literal("zigzags").then(answer(literal("leave"), c -> tasks.zigzags(true))).then(answer(literal("follow"), c -> tasks.zigzags(false))))
@@ -147,6 +156,7 @@ public final class PilotCommand extends Command {
     }
 
     private Answer ground(boolean on) {
+        if (!on && pilot.inTheNether()) return new Answer(false, "It is on a trip and in the nether now, and couldn't get out of there without it.");
         pilot.groundWork(on);
         return new Answer(true, on ? "It can land and build a portal when you tell it to, and takes off with few rockets." : "It doesn't land any more.");
     }
@@ -259,7 +269,8 @@ public final class PilotCommand extends Command {
             text.append(n.enough() ? "\n\u2705 " : "\n\u274c ").append(String.format(Locale.ROOT, "%s: needs %,d, has %,d", n.name(), n.need(), n.have()));
             if (!n.enough() && n.boxed() > 0) text.append(String.format(Locale.ROOT, " (%,d more in shulker boxes)", n.boxed()));
         }
-        text.append("\n\nThis only counts. It can't fly through the nether yet, and the numbers are from a simulator.");
+        String why = pilot.refuseTrip(x, z);
+        text.append("\n\nThis only counts, and the numbers are from a simulator. ").append(why == null ? String.format(Locale.ROOT, "`.pilot goto %.0f %.0f nether` starts the trip.", x, z) : why);
         title(c, trip.enough() ? "It has enough for this trip" : "Something is missing for this trip", trip.enough() ? Tone.GOOD : Tone.WARNING).description(text.toString());
     }
 

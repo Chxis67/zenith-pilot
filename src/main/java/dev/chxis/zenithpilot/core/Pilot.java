@@ -19,7 +19,16 @@ public interface Pilot {
     default Tasks.Answer land() { return new Tasks.Answer(false, "This can't land."); }
     /** Lands and builds a portal. @param through whether it goes to the other side */
     default Tasks.Answer portal(boolean through) { return land(); }
-    /** Whether it takes the two orders above. */
+    /** @return why it can't go to these overworld blocks through the nether, or null */
+    default String refuseTrip(double x, double z) { return "This can't fly in the nether."; }
+    /** Through the nether to about there. The course is flown before and after it. Only when {@link #refuseTrip} has nothing against it. */
+    default void beginTrip(double x, double z) {}
+    default Tasks.Answer stopTrip() { return new Tasks.Answer(false, "It isn't on a trip through the nether."); }
+    /** Which part of a trip it is on, or null when it is on none. */
+    default String trip() { return null; }
+    /** Whether a trip has it on the other side. Then it can't follow a course or stop. */
+    default boolean inTheNether() { return false; }
+    /** Whether it takes the orders to land. */
     default void groundWork(boolean on) {}
     /** Logs out for a while when a stranger is closer than this many blocks. 0 turns it off. */
     default void strangers(int blocks) {}

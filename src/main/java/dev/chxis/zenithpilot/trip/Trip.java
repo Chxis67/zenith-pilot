@@ -108,6 +108,12 @@ public final class Trip {
         save.run();
     }
 
+    /** Someone stops it where it can't just end. */
+    public void halt(String why) {
+        saved.stopped = why;
+        save.run();
+    }
+
     /** Another connection, or the other side of a portal. */
     public void forget() {
         last = null;

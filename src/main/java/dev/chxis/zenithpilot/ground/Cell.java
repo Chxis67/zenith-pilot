@@ -7,7 +7,7 @@ public record Cell(int x, int y, int z) {
     public Cell add(int dx, int dy, int dz) { return new Cell(x + dx, y + dy, z + dz); }
     Cell to(Side s) { return add(s.x, s.y, s.z); }
     Cell up(int n) { return add(0, n, 0); }
-    double distance(Cell o) { return Math.sqrt((double) (x - o.x) * (x - o.x) + (y - o.y) * (y - o.y) + (z - o.z) * (z - o.z)); }
+    public double distance(Cell o) { return Math.sqrt((double) (x - o.x) * (x - o.x) + (y - o.y) * (y - o.y) + (z - o.z) * (z - o.z)); }
     double middleX() { return x + 0.5; }
     double middleZ() { return z + 0.5; }
 }

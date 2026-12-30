@@ -17,6 +17,7 @@ import com.zenith.network.codec.PacketHandlerStateCodec;
 import dev.chxis.zenithpilot.Config;
 import dev.chxis.zenithpilot.core.Tasks.Answer;
 import dev.chxis.zenithpilot.ground.Act;
+import dev.chxis.zenithpilot.ground.Arrival;
 import dev.chxis.zenithpilot.ground.Ascent;
 import dev.chxis.zenithpilot.ground.Builder;
 import dev.chxis.zenithpilot.ground.Care;
@@ -29,9 +30,11 @@ import dev.chxis.zenithpilot.ground.Kind;
 import dev.chxis.zenithpilot.ground.Reach;
 import dev.chxis.zenithpilot.ground.Site;
 import dev.chxis.zenithpilot.ground.SiteSearch;
+import dev.chxis.zenithpilot.ground.StepOut;
 import dev.chxis.zenithpilot.ground.Stuff;
 import dev.chxis.zenithpilot.ground.Walk;
 import dev.chxis.zenithpilot.task.Disk;
+import dev.chxis.zenithpilot.trip.Trip.Work;
 import org.geysermc.mcprotocollib.protocol.data.ProtocolState;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.Effect;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.MetadataTypes;
@@ -68,6 +71,9 @@ public final class GroundWork extends Module implements Game {
     private static final int GET_OUT = 200;
     private static final int STAND_STILL = 10, DRESS_TRIES = 3;
     private static final int SPOILED_MAX = 3, OUTS_MAX = 3, MEALS_MAX = 3, FALLEN = 8, PORTAL_WAIT = 600;
+    /** Whoever comes out of a portal, or logs in inside one, may have to leave it before it carries them. */
+    private static final int CARRIED = 140;
+    private static final int REACH_BACK = 5, FAR_FRAME = 16;
     private static final int STRANGER = 64;
     private static final int FAR_WITHOUT = 10_000;
     /** Turns a little now and then, so that the server doesn't kick it for doing nothing. */
@@ -84,7 +90,8 @@ public final class GroundWork extends Module implements Game {
         EntityType.PIGLIN, EntityType.PIGLIN_BRUTE, EntityType.RAVAGER, EntityType.SILVERFISH, EntityType.SLIME, EntityType.VEX, EntityType.VINDICATOR, EntityType.WITHER_SKELETON,
         EntityType.ZOGLIN, EntityType.ZOMBIE, EntityType.ZOMBIE_VILLAGER, EntityType.CREAKING);
 
-    enum What { STAND, PORTAL }
+    /** The last two are only for a trip. */
+    enum What { STAND, PORTAL, OUT, BACK }
 
     /** Kept in a file, so that it goes on after a disconnect or a restart. What has been done is seen from the world. */
     private static final class Order {
@@ -93,6 +100,10 @@ public final class GroundWork extends Module implements Game {
         String dimension;
         Frame frame;
         int spoiled, outs;
+        /** Part of a trip through the nether, which hears how it went instead of the user. */
+        boolean trip;
+        Cell at;
+        String text;
     }
 
     private final FlyModule fly;
@@ -107,6 +118,9 @@ public final class GroundWork extends Module implements Game {
     private volatile Order order;
     private Descent descent;
     private Builder builder;
+    private StepOut stepOut;
+    private Work work = Work.BUSY;
+    private String why = "";
     /** The last input the server got has a movement key down, and then nobody can click in the inventory. */
     private boolean moving;
     private int still, dressed;
@@ -138,6 +152,7 @@ public final class GroundWork extends Module implements Game {
     Answer portal(boolean through) { return begin(What.PORTAL, through); }
 
     private Answer begin(What what, boolean through) {
+        if (fly.tripWork().busy()) return new Answer(false, "It is on a trip through the nether. End that with: pilot nether stop");
         if (!config.ground) return new Answer(false, "Work on the ground is turned off. Turn it on with: pilot ground on");
         if (Proxy.getInstance().hasActivePlayer()) return new Answer(false, "Someone is playing on the account.");
         if (!fly.canAct()) return new Answer(false, "The account isn't in the world.");
@@ -158,6 +173,53 @@ public final class GroundWork extends Module implements Game {
         }));
         String then = what == What.PORTAL ? through ? "builds a portal and goes through" : "builds a portal and lights it" : up ? "waits there" : "stays where it is";
         return new Answer(true, (up ? "It lands at the next good place, and then " : "It ") + then + ". Any order to fly, such as resume, ends that.");
+    }
+
+    // ---- for a trip, on the bot's thread ----
+
+    Work work() { return work; }
+    String why() { return why; }
+    boolean ready() { return sinceJoin >= JOIN_WAIT && (healthKnown || healthWait >= HEALTH_WAIT); }
+
+    void linger(String text) { job(What.STAND, null, text); }
+    void stepOut(Cell to) { job(What.OUT, to, "Stepping out of the portal"); }
+    /** Out of the portal for a moment, and back through it. */
+    void back(Cell aside) { job(What.BACK, aside, "Going back through the portal"); }
+
+    void build() {
+        var o = order;
+        // After a disconnect it goes on with the frame it began.
+        boolean same = o != null && o.trip && o.what == What.PORTAL && World.getCurrentDimension().name().equals(o.dimension);
+        if (!same) job(What.PORTAL, null, null);
+        else {
+            work = Work.BUSY;
+            why = "";
+        }
+    }
+
+    private void job(What what, Cell at, String text) {
+        var next = new Order();
+        next.what = what;
+        next.through = next.trip = true;
+        next.at = at;
+        next.text = text;
+        next.dimension = World.getCurrentDimension().name();
+        next.landed = BOT.isOnGround();
+        builder = null;
+        stepOut = null;
+        descent = null;
+        working = waitInPortal = 0;
+        work = Work.BUSY;
+        why = "";
+        order = next;
+        save();
+    }
+
+    /** It stays where it stands, without a trip. */
+    void stand(String text) {
+        job(What.STAND, null, text);
+        order.trip = false;
+        save();
     }
 
     /** What a portal needs and isn't there. The same as {@link Builder#missing}, with everything new. */
@@ -187,6 +249,7 @@ public final class GroundWork extends Module implements Game {
     void forget() {
         descent = null;
         builder = null;
+        stepOut = null;
         still = dressed = 0;
         search.restart();
         blocks.forget();
@@ -204,9 +267,7 @@ public final class GroundWork extends Module implements Game {
     /** @return whether this tick is taken care of */
     boolean tick(boolean airborne) {
         if (!busy()) return false;
-        sinceJoin++;
-        silent++;
-        health();
+        if (!order.trip) count();
         if (order.landed && airborne && !BOT.isOnGround() && room() > FALLEN) order.landed = false; // the server went back in time
         if (order.landed) return foot(airborne);
         // At once, or it would try to get back into the glide.
@@ -215,8 +276,15 @@ public final class GroundWork extends Module implements Game {
         order.landed = true;
         descent = null;
         save();
-        fly.say(order.what == What.STAND ? "On the ground. It stays there until an order to fly, such as resume." : "On the ground. Now the portal.");
+        if (!order.trip) fly.say(order.what == What.STAND ? "On the ground. It stays there until an order to fly, such as resume." : "On the ground. Now the portal.");
         return foot(true);
+    }
+
+    /** Once per tick while there is something to do. */
+    void count() {
+        sinceJoin++;
+        silent++;
+        health();
     }
 
     /** For the flight up, in which nothing else looks at the ground. */
@@ -256,6 +324,7 @@ public final class GroundWork extends Module implements Game {
             search.restart();
             boolean enough = ++order.spoiled >= SPOILED_MAX;
             if (enough) order = null;
+            if (enough) fail(Work.FAILED, "there was no good place to land");
             save();
             fly.climbAway();
             fly.say("It didn't land, because " + why + (enough ? ". That was the third time, so it flies on." : ". It looks for another place."));
@@ -296,7 +365,7 @@ public final class GroundWork extends Module implements Game {
     // ---- on foot ----
 
     private boolean foot(boolean airborne) {
-        boolean ready = sinceJoin >= JOIN_WAIT && (healthKnown || healthWait >= HEALTH_WAIT);
+        boolean ready = ready();
         if (fly.totemOut()) return true;
         if (healthKnown && getOut()) return true;
         if (!ready) return still("Waiting for the world");
@@ -306,10 +375,42 @@ public final class GroundWork extends Module implements Game {
             var want = Care.choose(body(), Eat.carried(), config.logOutHealth, sinceApple);
             if (want == Care.Do.OUT || eat.failed() >= MEALS_MAX && sinceHurt < HURT_TICKS) return leave("health was " + Math.round(body().health()), 0);
             if (meal(want)) return true;
-            if (dress()) return still("Putting the chestplate on");
+            if (World.getCurrentDimension().name().contains("overworld") && order.what != What.OUT && dress()) return still("Putting the chestplate on");
         }
         if (order.what == What.PORTAL) return portal();
-        return still("On the ground. It takes off when you start or resume it");
+        if (order.what == What.OUT) return outside(order.text) || done();
+        if (order.what == What.BACK) return outside(order.text) || again();
+        return still(order.text != null ? order.text : "On the ground. It takes off when you start or resume it");
+    }
+
+    /** @return whether it is still on the way there */
+    private boolean outside(String text) {
+        if (work != Work.BUSY) return still(text);
+        if (stepOut == null) stepOut = new StepOut(order.at);
+        if (stepOut.done()) return false;
+        input(stepOut.tick(this), false);
+        fly.doing(text);
+        if (stepOut.failed()) finished(Work.FAILED, "It couldn't get out of the portal");
+        return true;
+    }
+
+    private boolean done() {
+        work = Work.DONE;
+        return still(order.text);
+    }
+
+    private boolean again() {
+        order.frame = Frame.burning(this, Cell.at(x(), y() + 0.01, z()), REACH_BACK);
+        order.what = What.PORTAL;
+        stepOut = null;
+        builder = null;
+        save();
+        return order.frame == null ? finished(Work.FAILED, "The portal behind it went out") : portal();
+    }
+
+    private void fail(Work how, String reason) {
+        work = how;
+        why = reason;
     }
 
     /** Out of lava, fire or water comes before everything else, also before eating: every tick in there costs more than an apple gives. */
@@ -372,15 +473,23 @@ public final class GroundWork extends Module implements Game {
 
     private boolean portal() {
         working++;
-        if (!World.getCurrentDimension().name().equals(order.dimension)) return finished("It went through the portal and stands on the other side.");
+        if (stepOut != null && !stepOut.done()) return outside("Stepping out of the portal and in again");
+        if (stepOut != null) {
+            stepOut = null;
+            builder = null;
+        }
+        if (!World.getCurrentDimension().name().equals(order.dimension)) return finished(Work.DONE, "It went through the portal and stands on the other side.");
         if (builder == null) {
+            Cell feet = Cell.at(x(), y() + 0.01, z());
+            if (order.frame != null && order.frame.cell(2, 0).distance(feet) > FAR_FRAME) order.frame = null; // the server went back in time
             if (order.frame == null) {
-                order.frame = Frame.near(this, Cell.at(x(), y() + 0.01, z()), Frame.REACH);
-                if (order.frame == null) return finished("There is no level place for a portal here.");
+                if (order.through) order.frame = Frame.burning(this, feet, REACH_BACK);
+                if (order.frame == null) order.frame = Frame.near(this, feet, Frame.REACH);
+                if (order.frame == null) return finished(Work.FAILED, "There is no level place for a portal here.");
                 save();
             }
             String missing = order.frame.lit(this) ? null : Builder.missing(this, order.frame);
-            if (missing != null) return finished("The portal can't be built. " + missing + ".");
+            if (missing != null) return finished(Work.NEVER, "The portal can't be built. " + missing + ".");
             builder = new Builder(order.frame, order.through, config.groundPace);
         }
         if (order.through && builder.lights() && precaution()) return true;
@@ -388,11 +497,15 @@ public final class GroundWork extends Module implements Game {
         input(builder.tick(this, silent < ALIVE), false);
         return switch (builder.state()) {
             case WORKING -> true;
-            case FAILED -> finished("The portal isn't finished: " + builder.why() + ".");
+            case FAILED -> finished(Work.FAILED, "The portal isn't finished: " + builder.why() + ".");
             case DONE -> {
-                if (!order.through) yield finished("The portal is lit.");
+                if (!order.through) yield finished(Work.DONE, "The portal is lit.");
                 fly.doing("Waiting in the portal");
-                yield ++waitInPortal > PORTAL_WAIT ? finished("The portal didn't take it to the other side.") : true;
+                if (++waitInPortal % CARRIED == 0) {
+                    order.at = Arrival.aside(this, Cell.at(x(), y() + 0.01, z()));
+                    if (order.at != null) stepOut = new StepOut(order.at);
+                }
+                yield waitInPortal > PORTAL_WAIT ? finished(Work.FAILED, "The portal didn't take it to the other side.") : true;
             }
         };
     }
@@ -400,16 +513,19 @@ public final class GroundWork extends Module implements Game {
     /** Once it burns, it is in the other world four seconds later, and that may be next to lava. */
     private boolean precaution() {
         var what = Care.before(body(), Eat.carried());
-        if (what == Care.Do.OUT) return finished("It didn't light the portal: it needs an enchanted golden apple or a potion of fire resistance first.");
+        if (what == Care.Do.OUT) return finished(Work.NEVER, "It didn't light the portal: it needs an enchanted golden apple or a potion of fire resistance first.");
         return what != Care.Do.NOTHING && meal(what);
     }
 
     /** It stays where it is, and is still looked after. */
-    private boolean finished(String text) {
+    private boolean finished(Work how, String text) {
         order.what = What.STAND;
+        order.text = null;
         builder = null;
+        stepOut = null;
+        fail(how, text.substring(0, 1).toLowerCase(java.util.Locale.ROOT) + (text.endsWith(".") ? text.substring(1, text.length() - 1) : text.substring(1)));
         save();
-        fly.say(text);
+        if (!order.trip) fly.say(text);
         return still(text);
     }
 
@@ -448,7 +564,7 @@ public final class GroundWork extends Module implements Game {
             else other = Math.min(other, d);
         }
         boolean sky = World.getCurrentDimension().name().contains("overworld");
-        var out = Danger.check(new Danger.Seen(creeper, archer, other, silent, timeOfDay(), thunder(), sky), order.what == What.STAND ? -1 : working);
+        var out = Danger.check(new Danger.Seen(creeper, archer, other, silent, timeOfDay(), thunder(), sky), order.what == What.STAND && !order.trip ? -1 : working);
         return out != null && leave(out.why(), out.minutes());
     }
 
@@ -461,11 +577,14 @@ public final class GroundWork extends Module implements Game {
 
     /** With nothing left to do on the ground, or after too many times, someone has to look first. */
     private boolean leave(String why, int minutes) {
-        boolean comesBack = minutes > 0 && order.what != What.STAND && ++order.outs <= OUTS_MAX;
+        boolean comesBack = minutes > 0 && (order.trip || order.what != What.STAND) && ++order.outs <= OUTS_MAX;
         save();
         fly.out(why, comesBack ? minutes : 0);
         return true;
     }
+
+    /** The ones that see it. */
+    List<Site.Thing> seen() { return mobs().stream().filter(m -> visible(m.x(), m.y() + 1.4, m.z())).toList(); }
 
     private static List<Site.Thing> mobs() {
         var all = new ArrayList<Site.Thing>();
@@ -491,7 +610,7 @@ public final class GroundWork extends Module implements Game {
     @Override public boolean onGround() { return BOT.isOnGround(); }
     @Override public int has(Stuff what) { return Bag.count(stuff(what)); }
 
-    private static Predicate<ItemStack> stuff(Stuff what) {
+    static Predicate<ItemStack> stuff(Stuff what) {
         return s -> s != null && switch (what) {
             case OBSIDIAN -> s.getId() == ItemRegistry.OBSIDIAN.id();
             case FILLER -> FILLER.contains(name(s));
@@ -557,16 +676,19 @@ public final class GroundWork extends Module implements Game {
                 })
                 .inbound(ClientboundSetHealthPacket.class, (p, s) -> {
                     healthKnown = true;
+                    if (p.getHealth() <= 0) s.executeInEventLoop(fly.tripWork()::died);
                     return p;
                 })
                 .inbound(ClientboundLoginPacket.class, (p, s) -> {
                     newWorld();
+                    s.executeInEventLoop(fly.tripWork()::again);
                     return p;
                 })
                 .inbound(ClientboundRespawnPacket.class, (p, s) -> {
                     s.executeInEventLoop(() -> {
                         newWorld();
                         forget();
+                        fly.tripWork().forget();
                     });
                     return p;
                 })

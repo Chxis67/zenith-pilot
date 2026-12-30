@@ -57,6 +57,13 @@ final class WorldBlocks implements Blocks {
         return GROUND.contains(name) || name.endsWith("_ore") ? Kind.GROUND : Kind.BLOCK;
     }
 
+    /** Of a fortress, a bastion or a base. */
+    static boolean built(int x, int y, int z) {
+        Block b = com.zenith.feature.player.World.getBlock(x, y, z);
+        String name = b == null ? "" : b.name();
+        return name.contains("brick") || name.contains("polished") || name.endsWith("_planks") || name.endsWith("concrete");
+    }
+
     @Override public Kind at(int x, int y, int z) {
         var chunk = CACHE.getChunkCache().get(x >> 4, z >> 4);
         if (chunk == null) return Kind.UNKNOWN;

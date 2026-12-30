@@ -32,7 +32,9 @@ import dev.chxis.zenithpilot.core.PilotState;
 import dev.chxis.zenithpilot.core.Tasks.Answer;
 import dev.chxis.zenithpilot.ground.Ascent;
 import dev.chxis.zenithpilot.ground.Lander;
+import dev.chxis.zenithpilot.task.Disk;
 import dev.chxis.zenithpilot.task.ZenithLink;
+import dev.chxis.zenithpilot.trip.Wings;
 import org.geysermc.mcprotocollib.protocol.data.ProtocolState;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.player.GameMode;
 import org.geysermc.mcprotocollib.protocol.data.game.item.ItemStack;
@@ -123,6 +125,7 @@ public final class FlyModule extends Module implements Pilot {
     private final Arrivals arrivals = new Arrivals();
     private final Recorder recorder;
     private final GroundWork ground;
+    private final TripWork trip;
 
     private volatile Course course;
     private volatile boolean paused;
@@ -161,6 +164,7 @@ public final class FlyModule extends Module implements Pilot {
         this.config = config;
         recorder = new Recorder(records);
         ground = new GroundWork(this, config, records.resolveSibling("ground.json"));
+        trip = new TripWork(this, ground, config, records.resolveSibling("trip.json"), new Disk(this::error));
     }
 
     @Override public boolean enabledSetting() { return config.enabled; }
@@ -193,13 +197,22 @@ public final class FlyModule extends Module implements Pilot {
             if (!Steady.gliding()) tell("Can't take off: someone is playing on the account. Tell it again when they have left.");
             return;
         }
+        if (trip.deep()) return;
+        trip.cancel();
         ground.cancel();
+        order();
+    }
+
+    void order() {
         checked = false;
         tries = 0;
         ordered = true;
     }
 
-    @Override public void startAgain() { if (!ground.busy()) takeOff(); }
+    @Override public void startAgain() {
+        trip.again();
+        if (!ground.busy() && !trip.busy()) takeOff();
+    }
 
     @Override public PilotState state() {
         var proxy = Proxy.getInstance();
@@ -209,7 +222,7 @@ public final class FlyModule extends Module implements Pilot {
         var client = proxy.getClient();
         boolean online = client != null && client.isConnected() && client.isOnline() && !queue;
         String name = CONFIG.authentication.username, now = queue ? "In the queue"
-                : !online ? out.isEmpty() ? "Offline" : "Logged out: " + out : player ? "Someone is playing" : doing;
+                : !online ? out.isEmpty() ? "Offline" : "Logged out: " + out : player ? "Someone is playing" : trip.part() == null ? doing : "Nether trip, " + trip.part() + ". " + doing;
         if (s == null) return new PilotState(name, online, queue, proxy.getQueuePosition(), player, false, paused, "", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, now, warning);
         return new PilotState(name, online, queue, proxy.getQueuePosition(), player, online && s.gliding(), paused, s.dimension(), s.x(), s.y(), s.z(), s.yaw(),
                 online ? s.blocksPerSecond() : 0, s.health(), s.food(), s.goodElytras(), s.elytraDurability(), s.rockets(), s.totems(), now, warning);
@@ -282,10 +295,20 @@ public final class FlyModule extends Module implements Pilot {
     // ---- for the ground ----
 
     public GroundWork ground() { return ground; }
+    TripWork tripWork() { return trip; }
+    /** Who flies in the nether. Without anyone there are no trips. */
+    public void wings(Wings wings) { trip.wings(wings); }
+    @Override public String refuseTrip(double x, double z) { return trip.refuse(x, z); }
+    @Override public void beginTrip(double x, double z) { trip.begin(x, z); }
+    @Override public Answer stopTrip() { return trip.stop(); }
+    @Override public String trip() { return trip.part(); }
+    @Override public boolean inTheNether() { return trip.deep(); }
     @Override public Answer land() { return ground.land(); }
     @Override public Answer portal(boolean through) { return ground.portal(through); }
 
     @Override public void groundWork(boolean on) {
+        if (!on && trip.deep()) return; // it couldn't get out of there any more
+        if (!on) trip.cancel();
         config.ground = on;
         saveConfigAsync();
         if (!on) ground.cancel();
@@ -369,7 +392,10 @@ public final class FlyModule extends Module implements Pilot {
         var v = BOT.getVelocity();
         CACHE.getPlayerCache().setVelX(v.getX()).setVelY(v.getY()).setVelZ(v.getZ());
         guestUntil = 0;
-        if (Proxy.getInstance().hasActivePlayer()) ground.cancel();
+        if (Proxy.getInstance().hasActivePlayer()) {
+            trip.cancel();
+            ground.cancel();
+        }
         ordered = launching = false;
         steady.handOver(BOT.getYaw(), BOT.getPitch());
         stop();
@@ -384,6 +410,7 @@ public final class FlyModule extends Module implements Pilot {
         watch.reset();
         totemUsed = false;
         ground.forget();
+        trip.forget();
         sinceJoin = groundTicks = missingTicks = careful = 0;
         blocksPerSecond = 0;
         lastX = BOT.getX();
@@ -400,13 +427,16 @@ public final class FlyModule extends Module implements Pilot {
     }
 
     private void first() {
-        if (flying || ordered || ground.busy()) INVENTORY.submit(InventoryActionRequest.noAction(this, INVENTORY_PRIORITY));
+        if (flying || ordered || ground.busy() || trip.busy()) INVENTORY.submit(InventoryActionRequest.noAction(this, INVENTORY_PRIORITY));
     }
 
     private void tick() {
         if (!canAct()) {
             stop();
-            if (!CACHE.getPlayerCache().getThePlayer().isAlive()) ground.cancel(); // it would go on somewhere else, with nothing
+            if (!CACHE.getPlayerCache().getThePlayer().isAlive()) {
+                ground.cancel(); // it would go on somewhere else, with nothing
+                trip.died();
+            }
             doing = CACHE.getPlayerCache().getThePlayer().isAlive() ? "Waiting" : "Dead";
             return;
         }
@@ -423,7 +453,7 @@ public final class FlyModule extends Module implements Pilot {
         steady.early(airborne);
         steady.atEdge(atEdge());
         if (steady.silence() >= LONG) careful = Math.max(careful, CAREFUL_SILENCE);
-        if (ground.tick(airborne)) return;
+        if (trip.busy() ? trip.tick(airborne) : ground.tick(airborne)) return;
         if (danger(airborne)) return;
         if (airborne && flying && !mayMoveOn()) return;
         missingTicks = 0;

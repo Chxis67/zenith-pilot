@@ -34,7 +34,11 @@ Every five minutes it looks through the saved map for places worth a visit: trai
 
 ## What a nether trip takes
 
-Mark a place in the overworld on the website and press "Nether trip", or use `.pilot nether <x> <z>`. It lists the rockets, elytras and other things a trip there takes, next to what the account carries. It only counts: the flying isn't there yet, and the numbers in `core/NetherTrip.java` come from a simulator with bad lag.
+Mark a place in the overworld on the website and press "Nether trip", or use `.pilot nether <x> <z>`. It lists the rockets, elytras and other things a trip there takes, next to what the account carries. The numbers in `core/NetherTrip.java` come from a simulator with bad lag.
+
+`.pilot goto <x> <z> nether [spiral/lanes/circle/straight]` is the trip itself. **It refuses to start in this version, because nothing is connected yet that flies in the nether** (`trip/Wings.java`). Everything around that is there: it flies toward the mark until there is a good place, builds a portal and goes through, looks round on the other side, and near the mark lands in the nether and builds the second one. When the other side is bad (lava, closed in, a cave, monsters, a fortress) it goes back and tries at least 48 nether blocks further. After three bad arrivals it flies on through the overworld, and after two bad exits it logs out and tells. It needs `.pilot ground on`, everything on the list, and at least 30,000 blocks to go (`fly.netherFrom`).
+
+`.pilot nether stop` ends a trip. In the air in the nether it logs out instead, and `.pilot start` goes on with it. The trip is in `plugins/config/zenith-pilot/trip.json`; after every login the world decides where it goes on. The steps are in `trip/Trip.java`, without any Zenith code, and `fly/TripWork.java` carries them out.
 
 ## The daily summary
 
