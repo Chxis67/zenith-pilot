@@ -95,11 +95,14 @@ public final class WebSettings {
     }
 
     private void tell(String password) throws IOException {
-        Path file = folder.resolve(PASSWORD_FILE);
+        secret(folder.resolve(PASSWORD_FILE), password);
+    }
+
+    static void secret(Path file, String text) throws IOException {
         Files.deleteIfExists(file);
         Files.createFile(file);
         onlyOwner(file);
-        Files.write(file, (password + "\n").getBytes(StandardCharsets.UTF_8), StandardOpenOption.WRITE);
+        Files.write(file, (text + "\n").getBytes(StandardCharsets.UTF_8), StandardOpenOption.WRITE);
     }
 
     /** Once the owner has logged in, the readable password isn't needed any more. */

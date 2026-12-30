@@ -7,12 +7,14 @@ import dev.chxis.zenithpilot.core.PilotState;
 import dev.chxis.zenithpilot.core.Tasks;
 import dev.chxis.zenithpilot.world.SavedWorldMap;
 import dev.chxis.zenithpilot.world.SavedWorldMapTest;
+import dev.chxis.zenithpilot.xaero.SurfaceLog;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import tools.jackson.databind.JsonNode;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -20,12 +22,16 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
+import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.OptionalLong;
+import java.util.zip.CRC32;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -154,6 +160,63 @@ class WebSiteTest {
         assertEquals(4, json(send(to("/api/plan").header("Cookie", cookie))).path("line").size());
         assertEquals(77, json(send(to("/api/estimate?x1=0&z1=0&x2=9&z2=9&gap=5").header("Cookie", cookie))).path("seconds").asInt());
         assertEquals(200, send(to("/api/route?dimension=overworld&x1=0&z1=0&x2=9&z2=9&step=4").header("Cookie", cookie)).statusCode());
+    }
+
+    /** One piece as Pack frames it. */
+    private static byte[] piece(int bytes, int filledWith) {
+        byte[] body = new byte[bytes];
+        Arrays.fill(body, (byte) filledWith);
+        CRC32 sum = new CRC32();
+        sum.update(body);
+        return ByteBuffer.allocate(12 + bytes).putInt(0x5a505831).putInt(bytes).putInt((int) sum.getValue()).put(body).array();
+    }
+
+    @Test void mapLinkGetsChunksWithItsOwnToken() throws Exception {
+        String path = "/xaero/new?since=";
+        assertEquals(401, send(to(path).header("Authorization", "Bearer ")).statusCode());
+
+        byte[] small = piece(70_000, 1), big = piece(1_900_000, 2), last = piece(300_000, 3);
+        Path chunks = Files.createDirectories(folder.resolve("xaero"));
+        Files.write(chunks.resolve("000000000000000.log"), ByteBuffer.allocate(small.length + big.length + last.length).put(small).put(big).put(last).array());
+        SurfaceLog log = new SurfaceLog(chunks, 100, null);
+        site.open(new MapLinkDoor(folder, log));
+        String token = Files.readString(folder.resolve(MapLinkDoor.TOKEN_FILE)).trim();
+        assertEquals(64, token.length());
+
+        // Neither opens what the other one is for.
+        String cookie = login();
+        assertEquals(401, send(to(path).header("Cookie", cookie)).statusCode());
+        for (String wrong : List.of("Bearer " + token.substring(1), "Bearer " + token + "0", "Bearer", token, "Basic " + token)) {
+            assertEquals(401, send(to(path).header("Authorization", wrong)).statusCode());
+        }
+        for (String other : List.of("/api/state", "/api/plan", "/api/finds", "/tile/terrain/overworld/1/0/0.png", "/xaero/", "/xaero/new/")) {
+            assertEquals(401, send(to(other).header("Authorization", "Bearer " + token)).statusCode(), other);
+        }
+        assertEquals(401, send(post("/api/do", "{\"do\":\"pause\"}").header("Authorization", "Bearer " + token)).statusCode());
+        assertEquals(401, send(post(path, "").header("Authorization", "Bearer " + token)).statusCode());
+        assertEquals(405, send(to(path).header("Authorization", "Bearer " + token).DELETE()).statusCode());
+        assertTrue(asked.isEmpty());
+
+        var got = new ByteArrayOutputStream();
+        String point = "";
+        List<Integer> parts = new ArrayList<>();
+        while (true) {
+            var answer = client.send(to(path + point).header("Authorization", "Bearer " + token).build(), BodyHandlers.ofByteArray());
+            point = answer.headers().firstValue("X-Next").orElseThrow();
+            if (answer.statusCode() == 204) break;
+            assertEquals(200, answer.statusCode());
+            parts.add(answer.body().length);
+            got.write(answer.body());
+        }
+        assertEquals(List.of(small.length + big.length, last.length), parts);
+        assertArrayEquals(Files.readAllBytes(chunks.resolve("000000000000000.log")), got.toByteArray());
+
+        // It stays the same, so nothing has to be set up again after a restart.
+        new MapLinkDoor(folder, log);
+        assertEquals(token, Files.readString(folder.resolve(MapLinkDoor.TOKEN_FILE)).trim());
+        Files.writeString(folder.resolve(MapLinkDoor.TOKEN_FILE), "short");
+        assertThrows(IOException.class, () -> new MapLinkDoor(folder, log));
+        log.close();
     }
 
     @Test void settings() throws IOException {

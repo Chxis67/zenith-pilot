@@ -7,6 +7,7 @@ import com.zenith.plugin.api.PluginAPI;
 import com.zenith.plugin.api.ZenithProxyPlugin;
 import dev.chxis.zenithpilot.command.PilotParts;
 import dev.chxis.zenithpilot.fly.FlyModule;
+import dev.chxis.zenithpilot.web.MapLinkDoor;
 import dev.chxis.zenithpilot.web.WebSettings;
 import dev.chxis.zenithpilot.web.WebSite;
 import dev.chxis.zenithpilot.world.BlockFacts;
@@ -14,6 +15,7 @@ import dev.chxis.zenithpilot.world.ChunkListener;
 import dev.chxis.zenithpilot.world.SavedWorldMap;
 import dev.chxis.zenithpilot.xaero.SurfaceLog;
 import dev.chxis.zenithpilot.xaero.XaeroBlocks;
+import net.kyori.adventure.text.logger.slf4j.ComponentLogger;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -77,9 +79,18 @@ public class ZenithPilotPlugin implements ZenithProxyPlugin {
         if (parts.tasks().isLoggedOut()) CONFIG.autoUpdater.shouldReconnectAfterAutoUpdate = false;
         try {
             site = new WebSite(WebSettings.load(FOLDER), pilot, parts.tasks(), parts.finds(), map, Queue::getQueueWait);
+            if (surfaces != null) openForMapLink(surfaces, log);
             site.start();
         } catch (Exception e) {
             log.error("The website didn't start, so it flies on without", e);
+        }
+    }
+
+    private void openForMapLink(SurfaceLog surfaces, ComponentLogger log) {
+        try {
+            site.open(new MapLinkDoor(FOLDER, surfaces));
+        } catch (IOException e) {
+            log.error("Map Link can't fetch chunks for the Xaero map", e);
         }
     }
 }
