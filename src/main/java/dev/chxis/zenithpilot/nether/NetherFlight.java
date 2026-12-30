@@ -32,7 +32,7 @@ public final class NetherFlight {
     public record Fireball(double x, double y, double z, double vx, double vy, double vz) { }
 
     /**
-     * @param swap     put on another elytra
+     * @param swap     put on another elytra, from another place in the inventory than the last time
      * @param why      for LOG_OUT, what to tell the user
      * @param comeBack for LOG_OUT, whether joining again after some minutes and going on is worth it
      */
@@ -44,11 +44,11 @@ public final class NetherFlight {
     private static final int ROUTE_EVERY = 20, ROUTE_SOON = 5, ROUTE_CALM = 600, STRAYED = 24, SEARCH_SHARE = 5;
     /** Blocks of known land ahead below which it looks for another way, waits, and goes on again. */
     private static final int LOOK_AHEAD_BELOW = 60, WAIT_AHEAD = 28, GO_AHEAD = 44;
-    private static final int GO_AROUND = 200, WAIT_MOST = 2400, GOING_WELL = 200, COME_BACKS = 3;
+    private static final int GO_AROUND = 200, WAIT_MOST = 2400, GOING_WELL = 200, COME_BACKS = 3, COME_BACK_NEW = 500;
     private static final int BACKS_FEW = 3, BACKS_FEW_TICKS = 200, BACKS_MANY = 10, BACKS_MANY_TICKS = 1200;
     private static final int NO_PROGRESS = 1200, NO_NEARER = 24000, STRIKES = 3, NEARER = 8, NEW_LAND = 30;
-    private static final int BOXED_IN = 1200, BOXED_NEAR = 6;
-    private static final int LOOK_AHEAD = 11, UNDER_CEILING = 5, SHORTEST_BURN = 40, FIRE_AGAIN = 6, STOP_BEFORE = 2, STOP_MOST = 60, TIDY_EVERY = 100;
+    private static final int BOXED_IN = 1200, CLOSED = 600, BOXED_NEAR = 6;
+    private static final int LOOK_AHEAD = 11, UNDER_CEILING = 5, SHORTEST_BURN = 40, FIRE_AGAIN = 6, STOP_BEFORE = 2, STOP_MOST = 60, SWAP_LATE = 4, SWAP_AGAIN = 6, TIDY_EVERY = 100;
     private static final double SEE_MARGIN = 0.4;
 
     private final Land land;
@@ -74,9 +74,10 @@ public final class NetherFlight {
     private boolean waiting;
     private int waited, waitedInAll, going, held, slowUntil, comeBacks;
     private double[] rest, newRest;
-    private double nearest = Double.MAX_VALUE, boxX, boxZ;
-    private int nearerAt, newLandAt, landThen, strikes, boxedSince;
+    private double nearest = Double.MAX_VALUE, cameBackAt = Double.MAX_VALUE, boxX, boxZ;
+    private int nearerAt, newLandAt, landThen, strikes, boxedSince, closedSince;
     private double tx, ty, tz;
+    private double fellFrom = -1;
     private String doing = "Starting";
 
     /** @param tolerance how near is near enough, in nether blocks, at least 8 */
@@ -116,7 +117,7 @@ public final class NetherFlight {
         jumped = coming = waiting = false;
         way = new double[0][];
         rest = null;
-        waited = waitedInAll = held = 0;
+        waited = waitedInAll = held = closedSince = 0;
         backs.clear();
         boxedSince = nearerAt = newLandAt = ticks;
     }
@@ -143,6 +144,8 @@ public final class NetherFlight {
         }
         wrong = progress(now);
         if (wrong != null) return out(wrong, false);
+        if (now.gliding || now.onGround || now.inLava || fellFrom < now.y) fellFrom = now.y;
+        if (deadlyFall(now)) return again("It fell and couldn't open the elytra again");
         if (waitedInAll > WAIT_MOST) return again("The land ahead doesn't load");
         return fly(now);
     }
@@ -154,19 +157,28 @@ public final class NetherFlight {
         return null;
     }
 
+    /** Whether hitting the ground in the next two ticks costs too much. The server only knows us to be where we last said we are. */
+    private boolean deadlyFall(Now now) {
+        double soon = now.y + 2 * now.vy - 0.3;
+        return !now.gliding && now.vy < 0 && now.health - (fellFrom - soon - 3) <= HEALTH_OUT && land.below(now.x, now.y, now.z, 6) < now.y - soon;
+    }
+
     private Order out(String why, boolean comeBack) {
         if (!comeBack) over = why;
         doing = why;
         return new Order(Kind.LOG_OUT, 0, 0, false, false, false, why, comeBack);
     }
 
-    private Order again(String why) { return ++comeBacks > COME_BACKS ? out(why + ", also after joining again", false) : out(why, true); }
+    private Order again(String why) {
+        cameBackAt = nearest;
+        return ++comeBacks > COME_BACKS ? out(why + ", also after joining again", false) : out(why, true);
+    }
 
     private Order hold(Now now) {
         doing = "Waiting for the world to load";
         jumped = false;
         if (++held > WAIT_MOST) return again("The land here doesn't load");
-        return new Order(Kind.HOLD, (float) glide.yaw(), 0, false, false, false, null, false);
+        return new Order(Kind.HOLD, (float) glide.yaw(), 0, false, false, swap(now), null, false);
     }
 
     private void movedBack() {
@@ -201,8 +213,12 @@ public final class NetherFlight {
                 way = found.points();
                 wayArrives = found.arrives();
                 at = 0;
+                closedSince = 0;
             } else {
                 way = new double[0][];
+                // Everything it can get to is known. Unless one of the chunks that didn't come does now.
+                if (closedSince == 0 && !found.cut()) closedSince = ticks;
+                land.lookAgain();
             }
         }
         nearestPoint(now);
@@ -230,6 +246,7 @@ public final class NetherFlight {
             return;
         }
         going = 0;
+        if (closedSince > 0) return;
         waitedInAll++;
         if (++waited < GO_AROUND) return;
         waited = 0;
@@ -302,6 +319,7 @@ public final class NetherFlight {
             nearest = d;
             nearerAt = newLandAt = ticks;
             strikes = 0;
+            if (d < cameBackAt - COME_BACK_NEW) comeBacks = 0;
         }
         if (land.size() > landThen + NEW_LAND) {
             landThen = land.size();
@@ -314,9 +332,11 @@ public final class NetherFlight {
             boxZ = now.z;
             boxedSince = ticks;
         }
+        String no = "Found no way to the goal. The nearest it came is " + (int) nearest + " blocks";
+        if (closedSince > 0 && ticks - closedSince > CLOSED) return no;
         if (now.onGround && ticks - boxedSince > BOXED_IN) return "There is no room to take off";
         if (ticks - newLandAt <= NO_PROGRESS && ticks - nearerAt <= NO_NEARER) return null;
-        if (++strikes > STRIKES || ticks - nearerAt > NO_NEARER) return "Found no way to the goal. The nearest it came is " + (int) nearest + " blocks";
+        if (++strikes > STRIKES || ticks - nearerAt > NO_NEARER) return no;
         newLandAt = ticks;
         avoid.add(new double[]{now.x, now.y, now.z, ticks + 2 * NO_PROGRESS});
         land.lookAgain();
@@ -352,18 +372,25 @@ public final class NetherFlight {
         return below >= need ? 0 : Math.min(need - below, land.above(rest[0], rest[1], rest[2], need) - UNDER_CEILING);
     }
 
+    /** Falling with a broken one it doesn't wait to hear whether that worked. The next one comes from another place, so it can't do harm. */
+    private boolean swap(Now now) {
+        if (swapping > 0) swapping--;
+        boolean broken = now.wearLeft <= WEAR_BROKEN;
+        if (now.spares == 0 || !broken && (now.wearLeft > WEAR_CHANGE || !steer.wayOut || now.inLava)) return false;
+        if (swapping > (broken && now.spares > 1 ? now.pingTicks + SWAP_LATE - SWAP_AGAIN : 0)) return false;
+        swapping = now.pingTicks + SWAP_LATE;
+        return true;
+    }
+
     private Order fly(Now now) {
         boolean stay = arrived || waiting || way.length == 0 || ticks < slowUntil;
-        doing = arrived ? "Circling at the goal" : ticks < slowUntil ? "Going slowly, the server moved it back" : stay ? "Waiting for land to load" : "Flying";
+        doing = arrived ? "Circling at the goal" : ticks < slowUntil ? "Going slowly, the server moved it back" : closedSince > 0 ? "Looking for a way" : stay ? "Waiting for land to load" : "Flying";
         aim(now, stay);
-        boolean swap = false;
-        if (swapping > 0) swapping--;
-        else if (now.spares > 0 && (now.wearLeft <= WEAR_BROKEN || now.wearLeft <= WEAR_CHANGE && steer.wayOut && !now.inLava)) {
-            swap = true;
-            swapping = now.pingTicks + 10;
-        }
-        // Jump has to be let go before it can be pressed again.
-        boolean jump = !now.gliding && !jumped;
+        boolean swap = swap(now);
+        // Jump has to be let go before it can be pressed again. Right after landing it is a tick in the air, and a glide
+        // begun there ends at once.
+        boolean landed = !now.onGround && now.vy > -0.2 && now.y - Math.floor(now.y) < 0.3 && land.below(now.x, now.y, now.z, 2) < 2;
+        boolean jump = !now.gliding && !jumped && !landed;
         if (now.onGround) {
             steer.launch(glide, tx, tz);
             return order(jump, false, swap);

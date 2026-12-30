@@ -53,7 +53,7 @@ final class Steer {
      * @param burning whether a rocket pushes us in this tick
      * @param coming  whether one was used and hasn't shown up yet
      * @param rocket  whether one may be used now
-     * @param early   whether the burning one is over by the time the next would push
+     * @param early   whether the burning one is over by the time the next would push. Only waiting needs that, flying it is fast enough then
      * @param calm    stay near the place, slowly, instead of going there
      * @param wait    ticks until a rocket used now pushes
      */
@@ -62,7 +62,7 @@ final class Steer {
         double yaw0 = Math.toDegrees(Math.atan2(-dx, dz)), pitch0 = -Math.toDegrees(Math.atan2(dy, Math.max(1, flat)));
         double speed = now.speed();
         int need = need(wait);
-        boolean low = (rocket && speed < FIRE_BELOW || early) && land.below(now.x, now.y, now.z, need) < need;
+        boolean low = (rocket && speed < FIRE_BELOW || early && calm) && land.below(now.x, now.y, now.z, need) < need;
         boolean want = low || rocket && speed < FIRE_BELOW && (calm ? now.y < ty - 5 : ty > now.y - 6 || speed < FIRE_LOW);
         follow(fireballs);
         int n = 0;

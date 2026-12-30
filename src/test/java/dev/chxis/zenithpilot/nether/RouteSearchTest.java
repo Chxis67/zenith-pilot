@@ -1,0 +1,89 @@
+package dev.chxis.zenithpilot.nether;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class RouteSearchTest {
+    private final RouteSearch search = new RouteSearch();
+
+    /** With rock on both sides. */
+    static Land seen(Terrain t, int fromZ, int toZ) {
+        Land land = new Land();
+        for (int z = fromZ; z < toZ; z++) for (int x = -2; x < t.width + 2; x++) land.came(x, z, t.at(x, z).blocked(), t.at(x, z).lava());
+        land.settle((x, z) -> true);
+        return land;
+    }
+
+    /** A hall with a wall across it that has one hole. */
+    private static Terrain hall(int holeX, int holeY) {
+        return Terrain.made(8, 16, (x, y, z) -> y < 32 || y > 100 || z / 8 == 16 && (Math.abs(x - holeX) > 8 || Math.abs(y - holeY) > 8) ? Terrain.SOLID : Terrain.AIR);
+    }
+
+    private RouteSearch.Route find(Land land, double x, double z, double goalX, double goalZ, List<double[]> avoid) {
+        return search.find(new RouteSearch.Want(land, x, 66, z, goalX, goalZ, 10, avoid));
+    }
+
+    @Test void findsTheHoleInTheWall() {
+        var land = seen(hall(100, 60), -2, 18);
+        var way = find(land, 20, 20, 20, 230, List.of());
+        assertTrue(way.arrives());
+        boolean through = false;
+        for (double[] p : way.points()) {
+            assertTrue(land.clear(p[0], p[1], p[2], 0.2));
+            through |= (int) p[2] / 8 == 16 && Math.abs(p[0] - 100) <= 8;
+        }
+        assertTrue(through);
+    }
+
+    @Test void goesToTheEdgeOfWhatItKnows() {
+        var way = find(seen(hall(100, 60), 0, 5), 20, 20, 20, 230, List.of());
+        assertFalse(way.arrives());
+        assertTrue(way.points()[way.points().length - 1][2] > 70);
+    }
+
+    @Test void saysSoWhenThereIsNoWay() {
+        var t = Terrain.made(8, 16, (x, y, z) -> y < 32 || y > 100 || z / 8 == 16 ? Terrain.SOLID : Terrain.AIR);
+        var land = seen(t, -2, 18);
+        var way = find(land, 20, 20, 20, 230, List.of());
+        assertEquals(0, way.points().length);
+        assertFalse(way.cut());
+    }
+
+    @Test void staysAwayFromAPlaceItGotStuck() {
+        var land = seen(Terrain.made(8, 16, (x, y, z) -> y < 32 || y > 100 ? Terrain.SOLID : Terrain.AIR), -2, 18);
+        var way = find(land, 64, 20, 64, 230, List.of(new double[]{64, 66, 120, 0}));
+        assertTrue(way.arrives());
+        for (double[] p : way.points()) assertTrue(Math.hypot(p[0] - 64, p[2] - 120) > 12);
+    }
+
+    @Test void restsHighAndWithRoom() {
+        var rest = find(seen(hall(100, 60), 0, 8), 60, 60, 20, 230, List.of()).rest();
+        assertTrue(rest[1] > 60, "at " + rest[1]);
+    }
+
+    @Test void answersFromItsOwnThread() throws InterruptedException {
+        var router = new RouteThread();
+        router.ask(new RouteSearch.Want(seen(hall(100, 60), -2, 18), 20, 66, 20, 20, 230, 10, List.of()));
+        assertTrue(router.busy());
+        RouteSearch.Route way = null;
+        for (int i = 0; i < 500 && way == null; i++) {
+            Thread.sleep(10);
+            way = router.take();
+        }
+        assertNotNull(way);
+        assertTrue(way.arrives());
+        assertFalse(router.busy());
+        assertNull(router.take());
+        // Something wrong in there must not stop the flight for good.
+        router.ask(new RouteSearch.Want(null, 0, 0, 0, 0, 0, 0, List.of()));
+        for (int i = 0; i < 500 && router.busy(); i++) {
+            Thread.sleep(10);
+            router.take();
+        }
+        assertFalse(router.busy());
+        router.close();
+    }
+}

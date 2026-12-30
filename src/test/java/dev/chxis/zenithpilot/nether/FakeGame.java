@@ -143,7 +143,8 @@ final class FakeGame {
         balls.clear();
         past.clear();
         noChunksUntil = stalledUntil = 0;
-        vx = vy = vz = fallen = 0;
+        // How far it fell is saved by the server.
+        vx = vy = vz = 0;
         gliding = burning = jumpHeld = onGround = false;
         burningUntil = 0;
     }
@@ -189,7 +190,8 @@ final class FakeGame {
             return true;
         }
         if (order.swap() && spares > 0 && random.nextDouble() >= faults.swapFails) later(1 + late(), () -> {
-            spares--;
+            // A good one that was worn goes back to the others.
+            if (wear < 300) spares--;
             wear = 432;
         });
         if (order.kind() == NetherFlight.Kind.HOLD) {

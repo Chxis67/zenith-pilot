@@ -15,12 +15,12 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 
 /** Chunks with their lists in the order the server would have them. */
-final class FakeChunk {
+public final class FakeChunk {
     static final int AIR = 0, STONE = 1, GRASS = 2, WATER = 3, FLOWING = 4, DEEPSLATE = 5, NETHERRACK = 6, GOLD_ORE = 7, BEDROCK = 8, END_STONE = 9;
     static final int PLAINS = 40, FOREST = 21, WASTES = 34, END = 55, HIGHLANDS = 17;
     static final AgeRules.Biomes BIOMES = new AgeRules.Biomes(PLAINS, WASTES, END);
 
-    interface Blocks { int at(int x, int y, int z); }
+    public interface Blocks { int at(int x, int y, int z); }
 
     private FakeChunk() { }
 
@@ -40,7 +40,7 @@ final class FakeChunk {
     }
 
     /** @param fresh whether the server just made it, and so has air and plains first in its lists */
-    static ChunkSection[] make(int sections, boolean fresh, int biome, Blocks blocks) {
+    public static ChunkSection[] make(int sections, boolean fresh, int biome, Blocks blocks) {
         ChunkSection[] all = new ChunkSection[sections];
         for (int i = 0; i < sections; i++) {
             int bottom = i * 16, count = 0;

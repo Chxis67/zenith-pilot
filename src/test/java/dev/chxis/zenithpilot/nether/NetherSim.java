@@ -225,8 +225,8 @@ public final class NetherSim {
                         g.name = name + " seed " + seed;
                         double x = g.x, z = g.z;
                         boolean late = fly(g);
-                        if (g.dead || g.touches > 0 || g.lavaTicks > 0 || late || g.stoodStill > 0 || !g.flight.arrived())
-                            synchronized (System.out) { System.out.printf("   . %s seed %d: %s, touches %d, lava ticks %d, health %.0f, t %d, at %.0f %.0f %.0f, left %.0f%s%n", name, seed, g.end != null ? g.end : late ? "TOO LATE " + g.flight.doing() : "arrived", g.touches, g.lavaTicks, g.least, g.t, g.x, g.y, g.z, g.flight.left(g.x, g.z), g.stoodStill > 0 ? ", stood still" : ""); }
+                        if (g.dead || g.touches > 0 || g.lavaTicks > 0 || late || g.landings > 3 || g.ownBacks > 0 || g.stoodStill > 0 || !g.flight.arrived())
+                            synchronized (System.out) { System.out.printf("   . %s seed %d: %s, touches %d, lava ticks %d, health %.0f, t %d, at %.0f %.0f %.0f, left %.0f, landed %d, own backs %d%s%n", name, seed, g.end != null ? g.end : late ? "TOO LATE " + g.flight.doing() : "arrived", g.touches, g.lavaTicks, g.least, g.t, g.x, g.y, g.z, g.flight.left(g.x, g.z), g.landings, g.ownBacks, g.stoodStill > 0 ? ", stood still" : ""); }
                         sum.add(g, Math.hypot(g.x - x, g.z - z), late);
                     } catch (Throwable e) {
                         synchronized (System.out) { System.out.println("   . " + name + " seed " + seed + " BROKE"); e.printStackTrace(System.out); }
