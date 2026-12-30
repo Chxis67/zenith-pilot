@@ -48,7 +48,7 @@ public final class NetherFlight {
     private static final int BACKS_FEW = 3, BACKS_FEW_TICKS = 200, BACKS_MANY = 10, BACKS_MANY_TICKS = 1200;
     private static final int NO_PROGRESS = 1200, NO_NEARER = 24000, STRIKES = 3, NEARER = 8, NEW_LAND = 30;
     private static final int BOXED_IN = 1200, BOXED_NEAR = 6;
-    private static final int LOOK_AHEAD = 11, UNDER_CEILING = 5, SHORTEST_BURN = 40, FIRE_AGAIN = 6, TIDY_EVERY = 100;
+    private static final int LOOK_AHEAD = 11, UNDER_CEILING = 5, SHORTEST_BURN = 40, FIRE_AGAIN = 6, STOP_BEFORE = 2, STOP_MOST = 60, TIDY_EVERY = 100;
     private static final double SEE_MARGIN = 0.4;
 
     private final Land land;
@@ -61,7 +61,8 @@ public final class NetherFlight {
     private final ArrayDeque<Integer> backs = new ArrayDeque<>();
 
     private int ticks;
-    private boolean jumped, arrived;
+    private boolean jumped, arrived, mayStop = true;
+    private int stopped;
     private String over;
     private boolean coming;
     private int sinceFired, failed, burned, swapping;
@@ -89,6 +90,12 @@ public final class NetherFlight {
         this.tolerance = Math.max(8, tolerance);
         steer = new Steer(land);
     }
+
+    /**
+     * Whether it may stand still in the air for up to three seconds when that is all that is left before hitting something.
+     * FlyModule does the same next to land that hasn't loaded, and there 2b2t takes it. Elsewhere nobody has tried.
+     */
+    public void mayStop(boolean may) { mayStop = may; }
 
     /** It is near the goal and circles there until someone else takes over. */
     public boolean arrived() { return arrived; }
@@ -371,6 +378,10 @@ public final class NetherFlight {
         }
         boolean early = now.gliding && burned > SHORTEST_BURN - now.pingTicks && !coming && now.rockets > 0;
         steer.choose(glide, tx, ty, tz, now.rocket, coming, mayFire, early, stay, now.pingTicks, now.fireballs);
+        // Right before hitting something it stops in the air until the rocket that is on its way pushes.
+        boolean stop = mayStop && now.gliding && !steer.wayOut && steer.left <= STOP_BEFORE && (coming || steer.fire) && stopped < STOP_MOST;
+        stopped = stop ? stopped + 1 : steer.wayOut ? 0 : stopped;
+        if (stop) return new Order(Kind.HOLD, steer.yaw, steer.pitch, false, order(false, steer.fire, swap).rocket, swap, null, false);
         glide.step(look.at(steer.yaw, steer.pitch));
         if (!land.readyAround(glide.x, glide.z, Land.HALF + 0.1)) {
             jumped = jump;

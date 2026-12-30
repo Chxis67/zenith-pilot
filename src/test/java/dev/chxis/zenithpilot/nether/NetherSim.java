@@ -40,6 +40,32 @@ public final class NetherSim {
                 f.kick = 1 / 12000.0;
                 f.startFalling = true;
                 f.routeTicks = 20;
+                f.stall = 1 / 2400.0;
+                f.dudsInARow = 1 / 2400.0;
+                f.stopRefused = 0.3;
+                f.swapFails = 0.1;
+            }
+            // About what the notes say of 2b2t, a bit worse.
+            case "2b2t" -> {
+                f.pingFrom = 80;
+                f.pingTo = 180;
+                f.jitter = 2;
+                f.viewFrom = 7;
+                f.chunksFrom = 30;
+                f.chunksTo = 60;
+                f.drought = 1 / 12000.0;
+                f.droughtSeconds = 10;
+                f.never = 0.0002;
+                f.moveBack = 1 / 6000.0;
+                f.dud = 0.03;
+                f.burst = 0.05;
+                f.fireball = 1 / 4000.0;
+                f.elytraBreaks = 1 / 200000.0;
+                f.kick = 1 / 100000.0;
+                f.stall = 1 / 12000.0;
+                f.stopRefused = 0.3;
+                f.startFalling = true;
+                f.routeTicks = 8;
             }
             case "slow" -> {
                 f.chunksFrom = 10;
@@ -79,7 +105,7 @@ public final class NetherSim {
 
     private static final class Sum {
         double net, flown, damage, least = 20, seconds;
-        int flights, arrived, dead, gaveUp, late, still, touches, soft, landings, lava, lavaTicks, rockets, worn, backs, own, holds, waits, noOut, rejoins, ballHits;
+        int flights, arrived, dead, gaveUp, late, still, touches, soft, landings, lava, lavaTicks, rockets, worn, backs, own, holds, stops, waits, noOut, rejoins, ballHits;
         long ticks, nanos, worst, searches, searchNanos, worstSearch;
         final double[] in = new double[Terrain.BIOMES.length];
         final int[] touchesIn = new int[Terrain.BIOMES.length];
@@ -108,6 +134,7 @@ public final class NetherSim {
             backs += g.backs;
             own += g.ownBacks;
             holds += g.holds;
+            stops += g.stops;
             waits += g.waits;
             noOut += g.noWayOut;
             rejoins += g.rejoins;
@@ -128,7 +155,7 @@ public final class NetherSim {
 
         synchronized void add(Sum o) {
             net += o.net; flown += o.flown; damage += o.damage; least = Math.min(least, o.least); flights += o.flights; arrived += o.arrived; dead += o.dead; gaveUp += o.gaveUp; late += o.late; still += o.still;
-            touches += o.touches; soft += o.soft; landings += o.landings; lava += o.lava; lavaTicks += o.lavaTicks; rockets += o.rockets; worn += o.worn; backs += o.backs; own += o.own; holds += o.holds; waits += o.waits;
+            touches += o.touches; soft += o.soft; landings += o.landings; lava += o.lava; lavaTicks += o.lavaTicks; rockets += o.rockets; worn += o.worn; backs += o.backs; own += o.own; holds += o.holds; stops += o.stops; waits += o.waits;
             noOut += o.noOut; rejoins += o.rejoins; ballHits += o.ballHits; ticks += o.ticks; nanos += o.nanos; worst = Math.max(worst, o.worst); searches += o.searches; searchNanos += o.searchNanos; worstSearch = Math.max(worstSearch, o.worstSearch);
             for (int i = 0; i < in.length; i++) {
                 in[i] += o.in[i];
@@ -149,7 +176,7 @@ public final class NetherSim {
             double km = flown / 1000;
             System.out.printf("%s: %d flights, %.0f km flown (%.0f km as the crow flies) at %.1f blocks/s | arrived %d, DEAD %d, gave up %d, too late %d, stood still %d%n", name, flights, km, net / 1000, flown / ticks * 20, arrived, dead, gaveUp, late, still);
             System.out.printf("   per 1000 km: touches %.2f (%d), soft %.2f, landed %.2f, lava %.2f (%d), damage %.1f | lowest health %.0f%n", touches / km * 1000, touches, soft / km * 1000, landings / km * 1000, lava / km * 1000, lava, damage / km * 1000, least);
-            System.out.printf("   per 1000 blocks: %.1f rockets, %.1f elytra | moved back %d (own fault %d), joined again %d, fireball hits %d | waiting %.2f%%, held %.2f%%, no way out %.3f%% of ticks%n", rockets / km, worn / km, backs, own, rejoins, ballHits, 100.0 * waits / ticks, 100.0 * holds / ticks, 100.0 * noOut / ticks);
+            System.out.printf("   per 1000 blocks: %.1f rockets, %.1f elytra | moved back %d (own fault %d), joined again %d, fireball hits %d | waiting %.2f%%, held %.2f%%, stopped in the air %d times, no way out %.3f%% of ticks%n", rockets / km, worn / km, backs, own, rejoins, ballHits, 100.0 * waits / ticks, 100.0 * holds / ticks, stops, 100.0 * noOut / ticks);
             System.out.printf("   ms a tick: mean %.3f, %s, worst %.1f | ms a search: mean %.2f, %s, worst %.1f%n", nanos / 1e6 / ticks, spread(tick), worst / 1e6, searchNanos / 1e6 / Math.max(1, searches), spread(search), worstSearch / 1e6);
             StringBuilder s = new StringBuilder("   km in");
             for (int i = 0; i < in.length; i++) if (in[i] > 0) s.append(String.format(" %s %.0f (%d touches)", Terrain.BIOMES[i], in[i] / 1000, touchesIn[i]));

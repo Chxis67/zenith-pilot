@@ -41,6 +41,8 @@ final class Steer {
     /** The answer. */
     float yaw, pitch;
     boolean fire, wayOut;
+    /** Without a way out: ticks until it hits something. */
+    int left;
 
     Steer(Land land) {
         this.land = land;
@@ -161,6 +163,7 @@ final class Steer {
             keptTurn = 0;
         }
         keep(yaw + keptTurn, pitch, keptTurn);
+        left = (int) most;
         fire = rocket && !burning;
         wayOut = false;
     }

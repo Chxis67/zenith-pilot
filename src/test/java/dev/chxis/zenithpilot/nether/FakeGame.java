@@ -27,6 +27,10 @@ final class FakeGame {
         /** Chances for each rocket: nothing happens, or it bursts early. */
         double dud, burst = 0.02;
         double fireball, elytraBreaks, kick;
+        /** Everything from the server stops for up to 5 seconds and then comes at once, or all rockets fail for up to 3. */
+        double stall, dudsInARow;
+        /** Chance to be moved back for each time it stands still in the air away from missing land, and for each change of elytra to fail. */
+        double stopRefused, swapFails;
         boolean startFalling;
         int routeTicks = 4;
     }
@@ -57,7 +61,8 @@ final class FakeGame {
     private final int view;
     private final double chunksPerTick;
     private double budget;
-    private int noChunksUntil;
+    private int noChunksUntil, stalledUntil, dudsUntil;
+    private boolean stopping;
     /** Chunks the server has sent, and the tick from which it counts them as loaded, or MAX while they are on their way. */
     private final Map<Long, Integer> sent = new HashMap<>();
     private final Map<Long, Boolean> refused = new HashMap<>();
@@ -65,7 +70,7 @@ final class FakeGame {
     // What came of it.
     String name = "", end, how = "";
     boolean dead;
-    int touches, landings, lavaTicks, lavaTouches, usedRockets, wornOff, backs, ownBacks, holds, waits, noWayOut, rejoins, ballHits, softTouches, stoodStill;
+    int touches, landings, lavaTicks, lavaTouches, usedRockets, wornOff, backs, ownBacks, holds, stops, waits, noWayOut, rejoins, ballHits, softTouches, stoodStill;
     double flown, damage, least = 20;
     long nanos, worstNanos, searchNanos, worstSearch;
     int searches;
@@ -112,6 +117,7 @@ final class FakeGame {
             }
             @Override public boolean busy() { return busy; }
         });
+        flight.mayStop(!Boolean.getBoolean("neverStop"));
         if (faults.startFalling) join();
         else {
             // Everything in sight is there already, and it glides.
@@ -136,7 +142,7 @@ final class FakeGame {
         refused.clear();
         balls.clear();
         past.clear();
-        noChunksUntil = 0;
+        noChunksUntil = stalledUntil = 0;
         vx = vy = vz = fallen = 0;
         gliding = burning = jumpHeld = onGround = false;
         burningUntil = 0;
@@ -145,7 +151,7 @@ final class FakeGame {
     /** One tick. Returns whether it goes on. */
     boolean tick() {
         t++;
-        while (!events.isEmpty() && events.peek().tick <= t) events.poll().what.run();
+        while (t >= stalledUntil && !events.isEmpty() && events.peek().tick <= t) events.poll().what.run();
         serve(false);
         land.settle((cx, cz) -> sent.getOrDefault(key(cx, cz), Integer.MAX_VALUE) <= t);
         trouble();
@@ -180,17 +186,24 @@ final class FakeGame {
             z = p[2];
             join();
             flight.rejoined();
-            health = Math.min(20, health + 4);
             return true;
         }
-        if (order.swap() && spares > 0) later(1, () -> {
+        if (order.swap() && spares > 0 && random.nextDouble() >= faults.swapFails) later(1 + late(), () -> {
             spares--;
             wear = 432;
         });
         if (order.kind() == NetherFlight.Kind.HOLD) {
             holds++;
+            if (order.rocket() && gliding) fire(order.yaw());
             jumpHeld = false;
+            boolean stop = land.readyAround(x + vx, z + vz, 1);
+            if (stop && !stopping) {
+                stops++;
+                if (random.nextDouble() < faults.stopRefused) later(ping + late(), () -> back(true));
+            }
+            stopping = stop;
         } else {
+            stopping = false;
             move(order);
             if (dead) return false;
         }
@@ -250,6 +263,8 @@ final class FakeGame {
     }
 
     private void trouble() {
+        if (t > stalledUntil && random.nextDouble() < faults.stall) stalledUntil = t + 20 + random.nextInt(80);
+        if (t > dudsUntil && random.nextDouble() < faults.dudsInARow) dudsUntil = t + 20 + random.nextInt(40);
         if (random.nextDouble() < faults.moveBack) back(false);
         if (random.nextDouble() < faults.elytraBreaks) {
             wear = 1;
@@ -295,7 +310,7 @@ final class FakeGame {
 
     private void fire(double yaw) {
         double past = ((yaw % 90) + 90) % 90;
-        boolean lost = random.nextDouble() < faults.dud;
+        boolean lost = random.nextDouble() < faults.dud || t < dudsUntil;
         boolean early = random.nextDouble() < faults.burst || past > 64 && past < 84 && Math.sqrt(vx * vx + vy * vy + vz * vz) > 1 && random.nextInt(3) > 0;
         int burns = early ? 2 + random.nextInt(5) : 40 + random.nextInt(6) + random.nextInt(7);
         later(ping + late(), () -> {
