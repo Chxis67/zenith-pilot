@@ -57,6 +57,8 @@ final class Steady {
     int rounds() { return rounds; }
     int missed() { return missed; }
     boolean plate() { return plate; }
+    /** Whether we may click in the inventory: nobody can do that with a movement key down. */
+    boolean mayClick() { return !jumpDown && !jump; }
     /** Press jump this tick. */
     boolean jump() { return jump; }
 

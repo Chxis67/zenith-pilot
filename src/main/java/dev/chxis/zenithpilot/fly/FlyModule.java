@@ -69,7 +69,7 @@ public final class FlyModule extends Module implements Pilot {
     private static final float LOOK_STEP = 20;
     /** About how far up one rocket takes us, on the low side. */
     private static final int BLOCKS_PER_ROCKET = 30;
-    private static final int ASK_POSITION = 100, GIVE_UP_WAITING = 3600;
+    private static final int GIVE_UP_WAITING = 2400;
     private static final int PULL_WINDOW = 200, PULLS_MOST = 4, PULL_REST = 12_000;
     /** Health, items and where we are have to arrive first. */
     private static final int JOIN_WAIT = 40;
@@ -294,13 +294,11 @@ public final class FlyModule extends Module implements Pilot {
 
     /**
      * Mostly the server is slow. But it can also have held us back without us knowing, and then it never sends chunks for
-     * where we think we are. It corrects that when it hears a position.
+     * where we think we are. Only joining again helps there: moving would just look wrong to an anti-cheat.
      */
     private void waitForChunk() {
         doing = "Waiting for the world to load";
-        missingTicks++;
-        if (missingTicks % ASK_POSITION == 0) Bag.send(new ServerboundMovePlayerPosPacket(false, false, BOT.getX(), BOT.getY(), BOT.getZ()));
-        if (missingTicks != GIVE_UP_WAITING) return;
+        if (++missingTicks != GIVE_UP_WAITING) return;
         warn("The world didn't load, so it joins again");
         EXECUTOR.execute(() -> Proxy.getInstance().disconnect("The world didn't load"));
     }
@@ -339,10 +337,10 @@ public final class FlyModule extends Module implements Pilot {
         boolean calm = status == Glider.Status.FLYING && !glider.needsElytra();
         boolean low = changeElytra();
         boolean guest = System.currentTimeMillis() < guestUntil;
-        boolean eat = meal.tick(calm && gliding && !steady.plate() && !guest, config.eatAtFood);
+        boolean eat = meal.tick(calm && gliding && !steady.plate() && steady.mayClick() && !guest, config.eatAtFood);
         boolean save = config.saveElytra && calm && !low && !guest && !meal.wants() && !meal.eating() && hasChestplate();
         steady.tick(save, config.restartTicks, true, meal.eating(), glider.room(), -BOT.getVelocity().getY(), yaw, pitch);
-        if (!meal.eating()) glider.fire(gliding && !steady.plate(), yaw, pitch);
+        if (!meal.eating()) glider.fire(gliding && !steady.plate(), steady.mayClick(), yaw, pitch);
 
         INPUTS.submit(InputRequest.builder().owner(this).priority(INPUT_PRIORITY).yaw(yaw).pitch(pitch)
             .input(Input.builder().jumping(steady.jump()).rightClick(eat).hand(meal.hand())
@@ -488,7 +486,7 @@ public final class FlyModule extends Module implements Pilot {
 
     private boolean hasChestplate() {
         if (steady.plate() || Bag.inReach(Bag::chestplate) >= 0) return true;
-        if (++sinceFetch > FETCH_WAIT && Bag.inBackpack(Bag::chestplate) >= 0) {
+        if (++sinceFetch > FETCH_WAIT && steady.mayClick() && Bag.inBackpack(Bag::chestplate) >= 0) {
             sinceFetch = 0;
             Bag.fetch(Bag::chestplate);
         }
@@ -516,7 +514,7 @@ public final class FlyModule extends Module implements Pilot {
         }
         var decision = GuardLogic.decide(new GuardLogic.Elytra(-1, Bag.left(now), Bag.max(now)), spares, config.elytraLimitPercent, GuardLogic.WhenAllLow.ONLY_WARN);
         if (decision.action() != GuardLogic.Action.SWAP) return false;
-        if (!steady.plate() && sinceChange > ELYTRA_WAIT) {
+        if (!steady.plate() && steady.mayClick() && sinceChange > ELYTRA_WAIT) {
             sinceChange = 0;
             Bag.changeWorn(decision.slot());
             info("Put on the next elytra, {} good ones left", goodElytras());

@@ -128,7 +128,7 @@ final class Glider {
     }
 
     /** Uses a rocket if one was asked for, once the direction of this tick is known. */
-    void fire(boolean mayUse, float yaw, float pitch) {
+    void fire(boolean mayUse, boolean mayClick, float yaw, float pitch) {
         if (last == null || !last.rocket()) return;
         // Never two at once, also when the first doesn't seem to push.
         if (rocketSeen > 0 || !last.danger() && bursts >= BURSTS_MAX && sinceFired < burnTicks) {
@@ -140,7 +140,7 @@ final class Glider {
             unproven = -1;
         }
         if (useless >= USELESS_MAX) return;
-        int slot = mayUse && worn > 0 ? Bag.fetch(Bag::rocket) : -1;
+        int slot = !mayUse || worn == 0 ? -1 : mayClick ? Bag.fetch(Bag::rocket) : Bag.inReach(Bag::rocket);
         if (slot < 0) {
             again();
             return;
