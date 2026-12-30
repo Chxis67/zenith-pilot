@@ -243,6 +243,7 @@ public final class FlightTasks implements Tasks {
     @Override public synchronized Answer resume() {
         paused = false;
         pilot.pause(false);
+        pilot.takeOff();
         save();
         return yes("Going on. " + describe() + "." + offline());
     }
@@ -257,6 +258,7 @@ public final class FlightTasks implements Tasks {
     @Override public synchronized Answer start() {
         PilotState s = pilot.state();
         loggedOut = false;
+        pilot.takeOff();
         save();
         if (s != null && s.online()) return yes("It is already online. " + describe() + ".");
         link.logIn();
@@ -389,6 +391,7 @@ public final class FlightTasks implements Tasks {
         paused = false;
         pilot.follow(next);
         pilot.pause(false);
+        pilot.takeOff();
         save();
     }
 

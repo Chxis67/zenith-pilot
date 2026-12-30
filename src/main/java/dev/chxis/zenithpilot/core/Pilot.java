@@ -9,5 +9,7 @@ public interface Pilot {
     void pause(boolean paused);
     boolean paused();
     void flyAbove(int y);
+    /** Someone told it to fly, so it may take off if it stands on the ground. It never does that by itself. */
+    default void takeOff() {}
     PilotState state();
 }

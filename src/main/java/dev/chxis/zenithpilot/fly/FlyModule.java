@@ -59,6 +59,11 @@ public final class FlyModule extends Module implements Pilot {
     /** Degrees per tick while circling, which makes a circle about 200 blocks wide. */
     private static final float CIRCLE = 1;
     private static final int ELYTRA_WAIT = 20, FETCH_WAIT = 100, SAVE_COURSE = 100, NO_WAY_UP = 10;
+    /** Ground ticks before a jump, tries, and how far up a try counts as in the air. */
+    private static final int SETTLED = 10, TRIES = 3, OFF_GROUND = 8;
+    private static final float LOOK_STEP = 20;
+    /** About how far up one rocket takes us, on the low side. */
+    private static final int BLOCKS_PER_ROCKET = 30;
     private static final int PULL_WINDOW = 200, PULLS_MOST = 4, PULL_REST = 12_000;
     /** Health, items and where we are have to arrive first. */
     private static final int JOIN_WAIT = 40;
@@ -83,6 +88,15 @@ public final class FlyModule extends Module implements Pilot {
     /** Why it was logged out, until it connects again. */
     private volatile String out = "";
 
+    /** Someone told it to fly, and it hasn't got off the ground since. */
+    private volatile boolean ordered;
+    /** Whether everything it needs was there since the order or the last landing. */
+    private volatile boolean checked;
+    private boolean launching;
+    private float launchYaw;
+    private double launchFrom;
+    private volatile int tries;
+
     private boolean flying, chunkMissing;
     private float heading;
     private int climbingTo, sinceJoin, sinceChange, sinceFetch, noWayUp, groundTicks, ticks;
@@ -106,6 +120,16 @@ public final class FlyModule extends Module implements Pilot {
     @Override public void flyAbove(int y) {
         config.lowestY = y;
         saveConfigAsync();
+    }
+
+    @Override public void takeOff() {
+        if (Proxy.getInstance().hasActivePlayer()) {
+            if (!Steady.gliding()) tell("Can't take off: someone is playing on the account. Tell it again when they have left.");
+            return;
+        }
+        checked = false;
+        tries = 0;
+        ordered = true;
     }
 
     @Override public PilotState state() {
@@ -152,6 +176,7 @@ public final class FlyModule extends Module implements Pilot {
     }
 
     private void gone() {
+        launching = false;
         stop();
         trail.forget();
     }
@@ -182,6 +207,7 @@ public final class FlyModule extends Module implements Pilot {
         var v = BOT.getVelocity();
         CACHE.getPlayerCache().setVelX(v.getX()).setVelY(v.getY()).setVelZ(v.getZ());
         guestUntil = 0;
+        ordered = launching = false;
         steady.handOver(BOT.getYaw(), BOT.getPitch());
         stop();
     }
@@ -209,7 +235,7 @@ public final class FlyModule extends Module implements Pilot {
     }
 
     private void first() {
-        if (flying) INVENTORY.submit(InventoryActionRequest.noAction(this, INVENTORY_PRIORITY));
+        if (flying || ordered) INVENTORY.submit(InventoryActionRequest.noAction(this, INVENTORY_PRIORITY));
     }
 
     private void tick() {
@@ -234,8 +260,12 @@ public final class FlyModule extends Module implements Pilot {
             boolean landed = flying;
             steady.tick(false, config.restartTicks, false, false, 0, 0, BOT.getYaw(), BOT.getPitch());
             stop();
-            doing = "On the ground. Take off by hand, then leave again";
-            if (landed) tell("The account is on the ground and can't take off by itself.");
+            launching = false;
+            if (ordered) fromGround();
+            else {
+                doing = "On the ground. It takes off when you start or resume it";
+                if (landed) tell("The account is on the ground. It takes off when you start or resume it.");
+            }
             return;
         }
         fly();
@@ -255,13 +285,18 @@ public final class FlyModule extends Module implements Pilot {
             heading = BOT.getYaw();
             climbingTo = Integer.MIN_VALUE;
             noWayUp = 0;
+            glider.start();
+            if (launching) glider.launch(true);
         }
+        // It is up, so the order is carried out. Landing later needs a new one.
+        if (!launching && Steady.gliding()) ordered = false;
         ticks++;
         measure();
 
         int lower = config.lowestY + DIP;
         boolean gliding = Steady.gliding(), elytraOn = gliding && !steady.plate() && Bag.elytra(Bag.worn());
-        climb(lower);
+        if (launching) launch(lower);
+        else climb(lower);
         var status = glider.tick(lower, config.emergencyRockets, gliding, elytraOn);
         steer();
         float yaw = Yaw.exact(BOT.getYaw() + wrap(heading + glider.turned() - BOT.getYaw()), BOT.getYaw());
@@ -280,10 +315,74 @@ public final class FlyModule extends Module implements Pilot {
                 .clickTarget(ClickTarget.None.INSTANCE).clickRequiresRotation(false).build())
             .build());
 
-        watch(status);
-        doing = status == Glider.Status.LOST || status == Glider.Status.FALLING ? "Falling" : glider.needsElytra() ? "Climbing with rockets"
+        if (!launching || BOT.getY() > launchFrom + OFF_GROUND) watch(status);
+        doing = status == Glider.Status.LOST || status == Glider.Status.FALLING ? "Falling" : launching ? "Taking off" : glider.needsElytra() ? "Climbing with rockets"
                 : glider.climbingBack() ? "Climbing back up" : paused ? "Circling" : course == null ? "Flying straight on" : "Flying";
         if (ticks % SAVE_COURSE == 0 && course != null) saveCourse();
+    }
+
+    // ---- from the ground ----
+
+    /** Gets ready and jumps. Everything after that is flying. */
+    private void fromGround() {
+        doing = "Getting ready to take off";
+        boolean wet = BOT.isTouchingWater() || BOT.isTouchingLava();
+        if (sinceJoin < JOIN_WAIT || groundTicks < SETTLED && !wet) return;
+        if (!checked) {
+            String wrong = tries >= TRIES ? "it landed again " + TRIES + " times" : missing();
+            if (wrong != null) {
+                ordered = false;
+                tell("Can't take off: " + wrong + ".");
+                return;
+            }
+            checked = true;
+        }
+        if (!good(Bag.worn())) {
+            if (groundTicks % SETTLED == 0) {
+                int slot = Bag.fetch(this::good);
+                if (slot >= 0) Bag.changeWorn(slot);
+            }
+            return;
+        }
+        float turn = wrap(launchYaw - BOT.getYaw()), tilt = Runway.PITCH - BOT.getPitch();
+        float yaw = Yaw.exact(BOT.getYaw() + Math.clamp(turn, -LOOK_STEP, LOOK_STEP), BOT.getYaw());
+        float pitch = BOT.getPitch() + Math.clamp(tilt, -LOOK_STEP, LOOK_STEP);
+        boolean jump = Math.abs(turn) < 1 && Math.abs(tilt) < 1 && groundTicks > 2 * SETTLED;
+        INPUTS.submit(InputRequest.builder().owner(this).priority(INPUT_PRIORITY).yaw(yaw).pitch(pitch).input(Input.builder().jumping(jump).build()).build());
+        if (!jump) return;
+        tries++;
+        launching = true;
+        checked = false;
+        launchFrom = BOT.getY();
+        groundTicks = 0;
+    }
+
+    /** What a take-off needs and isn't there, or null. Also picks the direction. */
+    private String missing() {
+        List<String> wrong = new ArrayList<>();
+        int elytras = goodElytras(), rockets = Bag.count(Bag::rocket);
+        int needed = config.keepRockets + (int) Math.ceil(Math.max(0, config.lowestY + DIP - BOT.getY()) / BLOCKS_PER_ROCKET);
+        if (BOT.isTouchingWater() || BOT.isTouchingLava()) wrong.add("it isn't on dry ground");
+        if (elytras < Math.max(1, config.fewestElytras)) wrong.add(elytras == 0 ? "no good elytra" : "only " + elytras + " good elytras");
+        if (rockets < needed) wrong.add("only " + rockets + " rockets without stars, and it needs " + needed);
+        if (config.saveElytra && Bag.count(Bag::chestplate) == 0 && !Bag.chestplate(Bag.worn())) wrong.add("no chestplate for saving the elytra");
+        if (World.getCurrentDimension().name().contains("nether") && BOT.getY() < 128) wrong.add("it is under the Nether roof");
+        else {
+            launchYaw = Runway.find(BOT.getX(), BOT.getY(), BOT.getZ(), wanted(BOT.getYaw()), World.getCurrentDimension().buildHeight(),
+                (x, y, z) -> World.isChunkLoadedBlockPos(x, z) && solid(World.getBlockStateId(x, y, z)));
+            if (Float.isNaN(launchYaw)) wrong.add("something is above it");
+        }
+        return wrong.isEmpty() ? null : String.join(", ", wrong);
+    }
+
+    private static boolean solid(int state) { return World.isFluid(state) || !BLOCK_DATA.getCollisionBoxesFromBlockStateId(state).isEmpty(); }
+
+    /** Up to where no blocks can be, and from there as always. */
+    private void launch(int lower) {
+        if (BOT.getY() < Math.min(lower, World.getCurrentDimension().buildHeight()) && Bag.count(Bag::rocket) > 0) return;
+        launching = false;
+        glider.launch(false);
+        climb(lower);
     }
 
     private void measure() {
@@ -307,20 +406,28 @@ public final class FlyModule extends Module implements Pilot {
 
     private void steer() {
         float turn;
-        double limit = glider.turnLimit();
+        double limit = launching ? LOOK_STEP : glider.turnLimit();
         var c = course;
-        if (paused) turn = CIRCLE;
+        if (launching) turn = wrap(launchYaw - heading);
+        else if (paused) turn = CIRCLE;
         else if (c == null) turn = 0;
         else {
-            float want = Float.NaN;
-            try {
-                want = c.yaw(BOT.getX(), BOT.getZ(), blocksPerSecond);
-            } catch (RuntimeException e) {
-                if (ticks % 200 == 0) error("The course failed, so it flies straight on", e);
-            }
-            turn = Float.isNaN(want) ? 0 : wrap(want - heading);
+            turn = wrap(wanted(heading) - heading);
         }
         heading = wrap(heading + (float) Math.max(-limit, Math.min(limit, turn)));
+    }
+
+    /** Where the course wants to go, or the given direction when it doesn't care. */
+    private float wanted(float otherwise) {
+        var c = course;
+        if (c == null) return otherwise;
+        try {
+            float want = c.yaw(BOT.getX(), BOT.getZ(), blocksPerSecond);
+            return Float.isNaN(want) ? otherwise : want;
+        } catch (RuntimeException e) {
+            if (ticks % 200 == 0) error("The course failed, so it flies straight on", e);
+            return otherwise;
+        }
     }
 
     static float wrap(float degrees) {
@@ -396,6 +503,7 @@ public final class FlyModule extends Module implements Pilot {
     private void dangerOut(String why) {
         if (!out.isEmpty()) return;
         out = why;
+        ordered = launching = false;
         tell("Logged out: " + why + ". It stays out until you start it again.");
         logOut.run();
     }

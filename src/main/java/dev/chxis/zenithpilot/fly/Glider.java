@@ -53,12 +53,20 @@ final class Glider {
     /** Degrees turned away from where we want to go, and whether to the lower end of the headings to avoid. */
     private float turned;
     private boolean less;
+    private boolean launching;
+    private int launchWait;
 
     boolean started() { return started; }
     boolean climbingBack() { return started && logic.climbingBack(); }
     /** Rockets push or are about to, and the server ignores them without an elytra on. */
     boolean needsElytra() { return started && (logic.rocketClimbing() || last != null && last.phase() == Pitch40Logic.Phase.ROCKET); }
     void rocketClimb(boolean on) { logic.rocketClimb(on); }
+    /** Straight from the ground: steeply up with one rocket after the other, whatever is below. */
+    void launch(boolean on) {
+        launching = on;
+        launchWait = 0;
+        if (!on) logic.start(BOT.getPitch());
+    }
     boolean rocketClimbing() { return logic.rocketClimbing(); }
     int used() { return used; }
     double turnLimit() { return last == null ? 3 : last.turnLimit(); }
@@ -67,8 +75,13 @@ final class Glider {
     /** Blocks of free space below. */
     double room() { return ground.room(); }
 
+    void start() {
+        logic.start(BOT.getPitch());
+        started = true;
+    }
+
     void stop() {
-        started = false;
+        started = launching = false;
         last = null;
         lost = worn = calm = useless = rocketSeen = bursts = 0;
         unproven = -1;
@@ -87,12 +100,12 @@ final class Glider {
         var v = BOT.getVelocity();
         double speed = v.horizontalDistance();
         ground.read(BOT.getX(), BOT.getY(), BOT.getZ(), v.getX(), v.getZ(), BOT.getYaw());
-        if (!started) {
-            logic.start(BOT.getPitch());
-            started = true;
-        }
         boolean boosted = boosted();
-        last = logic.tick(lower, new Pitch40Logic.State(BOT.getY(), speed, v.getY(), BOT.getPitch(), gliding, boosted), ground::top);
+        if (launching) {
+            boolean next = gliding && rocketSeen == 0 && --launchWait <= 0;
+            if (next) launchWait = PUSH_WAIT;
+            last = new Pitch40Logic.Output(Runway.PITCH, Pitch40Logic.Phase.ROCKET, next, false, 0);
+        } else last = logic.tick(lower, new Pitch40Logic.State(BOT.getY(), speed, v.getY(), BOT.getPitch(), gliding, boosted), ground::top);
         turnForRockets();
         worn = elytraOn ? worn + 1 : 0;
         lost = gliding ? 0 : lost + 1;
@@ -109,12 +122,17 @@ final class Glider {
         return !danger ? Status.FLYING : useless >= USELESS_MAX ? Status.NO_ROCKET : Status.ROCKET;
     }
 
+    private void again() {
+        logic.rocketNotUsed();
+        launchWait = 0;
+    }
+
     /** Uses a rocket if one was asked for, once the direction of this tick is known. */
     void fire(boolean mayUse, float yaw, float pitch) {
         if (last == null || !last.rocket()) return;
         // Never two at once, also when the first doesn't seem to push.
         if (rocketSeen > 0 || !last.danger() && bursts >= BURSTS_MAX && sinceFired < burnTicks) {
-            logic.rocketNotUsed();
+            again();
             return;
         }
         if (unproven >= 0) {
@@ -124,7 +142,7 @@ final class Glider {
         if (useless >= USELESS_MAX) return;
         int slot = mayUse && worn > 0 ? Bag.fetch(Bag::rocket) : -1;
         if (slot < 0) {
-            logic.rocketNotUsed();
+            again();
             return;
         }
         burnTicks = Bag.burnTicks(Bag.item(slot));
@@ -156,7 +174,7 @@ final class Glider {
             used--;
             useless++;
             unproven = -1;
-            logic.rocketNotUsed();
+            again();
         } else if (unproven > PUSH_WAIT) {
             useless++;
             unproven = -1;
