@@ -19,6 +19,8 @@ final class PongGate {
 
     private final ArrayDeque<PingRequest> held = new ArrayDeque<>();
     private boolean closed, ended, pinged;
+    /** Teleports we haven't answered. The gate stays open until then. */
+    private int teleports;
     private int old;
     /** The answer was already out when the message came, or had to go, so the glide has to be started again at once. */
     private volatile boolean urgent;
@@ -28,10 +30,19 @@ final class PongGate {
     int size() { return held.size(); }
 
     void close() {
-        closed = true;
-        ended = urgent = false;
+        closed = teleports == 0;
+        ended = false;
+        urgent = !closed;
         old = 0;
     }
+
+    /** @return all answers, which have to go out before the one to the teleport */
+    List<PingRequest> teleport() {
+        teleports++;
+        return open(true);
+    }
+
+    void teleportAnswered() { if (teleports > 0) teleports--; }
 
     /** @return whether to keep this one back */
     boolean ping(PingRequest ping) {
@@ -63,11 +74,21 @@ final class PongGate {
         return out;
     }
 
+    /** Stays closed. @return all answers that aren't kept back for the next start, oldest first */
+    List<PingRequest> flush() {
+        List<PingRequest> out = new ArrayList<>();
+        if (ended) return out;
+        out.addAll(held);
+        held.clear();
+        old = 0;
+        return out;
+    }
+
     /** @param early the glide isn't started again right behind it. @return all answers, oldest first */
     List<PingRequest> open(boolean early) {
         List<PingRequest> out = new ArrayList<>(held);
         held.clear();
-        urgent = early && closed;
+        urgent = early && (closed || urgent);
         closed = ended = false;
         return out;
     }
@@ -75,5 +96,6 @@ final class PongGate {
     void forget() {
         held.clear();
         closed = ended = pinged = urgent = false;
+        teleports = 0;
     }
 }

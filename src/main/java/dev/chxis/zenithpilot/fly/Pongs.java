@@ -22,6 +22,7 @@ final class Pongs {
 
     void close() { onNetwork(s -> gate.close()); }
     void open(boolean early) { onNetwork(s -> send(s, gate.open(early))); }
+    void flush() { onNetwork(s -> send(s, gate.flush())); }
     void tick() { onNetwork(s -> send(s, gate.tick())); }
 
     // ---- on the network thread ----
@@ -38,6 +39,13 @@ final class Pongs {
         if (ping != null && gate.ping(ping)) queue.remove(ping);
         if (gate.full()) send(s, gate.open(true));
     }
+
+    /**
+     * A teleport came in. The server wants the answers from before it first, then the one to the teleport, and only then
+     * those from after it.
+     */
+    void teleport(ClientSession s) { send(s, gate.teleport()); }
+    void teleportAnswered() { onNetwork(s -> gate.teleportAnswered()); }
 
     boolean keepsBack(int id) { return gate.holds(id); }
     void glideEnded() { gate.glideEnded(); }

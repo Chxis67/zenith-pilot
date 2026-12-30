@@ -12,6 +12,8 @@ import com.zenith.event.module.TotemPopEvent;
 import com.zenith.event.player.PlayerConnectedEvent;
 import com.zenith.event.player.PlayerLoginEvent;
 import com.zenith.feature.inventory.InventoryActionRequest;
+import com.zenith.cache.data.chunk.Chunk;
+import com.zenith.feature.player.Bot;
 import com.zenith.feature.player.ClickTarget;
 import com.zenith.feature.player.Input;
 import com.zenith.feature.player.InputRequest;
@@ -19,6 +21,7 @@ import com.zenith.feature.player.World;
 import com.zenith.module.api.Module;
 import com.zenith.network.codec.PacketHandlerCodec;
 import com.zenith.network.codec.PacketHandlerStateCodec;
+import com.zenith.util.math.MutableVec3d;
 import dev.chxis.stashfinder.guard.GuardLogic;
 import dev.chxis.zenithpilot.Config;
 import dev.chxis.zenithpilot.core.Course;
@@ -33,13 +36,18 @@ import org.geysermc.mcprotocollib.protocol.packet.common.serverbound.Serverbound
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.entity.ClientboundSetEntityDataPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.entity.ClientboundSetEntityMotionPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.entity.player.ClientboundPlayerPositionPacket;
+import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.ClientboundRespawnPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.level.ClientboundExplodePacket;
+import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.level.ClientboundForgetLevelChunkPacket;
+import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.level.ClientboundLevelChunkWithLightPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.inventory.ServerboundContainerClosePacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.level.ServerboundAcceptTeleportationPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.level.ServerboundPlayerInputPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundMovePlayerPosPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundMovePlayerPosRotPacket;
+import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundMovePlayerRotPacket;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
@@ -70,6 +78,19 @@ public final class FlyModule extends Module implements Pilot {
     /** About how far up one rocket takes us, on the low side. */
     private static final int BLOCKS_PER_ROCKET = 30;
     private static final int GIVE_UP_WAITING = 2400;
+    /** Wait this long for a chunk with the chestplate on. The server kicks whoever floats without a glide for 80 ticks. */
+    private static final int WAIT_WITH_PLATE = 20, WAIT_TO_TELL = 10, WAIT_TO_LOOK = 30;
+    /** After a wait as long as that, how long to be careful in climbs. In a night on 2b2t the longest was 22 ticks. */
+    private static final int CAREFUL = 2400;
+    /** Our own answers are sent this many ticks before the account gets to a chunk that needs them. */
+    private static final int ANSWER_AHEAD = 5;
+    /** How far from where it will be the account might end up instead. */
+    private static final double SPARE = 0.25;
+    private static final int SEE_AHEAD = 12 * 16;
+    /** Where a dive turns into a climb. */
+    private static final double PULL_UP_PITCH = 10, STILL_SINKING = -0.2, SINKING_AGAIN = -0.1;
+    /** Without a new chunk for this long, the ones ahead may take long too. */
+    private static final int QUIET_MS = 1000;
     /** Rests longer than this are worth a message. */
     private static final int LONG_REST = 3 * SaverWatch.MINUTE;
     /** Health, items and where we are have to arrive first. */
@@ -84,6 +105,8 @@ public final class FlyModule extends Module implements Pilot {
     private final Meal meal = new Meal();
     private final Safety safety = new Safety();
     private final Trail trail = new Trail();
+    private final Arrivals arrivals = new Arrivals();
+    private final Recorder recorder;
 
     private volatile Course course;
     private volatile boolean paused;
@@ -107,10 +130,16 @@ public final class FlyModule extends Module implements Pilot {
 
     private boolean flying, chunkMissing;
     private float heading;
-    private int missingTicks, climbingTo, sinceJoin, sinceChange, sinceFetch, noWayUp, groundTicks, ticks;
+    /** Taken away for a moment, so that Zenith doesn't move the account. */
+    private Chunk hidden;
+    private int missingTicks, waited, careful, climbingTo, sinceJoin, sinceChange, sinceFetch, noWayUp, groundTicks, ticks;
     private double blocksPerSecond, lastX, lastZ;
 
-    public FlyModule(Config.Fly config) { this.config = config; }
+    /** @param records where move backs are written to */
+    public FlyModule(Config.Fly config, Path records) {
+        this.config = config;
+        recorder = new Recorder(records);
+    }
 
     @Override public boolean enabledSetting() { return config.enabled; }
 
@@ -163,6 +192,7 @@ public final class FlyModule extends Module implements Pilot {
         return List.of(
             of(ClientBotTick.class, FIRST, e -> first()),
             of(ClientBotTick.class, TICK, e -> tick()),
+            of(ClientBotTick.class, Bot.TICK_PRIORITY - 1, e -> moved()),
             of(ClientBotTick.Starting.class, LAST, e -> takeOver()),
             of(ClientBotTick.Stopped.class, LAST, e -> handOver()),
             of(ClientTickEvent.End.class, e -> look()),
@@ -179,6 +209,7 @@ public final class FlyModule extends Module implements Pilot {
     private void connected() {
         warning = out = "";
         trail.forget();
+        arrivals.forget();
         safety.reset();
         watch.reset();
         totemUsed = false;
@@ -242,7 +273,7 @@ public final class FlyModule extends Module implements Pilot {
         safety.reset();
         watch.reset();
         totemUsed = false;
-        sinceJoin = groundTicks = missingTicks = 0;
+        sinceJoin = groundTicks = missingTicks = careful = 0;
         blocksPerSecond = 0;
         lastX = BOT.getX();
         lastZ = BOT.getZ();
@@ -271,15 +302,17 @@ public final class FlyModule extends Module implements Pilot {
         // The bot doesn't move there either.
         chunkMissing = !World.isChunkLoadedBlockPos((int) Math.floor(BOT.getX()), (int) Math.floor(BOT.getZ()));
         if (chunkMissing) {
-            waitForChunk();
+            waitForChunk(false);
             return;
         }
-        missingTicks = 0;
         // After a teleport Zenith takes us to be on the ground, also in the air.
         groundTicks = BOT.isOnGround() && standing() ? groundTicks + 1 : 0;
         boolean airborne = groundTicks < 3 && !BOT.isTouchingWater() && !BOT.isTouchingLava();
         steady.early(airborne);
+        steady.atEdge(atEdge());
         if (danger(airborne)) return;
+        if (airborne && flying && !mayMoveOn()) return;
+        missingTicks = 0;
         if (!airborne) {
             boolean landed = flying;
             steady.tick(false, config.restartTicks, false, false, 0, 0, BOT.getYaw(), BOT.getPitch());
@@ -299,11 +332,96 @@ public final class FlyModule extends Module implements Pilot {
      * Mostly the server is slow. But it can also have held us back without us knowing, and then it never sends chunks for
      * where we think we are. Only joining again helps there: moving would just look wrong to an anti-cheat.
      */
-    private void waitForChunk() {
-        doing = "Waiting for the world to load";
+    private void waitForChunk(boolean answer) {
+        waited++;
+        ticks++;
+        if (missingTicks >= WAIT_WITH_PLATE) careful = CAREFUL;
+        if (flying) steady.hold(answer, missingTicks > WAIT_WITH_PLATE, BOT.getYaw(), BOT.getPitch());
+        // The server only looks for a glide when something comes from us. Without one, this would count as floating.
+        if (flying && !steady.plate() && missingTicks == WAIT_TO_LOOK) Bag.send(new ServerboundMovePlayerRotPacket(false, false, BOT.getYaw(), BOT.getPitch()));
+        if (missingTicks > WAIT_TO_TELL) doing = "Waiting for the world to load";
         if (++missingTicks != GIVE_UP_WAITING) return;
         warn("The world didn't load, so it joins again");
         EXECUTOR.execute(() -> Proxy.getInstance().disconnect("The world didn't load"));
+    }
+
+    /**
+     * An anti-cheat moves us back when we fly into a chunk it doesn't count as loaded. So stand still right before it, like
+     * the game does inside one. The speed stays the same.
+     */
+    private boolean mayMoveOn() {
+        var v = BOT.getVelocity();
+        double x = BOT.getX() + v.getX(), z = BOT.getZ() + v.getZ();
+        boolean here = true, counts = true;
+        for (int i = 0; i < 4; i++) {
+            int cx = chunk(x + (i < 2 ? -SPARE : SPARE)), cz = chunk(z + (i % 2 == 0 ? -SPARE : SPARE));
+            here &= here(cx, cz);
+            counts &= counts(cx, cz);
+        }
+        if (here && counts) {
+            // The server kicks who rises for too long without a glide, so first let it tell us, and start again.
+            if (steady.silent() && BOT.getPitch() < PULL_UP_PITCH && v.getY() < STILL_SINKING) {
+                standStill(false);
+                return false;
+            }
+            if (answersNeeded(v)) steady.answerSoon();
+            return true;
+        }
+        standStill(here);
+        return false;
+    }
+
+    /** Whether a chunk close ahead is here, and only our answer is missing. */
+    private boolean answersNeeded(MutableVec3d v) {
+        for (int n = 2; n <= ANSWER_AHEAD; n++) {
+            int cx = chunk(BOT.getX() + v.getX() * n), cz = chunk(BOT.getZ() + v.getZ() * n);
+            if (here(cx, cz) && !counts(cx, cz)) return true;
+        }
+        return false;
+    }
+
+    private void standStill(boolean answer) {
+        waitForChunk(answer);
+        // Not chunk(): this has to be the one Zenith looks at.
+        hidden = CACHE.getChunkCache().getCache().remove(Chunk.chunkPosToLong((int) BOT.getX() >> 4, (int) BOT.getZ() >> 4));
+    }
+
+    private static boolean atEdge() {
+        int x = chunk(BOT.getX()), z = chunk(BOT.getZ());
+        for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) if (!here(x + dx, z + dz)) return true;
+        return false;
+    }
+
+    /** Zenith's bot is done with this tick. */
+    private void moved() {
+        if (hidden != null) CACHE.getChunkCache().getCache().put(Chunk.chunkPosToLong(hidden.getX(), hidden.getZ()), hidden);
+        hidden = null;
+        if (config.recordMoveBacks && flying) recorder.tick(BOT.getX(), BOT.getY(), BOT.getZ(), BOT.getVelocity(), BOT.getYaw(), BOT.getPitch(), steady.plate(), missingTicks, ahead(SEE_AHEAD));
+    }
+
+    private static int chunk(double at) { return (int) Math.floor(at) >> 4; }
+    private static boolean here(int x, int z) { return CACHE.getChunkCache().isChunkLoaded(x, z); }
+    private boolean counts(int x, int z) { return here(x, z) && arrivals.counts(x, z, System.currentTimeMillis()); }
+
+    /** Blocks we can fly on in this direction before we get to a chunk that doesn't count, up to a limit. */
+    private int ahead(int most) {
+        var v = BOT.getVelocity();
+        double speed = Math.max(0.01, v.horizontalDistance());
+        for (int d = 0; d < most; d++)
+            if (!counts(chunk(BOT.getX() + v.getX() / speed * d), chunk(BOT.getZ() + v.getZ() / speed * d))) return d;
+        return most;
+    }
+
+    /**
+     * A long wait in a climb with the chestplate on ends with a kick for floating, and next to missing land the glide can't
+     * be started again to avoid that. So climb there with the elytra on when no chunks come, or waits have been long lately.
+     */
+    private boolean riskyClimb(float pitch) {
+        if (careful > 0) careful--;
+        boolean climb = pitch < PULL_UP_PITCH || BOT.getVelocity().getY() > SINKING_AGAIN;
+        if (!climb || careful == 0 && arrivals.quiet(System.currentTimeMillis()) < QUIET_MS) return false;
+        int near = (int) (3 * 16 + config.restartTicks * BOT.getVelocity().horizontalDistance());
+        return ahead(near) < near;
     }
 
     private void fly() {
@@ -345,7 +463,8 @@ public final class FlyModule extends Module implements Pilot {
         boolean low = changeElytra();
         boolean guest = System.currentTimeMillis() < guestUntil;
         boolean eat = meal.tick(calm && gliding && !steady.plate() && steady.mayClick() && !guest, config.eatAtFood);
-        boolean save = config.saveElytra && calm && !low && !guest && !meal.wants() && !meal.eating() && hasChestplate();
+        boolean risky = riskyClimb(pitch);
+        boolean save = config.saveElytra && calm && !risky && !low && !guest && !meal.wants() && !meal.eating() && hasChestplate();
         steady.tick(save, config.restartTicks, true, meal.eating(), glider.room(), -BOT.getVelocity().getY(), yaw, pitch);
         int flown = steady.flownWith();
         watch.tick(steady.plate(), flown < 0 ? -1 : Bag.left(Bag.item(flown)));
@@ -573,7 +692,22 @@ public final class FlyModule extends Module implements Pilot {
             // After Zenith's own handlers for what comes in, and before them for what goes out.
             .setPriority(-100)
             .state(ProtocolState.GAME, PacketHandlerStateCodec.clientBuilder()
+                .inbound(ClientboundLevelChunkWithLightPacket.class, (p, s) -> {
+                    arrivals.came(p.getX(), p.getZ(), System.currentTimeMillis());
+                    if (config.recordMoveBacks) recorder.chunk(p.getX(), p.getZ());
+                    return p;
+                })
+                .inbound(ClientboundForgetLevelChunkPacket.class, (p, s) -> {
+                    arrivals.left(p.getX(), p.getZ());
+                    return p;
+                })
+                .inbound(ClientboundRespawnPacket.class, (p, s) -> {
+                    arrivals.forget();
+                    return p;
+                })
                 .inbound(ClientboundPingPacket.class, (p, s) -> {
+                    arrivals.ping(p.getId());
+                    if (config.recordMoveBacks) recorder.ping();
                     pongs.ping(p.getId(), s);
                     return p;
                 })
@@ -582,7 +716,9 @@ public final class FlyModule extends Module implements Pilot {
                     return p;
                 })
                 .inbound(ClientboundSetEntityMotionPacket.class, (p, s) -> {
-                    if (p.getEntityId() == CACHE.getPlayerCache().getEntityId()) steady.pushed();
+                    if (p.getEntityId() != CACHE.getPlayerCache().getEntityId()) return p;
+                    steady.pushed();
+                    if (config.recordMoveBacks) recorder.push(p.getMotionX(), p.getMotionY(), p.getMotionZ());
                     return p;
                 })
                 .inbound(ClientboundExplodePacket.class, (p, s) -> {
@@ -590,13 +726,19 @@ public final class FlyModule extends Module implements Pilot {
                     return p;
                 })
                 .inbound(ClientboundPlayerPositionPacket.class, (p, s) -> {
-                    s.executeInEventLoop(this::pulled);
+                    pongs.teleport(s);
+                    s.executeInEventLoop(() -> pulled(p));
                     return p;
                 })
-                .outbound(ServerboundPongPacket.class, (p, s) -> pongs.keepsBack(p.getId()) ? null : p)
+                .outbound(ServerboundPongPacket.class, (p, s) -> {
+                    if (pongs.keepsBack(p.getId())) return null;
+                    arrivals.answered(p.getId());
+                    if (config.recordMoveBacks) recorder.pong();
+                    return p;
+                })
                 .outbound(ServerboundAcceptTeleportationPacket.class, (p, s) -> {
                     trail.teleported();
-                    steady.teleported();
+                    pongs.teleportAnswered();
                     return p;
                 })
                 .outbound(ServerboundPlayerInputPacket.class, (p, s) -> {
@@ -621,8 +763,9 @@ public final class FlyModule extends Module implements Pilot {
     }
 
     /** The server moved us back. */
-    private void pulled() {
+    private void pulled(ClientboundPlayerPositionPacket p) {
         if (!flying || sinceJoin < JOIN_WAIT) return;
+        if (config.recordMoveBacks) recorder.movedBack(p.getX(), p.getY(), p.getZ(), p.getId() < 0);
         watch.pulled();
     }
 
@@ -643,8 +786,8 @@ public final class FlyModule extends Module implements Pilot {
         boolean player = Proxy.getInstance().hasActivePlayer();
         state = new PilotState("", true, false, 0, player, Steady.gliding(), paused, "minecraft:" + World.getCurrentDimension().name(), p.getX(), p.getY(), p.getZ(), p.getYaw(),
                 blocksPerSecond, me.getHealth(), me.getFood(), goodElytras(), flown < 0 ? 0 : Bag.left(Bag.item(flown)), Bag.count(Bag::rocket), Bag.count(Bag::totem), "", "");
-        if (config.logFlight && !player && flying && ticks % 20 == 0) info("fly y={} v={} vy={} pitch={} yaw={} dur={} elytras={} rockets={} food={} hp={} plate={} rounds={} missed={} pulls={} bursts={} x={} z={} ping={} | {}",
+        if (config.logFlight && !player && flying && ticks % 20 == 0) info("fly y={} v={} vy={} pitch={} yaw={} dur={} elytras={} rockets={} food={} hp={} plate={} rounds={} missed={} pulls={} bursts={} waited={} ahead={} x={} z={} ping={} | {}",
                 Math.round(BOT.getY()), Math.round(blocksPerSecond * 10) / 10.0, Math.round(BOT.getVelocity().getY() * 100) / 100.0, Math.round(BOT.getPitch()), Math.round(BOT.getYaw()),
-                state.elytraDurability(), state.goodElytras(), state.rockets(), state.food(), state.health(), steady.plate(), steady.rounds(), steady.missed(), watch.pulls(), watch.bursts(), Math.round(BOT.getX()), Math.round(BOT.getZ()), Glider.pingTicks(), doing);
+                state.elytraDurability(), state.goodElytras(), state.rockets(), state.food(), state.health(), steady.plate(), steady.rounds(), steady.missed(), watch.pulls(), watch.bursts(), waited, ahead(SEE_AHEAD), Math.round(BOT.getX()), Math.round(BOT.getZ()), Glider.pingTicks(), doing);
     }
 }

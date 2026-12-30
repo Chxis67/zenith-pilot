@@ -48,15 +48,21 @@ class SaverWatchTest {
     }
 
     @Test void justAsManyWithoutIt() {
-        // Four a minute all the time: it looks once an hour.
-        bursts(4 * 60 * 10, MINUTE / 4);
-        assertTrue(off <= 10 * COMPARE, "off for " + off);
-        assertTrue(on > 9 * off, on + " on, " + off + " off");
+        // Eight a minute for ten hours: it looks once.
+        bursts(8 * 60 * 10, MINUTE / 8);
+        assertEquals(COMPARE, off, 1);
+    }
+
+    @Test void theWorstHourOfTheNight() {
+        // 63 bursts an hour, and up to four times that for a while.
+        bursts(63, 60 * MINUTE / 63);
+        bursts(60, MINUTE / 4);
+        assertEquals(0, off);
     }
 
     @Test void moreWithIt() {
         fly(1);
-        while (!watch.resting()) bursts(1, MINUTE / 4);
+        while (!watch.resting()) bursts(1, MINUTE / 8);
         fly(COMPARE);
         assertTrue(watch.rest() > LONGEST_REST - 100);
         assertNotNull(watch.news());

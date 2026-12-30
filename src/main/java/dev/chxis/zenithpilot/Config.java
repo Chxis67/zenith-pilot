@@ -26,5 +26,7 @@ public class Config {
         public int fewestElytras = 1;
         /** One line about the flight every second, for finding out what went wrong. */
         public boolean logFlight = false;
+        /** Writes the last seconds before each move back to a file, without coordinates. */
+        public boolean recordMoveBacks = false;
     }
 }
