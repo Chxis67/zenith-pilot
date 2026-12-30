@@ -783,7 +783,7 @@ public final class FlyModule extends Module implements Pilot {
         totemUsed = false;
         if (sinceJoin < JOIN_WAIT && !totem) return false;
         String why = safety.check(CACHE.getPlayerCache().getThePlayer().getHealth(), config.logOutHealth, totem, goodElytras(), config.fewestElytras, airborne);
-        if (why == null) why = safety.checkHeight(BOT.getY(), config.logOutBelowY, config.lowestY, airborne);
+        if (why == null) why = safety.checkHeight(BOT.getY(), config.logOutBelowY, config.lowestY, airborne, config.ground);
         if (why == null) return strangerOut(config.strangerBlocks);
         dangerOut(why);
         return true;

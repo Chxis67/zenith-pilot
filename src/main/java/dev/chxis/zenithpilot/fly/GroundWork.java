@@ -29,6 +29,7 @@ import dev.chxis.zenithpilot.ground.Reach;
 import dev.chxis.zenithpilot.ground.Site;
 import dev.chxis.zenithpilot.ground.SiteSearch;
 import dev.chxis.zenithpilot.ground.Stuff;
+import dev.chxis.zenithpilot.ground.Walk;
 import dev.chxis.zenithpilot.task.Disk;
 import org.geysermc.mcprotocollib.protocol.data.ProtocolState;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.Effect;
@@ -63,6 +64,7 @@ import static com.zenith.Globals.*;
 public final class GroundWork extends Module implements Game {
     private static final int INPUT_PRIORITY = 100_000;
     private static final int JOIN_WAIT = 40, HEALTH_WAIT = 100, HURT_TICKS = 60, ALIVE = 60;
+    private static final int GET_OUT = 200;
     private static final int STAND_STILL = 10, DRESS_TRIES = 3;
     private static final int SPOILED_MAX = 3, OUTS_MAX = 3, MEALS_MAX = 3, FALLEN = 8, PORTAL_WAIT = 600;
     private static final int STRANGER = 64;
@@ -104,8 +106,10 @@ public final class GroundWork extends Module implements Game {
     private volatile Order order;
     private Descent descent;
     private Builder builder;
+    /** The last input the server got has a movement key down, and then nobody can click in the inventory. */
+    private boolean moving;
     private int still, dressed;
-    private int sinceJoin, sinceHurt = 1000, sinceApple = 1000, working, waitInPortal, stir;
+    private int sinceJoin, sinceHurt = 1000, sinceApple = 1000, working, waitInPortal, stir, getting;
     private float lastHealth = -1;
     private double searched, lastX, lastZ;
     private volatile boolean healthKnown;
@@ -206,12 +210,6 @@ public final class GroundWork extends Module implements Game {
         if (order.landed) return foot(airborne);
         // At once, or it would try to get back into the glide.
         if (airborne && !(BOT.isOnGround() && FlyModule.standing())) return down();
-        if (BOT.isTouchingWater() || BOT.isTouchingLava()) {
-            order = null;
-            save();
-            fly.out("it came down in water or lava", 0);
-            return true;
-        }
         fly.landed();
         order.landed = true;
         descent = null;
@@ -293,10 +291,11 @@ public final class GroundWork extends Module implements Game {
     private boolean foot(boolean airborne) {
         boolean ready = sinceJoin >= JOIN_WAIT && (healthKnown || healthWait >= HEALTH_WAIT);
         if (fly.totemOut()) return true;
+        if (healthKnown && getOut()) return true;
         if (!ready) return still("Waiting for the world");
         if (stranger() || danger()) return true;
         boolean ground = !airborne && BOT.isOnGround(), calm = builder == null || builder.calm();
-        if (eat.eating() || ground && calm) {
+        if (eat.eating() || (ground || BOT.isTouchingLava()) && calm) {
             var want = Care.choose(body(), Eat.carried(), config.logOutHealth, sinceApple);
             if (want == Care.Do.OUT || eat.failed() >= MEALS_MAX && sinceHurt < HURT_TICKS) return leave("health was " + Math.round(body().health()), 0);
             if (meal(want)) return true;
@@ -306,7 +305,27 @@ public final class GroundWork extends Module implements Game {
         return still("On the ground. It takes off when you start or resume it");
     }
 
+    /** Out of lava, fire or water comes before everything else, also before eating: every tick in there costs more than an apple gives. */
+    private boolean getOut() {
+        if (!Walk.inTrouble(this)) {
+            getting = 0;
+            return false;
+        }
+        Act out = ++getting > GET_OUT ? null : Walk.out(this);
+        if (out == null) {
+            boolean eats = BOT.isTouchingLava() && Care.choose(body(), Eat.carried(), config.logOutHealth, sinceApple) != Care.Do.OUT;
+            return !eats && leave("it couldn't get out of water, lava or fire", 0);
+        }
+        if (eat.eating()) sinceApple = 1000; // that one was never finished
+        eat.reset();
+        if (builder != null) builder.again();
+        input(out, false);
+        fly.doing("Getting out of water, lava or fire");
+        return true;
+    }
+
     private boolean meal(Care.Do want) {
+        if (moving && !eat.eating() && want != Care.Do.NOTHING) return still("Stopping to eat");
         boolean was = eat.eating(), click = eat.tick(want);
         if (!was && !eat.eating()) return false;
         if (want == Care.Do.APPLE || want == Care.Do.ENCHANTED) sinceApple = 0;
@@ -388,6 +407,7 @@ public final class GroundWork extends Module implements Game {
     }
 
     private void input(Act a, boolean use) {
+        moving = a.forward() || a.jump() || a.sneak();
         // The short way round, like someone with a mouse.
         float yaw = Angles.yaw(BOT.getYaw() + FlyModule.wrap(a.yaw() - BOT.getYaw()), BOT.getYaw()), pitch = Math.abs(a.pitch()) >= 90 ? a.pitch() : Angles.pitch(a.pitch());
         if (Math.abs(yaw - BOT.getYaw()) < 0.01f) yaw = BOT.getYaw();
@@ -481,6 +501,7 @@ public final class GroundWork extends Module implements Game {
     @Override public boolean hold(Stuff what) {
         if (what == null) return true;
         if (stuff(what).test(Bag.item(Bag.held()))) return true;
+        if (moving) return false;
         int slot = Bag.fetchHand(stuff(what));
         if (slot >= 0) Bag.select(slot);
         return false;

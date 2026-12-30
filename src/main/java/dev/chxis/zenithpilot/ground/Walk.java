@@ -5,8 +5,8 @@ import java.util.HashMap;
 import java.util.Map;
 
 /** Short ways on foot: a few blocks over open ground, one up or down at a time. */
-final class Walk {
-    private static final int FAR = 14;
+public final class Walk {
+    private static final int FAR = 14, OUT = 4;
     /** Close enough to the middle of a block for standing on a pillar and for jumping. */
     static final double MIDDLE = 0.12;
     /** How many ticks of the current speed it still slides. */
@@ -45,6 +45,45 @@ final class Walk {
             }
         }
         return null;
+    }
+
+    private static boolean bad(Kind k) { return k == Kind.LAVA || k == Kind.FIRE || k == Kind.WATER; }
+
+    /** Whether it touches something to get out of. Standing on an edge can reach into the next block. */
+    public static boolean inTrouble(Game g) {
+        for (int i = 0; i < 4; i++) {
+            Cell c = Cell.at(g.x() + (i < 2 ? -0.29 : 0.29), g.y() + 0.01, g.z() + (i % 2 == 0 ? -0.29 : 0.29));
+            if (bad(g.at(c)) || bad(g.at(c.up(1)))) return true;
+        }
+        return false;
+    }
+
+    /** One tick on the way out of lava, fire or water, to the nearest place that is best away from it, or null when there is none. */
+    public static Act out(Game g) {
+        Cell feet = Cell.at(g.x(), g.y() + 0.01, g.z()), best = null;
+        double least = Double.POSITIVE_INFINITY;
+        for (int dx = -OUT; dx <= OUT; dx++) for (int dz = -OUT; dz <= OUT; dz++) for (int dy = -1; dy <= 1; dy++) {
+            Cell c = feet.add(dx, dy, dz);
+            if (!standable(g, c)) continue;
+            double cost = Math.hypot(c.middleX() - g.x(), c.middleZ() - g.z()) + Math.abs(dy);
+            for (Side s : Side.FLAT) if (bad(g.at(c.to(s)))) cost += 1.5; // it may flow on
+            if (cost >= least || !straight(g, feet, c)) continue;
+            least = cost;
+            best = c;
+        }
+        if (best == null) return null;
+        float yaw = (float) Math.toDegrees(Math.atan2(-(best.middleX() - g.x()), best.middleZ() - g.z()));
+        boolean swims = g.at(feet) == Kind.LAVA || g.at(feet) == Kind.WATER;
+        return new Act(yaw, 0, true, swims || best.y() > feet.y(), false, null);
+    }
+
+    private static boolean straight(Game g, Cell from, Cell to) {
+        for (int i = 1; i < 2 * OUT; i++) {
+            double t = i / (2.0 * OUT);
+            Cell c = Cell.at(g.x() + (to.middleX() - g.x()) * t, Math.max(from.y(), to.y()), g.z() + (to.middleZ() - g.z()) * t);
+            for (int up = 0; up < 2; up++) if (!g.at(c.up(up)).free() && !bad(g.at(c.up(up)))) return false;
+        }
+        return true;
     }
 
     static boolean inMiddle(Game g, Cell c) { return Math.hypot(c.middleX() - g.x(), c.middleZ() - g.z()) < MIDDLE; }

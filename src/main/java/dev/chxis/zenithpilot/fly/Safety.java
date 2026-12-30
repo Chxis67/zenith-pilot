@@ -10,26 +10,40 @@ final class Safety {
     /** Kept free below the height it is told to fly at. */
     private static final int MARGIN = 60;
 
-    private boolean seenHealthy, seenHigh;
+    /** With few rockets it climbs in dips of about 80 blocks. Until it has been all the way up, only a deeper fall counts. */
+    static final int DIPS = 150;
+
+    private boolean seenHealthy, seenHigh, wasUp;
+    private double highest = Double.NEGATIVE_INFINITY;
     private float first = -1;
 
     void reset() {
-        seenHealthy = seenHigh = false;
+        seenHealthy = false;
         first = -1;
+        low();
     }
 
     /** It is low on purpose, so the height counts again once it is back up. */
-    void low() { seenHigh = false; }
+    void low() {
+        seenHigh = wasUp = false;
+        highest = Double.NEGATIVE_INFINITY;
+    }
 
     /**
      * @param limit    height to log out below, or 0
      * @param flyAbove height it is told to stay above
+     * @param inDips   whether it climbs with few rockets
      * @return why to log out, or null
      */
-    String checkHeight(double y, int limit, int flyAbove, boolean flying) {
+    String checkHeight(double y, int limit, int flyAbove, boolean flying, boolean inDips) {
         int lowest = Math.min(limit, flyAbove - MARGIN);
-        if (!flying || limit <= 0) seenHigh = false;
-        else if (y > lowest + ABOVE) seenHigh = true;
+        if (!flying || limit <= 0) low();
+        else if (inDips && !wasUp && y < flyAbove) {
+            highest = Math.max(highest, y);
+            if (highest > lowest + ABOVE && y < lowest && highest - y > DIPS) return "it sank to Y " + Math.round(y);
+            return null;
+        }
+        else if (y > lowest + ABOVE) seenHigh = wasUp = true;
         else if (seenHigh && y < lowest) return "it sank to Y " + Math.round(y);
         return null;
     }

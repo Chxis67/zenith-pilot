@@ -109,6 +109,29 @@ class BuilderTest {
         assertTrue(built > (built + gaveUp) * 0.97);
     }
 
+    @Test void getsOutOfFire() {
+        for (int side = 0; side < 8; side++) {
+            Flat f = new Flat();
+            for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) f.set(dx, 64, dz, Kind.FIRE);
+            f.set(2, 64, 0, Kind.LAVA);
+            World w = new World(f, new Random(side));
+            w.stand(w.random.nextDouble(), 64, w.random.nextDouble());
+            int t = 0;
+            for (; Walk.inTrouble(w); t++) {
+                assertTrue(t < 40, "still in it");
+                Act a = Walk.out(w);
+                assertNotNull(a);
+                w.run(a);
+                assertNotEquals(Kind.LAVA, f.at(Walk.feet(w)), "not into the lava");
+            }
+        }
+        Flat all = new Flat();
+        for (int dx = -9; dx <= 9; dx++) for (int dz = -9; dz <= 9; dz++) all.set(dx, 64, dz, Kind.LAVA);
+        World w = new World(all, new Random(1));
+        w.stand(0.5, 64, 0.5);
+        assertNull(Walk.out(w));
+    }
+
     /** One run is cut at every single tick in turn. */
     @Test void goesOnAfterACutAtAnyTick() {
         for (int at = 0; at < 700; at++) for (int way = 0; way < 4; way++) {
