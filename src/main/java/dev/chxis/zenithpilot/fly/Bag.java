@@ -43,7 +43,7 @@ final class Bag {
     static ItemStack worn() { return item(CHEST); }
     static int held() { return HOTBAR + CACHE.getPlayerCache().getHeldItemSlot(); }
 
-    private static <T> T component(ItemStack s, DataComponentType<T> type) {
+    static <T> T component(ItemStack s, DataComponentType<T> type) {
         T own = s.getDataComponentsOrEmpty().get(type);
         if (own != null) return own;
         var item = ItemRegistry.REGISTRY.get(s.getId());
@@ -92,10 +92,7 @@ final class Bag {
         var all = new ArrayList<Item>();
         for (int i = 5; i <= OFFHAND; i++) {
             var s = item(i);
-            if (s == null || s.getAmount() <= 0) continue;
-            var kind = ItemRegistry.REGISTRY.get(s.getId());
-            int most = max(s);
-            all.add(new Item(i, kind == null ? "unknown" : kind.name(), s.getAmount(), most > 0 ? left(s) : 0, most));
+            if (s != null && s.getAmount() > 0) all.add(Looks.item(i, s));
         }
         return List.copyOf(all);
     }

@@ -14,6 +14,14 @@ It stays on the trail it is on. Where another one crosses, it goes on where its 
 
 When a trail ends it takes the nearest saved one, and rather one that leads away from the middle of the world. A trail that goes back and forth is usually someone searching. The bot says so, and follows it anyway. `.pilot zigzags leave` makes it take a better saved trail instead, if there is one within 25,000 blocks.
 
+## The inventory on the website
+
+It's drawn like the game's own, with the game's pictures. Those belong to Mojang, so they are never in git or in the plugin. `gradlew itemPack -Pgame=<...\minecraft-1.21.11-client.jar> -Pinto=<item-pack.zip>` makes them from an installed game, which it only reads. Put the file in `plugins/config/zenith-pilot/item-pack.zip`; that works without a restart. Without it there are simple shapes instead.
+
+## Where to search
+
+Every five minutes it looks through the saved map for places worth a visit: trails that go on into land nobody has loaded, and wide areas of old chunks. The website lists the best with a reason, and `.pilot suggest` does the same in Discord. "Follow it" (`.pilot trail <x> <z> <yaw>`) flies to a trail and follows it from there. It only reads the map, so nothing flies anywhere by itself.
+
 ## Bringing in a Xaero map
 
 `gradlew importXaero -Pfrom=<...\world-map\Multiplayer_...> -Pinto=<folder> -Pthreads=2` makes map tiles from Xaero's World Map and the ages XaeroPlus found. It only reads the source, and goes on where it stopped when it is started again. Chunks that XaeroPlus has no age for stay unknown.

@@ -78,7 +78,7 @@ class WebSiteTest {
     private static JsonNode json(HttpResponse<String> answer) { return WebSettings.JSON.readTree(answer.body()); }
 
     @Test void nothingWithoutLogin() throws Exception {
-        for (String path : List.of("/api/state", "/api/items", "/api/plan", "/api/finds", "/api/leads?dimension=overworld", "/api/route", "/api/tiles", "/api/estimate", "/tile/terrain/overworld/1/0/0.png", "/other")) {
+        for (String path : List.of("/api/state", "/api/items", "/api/plan", "/api/finds", "/api/leads?dimension=overworld", "/api/route", "/api/tiles", "/api/estimate", "/tile/terrain/overworld/1/0/0.png", "/item-pack/index.json", "/item-pack/b1.png?v=1", "/other")) {
             var answer = send(to(path));
             assertEquals(401, answer.statusCode(), path);
             assertFalse(answer.body().contains("Tester"));
@@ -180,11 +180,28 @@ class WebSiteTest {
         assertEquals(45, first.path("yaw").asDouble());
         assertTrue(first.path("good").asBoolean());
         assertTrue(second.path("yaw").isNull() && second.path("away").isNull());
-                assertEquals(200, send(to("/api/leads?dimension=the_nether").header("Cookie", cookie)).statusCode());
+        assertEquals(200, send(to("/api/leads?dimension=the_nether").header("Cookie", cookie)).statusCode());
         assertTrue(json(send(post("/api/do", "{\"do\":\"hide\",\"id\":\"a\"}").header("Cookie", cookie))).path("ok").asBoolean());
         assertTrue(json(send(post("/api/do", "{\"do\":\"show-hidden\"}").header("Cookie", cookie))).path("ok").asBoolean());
         // It is still in the queue, so there is no distance.
         assertEquals(List.of("best overworld NaN", "best the_nether NaN", "hide a", "show"), asked);
+    }
+
+    @Test void itemPicturesNeedALoginAndARealName() throws Exception {
+        String cookie = login();
+        assertEquals(404, send(to("/item-pack/index.json").header("Cookie", cookie)).statusCode());
+        InventoryTest.pack(folder, "index.json", "flat.png", "ui.png", "b7.png", "secret.txt");
+        assertEquals(401, send(to("/item-pack/index.json")).statusCode());
+        String version = json(send(to("/api/items").header("Cookie", cookie))).path("pack").asString();
+        var picture = send(to("/item-pack/b7.png?v=" + version).header("Cookie", cookie));
+        assertEquals("b7.png", picture.body());
+        assertEquals("image/png", picture.headers().firstValue("Content-Type").orElse(""));
+        assertTrue(picture.headers().firstValue("Cache-Control").orElse("").startsWith("private, immutable"));
+        assertEquals("private, no-cache", send(to("/item-pack/b7.png?v=old").header("Cookie", cookie)).headers().firstValue("Cache-Control").orElse(""));
+        for (String name : List.of("", "b8.png", "secret.txt", "../website.json", "%2e%2e/website.json", "..%2fwebsite.json", "b7.png/", "B7.png", "b7.png%00", "b-1.png", "item-pack.zip")) {
+            assertEquals(404, send(to("/item-pack/" + name).header("Cookie", cookie)).statusCode(), name);
+        }
+        assertEquals(404, send(post("/item-pack/b7.png", "{}").header("Cookie", cookie)).statusCode());
     }
 
     @Test void badInputIsRefused() throws Exception {

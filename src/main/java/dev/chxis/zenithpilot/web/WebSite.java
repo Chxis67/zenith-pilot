@@ -3,7 +3,6 @@ package dev.chxis.zenithpilot.web;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import dev.chxis.zenithpilot.core.Finds;
-import dev.chxis.zenithpilot.core.Item;
 import dev.chxis.zenithpilot.core.Leads;
 import dev.chxis.zenithpilot.core.Pilot;
 import dev.chxis.zenithpilot.core.PilotState;
@@ -37,7 +36,7 @@ public final class WebSite {
     private static final int THREADS = 6, MOST_BYTES = 4096, PLAN = 400, FINDS = 1000, TILES = 5000, LEADS = 30;
     private static final double EDGE = 30_000_000;
     private static final List<String> DIMENSIONS = List.of("overworld", "the_nether", "the_end");
-    private static final Map<String, String> FILES = Map.of("/", "index.html", "/app.js", "app.js", "/items.js", "items.js", "/map.js", "map.js", "/marks.js", "marks.js", "/style.css", "style.css", "/icon.svg", "icon.svg");
+    private static final Map<String, String> FILES = Map.of("/", "index.html", "/app.js", "app.js", "/items.js", "items.js", "/map.js", "map.js", "/marks.js", "marks.js", "/style.css", "style.css", "/items.css", "items.css", "/icon.svg", "icon.svg");
 
     private record Page(byte[] bytes, String type) { }
 
@@ -57,6 +56,7 @@ public final class WebSite {
     private final SavedWorldMap map;
     private final IntToLongFunction queueSeconds;
     private final Logins logins;
+    private final Inventory inventory;
     private final Map<String, Page> pages = new HashMap<>();
     private volatile MapLinkDoor mapLink;
     private volatile Leads leads;
@@ -72,6 +72,7 @@ public final class WebSite {
         this.finds = finds;
         this.map = map;
         this.queueSeconds = queueSeconds;
+        inventory = new Inventory(settings.folder);
         logins = new Logins(settings::passwordHash, System::currentTimeMillis);
         for (var file : FILES.entrySet()) {
             String name = file.getValue();
@@ -192,6 +193,9 @@ public final class WebSite {
         if (!logins.isOpen(cookie)) throw new Refused(401, "Log in first.");
 
         if (path.startsWith("/tile/") && !post) tile(exchange, path);
+        else if (path.startsWith(Inventory.PATH) && !post) {
+            if (!inventory.picture(exchange, path.substring(Inventory.PATH.length()), query(exchange).get("v"))) throw new Refused(404, "There is nothing here.");
+        }
         else if (post) switch (path) {
             case "/api/logout" -> {
                 logins.close(cookie);
@@ -207,7 +211,7 @@ public final class WebSite {
         }
         else switch (path) {
             case "/api/state" -> json(exchange, 200, state());
-            case "/api/items" -> json(exchange, 200, items());
+            case "/api/items" -> json(exchange, 200, inventory.list(named(), pilot.items(), pilot.heldSlot()));
             case "/api/plan" -> json(exchange, 200, plan());
             case "/api/finds" -> json(exchange, 200, finds());
             case "/api/leads" -> json(exchange, 200, leads(query(exchange)));
@@ -382,13 +386,6 @@ public final class WebSite {
         return out;
     }
 
-    private ObjectNode items() {
-        ObjectNode out = named();
-        var list = out.putArray("items");
-        for (Item i : pilot.items()) list.addObject().put("slot", i.slot()).put("name", i.name()).put("count", i.count()).put("left", i.left()).put("most", i.most());
-        return out;
-    }
-
     private ObjectNode finds() {
         ObjectNode out = named();
         var list = out.putArray("finds");
@@ -522,7 +519,7 @@ public final class WebSite {
         exchange.getResponseBody().write(bytes);
     }
 
-    private static void send(HttpExchange exchange, String type, byte[] bytes) throws IOException {
+    static void send(HttpExchange exchange, String type, byte[] bytes) throws IOException {
         exchange.getResponseHeaders().set("Content-Type", type);
         exchange.sendResponseHeaders(200, bytes.length);
         exchange.getResponseBody().write(bytes);

@@ -97,6 +97,13 @@ tasks {
         maxHeapSize = "512m"
         args(listOf("from", "into", "threads").mapNotNull { findProperty(it) })
     }
+    register<JavaExec>("itemPack") {
+        description = "Makes the pictures for the website's inventory: -Pgame=<minecraft-...-client.jar> -Pinto=<item-pack.zip>"
+        classpath = importer.runtimeClasspath
+        mainClass = "dev.chxis.zenithpilot.items.ItemPackMaker"
+        maxHeapSize = "512m"
+        args(listOf("game", "into").mapNotNull { findProperty(it) })
+    }
     register<Jar>("mergeJar") {
         description = "The tool that puts the tiles into an account's map, for the machine where the proxy runs"
         archiveFileName = "zenith-pilot-map-merge.jar"

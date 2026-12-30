@@ -124,6 +124,7 @@ public final class FlyModule extends Module implements Pilot {
     private volatile IntConsumer logOutFor = minutes -> logOut.run();
     private volatile PilotState state;
     private volatile List<Item> items = List.of();
+    private volatile int heldSlot = -1;
     private volatile String doing = "Starting", warning = "";
     /** Why it was logged out, until it connects again. */
     private volatile String out = "";
@@ -173,6 +174,7 @@ public final class FlyModule extends Module implements Pilot {
     }
 
     @Override public List<Item> items() { return items; }
+    @Override public int heldSlot() { return heldSlot; }
 
     @Override public void takeOff() {
         if (Proxy.getInstance().hasActivePlayer()) {
@@ -834,7 +836,10 @@ public final class FlyModule extends Module implements Pilot {
         boolean player = Proxy.getInstance().hasActivePlayer();
         state = new PilotState("", true, false, 0, player, Steady.gliding(), paused, "minecraft:" + World.getCurrentDimension().name(), p.getX(), p.getY(), p.getZ(), p.getYaw(),
                 blocksPerSecond, me.getHealth(), me.getFood(), goodElytras(), flown < 0 ? 0 : Bag.left(Bag.item(flown)), Bag.count(Bag::rocket), Bag.count(Bag::totem), "", "");
-        if (++looks % 20 == 1) items = Bag.all();
+        if (++looks % 20 == 1) {
+            items = Bag.all();
+            heldSlot = Bag.held();
+        }
         if (config.logFlight && !player && flying && ticks % 20 == 0) info("fly y={} v={} vy={} pitch={} yaw={} dur={} elytras={} rockets={} food={} hp={} plate={} rounds={} missed={} pulls={} bursts={} waited={} ahead={} x={} z={} ping={} | {}",
                 Math.round(BOT.getY()), Math.round(blocksPerSecond * 10) / 10.0, Math.round(BOT.getVelocity().getY() * 100) / 100.0, Math.round(BOT.getPitch()), Math.round(BOT.getYaw()),
                 state.elytraDurability(), state.goodElytras(), state.rockets(), state.food(), state.health(), steady.plate(), steady.rounds(), steady.missed(), watch.pulls(), watch.bursts(), waited, ahead(SEE_AHEAD), Math.round(BOT.getX()), Math.round(BOT.getZ()), Glider.pingTicks(), doing);
