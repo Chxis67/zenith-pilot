@@ -262,7 +262,7 @@ public final class FlyModule extends Module implements Pilot {
         climb(lower);
         var status = glider.tick(lower, config.emergencyRockets, gliding, elytraOn);
         steer();
-        float yaw = BOT.getYaw() + wrap(heading + glider.turned() - BOT.getYaw());
+        float yaw = Yaw.exact(BOT.getYaw() + wrap(heading + glider.turned() - BOT.getYaw()), BOT.getYaw());
         float pitch = Math.abs(glider.pitch() - BOT.getPitch()) < 0.01f ? BOT.getPitch() : glider.pitch();
 
         boolean calm = status == Glider.Status.FLYING && !glider.needsElytra();
