@@ -18,6 +18,8 @@ import java.util.List;
  */
 public record Frame(Cell start, boolean alongX) {
     static final int HIGH = 5, WIDE = 4;
+    /** Obsidian for one. */
+    public static final int PIECES = 10;
     /** How far from where it stands a portal may be. */
     public static final int REACH = 4;
     /** Nothing that burns this close. */

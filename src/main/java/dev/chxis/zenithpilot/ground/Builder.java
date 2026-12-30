@@ -11,7 +11,8 @@ public final class Builder {
     private static final int TRIES = 3;
     /** Without an answer for this long, although the server is there, it is asked again. */
     private static final int NO_ANSWER = 100;
-    private static final int LONGEST_DIG = 300, LONGEST_WALK = 200, LONGEST_STEP = 400, LONGEST_JUMP = 40, LIGHT_WAIT = 40;
+    /** Obsidian takes 9 seconds without Efficiency. */
+    private static final int LONGEST_DIG = 600, LONGEST_WALK = 200, LONGEST_STEP = 400, LONGEST_JUMP = 40, LIGHT_WAIT = 40;
     /** The portal comes with the fire, but gets here with the block updates. */
     private static final int AFTER_TRY = 20;
 
@@ -84,7 +85,7 @@ public final class Builder {
             if (job == null || !job.equals(next)) ticks = job != null && next.what() == job.what() ? ticks : 0;
             job = next;
         }
-        if (++ticks > LONGEST_STEP) return failed(g, "a step took too long");
+        if (++ticks > (job.what() == PortalPlan.What.DIG ? LONGEST_DIG : LONGEST_STEP)) return failed(g, job.what() == PortalPlan.What.DIG ? "a block didn't break" : "a step took too long");
         return switch (job.what()) {
             case DONE -> end(g, State.DONE, "");
             case STUCK -> end(g, State.FAILED, job.why());
@@ -176,7 +177,6 @@ public final class Builder {
         }
         Act look = aim(g, spot, g.eye());
         if (job.with() != null && !g.hold(job.with()) || since < pace) return look;
-        if (ticks > LONGEST_DIG) return failed(g, "a block didn't break");
         var hit = Reach.looking(g, g.x(), g.eye(), g.z(), g.yaw(), g.pitch());
         // Another plant may stand in front of it, and is just as much in the way.
         boolean digs = hit != null && (hit.on().equals(job.cell()) || g.at(hit.on()) == Kind.PLANT);

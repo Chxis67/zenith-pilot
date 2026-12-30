@@ -16,8 +16,8 @@ class NetherTripTest {
     private static NetherTrip.Need need(NetherTrip t, String name) { return t.needs().stream().filter(n -> n.name().startsWith(name)).findFirst().orElseThrow(); }
 
     private static List<Item> kit(int rockets) {
-        return new ArrayList<>(List.of(elytra(432, 3), elytra(432, 3), new Item(12, "firework_rocket", rockets, 0, 0), new Item(13, "obsidian", 30, 0, 0), new Item(14, "netherrack", 20, 0, 0),
-                new Item(15, "cobblestone", 12, 0, 0), new Item(16, "flint_and_steel", 1, 64, 64), new Item(17, "netherite_pickaxe", 1, 2000, 2031), new Item(45, "totem_of_undying", 1, 0, 0)));
+        return new ArrayList<>(List.of(elytra(432, 3), elytra(432, 3), new Item(12, "firework_rocket", rockets, 0, 0), new Item(13, "obsidian", 30, 0, 0), new Item(14, "netherrack", 6, 0, 0),
+                new Item(15, "cobblestone", 6, 0, 0), new Item(16, "flint_and_steel", 1, 64, 64), new Item(17, "netherite_pickaxe", 1, 2000, 2031), new Item(45, "totem_of_undying", 1, 0, 0)));
     }
 
     private static List<Item> all(int rockets) {
@@ -56,6 +56,33 @@ class NetherTripTest {
         assertEquals(1, need(NetherTrip.of(0, 0, 1, 0, List.of(elytra(432, 0), elytra(432, 0), elytra(432, 0), elytra(432, 0))), "Elytras, counted").have());
         assertEquals(0, need(NetherTrip.of(0, 0, 1, 0, List.of(elytra(30, 3), elytra(40, 3))), "Elytras, counted").have());
         assertEquals(1, need(NetherTrip.of(0, 0, 1, 0, List.of(elytra(432, 3), elytra(99, 3))), "Good elytras").have());
+    }
+
+    private static int blocks(Item... items) { return need(NetherTrip.of(0, 0, 1, 0, List.of(items)), "Blocks").have(); }
+    private static Item some(String name, int count) { return new Item(10, name, count, 0, 0); }
+
+    @Test void anyFullBlockWillDo() {
+        assertEquals(20, blocks(some("oak_planks", 20)));
+        assertEquals(20, blocks(some("red_wool", 20)));
+        assertEquals(15, blocks(some("end_stone", 5), some("glass", 5), some("white_terracotta", 5), some("sand", 64), some("ender_chest", 9), some("diamond_block", 9)));
+        assertEquals(34, blocks(some("ender_chest", 9), some("obsidian", 64)));
+        assertEquals(44, blocks(some("oak_log", 10), some("obsidian", 64)));
+        assertEquals(0, blocks(some("obsidian", 30)));
+        assertEquals(0, blocks());
+        assertEquals(12, need(NetherTrip.of(0, 0, 1, 0, List.of(some("obsidian", 30))), "Blocks").missing(), "42 obsidian are enough for everything");
+    }
+
+    /** What the owner packed for the first one. */
+    @Test void aBagWithoutBlocksAndNormalApples() {
+        var bag = new ArrayList<>(List.of(elytra(432, 3), elytra(432, 3), elytra(432, 3), elytra(432, 3), some("firework_rocket", 774), some("obsidian", 64), some("enchanted_golden_apple", 64), some("golden_carrot", 64),
+            some("totem_of_undying", 4), new Item(16, "flint_and_steel", 1, 64, 64), new Item(17, "netherite_pickaxe", 1, 2000, 2031), new Item(18, "netherite_chestplate", 1, 500, 592), some("ender_chest", 8), new Item(19, "netherite_sword", 1, 2000, 2031)));
+        NetherTrip t = NetherTrip.of(0, 0, 50_000, 0, bag);
+        assertTrue(t.enough(), t.toString());
+        assertEquals(62, need(t, "Golden apples").have(), "two are for lava");
+        assertEquals(34, need(t, "Blocks").have());
+        bag.removeIf(i -> i.name().equals("enchanted_golden_apple"));
+        bag.add(some("enchanted_golden_apple", 9));
+        assertEquals(1, need(NetherTrip.of(0, 0, 50_000, 0, bag), "Golden apples").missing());
     }
 
     @Test void boxesAreCountedApart() {

@@ -16,6 +16,7 @@ import com.zenith.module.api.Module;
 import com.zenith.network.codec.PacketHandlerCodec;
 import com.zenith.network.codec.PacketHandlerStateCodec;
 import dev.chxis.zenithpilot.Config;
+import dev.chxis.zenithpilot.core.Filler;
 import dev.chxis.zenithpilot.core.Tasks.Answer;
 import dev.chxis.zenithpilot.ground.Act;
 import dev.chxis.zenithpilot.ground.Arrival;
@@ -86,7 +87,6 @@ public final class GroundWork extends Module implements Game {
     private static final double SLOWEST_TPS = 8;
     private static final int SOMETHING_LEFT = 20;
 
-    private static final Set<String> FILLER = Set.of("cobblestone", "netherrack", "cobbled_deepslate", "stone", "andesite", "diorite", "granite", "deepslate", "tuff", "blackstone", "dirt");
     private static final Set<EntityType> ARCHERS = EnumSet.of(EntityType.SKELETON, EntityType.STRAY, EntityType.BOGGED, EntityType.PILLAGER, EntityType.WITCH, EntityType.BLAZE, EntityType.GHAST,
         EntityType.BREEZE, EntityType.SHULKER, EntityType.PHANTOM, EntityType.WITHER, EntityType.DROWNED, EntityType.WARDEN, EntityType.ILLUSIONER, EntityType.EVOKER);
     /** Zombified piglins and endermen leave whoever leaves them alone. */
@@ -120,6 +120,8 @@ public final class GroundWork extends Module implements Game {
     private final SiteSearch search = new SiteSearch();
 
     private volatile Order order;
+    /** Portals that are still to come after this one. */
+    private int later;
     private Descent descent;
     private Builder builder;
     private StepOut stepOut;
@@ -194,7 +196,8 @@ public final class GroundWork extends Module implements Game {
     /** Out of the portal for a moment, and back through it. */
     void back(Cell aside) { job(What.BACK, aside, "Going back through the portal"); }
 
-    void build() {
+    void build(int later) {
+        this.later = later;
         var o = order;
         // After a disconnect it goes on with the frame it began.
         boolean same = o != null && o.trip && o.what == What.PORTAL && World.getCurrentDimension().name().equals(o.dimension);
@@ -206,6 +209,7 @@ public final class GroundWork extends Module implements Game {
     }
 
     private void job(What what, Cell at, String text) {
+        if (what != What.PORTAL) later = 0;
         var next = new Order();
         next.what = what;
         next.through = next.trip = true;
@@ -233,7 +237,7 @@ public final class GroundWork extends Module implements Game {
     /** What a portal needs and isn't there. The same as {@link Builder#missing}, with everything new. */
     private String needs() {
         if (has(Stuff.OBSIDIAN) < 10) return "Needs 10 obsidian, has " + has(Stuff.OBSIDIAN);
-        if (has(Stuff.FILLER) < 8) return "Needs 8 " + Stuff.FILLER.name + ", has " + has(Stuff.FILLER);
+        if (has(Stuff.FILLER) < 4) return "Needs 4 " + Stuff.FILLER.name + ", has " + has(Stuff.FILLER);
         if (has(Stuff.LIGHTER) == 0) return "Needs " + Stuff.LIGHTER.name;
         if (has(Stuff.PICKAXE) == 0) return "Needs a " + Stuff.PICKAXE.name;
         if (TPS.getTPSValue() < SLOWEST_TPS) return "The server is too slow right now, " + TPS.getTPS() + " ticks a second";
@@ -660,15 +664,32 @@ public final class GroundWork extends Module implements Game {
     @Override public float pitch() { return BOT.getPitch(); }
     @Override public double eye() { return BOT.getEyeY(); }
     @Override public boolean onGround() { return BOT.isOnGround(); }
-    @Override public int has(Stuff what) { return Bag.count(stuff(what)); }
+    @Override public int has(Stuff what) { return what == Stuff.FILLER ? Bag.count(GroundWork::filler) + spare() : Bag.count(stuff(what)); }
+
+    static boolean filler(ItemStack s) { return s != null && Filler.is(name(s)); }
+
+    /** Obsidian that no portal needs any more. */
+    private int spare() {
+        int here = Frame.PIECES - (order == null || order.frame == null ? 0 : order.frame.done(this));
+        return Math.max(0, Bag.count(stuff(Stuff.OBSIDIAN)) - here - later * Frame.PIECES);
+    }
 
     static Predicate<ItemStack> stuff(Stuff what) {
         return s -> s != null && switch (what) {
             case OBSIDIAN -> s.getId() == ItemRegistry.OBSIDIAN.id();
-            case FILLER -> FILLER.contains(name(s));
+            case FILLER -> filler(s);
             case LIGHTER -> s.getId() == ItemRegistry.FLINT_AND_STEEL.id();
             case PICKAXE -> (s.getId() == ItemRegistry.DIAMOND_PICKAXE.id() || s.getId() == ItemRegistry.NETHERITE_PICKAXE.id()) && Bag.left(s) > SOMETHING_LEFT;
         };
+    }
+
+    /** What it has dug up counts as soon as it is in the bag. */
+    private Predicate<ItemStack> bestFiller() {
+        int best = Filler.NONE;
+        for (int i = 9; i < Bag.OFFHAND; i++) if (Bag.item(i) != null) best = Math.min(best, Filler.rank(name(Bag.item(i))));
+        if (best == Filler.NONE) return stuff(spare() > 0 ? Stuff.OBSIDIAN : Stuff.FILLER);
+        int rank = best;
+        return s -> s != null && Filler.rank(name(s)) == rank;
     }
 
     private static String name(ItemStack s) {
@@ -678,9 +699,10 @@ public final class GroundWork extends Module implements Game {
 
     @Override public boolean hold(Stuff what) {
         if (what == null) return true;
-        if (stuff(what).test(Bag.item(Bag.held()))) return true;
+        var want = what == Stuff.FILLER ? bestFiller() : stuff(what);
+        if (want.test(Bag.item(Bag.held()))) return true;
         if (moving) return false;
-        int slot = Bag.fetchHand(stuff(what));
+        int slot = Bag.fetchHand(want);
         if (slot >= 0) Bag.select(slot);
         return false;
     }

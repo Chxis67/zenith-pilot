@@ -75,11 +75,16 @@ final class World implements Game {
     @Override public float pitch() { return pitch; }
     @Override public double eye() { return y + (sneak ? 1.27 : 1.62); }
     @Override public boolean onGround() { return onGround; }
-    @Override public int has(Stuff what) { return bag.get(what); }
+    @Override public int has(Stuff what) { return bag.get(what) + (what == Stuff.FILLER ? spare() : 0); }
+
+    /** Obsidian that is left over when this portal and those after it are done. */
+    private int spare() { return Math.max(0, bag.get(Stuff.OBSIDIAN) - (frame == null ? Frame.PIECES : Frame.PIECES - frame.done(this)) - later * Frame.PIECES); }
+    int later;
     @Override public int sequence() { return sequence; }
     @Override public boolean answered(int sequence) { return answered >= sequence; }
 
     @Override public boolean hold(Stuff what) {
+        if (what == Stuff.FILLER && bag.get(what) == 0 && spare() > 0) what = Stuff.OBSIDIAN;
         if (what == null || hand == what) return true;
         if (random.nextInt(3) == 0) hand = what;
         return false;
@@ -88,7 +93,7 @@ final class World implements Game {
     @Override public void click(Reach.Spot spot, Cell put, Kind as) {
         int n = ++sequence;
         clicks++;
-        if (put != null) guess(put, as, n);
+        if (put != null) guess(put, hand == Stuff.OBSIDIAN ? Kind.OBSIDIAN : as, n);
         double px = x, py = y, pz = z, ey = eye();
         float a = yaw, p = pitch;
         Stuff with = hand;
@@ -198,7 +203,8 @@ final class World implements Game {
         if (!c.equals(digging)) digTicks = 0;
         digging = c;
         if (at(c) == Kind.AIR || ++digTicks < (at(c) == Kind.OBSIDIAN ? 190 : 8)) return;
-        if (at(c) == Kind.OBSIDIAN) throw new Wrong("breaks obsidian");
+        // A step made of it goes again, but never a part of the frame.
+        if (at(c) == Kind.OBSIDIAN) for (int[] o : Frame.OBSIDIAN) if (frame != null && frame.cell(o).equals(c)) throw new Wrong("breaks the frame");
         int n = ++sequence;
         guess(c, Kind.AIR, n);
         digTicks = 0;

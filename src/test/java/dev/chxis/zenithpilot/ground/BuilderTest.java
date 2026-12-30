@@ -69,7 +69,7 @@ class BuilderTest {
             assertEquals(Builder.State.DONE, r.state, r.why);
             assertTrue(w.frame.lit(w));
             assertEquals(20, w.has(Stuff.OBSIDIAN));
-            assertEquals(28, w.has(Stuff.FILLER));
+            assertEquals(28, w.bag.get(Stuff.FILLER));
             assertEquals(15, w.clicks);
             assertEquals(!inside, w.frame.off(Walk.feet(w)) != 0);
             System.out.println("portal, inside " + inside + ": " + r.ticks + " ticks");
@@ -107,6 +107,27 @@ class BuilderTest {
         }
         System.out.printf("portals: %d built, %d gave up, %d without a place, %d cuts, %d ticks each%n", built, gaveUp, noPlace, cuts, ticks / Math.max(1, built + gaveUp));
         assertTrue(built > (built + gaveUp) * 0.97);
+    }
+
+    /** With nothing but obsidian it builds as well, and leaves enough for the next one. */
+    @Test void obsidianForEverything() {
+        int built = 0, tried = 0, least = 99;
+        for (int i = 0; i < RUNS / 4; i++) {
+            World w = world(i);
+            w.bag.put(Stuff.FILLER, 0);
+            w.bag.put(Stuff.OBSIDIAN, i % 2 == 0 ? 64 : 24);
+            w.later = 1;
+            w.delay = i % 4 == 0 ? 0 : w.random.nextInt(1, 41);
+            Result r = build(w, i % 2 == 0, i % 4 == 1 ? 0 : 0.004, 60_000);
+            if (r == null) continue;
+            tried++;
+            if (r.state == Builder.State.DONE) built++;
+            else System.out.println("run " + i + " " + r.why + " after " + r.cuts + " cuts, " + w.bag + map(w));
+            if (i % 2 == 0) least = Math.min(least, w.bag.get(Stuff.OBSIDIAN));
+            assertTrue(w.bag.get(Stuff.OBSIDIAN) >= 10, "kept for the way out, " + w.bag);
+        }
+        System.out.printf("only obsidian: %d of %d built, at least %d of 64 left%n", built, tried, least);
+        assertEquals(tried, built);
     }
 
     @Test void getsOutOfFire() {

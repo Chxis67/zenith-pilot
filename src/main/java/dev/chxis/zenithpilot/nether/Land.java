@@ -59,7 +59,7 @@ public final class Land {
     private final List<Chunk> waiting = new ArrayList<>();
     private int came;
 
-    interface Counts { boolean counts(int x, int z); }
+    public interface Counts { boolean counts(int x, int z); }
 
     private static long key(int x, int z) { return (long) x << 32 | z & 0xFFFFFFFFL; }
     private static int ring(int x, int z) { return (z & RING - 1) * RING + (x & RING - 1); }

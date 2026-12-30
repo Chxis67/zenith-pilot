@@ -47,7 +47,7 @@ final class WorldBlocks implements Blocks {
         if (name.equals("nether_portal")) return Kind.PORTAL;
         if (name.equals("fire") || name.equals("soul_fire")) return Kind.FIRE;
         if (name.contains("lava")) return Kind.LAVA;
-        if (HARM.contains(name) || name.endsWith("shulker_box") || name.endsWith("infested")) return Kind.HARM;
+        if (HARM.contains(name) || name.endsWith("shulker_box") || name.startsWith("infested_")) return Kind.HARM;
         if (BLOCK_DATA.getFluidState(state) != null) return Kind.WATER;
         var boxes = BLOCK_DATA.getCollisionBoxesFromBlockStateId(state);
         if (boxes.isEmpty()) return b.destroySpeed() >= 0 && b.destroySpeed() <= 0.1f ? Kind.PLANT : Kind.PART;

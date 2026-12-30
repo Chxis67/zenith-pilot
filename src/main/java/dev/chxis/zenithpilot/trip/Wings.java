@@ -9,6 +9,10 @@ public interface Wings {
      */
     Trip.Work tick(double x, double z);
     String why();
-    /** Someone else flies or walks from here on, or it is another connection. */
+    /** Someone else flies or walks from here on. */
     void stop();
+    /** It is another connection, or the other side of a portal. What was seen before still counts. */
+    void joined();
+    /** A new trip. */
+    void begin();
 }

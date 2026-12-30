@@ -2,7 +2,6 @@ package dev.chxis.zenithpilot.core;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import java.util.function.Predicate;
 
 /**
@@ -29,6 +28,10 @@ public record NetherTrip(double blocks, double seconds, double overworldSeconds,
     public static final double WORTH = 30_000;
     private static final int SCALE = 8;
     private static final int TOTEMS = 3;
+    /** For three portals, so that one can go wrong. Each takes 10 obsidian, and up to 4 other blocks for corners and a step. */
+    private static final int OBSIDIAN = 30, FILL = 12;
+    /** Enchanted apples or fire potions that are kept for lava. */
+    private static final int EMERGENCY = 2;
     private static final double ROCKETS = 25 / 1000.0;
     /** Spare ones, and two take-offs. */
     private static final int ROCKETS_KEPT = 64 + 20;
@@ -42,7 +45,6 @@ public record NetherTrip(double blocks, double seconds, double overworldSeconds,
     private static final double LANDINGS = 120, DETOURS = 1.25;
     /** What a new elytra with Unbreaking III lasts. */
     private static final double ELYTRA = (NEW - WORN) * (1 + UNBREAKING) * POINT;
-    private static final Set<String> FILL = Set.of("cobblestone", "netherrack", "cobbled_deepslate", "stone", "dirt", "blackstone", "deepslate", "andesite", "diorite", "granite", "tuff", "basalt");
 
     /** @param from,to in overworld blocks */
     public static NetherTrip of(double fromX, double fromZ, double toX, double toZ, List<Item> items) { return of(fromX, fromZ, toX, toZ, items, TOTEMS); }
@@ -57,13 +59,13 @@ public record NetherTrip(double blocks, double seconds, double overworldSeconds,
         needs.add(need("Rockets", (int) Math.ceil(nether * ROCKETS) + ROCKETS_KEPT, items, named("firework_rocket")));
         needs.add(new Need("Elytras, counted as new ones", elytras(nether), (int) (wings + 1e-9), boxed(items, NetherTrip::good)));
         needs.add(new Need("Good elytras, with a spare", 2, count(items, NetherTrip::good), boxed(items, NetherTrip::good)));
-        needs.add(need("Obsidian", 30, items, named("obsidian")));
-        needs.add(need("Blocks such as cobblestone", 32, items, i -> FILL.contains(i.name())));
+        needs.add(need("Obsidian", OBSIDIAN, items, named("obsidian")));
+        needs.add(together("Blocks to build with", FILL, items, i -> Filler.is(i.name()), named("obsidian"), OBSIDIAN));
         needs.add(need("Flint and steel", 1, items, i -> i.name().equals("flint_and_steel") && i.left() >= 10));
         needs.add(need("Diamond or netherite pickaxe", 1, items, i -> (i.name().equals("diamond_pickaxe") || i.name().equals("netherite_pickaxe")) && i.left() >= 200));
         needs.add(need("Totems", totems, items, named("totem_of_undying")));
-        needs.add(need("Golden apples", 8, items, named("golden_apple")));
-        needs.add(need("Enchanted golden apples or fire resistance", 2, items, i -> i.name().equals("enchanted_golden_apple") || i.name().equals("potion") && String.valueOf(i.look().potion()).contains("fire_resistance")));
+        needs.add(together("Golden apples", 8, items, named("golden_apple"), named("enchanted_golden_apple"), EMERGENCY));
+        needs.add(need("Enchanted golden apples or fire resistance", EMERGENCY, items, i -> i.name().equals("enchanted_golden_apple") || i.name().equals("potion") && String.valueOf(i.look().potion()).contains("fire_resistance")));
         double byRockets = Math.max(0, rockets - ROCKETS_KEPT) / ROCKETS, byWings = Math.max(0, wings * ELYTRA / DETOURS - LANDINGS) * SPEED;
         return new NetherTrip(blocks, nether / SPEED + PORTALS, blocks / OVERWORLD_SPEED, Math.min(byRockets, byWings) * SCALE, List.copyOf(needs));
     }
@@ -87,6 +89,12 @@ public record NetherTrip(double blocks, double seconds, double overworldSeconds,
 
     private static int unbreaking(Item i) {
         return i.look().enchantments().stream().filter(e -> e.name().equals("unbreaking")).mapToInt(Item.Enchantment::level).map(l -> Math.clamp(l, 0, UNBREAKING)).findFirst().orElse(0);
+    }
+
+    /** @param instead does as well, as far as there are more than the kept ones */
+    private static Need together(String name, int need, List<Item> items, Predicate<Item> what, Predicate<Item> instead, int kept) {
+        int here = count(items, instead);
+        return new Need(name, need, count(items, what) + Math.max(0, here - kept), boxed(items, what) + Math.max(0, boxed(items, instead) - Math.max(0, kept - here)));
     }
 
     private static boolean good(Item i) { return i.name().equals("elytra") && i.left() >= SPARE; }

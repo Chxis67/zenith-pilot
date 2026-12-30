@@ -32,10 +32,13 @@ import static com.zenith.Globals.*;
 final class TripWork {
     /** Looking around costs something, and little changes in a few ticks. */
     private static final int LOOK_EVERY = 5;
-    private static final int LONGEST_SEARCH = 2400;
+    /** Ticks for each place. Shorter than what the flight takes to give up on one it can't get to. */
+    private static final int LONGEST_SEARCH = 3600, ROAM = 200;
     /** A jump or a step down is shorter. */
     private static final int JUMP = 30;
     private static final int TAKE_OFF = 1200, STARTS = 3;
+    /** For two portals. */
+    private static final int FILLER = 8;
     private static final Gson GSON = new Gson();
 
     private final FlyModule fly;
@@ -47,17 +50,19 @@ final class TripWork {
     private final Chute chute = new Chute();
 
     private volatile Trip trip;
-    /** Null while nobody can fly in the nether, and then there are no trips. */
-    private volatile Wings wings;
+    private final Wings wings;
     private Do now;
     private Work flown = Work.BUSY;
     private Arrival.Verdict verdict;
+    /** The place it is flying to while it looks for a way down, or null for the goal. */
+    private Cell over;
     private int looked, searching, up, down, starts;
     private boolean out;
     /** Whether it stands, or null right after another connection. */
     private Boolean stands;
 
-    TripWork(FlyModule fly, GroundWork ground, Config.Fly config, Path file, Disk disk) {
+    TripWork(FlyModule fly, GroundWork ground, Wings wings, Config.Fly config, Path file, Disk disk) {
+        this.wings = wings;
         this.fly = fly;
         this.ground = ground;
         this.config = config;
@@ -70,8 +75,6 @@ final class TripWork {
             fly.error("The trip through the nether can't be read, so there is none", e);
         }
     }
-
-    void wings(Wings w) { wings = w; }
 
     private void save() {
         Trip t = trip;
@@ -105,7 +108,6 @@ final class TripWork {
     String refuse(double x, double z) {
         if (busy()) return "It is on a trip already. End that with: pilot nether stop";
         if (!config.ground) return "It has to land and build for this, and work on the ground is turned off. Turn it on with: pilot ground on";
-        if (wings == null) return "It can't fly in the nether yet in this version.";
         if (Proxy.getInstance().hasActivePlayer()) return "Someone is playing on the account.";
         if (!fly.canAct()) return "The account isn't in the world.";
         if (!World.getCurrentDimension().name().contains("overworld")) return "A trip has to start in the overworld.";
@@ -125,6 +127,7 @@ final class TripWork {
         onBot(() -> {
             forget();
             ground.cancel();
+            wings.begin();
             trip = new Trip(s, this::save);
             save();
         });
@@ -165,6 +168,7 @@ final class TripWork {
     private void end() {
         trip = null;
         forget();
+        wings.stop();
         ground.cancel();
         save();
     }
@@ -188,7 +192,7 @@ final class TripWork {
         stands = null;
         sites.restart();
         chute.stop();
-        if (wings != null) wings.stop();
+        wings.joined();
     }
 
     // ---- each tick ----
@@ -198,13 +202,13 @@ final class TripWork {
         if (out) return true; // the connection is about to close
         ground.count();
         boolean air = inTheAir(airborne), nether = World.getCurrentDimension().name().contains("nether");
-        if (wings == null || World.getCurrentDimension().name().contains("end")) {
+        if (World.getCurrentDimension().name().contains("end")) {
             end();
             fly.out("it can't go on with the trip here", 0);
             return true;
         }
-        // Before anything is decided. In the flight the wings do that.
-        if (BOT.isTouchingLava() && !(now != null && now.what() == What.FLY)) {
+        // Before anything is decided, and also before it logs out. In the flight the wings do that.
+        if (BOT.isTouchingLava() && !(now != null && now.what() == What.FLY && flown != Work.FAILED)) {
             if (!ground.busy()) ground.linger("Getting out of lava");
             fly.doing("Getting out of lava");
             return ground.tick(airborne);
@@ -215,7 +219,7 @@ final class TripWork {
             default -> Work.BUSY;
         };
         String why = now != null && (now.what() == What.FLY || now.what() == What.LAND) ? now.what() == What.FLY ? wings.why() : "no good place was found" : ground.why();
-        Do next = trip.tick(new Trip.Seen(nether, ground.ready(), air, BOT.getX(), BOT.getZ(), work, why, air ? null : look(nether), Bag.count(GroundWork.stuff(Stuff.OBSIDIAN)),
+        Do next = trip.tick(new Trip.Seen(nether, ground.ready(), air, BOT.getX(), BOT.getZ(), work, why, air ? null : look(nether), obsidian(),
             ground.at(Cell.at(BOT.getX(), BOT.getY() + 0.01, BOT.getZ())) == Kind.PORTAL));
         boolean fresh = !next.equals(now);
         if (fresh) begin(next, now);
@@ -269,6 +273,7 @@ final class TripWork {
     private void begin(Do next, Do before) {
         flown = Work.BUSY;
         searching = 0;
+        over = null;
         chute.stop();
         sites.restart();
         // From flying to landing it stays in the same hands until there is a place.
@@ -279,7 +284,7 @@ final class TripWork {
         }
         switch (next.what()) {
             case WAIT -> ground.linger(next.text());
-            case PORTAL -> ground.build();
+            case PORTAL -> ground.build(trip.saved().leg == Trip.Leg.GOING ? 1 : 0);
             case STEP_OUT -> ground.stepOut(next.at());
             case BACK -> ground.back(next.at());
             case ONWARD -> {
@@ -289,6 +294,9 @@ final class TripWork {
             default -> ground.cancel();
         }
     }
+
+    /** What is left for frames, when some of it has to stand in for other blocks. */
+    private static int obsidian() { return Bag.count(GroundWork.stuff(Stuff.OBSIDIAN)) - Math.max(0, FILLER - Bag.count(GroundWork::filler)); }
 
     /** In lava leaving is the last thing, and whoever has it there decides about that. */
     private boolean unsafe() { return !BOT.isTouchingLava() && (fly.hurt() || fly.strangerOut(config.strangerBlocks)); }
@@ -324,7 +332,12 @@ final class TripWork {
             return;
         }
         if (++searching > LONGEST_SEARCH) flown = Work.FAILED;
-        if (wings.tick(to.x(), to.z()) == Work.FAILED) {
+        // Circling keeps to a few blocks, and from there it may not get down anywhere. So it goes from one good place to the next.
+        if (searching % ROAM == 0) {
+            var all = sites.found().stream().filter(c -> !trip.spoiled(c.x(), c.z())).toList();
+            over = all.isEmpty() ? null : all.get(searching / ROAM % all.size());
+        }
+        if ((over == null ? wings.tick(to.x(), to.z()) : wings.tick(over.x() + 0.5, over.z() + 0.5)) == Work.FAILED) {
             // Not the place's fault.
             out = true;
             fly.out(wings.why(), 0);

@@ -1,0 +1,181 @@
+package dev.chxis.zenithpilot.fly;
+
+import com.zenith.cache.data.chunk.Chunk;
+import dev.chxis.zenithpilot.nether.BlockKinds;
+import dev.chxis.zenithpilot.nether.Land;
+import dev.chxis.zenithpilot.nether.NetherFlight;
+import dev.chxis.zenithpilot.trip.Trip.Work;
+import dev.chxis.zenithpilot.trip.Wings;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.MetadataTypes;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.type.EntityType;
+
+import java.util.List;
+import java.util.OptionalInt;
+
+import static com.zenith.Globals.BOT;
+import static com.zenith.Globals.CACHE;
+
+/**
+ * Lets a {@link NetherFlight} fly the account: tells it how things are, and does what it says. In the nether the elytra stays
+ * on all the time. All of this runs on the client's own thread.
+ */
+final class NetherWings implements Wings {
+    /** Nether blocks. The landing begins 40 blocks away, and wants it close to the places it finds. */
+    private static final double NEAR_ENOUGH = 10;
+    private static final int BACK_IN = 2, DRESS_EVERY = 10;
+
+    private final FlyModule fly;
+    private final Balls balls = new Balls();
+    /** Takes a moment to make, and most sessions never see the nether. */
+    private BlockKinds kinds;
+    /** What it has seen of the nether, also in the flights before. */
+    private Land land = new Land();
+    /** Whether the land has everything Zenith has, and gets the news. */
+    private boolean fed;
+    private NetherFlight flight;
+    private double goalX, goalZ;
+    private boolean movedBack;
+    private int lastSlot = -1, sinceDressed;
+    private String why = "";
+
+    NetherWings(FlyModule fly) { this.fly = fly; }
+
+    // ---- what comes from the server ----
+
+    void came(int x, int z) {
+        if (!fed) return;
+        Chunk c = CACHE.getChunkCache().get(x, z);
+        if (c != null) kinds.came(land, x, z, c.getSections());
+    }
+
+    void left(int x, int z) { if (fed) land.left(x, z); }
+
+    void changed(int x, int y, int z) {
+        Chunk c = fed ? CACHE.getChunkCache().get(x >> 4, z >> 4) : null;
+        if (c != null && y >= 0 && y < Land.HEIGHT) kinds.changed(land, x, y, z, c.getBlockStateId(x & 15, y, z & 15));
+    }
+
+    void movedBack() { movedBack = true; }
+
+    private void feed() {
+        if (kinds == null) kinds = BlockKinds.ofGame();
+        fed = true;
+        for (Chunk c : List.copyOf(CACHE.getChunkCache().getCache().values())) kinds.came(land, c.getX(), c.getZ(), c.getSections());
+    }
+
+    // ---- flying ----
+
+    @Override public Work tick(double x, double z) {
+        if (!fed) feed();
+        if (flight == null || x != goalX || z != goalZ) {
+            stop();
+            flight = new NetherFlight(land, goalX = x, goalZ = z, NEAR_ENOUGH);
+        }
+        land.settle(fly::counts);
+        if (BOT.isOnGround() && !Bag.usable(Bag.worn())) return dress();
+        var order = flight.tick(now());
+        movedBack = false;
+        return carryOut(order);
+    }
+
+    private NetherFlight.Now now() {
+        var v = BOT.getVelocity();
+        return new NetherFlight.Now(BOT.getX(), BOT.getY(), BOT.getZ(), v.getX(), v.getY(), v.getZ(), BOT.isOnGround() && FlyModule.standing(), BOT.isTouchingLava(), Steady.gliding(),
+            rocketBurns(), CACHE.getPlayerCache().getThePlayer().getHealth(), Bag.count(Bag::rocket), Bag.elytra(Bag.worn()) ? Bag.left(Bag.worn()) : 0, Bag.count(fly::good),
+            Glider.pingTicks() + 1, movedBack, balls.tick());
+    }
+
+    /** One place for everything it can ask for, so that more can be added. */
+    private Work carryOut(NetherFlight.Order o) {
+        if (o.kind() == NetherFlight.Kind.LOG_OUT) {
+            why = o.why();
+            // In lava it would come back in there, so whoever has it on the ground gets it out first.
+            if (!o.comeBack() || BOT.isTouchingLava()) return Work.FAILED;
+            fly.out(why, BACK_IN);
+            return Work.BUSY;
+        }
+        fly.doing(flight.doing() + ", " + Math.round(flight.left(BOT.getX(), BOT.getZ())) + " nether blocks to go");
+        // Using a rocket has to say the same direction as the look in that tick, also how often it has turned around, and with
+        // no look it is the last one.
+        boolean hold = o.kind() == NetherFlight.Kind.HOLD;
+        float from = BOT.getYaw(), yaw = hold ? from : Angles.yaw(from + FlyModule.wrap(o.yaw() - from), from), pitch = hold ? BOT.getPitch() : Angles.pitch(o.pitch());
+        if (Math.abs(pitch - BOT.getPitch()) < 0.01f) pitch = BOT.getPitch();
+        yaw = from + (yaw - from);
+        if (o.swap()) swap();
+        if (o.rocket()) {
+            // Nobody can click in the inventory with a key down.
+            int slot = fly.mayClick() && !o.jump() ? Bag.fetchHand(Bag::rocket) : Bag.atHand(Bag::rocket) ? Bag.fetchHand(Bag::rocket) : -1;
+            if (slot >= 0) Bag.use(slot, yaw, pitch);
+        }
+        if (hold) fly.freeze();
+        else fly.wing(yaw, pitch, o.jump());
+        return flight.arrived() ? Work.DONE : Work.BUSY;
+    }
+
+    /** With the chestplate on it can't take off. */
+    private Work dress() {
+        fly.doing("Putting on the elytra");
+        fly.wing(BOT.getYaw(), BOT.getPitch(), false);
+        if (--sinceDressed > 0 || !fly.mayClick()) return Work.BUSY;
+        sinceDressed = DRESS_EVERY;
+        int slot = best(-1);
+        if (slot >= 0) {
+            Bag.changeWorn(slot);
+            return Work.BUSY;
+        }
+        why = "No elytra left";
+        return Work.FAILED;
+    }
+
+    private void swap() {
+        int slot = best(lastSlot);
+        if (slot < 0) slot = best(-1);
+        if (slot < 0 || !fly.mayClick()) return;
+        lastSlot = slot;
+        Bag.changeWorn(slot);
+    }
+
+    /** The one that lasts longest, or -1. */
+    private int best(int not) {
+        int best = -1;
+        for (int i = 9; i <= Bag.OFFHAND; i++)
+            if (i != not && fly.good(Bag.item(i)) && (best < 0 || Bag.left(Bag.item(i)) > Bag.left(Bag.item(best)))) best = i;
+        return best;
+    }
+
+    private static boolean rocketBurns() {
+        int self = CACHE.getPlayerCache().getEntityId();
+        for (var e : CACHE.getEntityCache().getEntities().values()) {
+            if (e.getEntityType() != EntityType.FIREWORK_ROCKET) continue;
+            var owner = e.getMetadataValue(9, MetadataTypes.OPTIONAL_VARINT, OptionalInt.class);
+            if (owner != null && owner.isPresent() && owner.getAsInt() == self) return true;
+        }
+        return false;
+    }
+
+    @Override public String why() { return why; }
+
+    @Override public void stop() {
+        if (flight != null) flight.close();
+        flight = null;
+        balls.forget();
+        movedBack = false;
+        sinceDressed = 0;
+        lastSlot = -1;
+    }
+
+    @Override public void joined() {
+        fed = false;
+        balls.forget();
+        // One that ended for good begins anew. Otherwise it remembers how often it had to join again.
+        if (flight != null && flight.over() != null) stop();
+        if (flight != null) flight.rejoined();
+        else land.leftAll();
+    }
+
+    @Override public void begin() {
+        stop();
+        fed = false;
+        land = new Land();
+    }
+}

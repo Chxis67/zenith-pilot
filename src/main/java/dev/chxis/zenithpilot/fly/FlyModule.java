@@ -35,7 +35,6 @@ import dev.chxis.zenithpilot.ground.Lander;
 import dev.chxis.zenithpilot.ground.Totems;
 import dev.chxis.zenithpilot.task.Disk;
 import dev.chxis.zenithpilot.task.ZenithLink;
-import dev.chxis.zenithpilot.trip.Wings;
 import org.geysermc.mcprotocollib.protocol.data.ProtocolState;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.player.GameMode;
 import org.geysermc.mcprotocollib.protocol.data.game.item.ItemStack;
@@ -46,8 +45,10 @@ import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.entity.Clie
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.entity.player.ClientboundPlayerPositionPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.ClientboundRespawnPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.level.ClientboundExplodePacket;
+import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.level.ClientboundBlockUpdatePacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.level.ClientboundForgetLevelChunkPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.level.ClientboundLevelChunkWithLightPacket;
+import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.level.ClientboundSectionBlocksUpdatePacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.inventory.ServerboundContainerClosePacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.level.ServerboundAcceptTeleportationPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.level.ServerboundPlayerInputPacket;
@@ -126,6 +127,7 @@ public final class FlyModule extends Module implements Pilot {
     private final Arrivals arrivals = new Arrivals();
     private final Recorder recorder;
     private final GroundWork ground;
+    private final NetherWings wings;
     private final TripWork trip;
 
     private volatile Course course;
@@ -169,7 +171,8 @@ public final class FlyModule extends Module implements Pilot {
         this.config = config;
         recorder = new Recorder(records);
         ground = new GroundWork(this, config, records.resolveSibling("ground.json"));
-        trip = new TripWork(this, ground, config, records.resolveSibling("trip.json"), new Disk(this::error));
+        wings = new NetherWings(this);
+        trip = new TripWork(this, ground, wings, config, records.resolveSibling("trip.json"), new Disk(this::error));
     }
 
     @Override public boolean enabledSetting() { return config.enabled; }
@@ -311,8 +314,6 @@ public final class FlyModule extends Module implements Pilot {
 
     public GroundWork ground() { return ground; }
     TripWork tripWork() { return trip; }
-    /** Who flies in the nether. Without anyone there are no trips. */
-    public void wings(Wings wings) { trip.wings(wings); }
     @Override public String refuseTrip(double x, double z) { return trip.refuse(x, z); }
     @Override public void beginTrip(double x, double z) { trip.begin(x, z); }
     @Override public Answer stopTrip() { return trip.stop(); }
@@ -346,6 +347,27 @@ public final class FlyModule extends Module implements Pilot {
         INPUTS.submit(InputRequest.builder().owner(this).priority(INPUT_PRIORITY).yaw(yaw).pitch(pitch)
             .input(Input.builder().jumping(steady.jump()).clickTarget(ClickTarget.None.INSTANCE).build()).build());
     }
+
+    /** One tick of the flight through the nether, which looks after everything itself. */
+    void wing(float yaw, float pitch, boolean jump) {
+        missingTicks = 0;
+        flying = true;
+        ticks++;
+        measure();
+        INPUTS.submit(InputRequest.builder().owner(this).priority(INPUT_PRIORITY).yaw(yaw).pitch(pitch)
+            .input(Input.builder().jumping(jump).clickTarget(ClickTarget.None.INSTANCE).build()).build());
+    }
+
+    /** A tick in which nothing moves, like the game does it where the land isn't loaded. */
+    void freeze() {
+        flying = true;
+        ticks++;
+        steady.hold(false, false, Integer.MAX_VALUE, false, BOT.getYaw(), BOT.getPitch());
+        if (++missingTicks == WAIT_TO_LOOK) steady.look(BOT.getYaw(), BOT.getPitch());
+        hide();
+    }
+
+    boolean mayClick() { return steady.mayClick(); }
 
     void landed() {
         steady.tick(false, config.restartTicks, false, false, 0, 0, BOT.getYaw(), BOT.getPitch());
@@ -577,6 +599,11 @@ public final class FlyModule extends Module implements Pilot {
     /** @param early not at the edge of the land yet, so the server still tells us about the glide, and it can go on being started */
     private void standStill(boolean answer, boolean early) {
         waitForChunk(answer, early);
+        hide();
+    }
+
+    /** Zenith doesn't move the account where there is no land. */
+    private void hide() {
         // Not chunk(): this has to be the one Zenith looks at.
         hidden = CACHE.getChunkCache().getCache().remove(Chunk.chunkPosToLong((int) BOT.getX() >> 4, (int) BOT.getZ() >> 4));
     }
@@ -597,7 +624,7 @@ public final class FlyModule extends Module implements Pilot {
     private interface Land { boolean at(int x, int z); }
     private static int chunk(double at) { return (int) Math.floor(at) >> 4; }
     private static boolean here(int x, int z) { return CACHE.getChunkCache().isChunkLoaded(x, z); }
-    private boolean counts(int x, int z) { return here(x, z) && arrivals.counts(x, z, System.currentTimeMillis()); }
+    boolean counts(int x, int z) { return here(x, z) && arrivals.counts(x, z, System.currentTimeMillis()); }
 
     /** Blocks we can fly on in this direction before we get to a chunk that doesn't count, up to a limit. */
     private int ahead(int most) { return ahead(most, this::counts); }
@@ -863,7 +890,7 @@ public final class FlyModule extends Module implements Pilot {
 
     // ---- elytras ----
 
-    private boolean good(ItemStack s) {
+    boolean good(ItemStack s) {
         return Bag.elytra(s) && Bag.left(s) > 3 && Bag.left(s) * 100.0 / Bag.max(s) > config.elytraLimitPercent;
     }
 
@@ -970,14 +997,25 @@ public final class FlyModule extends Module implements Pilot {
                 .inbound(ClientboundLevelChunkWithLightPacket.class, (p, s) -> {
                     arrivals.came(p.getX(), p.getZ(), System.currentTimeMillis());
                     if (config.recordMoveBacks) recorder.chunk(p.getX(), p.getZ());
+                    s.executeInEventLoop(() -> wings.came(p.getX(), p.getZ()));
                     return p;
                 })
                 .inbound(ClientboundForgetLevelChunkPacket.class, (p, s) -> {
                     arrivals.left(p.getX(), p.getZ());
+                    s.executeInEventLoop(() -> wings.left(p.getX(), p.getZ()));
+                    return p;
+                })
+                .inbound(ClientboundBlockUpdatePacket.class, (p, s) -> {
+                    s.executeInEventLoop(() -> wings.changed(p.getEntry().getX(), p.getEntry().getY(), p.getEntry().getZ()));
+                    return p;
+                })
+                .inbound(ClientboundSectionBlocksUpdatePacket.class, (p, s) -> {
+                    s.executeInEventLoop(() -> { for (var e : p.getEntries()) wings.changed(e.getX(), e.getY(), e.getZ()); });
                     return p;
                 })
                 .inbound(ClientboundRespawnPacket.class, (p, s) -> {
                     arrivals.forget();
+                    s.executeInEventLoop(wings::joined);
                     return p;
                 })
                 .inbound(ClientboundPingPacket.class, (p, s) -> {
@@ -1041,6 +1079,7 @@ public final class FlyModule extends Module implements Pilot {
 
     /** The server moved us back. */
     private void pulled(ClientboundPlayerPositionPacket p) {
+        wings.movedBack();
         if (!flying || sinceJoin < JOIN_WAIT) return;
         if (config.recordMoveBacks) recorder.movedBack(p.getX(), p.getY(), p.getZ(), p.getId() < 0);
         watch.pulled();

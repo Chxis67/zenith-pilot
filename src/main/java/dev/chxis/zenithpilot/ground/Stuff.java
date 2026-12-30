@@ -3,8 +3,8 @@ package dev.chxis.zenithpilot.ground;
 /** What the work on the ground needs in the hand. */
 public enum Stuff {
     OBSIDIAN("obsidian"),
-    /** Any cheap full block that doesn't fall, for corners and steps. */
-    FILLER("blocks to throw away, such as cobblestone or netherrack"),
+    /** Any full block that doesn't fall, for corners and steps, and obsidian no portal needs when there is nothing else. */
+    FILLER("blocks to build with"),
     LIGHTER("flint and steel"), PICKAXE("diamond or netherite pickaxe");
 
     public final String name;

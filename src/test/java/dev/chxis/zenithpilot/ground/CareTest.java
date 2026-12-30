@@ -112,4 +112,20 @@ class CareTest {
         assertFalse(Ascent.tooLow(land, 0, 130, 0, 0, -1), "a hill behind it");
         assertFalse(Ascent.tooLow(land, 500, 70, 0, 0, 1), "nothing is known there");
     }
+
+    /** Someone who only has enchanted ones. */
+    @Test void enchantedInsteadOfNormal() {
+        Body hurt = new Body(12, 0, 20, false, false, false, false, false), burning = new Body(18, 0, 20, true, false, false, true, false), hungry = new Body(12, 0, 16, false, false, false, false, false);
+        Carried only = new Carried(9, 0, 64, 0), two = new Carried(9, 0, 2, 0), both = new Carried(9, 3, 64, 0);
+        for (Body b : new Body[]{hurt, burning}) {
+            assertEquals(Do.ENCHANTED, Care.nether(b, only, 8, 1000, 0));
+            assertEquals(Do.APPLE, Care.nether(b, both, 8, 1000, 0));
+            assertEquals(Do.NOTHING, Care.nether(b, two, 8, 1000, 0), "kept for lava");
+            assertEquals(Do.NOTHING, Care.nether(b, only, 8, 5, 0), "not one after the other");
+        }
+        assertEquals(Do.FOOD, Care.nether(hungry, only, 8, 1000, 0), "food first");
+        assertEquals(Do.NOTHING, Care.nether(new Body(19, 0, 20, false, false, false, false, false), only, 8, 1000, 0));
+        assertEquals(Do.ENCHANTED, Care.before(hurt, only));
+        assertEquals(Do.ENCHANTED, Care.nether(new Body(18, 0, 10, false, true, false, true, false), two, 8, 1000, 0), "in lava at once");
+    }
 }
