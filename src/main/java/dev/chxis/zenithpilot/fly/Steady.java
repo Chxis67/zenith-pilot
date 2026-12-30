@@ -20,8 +20,8 @@ import static com.zenith.Globals.CACHE;
  */
 final class Steady {
     private static final byte GLIDING = (byte) 0x80;
-    /** Longest wait for the server to say that the glide is over, and when leaving. */
-    private static final int ANSWER_MAX = 40, LEAVE_WAIT = 8;
+    /** Longest wait for the server to say that the glide is over. */
+    private static final int ANSWER_MAX = 40;
     /** Jump must be released, and that sent, between two starts. */
     private static final int MIN_ROUND = 2;
     /** Seeing the elytra on for longer than this means that the server refused the chestplate. */
@@ -43,7 +43,7 @@ final class Steady {
     private volatile boolean pushed;
     /** Whether the last input the server got has jump pressed. */
     private volatile boolean jumpDown;
-    private boolean leaving, jump;
+    private boolean jump;
     /** The server's message has been applied here, and undone. */
     private boolean ended;
     /** Started again without that message, so one that still comes is about the glide before. */
@@ -59,7 +59,6 @@ final class Steady {
     boolean plate() { return plate; }
     /** Press jump this tick. */
     boolean jump() { return jump; }
-    void finishNow() { leaving = plate; }
 
     // ---- packets ----
 
@@ -106,7 +105,7 @@ final class Steady {
     /** For another server, world or player in control. The gate must not stay closed. */
     void reset() {
         if (plate) pongs.open(true);
-        plate = ended = leaving = stale = pushed = jump = false;
+        plate = ended = stale = pushed = jump = false;
         settle = clear = failed = rest = joined = 0;
         sinceStart = 100;
         pair = -1;
@@ -129,7 +128,7 @@ final class Steady {
             return;
         }
         clear = room > CLEAR_BELOW + Math.max(0, fall) * (answer + 8) ? clear + 1 : 0;
-        boolean want = save && !leaving && rest == 0 && !usingItem && clear > (plate ? 0 : CLEAR_TICKS);
+        boolean want = save && rest == 0 && !usingItem && clear > (plate ? 0 : CLEAR_TICKS);
         if (plate) plate(want, interval, yaw, pitch);
         else if (!gliding()) lost(yaw, pitch);
         else if (settle > 0) settle--;
@@ -162,14 +161,14 @@ final class Steady {
                 back();
                 return;
             }
-            if (!leaving && seenBack <= SHOWN_WRONG_TICKS) return;
+            if (seenBack <= SHOWN_WRONG_TICKS) return;
         }
         if (!canStart()) return;
-        boolean lost = !ended && sinceOut > (leaving ? LEAVE_WAIT : ANSWER_MAX);
+        boolean lost = !ended && sinceOut > ANSWER_MAX;
         if (!ended && !lost) return;
         boolean due = pushed || pongs.urgent() || !want || lost || sinceStart >= interval;
         if (!due) return;
-        if (lost && !leaving) failed();
+        if (lost) failed();
         start(want && rest == 0, yaw, pitch);
     }
 
@@ -181,7 +180,7 @@ final class Steady {
         if (!Bag.elytra(Bag.worn())) {
             if (pair < 0) {
                 // Used up or thrown away. Nothing to glide with, so don't pretend.
-                plate = ended = leaving = false;
+                plate = ended = false;
                 setGliding(false);
                 return;
             }
@@ -208,7 +207,7 @@ final class Steady {
 
     private void back() {
         if (plate) pongs.open(false);
-        plate = ended = leaving = pushed = false;
+        plate = ended = pushed = false;
         settle = SETTLE_TICKS;
     }
 
@@ -242,7 +241,7 @@ final class Steady {
         clear = settle = 0;
         if (!plate) return;
         pongs.open(false);
-        plate = ended = leaving = stale = pushed = false;
+        plate = ended = stale = pushed = false;
         pair = find(false);
         if (!Bag.elytra(Bag.worn()) && pair >= 0) Bag.wear(pair, yaw, pitch);
     }

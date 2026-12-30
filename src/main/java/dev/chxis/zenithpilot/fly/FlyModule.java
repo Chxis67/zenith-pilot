@@ -2,22 +2,20 @@ package dev.chxis.zenithpilot.fly;
 
 import com.github.rfresh2.EventConsumer;
 import com.zenith.Proxy;
+import com.zenith.discord.DiscordBot;
 import com.zenith.discord.Embed;
 import com.zenith.event.client.ClientBotTick;
 import com.zenith.event.client.ClientConnectEvent;
 import com.zenith.event.client.ClientDisconnectEvent;
 import com.zenith.event.client.ClientTickEvent;
-import com.zenith.event.module.AutoReconnectDecisionEvent;
 import com.zenith.event.module.TotemPopEvent;
 import com.zenith.event.player.PlayerLoginEvent;
-import com.zenith.event.system.ProxyLaunchedEvent;
 import com.zenith.feature.inventory.InventoryActionRequest;
 import com.zenith.feature.player.ClickTarget;
 import com.zenith.feature.player.Input;
 import com.zenith.feature.player.InputRequest;
 import com.zenith.feature.player.World;
 import com.zenith.module.api.Module;
-import com.zenith.module.impl.AutoReconnect;
 import com.zenith.network.codec.PacketHandlerCodec;
 import com.zenith.network.codec.PacketHandlerStateCodec;
 import dev.chxis.stashfinder.guard.GuardLogic;
@@ -25,6 +23,7 @@ import dev.chxis.zenithpilot.Config;
 import dev.chxis.zenithpilot.core.Course;
 import dev.chxis.zenithpilot.core.Pilot;
 import dev.chxis.zenithpilot.core.PilotState;
+import dev.chxis.zenithpilot.task.ZenithLink;
 import org.geysermc.mcprotocollib.protocol.data.ProtocolState;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.player.GameMode;
 import org.geysermc.mcprotocollib.protocol.data.game.item.ItemStack;
@@ -59,12 +58,11 @@ public final class FlyModule extends Module implements Pilot {
     private static final int CLIMB_FROM = 30;
     /** Degrees per tick while circling, which makes a circle about 200 blocks wide. */
     private static final float CIRCLE = 1;
-    private static final int ELYTRA_WAIT = 20, FETCH_WAIT = 100, SAVE_COURSE = 100, NO_WAY_UP = 10, LEAVE_WAIT = 10;
+    private static final int ELYTRA_WAIT = 20, FETCH_WAIT = 100, SAVE_COURSE = 100, NO_WAY_UP = 10;
     private static final int PULL_WINDOW = 200, PULLS_MOST = 4, PULL_REST = 12_000;
     /** Health, items and where we are have to arrive first. */
     private static final int JOIN_WAIT = 40;
     private static final long GUEST_MS = 1200, GUEST_CHECK_MS = 25;
-    private static final String REASON = "Zenith Pilot: ";
 
     private final Config.Fly config;
     private final Pongs pongs = new Pongs();
@@ -79,16 +77,17 @@ public final class FlyModule extends Module implements Pilot {
     private volatile boolean totemUsed;
     /** Someone is joining, so the elytra goes on until this time. */
     private volatile long guestUntil;
-    private volatile String leaving;
+    private volatile Runnable logOut = new ZenithLink()::logOut;
     private volatile PilotState state;
     private volatile String doing = "Starting", warning = "";
+    /** Why it was logged out, until it connects again. */
+    private volatile String out = "";
 
     private boolean flying, chunkMissing;
     private float heading;
-    private int climbingTo, sinceJoin, sinceChange, sinceFetch, noWayUp, leavingTicks, groundTicks, ticks;
+    private int climbingTo, sinceJoin, sinceChange, sinceFetch, noWayUp, groundTicks, ticks;
     private int pulls, pullTicks;
     private double blocksPerSecond, lastX, lastZ;
-    private boolean autoConnect;
 
     public FlyModule(Config.Fly config) { this.config = config; }
 
@@ -114,32 +113,15 @@ public final class FlyModule extends Module implements Pilot {
         var s = state;
         boolean queue = proxy.isInQueue(), player = proxy.hasActivePlayer();
         boolean online = proxy.isConnected() && proxy.getClient().isOnline() && !queue;
-        String name = CONFIG.authentication.username, now = config.loggedOut ? "Logged out: " + config.loggedOutWhy : queue ? "In the queue"
-                : !online ? "Offline" : player ? "Someone is playing" : doing;
+        String name = CONFIG.authentication.username, now = queue ? "In the queue"
+                : !online ? out.isEmpty() ? "Offline" : "Logged out: " + out : player ? "Someone is playing" : doing;
         if (s == null) return new PilotState(name, online, queue, proxy.getQueuePosition(), player, false, paused, "", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, now, warning);
         return new PilotState(name, online, queue, proxy.getQueuePosition(), player, online && s.gliding(), paused, s.dimension(), s.x(), s.y(), s.z(), s.yaw(),
                 online ? s.blocksPerSecond() : 0, s.health(), s.food(), s.goodElytras(), s.elytraDurability(), s.rockets(), s.totems(), now, warning);
     }
 
-    /** Logs out and stays out until {@link #startAgain()}. */
-    public void logOut(String why) {
-        config.loggedOut = true;
-        config.loggedOutWhy = why;
-        saveConfigAsync();
-        MODULE.get(AutoReconnect.class).cancelAutoReconnect();
-        if (!Proxy.getInstance().isConnected()) return;
-        if (flying && !Proxy.getInstance().hasActivePlayer()) leaving = why;
-        else disconnect(why);
-    }
-
-    public void startAgain() {
-        config.loggedOut = false;
-        warning = "";
-        saveConfigAsync();
-        if (!Proxy.getInstance().isConnected()) EXECUTOR.execute(() -> Proxy.getInstance().connectAndCatchExceptions());
-    }
-
-    public boolean loggedOut() { return config.loggedOut; }
+    /** @param out logs the account out and keeps it out until someone starts it again */
+    public void onDanger(Runnable out) { logOut = out; }
 
     // ---- events ----
 
@@ -154,34 +136,17 @@ public final class FlyModule extends Module implements Pilot {
             of(PlayerLoginEvent.Pre.class, this::guest),
             of(TotemPopEvent.class, e -> totemUsed |= e.entityId() == CACHE.getPlayerCache().getEntityId()),
             of(ClientConnectEvent.class, e -> connected()),
-            of(ClientDisconnectEvent.class, e -> gone()),
-            of(AutoReconnectDecisionEvent.class, e -> { if (config.loggedOut) e.setCancelled(true); }),
-            of(ProxyLaunchedEvent.class, e -> launched())
+            of(ClientDisconnectEvent.class, e -> gone())
         );
-    }
-
-    @Override public void onEnable() {
-        // A proxy that starts again must not bring back an account that was logged out.
-        autoConnect = config.loggedOut && CONFIG.client.autoConnect;
-        if (autoConnect) CONFIG.client.autoConnect = false;
-        if (config.loggedOut) CONFIG.autoUpdater.shouldReconnectAfterAutoUpdate = false;
     }
 
     @Override public void onDisable() { stop(); }
 
-    private void launched() {
-        if (!autoConnect) return;
-        CONFIG.client.autoConnect = true;
-        saveConfigAsync();
-    }
-
-    /** Whatever connects, someone asked for it. */
     private void connected() {
-        config.loggedOut = false;
+        warning = out = "";
         trail.forget();
         safety.reset();
         totemUsed = false;
-        leaving = null;
     }
 
     private void gone() {
@@ -262,7 +227,7 @@ public final class FlyModule extends Module implements Pilot {
         groundTicks = BOT.isOnGround() ? groundTicks + 1 : 0;
         boolean airborne = groundTicks < 3 && !BOT.isTouchingWater() && !BOT.isTouchingLava();
         steady.early(airborne);
-        if (leave() || danger(airborne)) return;
+        if (danger(airborne)) return;
         if (!airborne) {
             boolean landed = flying;
             steady.tick(false, config.restartTicks, false, false, 0, 0, BOT.getYaw(), BOT.getPitch());
@@ -302,9 +267,9 @@ public final class FlyModule extends Module implements Pilot {
 
         boolean calm = status == Glider.Status.FLYING && !glider.needsElytra();
         boolean low = changeElytra();
-        boolean leaveOn = leaving != null || System.currentTimeMillis() < guestUntil;
-        boolean eat = meal.tick(calm && gliding && !steady.plate() && !leaveOn, config.eatAtFood);
-        boolean save = config.saveElytra && calm && !low && !leaveOn && !meal.wants() && !meal.eating() && hasChestplate();
+        boolean guest = System.currentTimeMillis() < guestUntil;
+        boolean eat = meal.tick(calm && gliding && !steady.plate() && !guest, config.eatAtFood);
+        boolean save = config.saveElytra && calm && !low && !guest && !meal.wants() && !meal.eating() && hasChestplate();
         steady.tick(save, config.restartTicks, true, meal.eating(), glider.room(), -BOT.getVelocity().getY(), yaw, pitch);
         if (!meal.eating()) glider.fire(gliding && !steady.plate(), yaw, pitch);
 
@@ -315,7 +280,7 @@ public final class FlyModule extends Module implements Pilot {
 
         watch(status);
         doing = status == Glider.Status.LOST || status == Glider.Status.FALLING ? "Falling" : glider.needsElytra() ? "Climbing with rockets"
-                : glider.climbingBack() ? "Climbing back up" : paused ? "Circling" : course == null ? "Flying straight on" : describe();
+                : glider.climbingBack() ? "Climbing back up" : paused ? "Circling" : course == null ? "Flying straight on" : "Flying";
         if (ticks % SAVE_COURSE == 0 && course != null) saveCourse();
     }
 
@@ -359,14 +324,6 @@ public final class FlyModule extends Module implements Pilot {
     static float wrap(float degrees) {
         float d = degrees % 360;
         return d >= 180 ? d - 360 : d < -180 ? d + 360 : d;
-    }
-
-    private String describe() {
-        try {
-            return course.describe();
-        } catch (RuntimeException e) {
-            return "Flying";
-        }
     }
 
     private void saveCourse() {
@@ -435,36 +392,16 @@ public final class FlyModule extends Module implements Pilot {
     }
 
     private void dangerOut(String why) {
-        if (config.loggedOut) return;
-        config.loggedOut = true;
-        config.loggedOutWhy = why;
-        saveConfigAsync();
+        if (!out.isEmpty()) return;
+        out = why;
         tell("Logged out: " + why + ". It stays out until you start it again.");
-        disconnect(why);
-    }
-
-    /** Leaving on purpose waits for the elytra, so the account comes back in a glide. */
-    private boolean leave() {
-        String why = leaving;
-        if (why == null) {
-            leavingTicks = 0;
-            return false;
-        }
-        steady.finishNow();
-        if (steady.plate() && ++leavingTicks < LEAVE_WAIT) return false;
-        leaving = null;
-        disconnect(why);
-        return true;
-    }
-
-    private void disconnect(String why) {
-        EXECUTOR.execute(() -> Proxy.getInstance().disconnect(REASON + why));
+        logOut.run();
     }
 
     private void tell(String text) {
         warning = text;
         warn(text);
-        discordNotification(Embed.builder().title("Zenith Pilot").description(text).errorColor());
+        EXECUTOR.execute(() -> DISCORD.sendEmbedMessage(DiscordBot.mentionAccountOwner(), Embed.builder().title("Zenith Pilot").description(text).errorColor()));
     }
 
     // ---- packets ----
@@ -539,7 +476,7 @@ public final class FlyModule extends Module implements Pilot {
         var me = p.getThePlayer();
         int flown = Proxy.getInstance().hasActivePlayer() ? (Bag.elytra(Bag.worn()) ? Bag.CHEST : -1) : steady.flownWith();
         boolean player = Proxy.getInstance().hasActivePlayer();
-        state = new PilotState("", true, false, 0, player, Steady.gliding(), paused, World.getCurrentDimension().name(), p.getX(), p.getY(), p.getZ(), p.getYaw(),
+        state = new PilotState("", true, false, 0, player, Steady.gliding(), paused, "minecraft:" + World.getCurrentDimension().name(), p.getX(), p.getY(), p.getZ(), p.getYaw(),
                 blocksPerSecond, me.getHealth(), me.getFood(), goodElytras(), flown < 0 ? 0 : Bag.left(Bag.item(flown)), Bag.count(Bag::rocket), Bag.count(Bag::totem), "", "");
         if (config.logFlight && !player && flying && ticks % 20 == 0) info("fly y={} v={} vy={} pitch={} yaw={} dur={} elytras={} rockets={} food={} hp={} plate={} rounds={} missed={} pulls={} x={} z={} ping={} | {}",
                 Math.round(BOT.getY()), Math.round(blocksPerSecond * 10) / 10.0, Math.round(BOT.getVelocity().getY() * 100) / 100.0, Math.round(BOT.getPitch()), Math.round(BOT.getYaw()),

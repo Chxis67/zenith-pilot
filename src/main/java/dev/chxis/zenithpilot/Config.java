@@ -22,9 +22,6 @@ public class Config {
         public boolean logOutOnTotem = true;
         /** Logs out when fewer good elytras than this are left. */
         public int fewestElytras = 1;
-        /** Set by a safety logout, and kept over restarts until someone starts the account again. */
-        public boolean loggedOut = false;
-        public String loggedOutWhy = "";
         /** One line about the flight every second, for finding out what went wrong. */
         public boolean logFlight = false;
     }
