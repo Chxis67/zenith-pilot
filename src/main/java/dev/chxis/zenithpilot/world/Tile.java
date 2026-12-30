@@ -5,6 +5,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.zip.CRC32;
 import java.util.zip.Deflater;
 import java.util.zip.DeflaterOutputStream;
@@ -22,6 +23,9 @@ final class Tile {
 
     record Key(String dimension, int level, int x, int z) {
         Key parent() { return new Key(dimension, level + 1, x >> 1, z >> 1); }
+        Path in(Path folder) {
+            return folder.resolve(dimension).resolve(String.valueOf(level)).resolve((x >> 5) + "_" + (z >> 5)).resolve(x + "_" + z + ".map");
+        }
     }
 
     final Key key;

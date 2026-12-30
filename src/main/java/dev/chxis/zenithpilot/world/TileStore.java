@@ -66,7 +66,7 @@ final class TileStore {
         // Asked first, since it may push tiles out of memory.
         boolean ours = age == Age.OLD && age(dimension, x, z) == Age.UNKNOWN && isOurs(dimension, x, z, time);
         Tile tile = tile(chunk(dimension, x, z));
-        int at = (z & 31) * 32 + (x & 31), old = tile.ages[at], now = Math.max(1, (int) ((time - START) / STEP));
+        int at = (z & 31) * 32 + (x & 31), old = tile.ages[at], now = steps(time);
         boolean changed = false;
         if (tile.times[at] == 0) {
             tile.times[at] = now;
@@ -92,6 +92,8 @@ final class TileStore {
         if (changed) tile.changed();
         return age(tile.ages[at]);
     }
+
+    static int steps(long time) { return Math.max(1, (int) ((time - START) / STEP)); }
 
     private boolean isOurs(String dimension, int x, int z, long time) {
         return Rim.isOurs(x, z, time, (cx, cz) -> found(dimension, cx, cz, Tile.NEW), (cx, cz) -> found(dimension, cx, cz, Tile.OLD | Tile.OURS));
@@ -178,9 +180,7 @@ final class TileStore {
         }
     }
 
-    Path file(Key key) {
-        return folder.resolve(key.dimension()).resolve(String.valueOf(key.level())).resolve((key.x() >> 5) + "_" + (key.z() >> 5)).resolve(key.x() + "_" + key.z() + ".map");
-    }
+    Path file(Key key) { return key.in(folder); }
 
     /** Passes changes on to the levels above, in memory. */
     synchronized void grow() {

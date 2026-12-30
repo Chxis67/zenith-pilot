@@ -75,3 +75,33 @@ tasks {
 //        }
     }
 }
+
+// Brings a map from Xaero's World Map into the bot's map. It runs by itself and isn't part of the plugin.
+val importer = sourceSets.create("importer") {
+    compileClasspath += sourceSets.main.get().output + sourceSets.main.get().compileClasspath
+    runtimeClasspath += sourceSets.main.get().output + sourceSets.main.get().compileClasspath
+}
+
+dependencies {
+    "importerImplementation"("org.xerial:sqlite-jdbc:3.47.1.0")
+    testImplementation(importer.output)
+    testImplementation("org.xerial:sqlite-jdbc:3.47.1.0")
+}
+
+tasks {
+    named<JavaCompile>("compileImporterJava") { options.release = 21 }
+    register<JavaExec>("importXaero") {
+        description = "Makes map tiles from a Xaero map: -Pfrom=<Multiplayer_... folder> -Pinto=<folder> -Pthreads=<number>"
+        classpath = importer.runtimeClasspath
+        mainClass = "dev.chxis.zenithpilot.world.XaeroImport"
+        maxHeapSize = "512m"
+        args(listOf("from", "into", "threads").mapNotNull { findProperty(it) })
+    }
+    register<Jar>("mergeJar") {
+        description = "The tool that puts the tiles into an account's map, for the machine where the proxy runs"
+        archiveFileName = "zenith-pilot-map-merge.jar"
+        manifest { attributes("Main-Class" to "dev.chxis.zenithpilot.world.MapMerge") }
+        from(importer.output) { include("**/MapMerge*", "**/MapFolder*") }
+        from(sourceSets.main.get().output) { include("**/world/Tile.class", "**/world/Tile$*", "**/MapColors*", "**/SafeFile*", "**/follow/Rim*") }
+    }
+}
