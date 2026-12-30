@@ -44,4 +44,11 @@ class ArrivalsTest {
         arrivals.ping(-2);
         assertFalse(arrivals.counts(0, 0, 30));
     }
+
+    @Test void knowsHowLongNothingCame() {
+        arrivals.came(0, 0, 100);
+        arrivals.came(0, 1, 300);
+        arrivals.left(0, 1);
+        assertEquals(700, arrivals.quiet(1000));
+    }
 }

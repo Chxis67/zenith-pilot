@@ -89,7 +89,8 @@ public final class FlyModule extends Module implements Pilot {
     private static final int SEE_AHEAD = 12 * 16;
     /** Where a dive turns into a climb. */
     private static final double PULL_UP_PITCH = 10, STILL_SINKING = -0.2;
-    private static final int WAIT_FOR_GLIDE = 100;
+    /** Without a new chunk for this long, the ones ahead may take long too. */
+    private static final int QUIET_MS = 1000;
     /** Rests longer than this are worth a message. */
     private static final int LONG_REST = 3 * SaverWatch.MINUTE;
     /** Health, items and where we are have to arrive first. */
@@ -336,8 +337,8 @@ public final class FlyModule extends Module implements Pilot {
         ticks++;
         if (missingTicks >= WAIT_WITH_PLATE) careful = CAREFUL;
         if (flying) steady.hold(answer, missingTicks > WAIT_WITH_PLATE, BOT.getYaw(), BOT.getPitch());
-        // It only looks for a glide when something moves.
-        if (flying && missingTicks == WAIT_TO_LOOK) Bag.send(new ServerboundMovePlayerRotPacket(false, false, BOT.getYaw(), BOT.getPitch()));
+        // The server only looks for a glide when something comes from us. Without one, this would count as floating.
+        if (flying && !steady.plate() && missingTicks == WAIT_TO_LOOK) Bag.send(new ServerboundMovePlayerRotPacket(false, false, BOT.getYaw(), BOT.getPitch()));
         if (missingTicks > WAIT_TO_TELL) doing = "Waiting for the world to load";
         if (++missingTicks != GIVE_UP_WAITING) return;
         warn("The world didn't load, so it joins again");
@@ -359,7 +360,7 @@ public final class FlyModule extends Module implements Pilot {
         }
         if (here && counts) {
             // The server kicks who rises for too long without a glide, so first let it tell us, and start again.
-            if (steady.silent() && BOT.getPitch() < PULL_UP_PITCH && v.getY() < STILL_SINKING && missingTicks < WAIT_FOR_GLIDE) {
+            if (steady.silent() && BOT.getPitch() < PULL_UP_PITCH && v.getY() < STILL_SINKING) {
                 standStill(false);
                 return false;
             }
@@ -413,12 +414,12 @@ public final class FlyModule extends Module implements Pilot {
 
     /**
      * A long wait in a climb with the chestplate on ends with a kick for floating, and next to missing land the glide can't
-     * be started again to avoid that. So when waits have been long lately, climb there with the elytra on.
+     * be started again to avoid that. So climb there with the elytra on when no chunks come, or waits have been long lately.
      */
     private boolean riskyClimb(float pitch) {
         if (careful > 0) careful--;
-        if (careful == 0 || pitch >= PULL_UP_PITCH) return false;
-        int near = (int) (2 * 16 + config.restartTicks * BOT.getVelocity().horizontalDistance());
+        if (pitch >= PULL_UP_PITCH || careful == 0 && arrivals.quiet(System.currentTimeMillis()) < QUIET_MS) return false;
+        int near = (int) (3 * 16 + config.restartTicks * BOT.getVelocity().horizontalDistance());
         return ahead(near) < near;
     }
 

@@ -18,10 +18,18 @@ final class Arrivals {
     private final Map<Long, Chunk> chunks = new HashMap<>();
     private final ArrayDeque<Ping> open = new ArrayDeque<>();
     private int pinged, answered;
+    private long last;
 
     private static long key(int x, int z) { return (long) x << 32 | z & 0xFFFFFFFFL; }
 
-    synchronized void came(int x, int z, long now) { chunks.put(key(x, z), new Chunk(pinged, now)); }
+    synchronized void came(int x, int z, long now) {
+        chunks.put(key(x, z), new Chunk(pinged, now));
+        last = now;
+    }
+
+    /** Milliseconds since the last chunk came. */
+    synchronized long quiet(long now) { return now - last; }
+
     synchronized void left(int x, int z) { chunks.remove(key(x, z)); }
 
     synchronized void ping(int id) { open.add(new Ping(id, ++pinged)); }
