@@ -52,7 +52,7 @@ Average speed 23.7 blocks/s before and 21.0 after, over flights of different len
 ## Next steps
 
 1. Scripts: `build/pullback-test/` in this worktree (ignored by Git, gone after `gradlew clean`). They point to the folder
-   they ran in, `<scratchpad>/ws-pullback`, with the server in
+   they ran in, `ws-pullback in the scratchpad`, with the server in
    `paper/` and the proxy in `z/`. If Windows cleaned that up, both have to be set up again.
 2. In that folder: `bash pp.sh start` (port 25596, wait for "Done" in `paper/server.log`), then `bash go.sh final.jar`
    (proxy on 25599, starts a flight), then `bash report.sh` every few minutes. Fly 15 minutes or more.
