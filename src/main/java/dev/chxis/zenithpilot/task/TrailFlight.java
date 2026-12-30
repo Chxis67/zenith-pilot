@@ -1,0 +1,169 @@
+package dev.chxis.zenithpilot.task;
+
+import dev.chxis.stashfinder.core.ChunkKey;
+import dev.chxis.stashfinder.core.Vec2;
+import dev.chxis.stashfinder.follow.Cell;
+import dev.chxis.stashfinder.follow.TrailBrain;
+import dev.chxis.zenithpilot.core.WorldMap;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.LongSupplier;
+
+/** Follows a trail of old chunks. The map says which chunks are old. */
+final class TrailFlight extends Flight {
+    /** Which chunks the server has sent and not taken back. */
+    interface Loaded { boolean is(int chunkX, int chunkZ); }
+    interface Ages { WorldMap.Age of(int chunkX, int chunkZ); }
+
+    /** Furthest chunk the server may send, and how far the map's memory of earlier flights is read. */
+    private static final int LOADED = 16, KNOWN = 48;
+    /** Answers this far away are forgotten, and given again when the account comes back. */
+    private static final int FORGET = 128;
+    /** Nobody is watching, so what is saved is searched before giving up, and then the caller goes on with a spiral. */
+    private static final TrailBrain.Options OPTIONS = new TrailBrain.Options(TrailBrain.Follow.BOTH, TrailBrain.AtEnd.SAVED_BRANCH, 100);
+
+    private final Ages ages;
+    private final Loaded loaded;
+    private final LongSupplier millis;
+    private final float firstYaw;
+    private final Map<Long, Cell> told = new HashMap<>();
+    /** Chunks that are loaded now, so one that arrives again is told again. */
+    private final Set<Long> here = new HashSet<>();
+    private TrailBrain.Memory memory;
+    private TrailBrain brain;
+    private TrailBrain.Output output;
+    private int ticks, row = -KNOWN;
+    private boolean over;
+
+    /** @param memory to go on with, or null for the trail the account is flying along */
+    TrailFlight(TrailBrain.Memory memory, float yaw, Ages ages, Loaded loaded, LongSupplier millis) {
+        this.memory = memory;
+        this.firstYaw = yaw;
+        this.ages = ages;
+        this.loaded = loaded;
+        this.millis = millis;
+    }
+
+    @Override float steer(Vec2 pos) {
+        if (over) return Float.NaN;
+        try {
+            if (brain == null) brain = new TrailBrain(pos, firstYaw, memory);
+            chunks((int) Math.floor(pos.x() / 16), (int) Math.floor(pos.z() / 16));
+            Vec2 moved = last == null || last.distance(pos) > JUMP ? new Vec2(0, 0) : new Vec2(pos.x() - last.x(), pos.z() - last.z());
+            output = brain.tick(millis.getAsLong(), pos, moved, output == null ? firstYaw : output.yaw(), TURN, OPTIONS);
+            for (TrailBrain.Event e : output.events()) {
+                Kind kind = kind(e.type());
+                event(kind, e.at(), e.followed());
+                over |= kind == Kind.TRAIL_FINISHED;
+            }
+            if (++ticks % 100 == 0 || over) memory = brain.memory();
+            return output.yaw();
+        } catch (RuntimeException e) {
+            // Its state can't be trusted any more, so the last good memory is kept.
+            over = true;
+            event(Kind.FAILED, pos, 0);
+            return Float.NaN;
+        }
+    }
+
+    private static Kind kind(TrailBrain.EventType type) {
+        return switch (type) {
+            case FOUND -> Kind.TRAIL_FOUND;
+            case FOUND_AGAIN -> Kind.TRAIL_FOUND_AGAIN;
+            case LOST -> Kind.TRAIL_LOST;
+            case ENDED -> Kind.TRAIL_ENDED;
+            case BRANCH_SAVED -> Kind.BRANCH_SAVED;
+            case BRANCH_TAKEN -> Kind.BRANCH_TAKEN;
+            case FINISHED -> Kind.TRAIL_FINISHED;
+            case STOPPED -> Kind.STOP;
+        };
+    }
+
+    private void chunks(int px, int pz) {
+        // One row a tick: the way here, trails seen on earlier flights, and answers that came late.
+        for (int dx = -KNOWN; dx <= KNOWN; dx++) tell(px + dx, pz + row);
+        if (++row > KNOWN) row = -KNOWN;
+        for (int dz = -LOADED; dz <= LOADED; dz++) for (int dx = -LOADED; dx <= LOADED; dx++) {
+            int x = px + dx, z = pz + dz;
+            long key = ChunkKey.of(x, z);
+            if (!loaded.is(x, z)) here.remove(key);
+            else if (!here.contains(key)) {
+                Cell known = told.get(key);
+                if (known == null) known = tell(x, z);
+                // Told again when nothing is new, because it shows that the server is sending chunks here.
+                else brain.chunk(x, z, known);
+                if (known != Cell.UNSEEN) here.add(key);
+            }
+        }
+        if (ticks % 200 == 0) {
+            told.keySet().removeIf(k -> far(k, px, pz));
+            here.removeIf(k -> far(k, px, pz));
+        }
+    }
+
+    private Cell tell(int x, int z) {
+        Cell cell = switch (ages.of(x, z)) {
+            case UNKNOWN -> Cell.UNSEEN;
+            case NEW -> Cell.NEW;
+            case OLD -> Cell.OLD;
+            case OLD_1_12 -> Cell.ANCIENT;
+        };
+        if (cell != Cell.UNSEEN && told.put(ChunkKey.of(x, z), cell) != cell) brain.chunk(x, z, cell);
+        return cell;
+    }
+
+    private static boolean far(long key, int px, int pz) {
+        return Math.abs(ChunkKey.x(key) - px) > FORGET || Math.abs(ChunkKey.z(key) - pz) > FORGET;
+    }
+
+    @Override public synchronized String describe() {
+        if (output == null) return "Following a trail: looking for it";
+        String doing = switch (output.phase()) {
+            case LOOKING -> "looking for it";
+            case FOLLOWING -> "on it";
+            case CROSSING -> "crossing an explored area";
+            case LOST -> "lost, searching close by";
+            case SPIRALLING -> "ended, spiralling";
+            case SWEEPING -> "looking for a new one";
+            case TO_BRANCH -> "flying to a saved branch";
+            case FINISHED -> "finished";
+        };
+        int branches = output.branches().size();
+        return "Following a trail: " + doing + (memory == null ? "" : String.format(Locale.ROOT, ", %,d blocks", Math.round(memory.followed())))
+                + (branches == 0 ? "" : branches == 1 ? ", 1 branch saved" : ", " + branches + " branches saved");
+    }
+
+    @Override synchronized List<Vec2> ahead(int points) {
+        if (output == null) return List.of();
+        List<Vec2> route = output.route();
+        return new ArrayList<>(route.subList(0, Math.min(points, route.size())));
+    }
+
+    @Override synchronized void store(SavedTask to) {
+        if (brain != null && !over) memory = brain.memory();
+        to.trail = !over;
+        to.memory = memory;
+        to.yaw = firstYaw;
+    }
+
+    /** Blocks to the closest known part of a saved trail. */
+    static double distance(TrailBrain.Memory m, Vec2 from) {
+        double d = m.lastTrail().distance(from);
+        for (Vec2 p : m.recentPath()) d = Math.min(d, p.distance(from));
+        for (var b : m.branches()) d = Math.min(d, b.at().distance(from));
+        return d;
+    }
+
+    static boolean valid(TrailBrain.Memory m) {
+        return m != null && SavedTask.finite(m.lastTrail()) && Float.isFinite(m.heading()) && Double.isFinite(m.followed())
+                && m.branches() != null && m.branches().stream().allMatch(b -> b != null && SavedTask.finite(b.at()) && Float.isFinite(b.heading()))
+                && m.recentPath() != null && m.recentPath().stream().allMatch(SavedTask::finite)
+                && (m.stops() == null || m.stops().stream().allMatch(SavedTask::finite));
+    }
+}

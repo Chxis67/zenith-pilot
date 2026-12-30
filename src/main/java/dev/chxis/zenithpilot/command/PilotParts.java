@@ -1,0 +1,61 @@
+package dev.chxis.zenithpilot.command;
+
+import com.zenith.command.api.Command;
+import com.zenith.module.api.Module;
+import dev.chxis.zenithpilot.core.Finds;
+import dev.chxis.zenithpilot.core.Pilot;
+import dev.chxis.zenithpilot.core.WorldMap;
+import dev.chxis.zenithpilot.find.FindLog;
+import dev.chxis.zenithpilot.find.StashFinder;
+import dev.chxis.zenithpilot.task.Disk;
+import dev.chxis.zenithpilot.task.FlightTasks;
+import dev.chxis.zenithpilot.task.ZenithLink;
+import org.slf4j.Logger;
+
+import java.io.IOException;
+import java.nio.file.Path;
+
+import static com.zenith.Globals.BLOCK_DATA;
+
+/**
+ * Puts tasks, finding, messages and the command together for the plugin class: register {@link #module} and
+ * {@link #command}, and then call {@link #begin}.
+ */
+public final class PilotParts {
+    private final Disk disk;
+    private final FindLog finds;
+    private final FlightTasks tasks;
+    private final StashFinder finder;
+    private final PilotModule module;
+    private final PilotCommand command;
+
+    /** @param folder this account's own */
+    public PilotParts(Path folder, Pilot pilot, WorldMap map, Logger log) throws IOException {
+        this(folder, pilot, map, new Disk(log::error), log);
+    }
+
+    private PilotParts(Path folder, Pilot pilot, WorldMap map, Disk disk, Logger log) throws IOException {
+        this.disk = disk;
+        DiscordNews news = new DiscordNews(pilot, map, log::warn);
+        finds = new FindLog(folder, disk);
+        tasks = new FlightTasks(folder, pilot, map, new ZenithLink(), news, finds::add, disk);
+        finder = new StashFinder(folder, BLOCK_DATA.blockStateRegistrySize(), BLOCK_DATA::getBlockDataFromBlockStateId, finds, news::find, log::info, disk);
+        module = new PilotModule(pilot, tasks, finder, news);
+        command = new PilotCommand(tasks, finds, pilot, map);
+    }
+
+    public FlightTasks tasks() { return tasks; }
+    public Finds finds() { return finds; }
+    public Module module() { return module; }
+    public Command command() { return command; }
+
+    /** Goes on with the saved task. The last things are written when Java stops. */
+    public void begin() {
+        tasks.begin();
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            tasks.save();
+            finder.flush();
+            disk.awaitDone();
+        }, "Zenith Pilot shutdown"));
+    }
+}
