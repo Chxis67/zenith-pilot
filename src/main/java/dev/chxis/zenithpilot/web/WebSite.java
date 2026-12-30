@@ -69,7 +69,7 @@ public final class WebSite {
         this.finds = finds;
         this.map = map;
         this.queueSeconds = queueSeconds;
-        logins = new Logins(settings.passwordHash, System::currentTimeMillis);
+        logins = new Logins(settings::passwordHash, System::currentTimeMillis);
         for (var file : FILES.entrySet()) {
             String name = file.getValue();
             try (InputStream in = WebSite.class.getResourceAsStream("/zenith-pilot-web/" + name)) {
