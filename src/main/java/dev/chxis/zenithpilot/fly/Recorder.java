@@ -24,7 +24,7 @@ final class Recorder {
     private static final int FILES = 200;
     private static final DateTimeFormatter NAME = DateTimeFormatter.ofPattern("MM-dd HH.mm.ss");
 
-    private enum Kind { TICK, CHUNK, PUSH, BACK }
+    private enum Kind { TICK, CHUNK, PUSH, BACK, OVER }
     private record Entry(long time, Kind kind, double x, double y, double z, String more) { }
 
     private final Path folder;
@@ -37,6 +37,8 @@ final class Recorder {
     synchronized void ping() { pings++; }
     synchronized void pong() { pongs++; }
     synchronized void chunk(int x, int z) { add(Kind.CHUNK, x, 0, z, ""); }
+    /** The server says that we don't glide. */
+    synchronized void glideEnded() { add(Kind.OVER, 0, 0, 0, ""); }
     synchronized void push(double x, double y, double z) { add(Kind.PUSH, x, y, z, ""); }
 
     synchronized void movedBack(double x, double y, double z, boolean antiCheat) {
@@ -45,9 +47,9 @@ final class Recorder {
     }
 
     /** @param ahead blocks to the first chunk that doesn't count as loaded */
-    synchronized void tick(double x, double y, double z, MutableVec3d v, float yaw, float pitch, boolean plate, int waiting, int ahead) {
-        add(Kind.TICK, x, y, z, String.format(Locale.ROOT, "speed %.3f %.3f %.3f yaw %.2f pitch %.2f ahead %d pings %d pongs %d%s%s",
-            v.getX(), v.getY(), v.getZ(), yaw, pitch, ahead, pings, pongs, plate ? " chestplate" : "", waiting > 0 ? " waiting " + waiting : ""));
+    synchronized void tick(double x, double y, double z, MutableVec3d v, float yaw, float pitch, boolean plate, int rounds, int waiting, int ahead) {
+        add(Kind.TICK, x, y, z, String.format(Locale.ROOT, "speed %.3f %.3f %.3f yaw %.2f pitch %.2f ahead %d pings %d pongs %d rounds %d%s%s",
+            v.getX(), v.getY(), v.getZ(), yaw, pitch, ahead, pings, pongs, rounds, plate ? " chestplate" : "", waiting > 0 ? " waiting " + waiting : ""));
         pings = pongs = 0;
         if (writeAt == 0 || System.currentTimeMillis() < writeAt) return;
         writeAt = 0;
@@ -70,6 +72,7 @@ final class Recorder {
         for (var e : entries) {
             String at = switch (e.kind) {
                 case CHUNK -> String.format(Locale.ROOT, "%.0f %.0f", e.x - x / 16, e.z - z / 16);
+                case OVER -> "";
                 case PUSH -> String.format(Locale.ROOT, "%.3f %.3f %.3f", e.x, e.y, e.z);
                 default -> String.format(Locale.ROOT, "%.3f %.3f %.3f", e.x - x, e.y, e.z - z);
             };

@@ -54,9 +54,8 @@ final class Steady {
     private boolean ended;
     /** Started again without that message, so one that still comes is about the glide before. */
     private boolean stale;
-    private boolean edge;
     private int pair = -1;
-    private int sinceStart = 100, sinceOut = 100, clear, settle, answer = 6, failed;
+    private int sinceStart = 100, sinceOut = 100, sinceEdge = 100, clear, settle, answer = 6, failed;
     private int seenBack, joined, rounds, missed;
 
     Steady(Pongs pongs, SaverWatch watch) {
@@ -95,15 +94,16 @@ final class Steady {
 
     /**
      * Next to land that isn't loaded, the server doesn't tell us about our own glide (Paper only does where entities tick).
-     * Starting it again is no use there: an anti-cheat still sees us gliding, and refuses.
+     * Starting it again is no use there: an anti-cheat still sees us gliding, and refuses. Once the land is there the
+     * message still comes, and would end a glide started in the meantime.
      */
-    void atEdge(boolean edge) { this.edge = edge; }
+    void atEdge(boolean edge) { sinceEdge = edge ? 0 : sinceEdge + 1; }
 
     /** The server should have told us by now that the glide is over. */
     boolean silent() { return plate && !ended && sinceOut > SILENT_TICKS; }
 
     /** The message got lost. */
-    private boolean messageLost() { return !ended && !edge && sinceOut > ANSWER_MAX; }
+    private boolean messageLost() { return !ended && Math.min(sinceOut, sinceEdge) > ANSWER_MAX; }
 
     /** First of all, so that everything else sees a glide without gaps. */
     void early(boolean airborne) {

@@ -80,8 +80,8 @@ public final class FlyModule extends Module implements Pilot {
     private static final int GIVE_UP_WAITING = 2400;
     /** Wait this long for a chunk with the chestplate on. The server kicks whoever floats without a glide for 80 ticks. */
     private static final int WAIT_WITH_PLATE = 20, WAIT_TO_TELL = 10, WAIT_TO_LOOK = 30;
-    /** After a wait as long as that, how long to be careful in climbs. In a night on 2b2t the longest was 22 ticks. */
-    private static final int CAREFUL = 2400;
+    /** After a wait this long, how long to be careful in climbs. On 2b2t the longest so far was about 27 ticks. */
+    private static final int LONG_WAIT = 40, CAREFUL = 2400;
     /** Our own answers are sent this many ticks before the account gets to a chunk that needs them. */
     private static final int ANSWER_AHEAD = 5;
     /** How far from where it will be the account might end up instead. */
@@ -335,7 +335,7 @@ public final class FlyModule extends Module implements Pilot {
     private void waitForChunk(boolean answer) {
         waited++;
         ticks++;
-        if (missingTicks >= WAIT_WITH_PLATE) careful = CAREFUL;
+        if (missingTicks >= LONG_WAIT) careful = CAREFUL;
         if (flying) steady.hold(answer, missingTicks > WAIT_WITH_PLATE, BOT.getYaw(), BOT.getPitch());
         // The server only looks for a glide when something comes from us. Without one, this would count as floating.
         if (flying && !steady.plate() && missingTicks == WAIT_TO_LOOK) Bag.send(new ServerboundMovePlayerRotPacket(false, false, BOT.getYaw(), BOT.getPitch()));
@@ -396,7 +396,7 @@ public final class FlyModule extends Module implements Pilot {
     private void moved() {
         if (hidden != null) CACHE.getChunkCache().getCache().put(Chunk.chunkPosToLong(hidden.getX(), hidden.getZ()), hidden);
         hidden = null;
-        if (config.recordMoveBacks && flying) recorder.tick(BOT.getX(), BOT.getY(), BOT.getZ(), BOT.getVelocity(), BOT.getYaw(), BOT.getPitch(), steady.plate(), missingTicks, ahead(SEE_AHEAD));
+        if (config.recordMoveBacks && flying) recorder.tick(BOT.getX(), BOT.getY(), BOT.getZ(), BOT.getVelocity(), BOT.getYaw(), BOT.getPitch(), steady.plate(), steady.rounds(), missingTicks, ahead(SEE_AHEAD));
     }
 
     private static int chunk(double at) { return (int) Math.floor(at) >> 4; }
@@ -712,7 +712,9 @@ public final class FlyModule extends Module implements Pilot {
                     return p;
                 })
                 .inbound(ClientboundSetEntityDataPacket.class, (p, s) -> {
-                    if (p.getEntityId() == CACHE.getPlayerCache().getEntityId() && endsGlide(p)) pongs.glideEnded();
+                    if (p.getEntityId() != CACHE.getPlayerCache().getEntityId() || !endsGlide(p)) return p;
+                    pongs.glideEnded();
+                    if (config.recordMoveBacks) recorder.glideEnded();
                     return p;
                 })
                 .inbound(ClientboundSetEntityMotionPacket.class, (p, s) -> {
