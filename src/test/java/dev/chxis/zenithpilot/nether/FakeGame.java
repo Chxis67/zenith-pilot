@@ -103,11 +103,13 @@ final class FakeGame {
                 busy = true;
                 found = search.find(want);
                 asked += found.nanos();
-                at = t + 1 + random.nextInt(FakeGame.this.faults.routeTicks);
-                searches++;
                 searchNanos += found.nanos();
                 worstSearch = Math.max(worstSearch, found.nanos());
                 searchMicros.add((int) (found.nanos() / 1000));
+                // The flight leaves time between long searches. Told what a slow core takes, each seed gives the same flight every time.
+                found = new RouteSearch.Route(found.points(), found.arrives(), found.cut(), found.rest(), found.looked(), found.looked() * 1000L);
+                at = t + 1 + random.nextInt(FakeGame.this.faults.routeTicks);
+                searches++;
             }
             @Override public RouteSearch.Route take() {
                 if (!busy || t < at) return null;

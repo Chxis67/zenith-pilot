@@ -76,6 +76,19 @@ class NetherFlightTest {
         assertEquals(g.end, g.flight.over());
     }
 
+    /** A room with one gap of 3 by 3, right on the border of the cells, so that in cells of 4 there is no way out. */
+    @Test void squeezesOutOfANarrowRoom() {
+        var land = Terrain.made(16, 40, (x, y, z) -> {
+            if (y < 32 || y > 100 || z < 40 && Math.abs(x - 128) > 24) return Terrain.SOLID;
+            boolean wall = z >= 40 && z < 44, gap = Math.abs(x - 128) <= 1 && Math.abs(y - 68) <= 1;
+            return wall && !gap ? Terrain.SOLID : Terrain.AIR;
+        });
+        var g = new FakeGame(land, NetherSim.faults("normal"), 1, new RouteSearch(), 128.5, 66, 20.5, 128, 500, 30);
+        assertFalse(NetherSim.fly(g));
+        assertTrue(g.flight.arrived(), g.end);
+        assertEquals(0, g.touches);
+    }
+
     // ---- single rules ----
 
     private final Land land = new Land();

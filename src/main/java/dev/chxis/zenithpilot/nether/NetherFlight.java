@@ -2,6 +2,7 @@ package dev.chxis.zenithpilot.nether;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -38,7 +39,8 @@ public final class NetherFlight {
      */
     public record Order(Kind kind, float yaw, float pitch, boolean jump, boolean rocket, boolean swap, String why, boolean comeBack) { }
 
-    static final int HEALTH_OUT = 8, ROCKETS_KEPT = 8, WEAR_CHANGE = 40, WEAR_BROKEN = 1;
+    /** One more fireball still leaves something. */
+    static final int HEALTH_OUT = 10, ROCKETS_KEPT = 8, WEAR_CHANGE = 40, WEAR_BROKEN = 1;
     /** Ticks after which a rocket that was used and doesn't show up counts as failed, on top of the ping. */
     static final int ROCKET_LATE = 8;
     private static final int ROUTE_EVERY = 20, ROUTE_SOON = 5, ROUTE_CALM = 600, STRAYED = 24, SEARCH_SHARE = 5;
@@ -54,6 +56,7 @@ public final class NetherFlight {
     private final Land land;
     private final Router router;
     private final Steer steer;
+    private final Squeeze squeeze;
     private final double goalX, goalZ, tolerance;
     private final Glide glide = new Glide();
     private final Glide.Look look = new Glide.Look();
@@ -68,6 +71,9 @@ public final class NetherFlight {
     private int sinceFired, failed, burned, swapping;
     private double[][] way = new double[0][];
     private boolean wayArrives;
+    /** Whether the last search began with the way out of a closed room, and how many points of the way that is. */
+    private boolean squeezing;
+    private int narrow;
     private int at, sinceAsked = 1000, askedAt;
     /** Ticks to leave between two searches when they take long, so that one core has time for other things. */
     private int searchTook;
@@ -90,6 +96,7 @@ public final class NetherFlight {
         this.goalZ = goalZ;
         this.tolerance = Math.max(8, tolerance);
         steer = new Steer(land);
+        squeeze = new Squeeze(land);
     }
 
     /**
@@ -117,7 +124,7 @@ public final class NetherFlight {
         jumped = coming = waiting = false;
         way = new double[0][];
         rest = null;
-        waited = waitedInAll = held = closedSince = 0;
+        waited = waitedInAll = held = closedSince = narrow = 0;
         backs.clear();
         boxedSince = nearerAt = newLandAt = ticks;
     }
@@ -211,6 +218,13 @@ public final class NetherFlight {
             // An old way is better than none, but not for long.
             if (found.points().length > 0) {
                 way = found.points();
+                narrow = 0;
+                if (squeezing) {
+                    double[][] first = squeeze.to(way[0]), rest = way;
+                    narrow = first.length;
+                    way = Arrays.copyOf(first, narrow + rest.length);
+                    System.arraycopy(rest, 0, way, narrow, rest.length);
+                }
                 wayArrives = found.arrives();
                 at = 0;
                 closedSince = 0;
@@ -222,6 +236,7 @@ public final class NetherFlight {
             }
         }
         nearestPoint(now);
+        if (at >= narrow) narrow = 0;
         int last = at;
         while (last + 1 < way.length && land.ready(way[last + 1][0], way[last + 1][2])) last++;
         int ahead = way.length == 0 ? 0 : (last - at) * RouteSearch.CELL;
@@ -229,8 +244,9 @@ public final class NetherFlight {
         // Otherwise it keeps to the one it has. Going back and forth between two that are almost as good gets nowhere.
         // Where the old way ended there is land now.
         boolean news = !lost && !wayArrives && land.count() != askedAt && land.ready(way[way.length - 1][0], way[way.length - 1][2]);
-        if (!router.busy() && sinceAsked >= Math.max(lost || news ? ROUTE_SOON : ahead < LOOK_AHEAD_BELOW || ticks % ROUTE_EVERY == 0 && blocked() ? ROUTE_EVERY : ROUTE_CALM, searchTook)) {
-            double[][] starts = starts(now);
+        if (!router.busy() && sinceAsked >= Math.max(closedSince > 0 ? ROUTE_EVERY : lost || news ? ROUTE_SOON : ahead < LOOK_AHEAD_BELOW || ticks % ROUTE_EVERY == 0 && blocked() ? ROUTE_EVERY : ROUTE_CALM, searchTook)) {
+            squeezing = narrow > 0 || closedSince > 0;
+            double[][] starts = squeezing ? squeeze.starts(now.x, now.y, now.z) : starts(now);
             if (starts.length > 0) {
                 sinceAsked = 0;
                 askedAt = land.count();
@@ -275,7 +291,7 @@ public final class NetherFlight {
 
     /** Whether something is in the way now that wasn't. */
     private boolean blocked() {
-        for (int i = at + 1; i < way.length; i++) if (!free(way[i])) return true;
+        for (int i = Math.max(at + 1, narrow); i < way.length; i++) if (!free(way[i])) return true;
         return false;
     }
 
@@ -362,7 +378,12 @@ public final class NetherFlight {
     /** Waiting is best done high up, so that there is time for another rocket when one fails. */
     private int lift(Now now) {
         int need = Steer.need(now.pingTicks), below = land.below(rest[0], rest[1], rest[2], need);
-        return below >= need ? 0 : Math.min(need - below, land.above(rest[0], rest[1], rest[2], need) - UNDER_CEILING);
+        if (below >= need) return 0;
+        // Only as far as the cells are free. Up a narrow shaft there may be no way back.
+        int x = RouteSearch.cell(rest[0]), y = RouteSearch.cell(rest[1]), z = RouteSearch.cell(rest[2]), above = 0;
+        var c = land.seen(x >> 2, z >> 2);
+        while (c != null && y + above < 30 && (c.free[(z & 3) * 4 + (x & 3)] >>> y + above + 1 & 1) != 0) above++;
+        return Math.min(need - below, above * RouteSearch.CELL - UNDER_CEILING);
     }
 
     /** Falling with a broken one it doesn't wait to hear whether that worked. The next one comes from another place, so it can't do harm. */

@@ -193,13 +193,6 @@ public final class Land {
         return down;
     }
 
-    /** Free blocks straight above, the same way. */
-    int above(double x, double y, double z, int most) {
-        int up = 0;
-        while (up < most && clear(x, Math.floor(y) + up + 1, z, 0)) up++;
-        return up;
-    }
-
     /** Whether the straight line is clear, looked at every block. */
     boolean sees(double ax, double ay, double az, double bx, double by, double bz, double margin) {
         double dx = bx - ax, dy = by - ay, dz = bz - az;
