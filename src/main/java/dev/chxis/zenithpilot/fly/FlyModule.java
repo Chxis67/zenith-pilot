@@ -46,6 +46,7 @@ import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.Serv
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundMovePlayerPosRotPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundMovePlayerRotPacket;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
@@ -101,6 +102,7 @@ public final class FlyModule extends Module implements Pilot {
     private final Safety safety = new Safety();
     private final Trail trail = new Trail();
     private final Arrivals arrivals = new Arrivals();
+    private final Recorder recorder;
 
     private volatile Course course;
     private volatile boolean paused;
@@ -129,8 +131,10 @@ public final class FlyModule extends Module implements Pilot {
     private int missingTicks, waited, climbingTo, sinceJoin, sinceChange, sinceFetch, noWayUp, groundTicks, ticks;
     private double blocksPerSecond, lastX, lastZ;
 
-    public FlyModule(Config.Fly config) {
+    /** @param records where move backs are written to */
+    public FlyModule(Config.Fly config, Path records) {
         this.config = config;
+        recorder = new Recorder(records);
     }
 
     @Override public boolean enabledSetting() { return config.enabled; }
@@ -378,6 +382,7 @@ public final class FlyModule extends Module implements Pilot {
     private void moved() {
         if (hidden != null) CACHE.getChunkCache().getCache().put(Chunk.chunkPosToLong(hidden.getX(), hidden.getZ()), hidden);
         hidden = null;
+        if (config.recordMoveBacks && flying) recorder.tick(BOT.getX(), BOT.getY(), BOT.getZ(), BOT.getVelocity(), BOT.getYaw(), BOT.getPitch(), steady.plate(), missingTicks, ahead());
     }
 
     private static int chunk(double at) { return (int) Math.floor(at) >> 4; }
@@ -662,6 +667,7 @@ public final class FlyModule extends Module implements Pilot {
             .state(ProtocolState.GAME, PacketHandlerStateCodec.clientBuilder()
                 .inbound(ClientboundLevelChunkWithLightPacket.class, (p, s) -> {
                     arrivals.came(p.getX(), p.getZ(), System.currentTimeMillis());
+                    if (config.recordMoveBacks) recorder.chunk(p.getX(), p.getZ());
                     return p;
                 })
                 .inbound(ClientboundForgetLevelChunkPacket.class, (p, s) -> {
@@ -674,6 +680,7 @@ public final class FlyModule extends Module implements Pilot {
                 })
                 .inbound(ClientboundPingPacket.class, (p, s) -> {
                     arrivals.ping(p.getId());
+                    if (config.recordMoveBacks) recorder.ping();
                     pongs.ping(p.getId(), s);
                     return p;
                 })
@@ -684,6 +691,7 @@ public final class FlyModule extends Module implements Pilot {
                 .inbound(ClientboundSetEntityMotionPacket.class, (p, s) -> {
                     if (p.getEntityId() != CACHE.getPlayerCache().getEntityId()) return p;
                     steady.pushed();
+                    if (config.recordMoveBacks) recorder.push(p.getMotionX(), p.getMotionY(), p.getMotionZ());
                     return p;
                 })
                 .inbound(ClientboundExplodePacket.class, (p, s) -> {
@@ -692,12 +700,13 @@ public final class FlyModule extends Module implements Pilot {
                 })
                 .inbound(ClientboundPlayerPositionPacket.class, (p, s) -> {
                     pongs.teleport(s);
-                    s.executeInEventLoop(this::pulled);
+                    s.executeInEventLoop(() -> pulled(p));
                     return p;
                 })
                 .outbound(ServerboundPongPacket.class, (p, s) -> {
                     if (pongs.keepsBack(p.getId())) return null;
                     arrivals.answered(p.getId());
+                    if (config.recordMoveBacks) recorder.pong();
                     return p;
                 })
                 .outbound(ServerboundAcceptTeleportationPacket.class, (p, s) -> {
@@ -727,8 +736,9 @@ public final class FlyModule extends Module implements Pilot {
     }
 
     /** The server moved us back. */
-    private void pulled() {
+    private void pulled(ClientboundPlayerPositionPacket p) {
         if (!flying || sinceJoin < JOIN_WAIT) return;
+        if (config.recordMoveBacks) recorder.movedBack(p.getX(), p.getY(), p.getZ(), p.getId() < 0);
         watch.pulled();
     }
 
