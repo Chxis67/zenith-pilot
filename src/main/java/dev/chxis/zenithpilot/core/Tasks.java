@@ -16,6 +16,8 @@ public interface Tasks {
     Answer trail();
     Answer gap(int chunks);
     Answer height(int y);
+    /** Logs out for a while when a stranger is closer than this many blocks. 0 turns it off. */
+    Answer strangers(int blocks);
     Answer pause();
     Answer resume();
     /** Logs the account out and keeps it out until start(). */

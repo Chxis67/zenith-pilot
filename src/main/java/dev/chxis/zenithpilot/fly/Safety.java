@@ -31,6 +31,10 @@ final class Safety {
         return null;
     }
 
+    /** @param distance to the nearest stranger, or infinity
+     *  @param limit    0 turns it off */
+    static boolean strangerNear(double distance, int limit) { return limit > 0 && distance < limit; }
+
     /** @return why to log out, or null */
     String check(float health, int healthLimit, boolean totemUsed, int goodElytras, int fewestElytras, boolean flying) {
         if (totemUsed) return "a totem was used";

@@ -27,6 +27,13 @@ class SafetyTest {
         assertNotNull(health(4.5f));
     }
 
+    @Test void strangers() {
+        assertTrue(Safety.strangerNear(99, 100));
+        assertFalse(Safety.strangerNear(100, 100));
+        assertFalse(Safety.strangerNear(Double.POSITIVE_INFINITY, 100));
+        assertFalse(Safety.strangerNear(1, 0));
+    }
+
     @Test void healthCanBeTurnedOff() {
         assertNull(safety.check(20, 0, false, 3, 1, true));
         assertNull(safety.check(0.5f, 0, false, 3, 1, true));

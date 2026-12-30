@@ -2,6 +2,7 @@ package dev.chxis.zenithpilot.web;
 
 import dev.chxis.zenithpilot.core.Course;
 import dev.chxis.zenithpilot.core.Finds;
+import dev.chxis.zenithpilot.core.Item;
 import dev.chxis.zenithpilot.core.Pilot;
 import dev.chxis.zenithpilot.core.PilotState;
 import dev.chxis.zenithpilot.core.Tasks;
@@ -76,7 +77,7 @@ class WebSiteTest {
     private static JsonNode json(HttpResponse<String> answer) { return WebSettings.JSON.readTree(answer.body()); }
 
     @Test void nothingWithoutLogin() throws Exception {
-        for (String path : List.of("/api/state", "/api/plan", "/api/finds", "/api/route", "/api/tiles", "/api/estimate", "/tile/terrain/overworld/1/0/0.png", "/other")) {
+        for (String path : List.of("/api/state", "/api/items", "/api/plan", "/api/finds", "/api/route", "/api/tiles", "/api/estimate", "/tile/terrain/overworld/1/0/0.png", "/other")) {
             var answer = send(to(path));
             assertEquals(401, answer.statusCode(), path);
             assertFalse(answer.body().contains("Tester"));
@@ -130,6 +131,17 @@ class WebSiteTest {
         }
         assertEquals(List.of("fly 10.0 -20.0 SPIRAL", "spiral NaN NaN 12", "spiral 1.0 2.0 12", "lanes 1.0 2.0 3 600 -90.0", "box 1.0 2.0 3.0 4.0 5", "height 200", "gap 0"), asked);
         assertFalse(json(send(post("/api/do", "{\"do\":\"trail\"}").header("Cookie", cookie))).path("ok").asBoolean());
+    }
+
+    @Test void itemsAreOnlyForLooking() throws Exception {
+        String cookie = login();
+        var items = json(send(to("/api/items").header("Cookie", cookie))).path("items");
+        assertEquals(2, items.size());
+        assertEquals("elytra", items.get(0).path("name").asString());
+        assertEquals(253, items.get(0).path("left").asInt());
+        assertEquals(64, items.get(1).path("count").asInt());
+        assertEquals(404, send(post("/api/items", "{\"slot\":9}").header("Cookie", cookie)).statusCode());
+        assertTrue(asked.isEmpty());
     }
 
     @Test void badInputIsRefused() throws Exception {
@@ -198,7 +210,7 @@ class WebSiteTest {
         for (String wrong : List.of("Bearer " + token.substring(1), "Bearer " + token + "0", "Bearer", token, "Basic " + token)) {
             assertEquals(401, send(to(path).header("Authorization", wrong)).statusCode());
         }
-        for (String other : List.of("/api/state", "/api/plan", "/api/finds", "/tile/terrain/overworld/1/0/0.png", "/xaero/", "/xaero/new/")) {
+        for (String other : List.of("/api/state", "/api/items", "/api/plan", "/api/finds", "/tile/terrain/overworld/1/0/0.png", "/xaero/", "/xaero/new/")) {
             assertEquals(401, send(to(other).header("Authorization", "Bearer " + token)).statusCode(), other);
         }
         assertEquals(401, send(post("/api/do", "{\"do\":\"pause\"}").header("Authorization", "Bearer " + token)).statusCode());
@@ -251,6 +263,7 @@ class WebSiteTest {
             @Override public void pause(boolean paused) { }
             @Override public boolean paused() { return false; }
             @Override public void flyAbove(int y) { }
+            @Override public List<Item> items() { return List.of(new Item(9, "elytra", 1, 253, 432), new Item(36, "firework_rocket", 64, 0, 0)); }
             @Override public PilotState state() { return state; }
         };
     }
@@ -268,6 +281,7 @@ class WebSiteTest {
             @Override public Answer trail() { return new Answer(false, "No trail here."); }
             @Override public Answer gap(int chunks) { return ok("gap " + chunks); }
             @Override public Answer height(int y) { return ok("height " + y); }
+            @Override public Answer strangers(int blocks) { return ok("strangers " + blocks); }
             @Override public Answer pause() { return ok("pause"); }
             @Override public Answer resume() { return ok("resume"); }
             @Override public Answer logOut() { return ok("logOut"); }

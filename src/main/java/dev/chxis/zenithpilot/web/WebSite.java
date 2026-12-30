@@ -3,6 +3,7 @@ package dev.chxis.zenithpilot.web;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import dev.chxis.zenithpilot.core.Finds;
+import dev.chxis.zenithpilot.core.Item;
 import dev.chxis.zenithpilot.core.Pilot;
 import dev.chxis.zenithpilot.core.PilotState;
 import dev.chxis.zenithpilot.core.Tasks;
@@ -35,7 +36,7 @@ public final class WebSite {
     private static final int THREADS = 6, MOST_BYTES = 4096, PLAN = 400, FINDS = 1000, TILES = 5000;
     private static final double EDGE = 30_000_000;
     private static final List<String> DIMENSIONS = List.of("overworld", "the_nether", "the_end");
-    private static final Map<String, String> FILES = Map.of("/", "index.html", "/app.js", "app.js", "/map.js", "map.js", "/marks.js", "marks.js", "/style.css", "style.css", "/icon.svg", "icon.svg");
+    private static final Map<String, String> FILES = Map.of("/", "index.html", "/app.js", "app.js", "/items.js", "items.js", "/map.js", "map.js", "/marks.js", "marks.js", "/style.css", "style.css", "/icon.svg", "icon.svg");
 
     private record Page(byte[] bytes, String type) { }
 
@@ -201,6 +202,7 @@ public final class WebSite {
         }
         else switch (path) {
             case "/api/state" -> json(exchange, 200, state());
+            case "/api/items" -> json(exchange, 200, items());
             case "/api/plan" -> json(exchange, 200, plan());
             case "/api/finds" -> json(exchange, 200, finds());
             case "/api/route" -> json(exchange, 200, route(query(exchange)));
@@ -369,6 +371,13 @@ public final class WebSite {
         if (points != null) for (int i = 0; i + 1 < points.length; i += 2) {
             if (Double.isFinite(points[i]) && Double.isFinite(points[i + 1])) line.add(Math.round(points[i])).add(Math.round(points[i + 1]));
         }
+        return out;
+    }
+
+    private ObjectNode items() {
+        ObjectNode out = named();
+        var list = out.putArray("items");
+        for (Item i : pilot.items()) list.addObject().put("slot", i.slot()).put("name", i.name()).put("count", i.count()).put("left", i.left()).put("most", i.most());
         return out;
     }
 

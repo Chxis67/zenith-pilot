@@ -34,6 +34,8 @@ final class SavedTask {
     String trailDimension;
 
     boolean paused, loggedOut;
+    /** When it logs in again by itself, or 0. */
+    long backAt;
     /** Null when nobody chose one. */
     Integer height;
     /** Chunks the server sends to each side, 0 before that is known. */

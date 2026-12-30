@@ -4,6 +4,10 @@ A ZenithProxy plugin that flies a 2b2t account by itself: Pitch40 with elytra sa
 
 Packages `dev.chxis.stashfinder.*` are copies from Chxis Tools without any game code. Change them there first, then copy them here. Only `finder/ChunkFinder.java` and `flight/PatternFile.java` are new here: they are the doors into those packages for this plugin.
 
+## Strangers
+
+`.pilot strangers <blocks>` logs the account out when someone comes that close, and in again after `fly.strangerMinutes` (10). Off at first. Friends (`.friend`) and everyone on the proxy's whitelist and spectator whitelist don't count. It says so on Discord, and nothing happens while someone plays on the account.
+
 ## Bringing in a Xaero map
 
 `gradlew importXaero -Pfrom=<...\world-map\Multiplayer_...> -Pinto=<folder> -Pthreads=2` makes map tiles from Xaero's World Map and the ages XaeroPlus found. It only reads the source, and goes on where it stopped when it is started again. Chunks that XaeroPlus has no age for stay unknown.

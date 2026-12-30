@@ -5,6 +5,7 @@ import com.zenith.feature.inventory.actions.MoveToHotbarSlot;
 import com.zenith.mc.food.FoodData;
 import com.zenith.mc.food.FoodRegistry;
 import com.zenith.mc.item.ItemRegistry;
+import dev.chxis.zenithpilot.core.Item;
 import org.geysermc.mcprotocollib.network.packet.Packet;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.player.Hand;
 import org.geysermc.mcprotocollib.protocol.data.game.inventory.MoveToHotbarAction;
@@ -16,6 +17,8 @@ import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.inventory.S
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundSetCarriedItemPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundUseItemPacket;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Predicate;
 
 import static com.zenith.Globals.CACHE;
@@ -83,6 +86,19 @@ final class Bag {
     }
 
     static FoodData food(ItemStack s) { return s == null ? null : FoodRegistry.REGISTRY.get(s.getId()); }
+
+    /** Everything in it, only for looking. */
+    static List<Item> all() {
+        var all = new ArrayList<Item>();
+        for (int i = 5; i <= OFFHAND; i++) {
+            var s = item(i);
+            if (s == null || s.getAmount() <= 0) continue;
+            var kind = ItemRegistry.REGISTRY.get(s.getId());
+            int most = max(s);
+            all.add(new Item(i, kind == null ? "unknown" : kind.name(), s.getAmount(), most > 0 ? left(s) : 0, most));
+        }
+        return List.copyOf(all);
+    }
 
     static int count(Predicate<ItemStack> what) {
         int n = 0;

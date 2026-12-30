@@ -154,6 +154,30 @@ class FlightTasksTest {
         assertFalse(tasks().isLoggedOut());
     }
 
+    @Test void comesBackByItself() throws Exception {
+        FlightTasks t = tasks();
+        t.spiral(HERE, HERE, 9);
+        t.logOutFor(1);
+        sim.online = false;
+        t.tick();
+        assertTrue(t.isLoggedOut());
+        t = tasks();
+        t.tick();
+        assertTrue(t.isLoggedOut());
+        assertFalse(connection.contains("in"));
+        t.logOutFor(0);
+        Thread.sleep(5);
+        t.tick();
+        assertFalse(t.isLoggedOut());
+        assertEquals("in", connection.getLast());
+        assertTrue(t.describe().startsWith("Spiral"));
+        t.logOutFor(0);
+        t.logOut();
+        Thread.sleep(5);
+        t.tick();
+        assertTrue(t.isLoggedOut(), "logged out by hand stays out");
+    }
+
     @Test void pauseIsKeptAndANewTaskEndsIt() throws IOException {
         FlightTasks t = tasks();
         t.spiral(HERE, HERE, 9);

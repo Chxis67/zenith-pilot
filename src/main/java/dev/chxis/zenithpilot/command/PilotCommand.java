@@ -70,6 +70,7 @@ public final class PilotCommand extends Command {
                         "trail",
                         "gap <chunks/auto>",
                         "height <y>",
+                        "strangers <blocks/off>",
                         "pause",
                         "resume",
                         "import",
@@ -103,6 +104,8 @@ public final class PilotCommand extends Command {
                 .then(answer(literal("trail"), c -> tasks.trail()))
                 .then(literal("gap").then(gap(c -> tasks.gap(getInteger(c, "gap")))).then(answer(literal("auto"), c -> tasks.gap(0))))
                 .then(literal("height").then(answer(argument("y", integer()), c -> tasks.height(getInteger(c, "y")))))
+                .then(literal("strangers").then(answer(argument("blocks", integer()), c -> tasks.strangers(getInteger(c, "blocks"))))
+                        .then(answer(literal("off"), c -> tasks.strangers(0))))
                 .then(answer(literal("pause"), c -> tasks.pause()))
                 .then(answer(literal("resume"), c -> tasks.resume()))
                 .then(answer(literal("import"), c -> tasks.importPattern()))

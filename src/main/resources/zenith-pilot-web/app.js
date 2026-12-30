@@ -3,7 +3,7 @@
 const $ = id => document.getElementById(id);
 const digits = new Intl.NumberFormat('en-US');
 const number = n => digits.format(Math.round(n)).replaceAll(',', '\u00a0');
-let map, state = null, gap = 0, ownGap = 20, findsKey = '', card = null, asking = 0, following = true, first = true;
+let bag, map, state = null, gap = 0, ownGap = 20, findsKey = '', card = null, asking = 0, following = true, first = true;
 
 // Talking to the plugin
 
@@ -178,6 +178,8 @@ $('accounts').addEventListener('change', e => {
 async function quietly(what) {
   try { await what(); } catch { /* the state shows when there is no contact */ }
 }
+
+const loadItems = () => quietly(async () => bag.show((await ask('/api/items')).items));
 
 const loadPlan = () => quietly(async () => {
   const answer = await ask('/api/plan');
@@ -470,6 +472,7 @@ function tick() {
   if (document.hidden || $('site').hidden) return;
   loadState();
   if (ticks % 5 === 0) loadPlan();
+  if (ticks % 2 === 0) loadItems();
   if (ticks % 5 === 2) loadRoute();
   ticks++;
 }
@@ -487,6 +490,7 @@ async function enter() {
   $('login').hidden = true;
   $('site').hidden = false;
   if (!map) {
+    bag = new BagView($('worn'), $('backpack'), $('hotbar'), $('item-text'));
     map = new MapView($('map'), {
       moved: () => { if (map) { showScale(); routeSoon(); } },
       dragged: () => { if (following) follow(false); },

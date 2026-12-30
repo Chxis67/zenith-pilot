@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="/style.css">
 <script src="/marks.js" defer></script>
 <script src="/map.js" defer></script>
+<script src="/items.js" defer></script>
 <script src="/app.js" defer></script>
 </head>
 <body>
@@ -96,6 +97,13 @@
         </div>
         <form id="gap-form" class="set"><label for="gap">Gap, in chunks</label><input id="gap" type="number" inputmode="numeric" min="1" max="256" step="1" required><button type="submit">Set</button><label class="check"><input id="gap-auto" type="checkbox"> Choose the gap for me</label></form>
         <form id="height-form" class="set"><label for="height">Fly above, in blocks</label><input id="height" type="number" inputmode="numeric" min="-64" max="1000" step="1" required placeholder="Y"><button type="submit">Set</button></form>
+      </section>
+      <section id="bag">
+        <h2>Inventory</h2>
+        <div id="worn" class="slots"></div>
+        <div id="backpack" class="slots"></div>
+        <div id="hotbar" class="slots"></div>
+        <p id="item-text" aria-live="polite"></p>
       </section>
       <section>
         <h2>Finds <span id="find-count"></span></h2>

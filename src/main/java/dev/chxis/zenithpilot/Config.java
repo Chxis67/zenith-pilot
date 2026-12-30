@@ -24,6 +24,10 @@ public class Config {
         public int logOutBelowY = 300;
         /** Logs out when fewer good elytras than this are left. */
         public int fewestElytras = 1;
+        /** Logs out when a stranger is closer than this many blocks. 0 turns it off. */
+        public int strangerBlocks = 0;
+        /** Comes back this long after that. */
+        public int strangerMinutes = 10;
         /** One line about the flight every second, for finding out what went wrong. */
         public boolean logFlight = false;
         /** Writes the last seconds before each move back to a file, without coordinates. */

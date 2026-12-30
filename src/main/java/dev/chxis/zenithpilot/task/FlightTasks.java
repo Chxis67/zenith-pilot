@@ -59,6 +59,8 @@ public final class FlightTasks implements Tasks {
     private volatile TrailBrain.Memory lastTrail;
     private volatile String trailDimension;
     private volatile boolean paused, loggedOut;
+    /** When to log in again by itself, or 0. */
+    private volatile long backAt;
     private volatile Integer height;
     private volatile int side, statusMinutes;
     private volatile double pace;
@@ -84,6 +86,7 @@ public final class FlightTasks implements Tasks {
         SavedTask saved = SavedTask.load(file);
         paused = saved.paused;
         loggedOut = saved.loggedOut;
+        backAt = saved.backAt;
         height = saved.height;
         side = saved.side;
         pace = saved.pace > 0 ? saved.pace : USUAL_PACE;
@@ -117,6 +120,7 @@ public final class FlightTasks implements Tasks {
     public boolean connected() {
         if (!loggedOut) return false;
         loggedOut = false;
+        backAt = 0;
         save();
         return true;
     }
@@ -283,6 +287,12 @@ public final class FlightTasks implements Tasks {
         return yes("Staying above Y " + y + ".");
     }
 
+    @Override public synchronized Answer strangers(int blocks) {
+        if (blocks != 0 && (blocks < 16 || blocks > 512)) return no("Give a distance from 16 to 512 blocks, or off.");
+        pilot.strangers(blocks);
+        return yes(blocks == 0 ? "It stays online when strangers come close." : "It logs out when a stranger is closer than " + blocks + " blocks, and comes back by itself after a while.");
+    }
+
     @Override public synchronized Answer pause() {
         paused = true;
         pilot.pause(true);
@@ -299,15 +309,27 @@ public final class FlightTasks implements Tasks {
     }
 
     @Override public synchronized Answer logOut() {
+        backAt = 0;
+        out();
+        return yes("Logging out. It stays out until you start it, and then goes on where it was.");
+    }
+
+    private void out() {
         loggedOut = true;
         save();
         link.logOut();
-        return yes("Logging out. It stays out until you start it, and then goes on where it was.");
+    }
+
+    /** Logs out and comes back by itself, also when Zenith restarts meanwhile. */
+    public synchronized void logOutFor(int minutes) {
+        backAt = System.currentTimeMillis() + minutes * 60_000L;
+        out();
     }
 
     @Override public synchronized Answer start() {
         PilotState s = pilot.state();
         loggedOut = false;
+        backAt = 0;
         pilot.takeOff();
         save();
         if (s != null && s.online()) return yes("It is already online. " + describe() + ".");
@@ -336,6 +358,7 @@ public final class FlightTasks implements Tasks {
 
     /** Once a second, on any thread but the bot's. */
     public synchronized void tick() {
+        if (loggedOut && backAt > 0 && System.currentTimeMillis() >= backAt) start();
         PilotState s = pilot.state();
         if (isIn(s)) {
             current = name(s.dimension());
@@ -464,6 +487,7 @@ public final class FlightTasks implements Tasks {
         s.dimension = dimension;
         s.paused = paused;
         s.loggedOut = loggedOut;
+        s.backAt = backAt;
         s.height = height;
         s.side = side;
         s.pace = pace;

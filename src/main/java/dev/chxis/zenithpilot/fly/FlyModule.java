@@ -13,6 +13,7 @@ import com.zenith.event.player.PlayerConnectedEvent;
 import com.zenith.event.player.PlayerLoginEvent;
 import com.zenith.feature.inventory.InventoryActionRequest;
 import com.zenith.cache.data.chunk.Chunk;
+import com.zenith.cache.data.entity.EntityPlayer;
 import com.zenith.feature.player.Bot;
 import com.zenith.feature.player.ClickTarget;
 import com.zenith.feature.player.Input;
@@ -25,6 +26,7 @@ import com.zenith.util.math.MutableVec3d;
 import dev.chxis.stashfinder.guard.GuardLogic;
 import dev.chxis.zenithpilot.Config;
 import dev.chxis.zenithpilot.core.Course;
+import dev.chxis.zenithpilot.core.Item;
 import dev.chxis.zenithpilot.core.Pilot;
 import dev.chxis.zenithpilot.core.PilotState;
 import dev.chxis.zenithpilot.task.ZenithLink;
@@ -54,6 +56,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.IntConsumer;
 
 import static com.github.rfresh2.EventConsumer.of;
 import static com.zenith.Globals.*;
@@ -117,7 +120,10 @@ public final class FlyModule extends Module implements Pilot {
     /** Someone is joining, so the elytra goes on until this time. */
     private volatile long guestUntil;
     private volatile Runnable logOut = new ZenithLink()::logOut;
+    /** Logs out and comes back after this many minutes. */
+    private volatile IntConsumer logOutFor = minutes -> logOut.run();
     private volatile PilotState state;
+    private volatile List<Item> items = List.of();
     private volatile String doing = "Starting", warning = "";
     /** Why it was logged out, until it connects again. */
     private volatile String out = "";
@@ -135,7 +141,7 @@ public final class FlyModule extends Module implements Pilot {
     private float heading;
     /** Taken away for a moment, so that Zenith doesn't move the account. */
     private Chunk hidden;
-    private int missingTicks, waited, careful, climbingTo, sinceJoin, sinceChange, sinceFetch, noWayUp, groundTicks, ticks;
+    private int missingTicks, waited, careful, climbingTo, looks, sinceJoin, sinceChange, sinceFetch, noWayUp, groundTicks, ticks;
     private double blocksPerSecond, lastX, lastZ;
 
     /** @param records where move backs are written to */
@@ -160,6 +166,13 @@ public final class FlyModule extends Module implements Pilot {
         config.lowestY = y;
         saveConfigAsync();
     }
+
+    @Override public void strangers(int blocks) {
+        config.strangerBlocks = blocks;
+        saveConfigAsync();
+    }
+
+    @Override public List<Item> items() { return items; }
 
     @Override public void takeOff() {
         if (Proxy.getInstance().hasActivePlayer()) {
@@ -187,6 +200,8 @@ public final class FlyModule extends Module implements Pilot {
 
     /** @param out logs the account out and keeps it out until someone starts it again */
     public void onDanger(Runnable out) { logOut = out; }
+    /** @param out logs the account out for this many minutes */
+    public void onStranger(IntConsumer out) { logOutFor = out; }
 
     // ---- events ----
 
@@ -661,9 +676,34 @@ public final class FlyModule extends Module implements Pilot {
         if (sinceJoin < JOIN_WAIT && !totem) return false;
         String why = safety.check(CACHE.getPlayerCache().getThePlayer().getHealth(), config.logOutHealth, totem, goodElytras(), config.fewestElytras, airborne);
         if (why == null) why = safety.checkHeight(BOT.getY(), config.logOutBelowY, config.lowestY, airborne);
-        if (why == null) return false;
+        if (why == null) return strangerOut();
         dangerOut(why);
         return true;
+    }
+
+    private boolean strangerOut() {
+        if (config.strangerBlocks <= 0) return false;
+        EntityPlayer nearest = null;
+        double distance = Double.POSITIVE_INFINITY;
+        for (var entity : CACHE.getEntityCache().getEntities().values()) {
+            if (!(entity instanceof EntityPlayer other) || other == CACHE.getPlayerCache().getThePlayer() || known(other)) continue;
+            double x = other.getX() - BOT.getX(), y = other.getY() - BOT.getY(), z = other.getZ() - BOT.getZ(), d = Math.sqrt(x * x + y * y + z * z);
+            if (d >= distance) continue;
+            distance = d;
+            nearest = other;
+        }
+        if (!Safety.strangerNear(distance, config.strangerBlocks)) return false;
+        int minutes = Math.max(1, config.strangerMinutes);
+        var entry = CACHE.getTabListCache().get(nearest.getUuid());
+        String why = entry.map(e -> e.getName()).orElse("someone") + " was " + Math.round(distance) + " blocks away";
+        leave(why, "It comes back in " + minutes + (minutes == 1 ? " minute." : " minutes."), () -> logOutFor.accept(minutes));
+        return true;
+    }
+
+    /** Friends, and everyone who may use or watch the account. */
+    private static boolean known(EntityPlayer other) {
+        var id = other.getUuid();
+        return PLAYER_LISTS.getFriendsList().contains(id) || PLAYER_LISTS.getWhitelist().contains(id) || PLAYER_LISTS.getSpectatorWhitelist().contains(id);
     }
 
     private void watch(Glider.Status status) {
@@ -673,12 +713,14 @@ public final class FlyModule extends Module implements Pilot {
         dangerOut(status == Glider.Status.NO_ROCKET ? "too low to get back up without rockets" : "it fell and couldn't glide");
     }
 
-    private void dangerOut(String why) {
+    private void dangerOut(String why) { leave(why, "It stays out until you start it again.", logOut); }
+
+    private void leave(String why, String next, Runnable how) {
         if (!out.isEmpty()) return;
         out = why;
         ordered = launching = false;
-        tell("Logged out: " + why + ". It stays out until you start it again.");
-        logOut.run();
+        tell("Logged out: " + why + ". " + next);
+        how.run();
     }
 
     private void tell(String text) {
@@ -792,6 +834,7 @@ public final class FlyModule extends Module implements Pilot {
         boolean player = Proxy.getInstance().hasActivePlayer();
         state = new PilotState("", true, false, 0, player, Steady.gliding(), paused, "minecraft:" + World.getCurrentDimension().name(), p.getX(), p.getY(), p.getZ(), p.getYaw(),
                 blocksPerSecond, me.getHealth(), me.getFood(), goodElytras(), flown < 0 ? 0 : Bag.left(Bag.item(flown)), Bag.count(Bag::rocket), Bag.count(Bag::totem), "", "");
+        if (++looks % 20 == 1) items = Bag.all();
         if (config.logFlight && !player && flying && ticks % 20 == 0) info("fly y={} v={} vy={} pitch={} yaw={} dur={} elytras={} rockets={} food={} hp={} plate={} rounds={} missed={} pulls={} bursts={} waited={} ahead={} x={} z={} ping={} | {}",
                 Math.round(BOT.getY()), Math.round(blocksPerSecond * 10) / 10.0, Math.round(BOT.getVelocity().getY() * 100) / 100.0, Math.round(BOT.getPitch()), Math.round(BOT.getYaw()),
                 state.elytraDurability(), state.goodElytras(), state.rockets(), state.food(), state.health(), steady.plate(), steady.rounds(), steady.missed(), watch.pulls(), watch.bursts(), waited, ahead(SEE_AHEAD), Math.round(BOT.getX()), Math.round(BOT.getZ()), Glider.pingTicks(), doing);

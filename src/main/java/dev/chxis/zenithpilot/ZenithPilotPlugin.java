@@ -72,6 +72,7 @@ public class ZenithPilotPlugin implements ZenithProxyPlugin {
         if (parts == null) return;
 
         pilot.onDanger(parts.tasks()::logOut);
+        pilot.onStranger(parts.tasks()::logOutFor);
         api.registerModule(parts.module());
         api.registerCommand(parts.command());
         parts.begin();
