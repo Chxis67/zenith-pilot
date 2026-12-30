@@ -204,7 +204,7 @@ public final class GroundWork extends Module implements Game {
         next.at = at;
         next.text = text;
         next.dimension = World.getCurrentDimension().name();
-        next.landed = BOT.isOnGround();
+        next.landed = BOT.isOnGround() && FlyModule.standing(); // after a teleport Zenith says so in the air too
         builder = null;
         stepOut = null;
         descent = null;

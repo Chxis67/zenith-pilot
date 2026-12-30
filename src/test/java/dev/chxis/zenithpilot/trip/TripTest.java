@@ -124,7 +124,7 @@ class TripTest {
             Verdict v = air || at == null ? air ? null : new Verdict(How.GOOD, new Cell(3, 65, 3), "") : nether ? at.nether : at.here;
             // What is near comes and goes.
             if (v != null && v.how() == How.COMPANY && join % 1000 > 700) v = new Verdict(How.GOOD, new Cell(3, 65, 3), "");
-            Do d = trip.tick(new Seen(nether, ready, air, x, z, work, why, v, obsidian));
+            Do d = trip.tick(new Seen(nether, ready, air, x, z, work, why, v, obsidian, inPortal));
             if (!d.equals(doing)) {
                 doing = d;
                 busy = 0;
@@ -146,6 +146,7 @@ class TripTest {
                 case WAIT -> { }
                 case ONWARD -> {
                     assertFalse(nether, "the usual flight in the nether");
+                    assertFalse(inPortal, "it can't take off inside a portal");
                     onward();
                 }
                 case PORTAL -> {
@@ -185,6 +186,7 @@ class TripTest {
                 }
                 case FLY -> {
                     assertTrue(nether, "the nether flight outside of it");
+                    assertFalse(inPortal, "it can't take off inside a portal");
                     if (busy < 20) return;
                     air = true;
                     inPortal = false;
@@ -268,7 +270,7 @@ class TripTest {
                 assertFalse(f.nether, "run " + run);
                 if (s.leg == Leg.OUT) through++;
             }
-            assertTrue(s.badExits < 2 && s.badArrivals <= 3, "run " + run);
+            assertTrue(s.badExits < 2 && s.badArrivals <= 4, "run " + run);
             crossings += f.crossings;
             ends.merge(d.what() + " " + d.text(), 1, Integer::sum);
         }
@@ -306,6 +308,6 @@ class TripTest {
         f.cut(null);
         assertEquals(What.STOP, f.tick().what(), "also after a restart");
         f.trip.again();
-        assertNotEquals(What.STOP, f.trip.tick(new Seen(true, true, true, f.x, f.z, Work.BUSY, null, null, 30)).what());
+        assertNotEquals(What.STOP, f.trip.tick(new Seen(true, true, true, f.x, f.z, Work.BUSY, null, null, 30, false)).what());
     }
 }

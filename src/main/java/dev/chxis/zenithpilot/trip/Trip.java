@@ -51,7 +51,7 @@ public final class Trip {
      * @param verdict about the place it stands at, or null in the air
      * @param obsidian that it carries
      */
-    public record Seen(boolean nether, boolean ready, boolean airborne, double x, double z, Work work, String why, Verdict verdict, int obsidian) { }
+    public record Seen(boolean nether, boolean ready, boolean airborne, double x, double z, Work work, String why, Verdict verdict, int obsidian, boolean inPortal) { }
 
     public record Spot(double x, double z) {
         double away(double ox, double oz) { return Math.hypot(ox - x, oz - z); }
@@ -66,7 +66,7 @@ public final class Trip {
         public Leg leg = Leg.GOING;
         /** Whether it wanted back through the portal it came out of, because the other side was bad. */
         public boolean back;
-        /** Whether it has to get away from the portal it stands in before it builds another. */
+        /** Whether it has to get out of the portal it stands in before anything else. */
         public boolean leave;
         public int badArrivals, badExits, failed;
         /** Where it goes in the nether, when that isn't right at the mark. */
@@ -127,7 +127,24 @@ public final class Trip {
             forget();
             save.run();
         }
-        Do next = next(s, last == null ? Work.BUSY : s.work());
+        Work work = last == null ? Work.BUSY : s.work();
+        if (s.airborne()) saved.leave = false;
+        Do next = saved.leave ? leave(s, work) : null;
+        if (next == null) {
+            if (did(What.STEP_OUT) && work == Work.DONE && saved.leave) {
+                saved.leave = false;
+                forget();
+                work = Work.BUSY;
+            }
+            if (s.nether() && spoiled(goal().x, goal().z)) elsewhere(s);
+            next = next(s, work);
+            // Nothing takes off inside a portal, and it would be carried away while it tries.
+            if (s.inPortal() && !s.airborne() && (next.what == What.ONWARD || next.what == What.FLY || next.what == What.FINISH)) {
+                saved.leave = true;
+                forget();
+                next = leave(s, Work.BUSY);
+            }
+        }
         if (next.what == What.FINISH || next.what == What.STOP || !next.equals(last)) {
             if (next.what == What.BACK) saved.back = true;
             if (next.what == What.STOP) saved.stopped = next.text;
@@ -150,11 +167,10 @@ public final class Trip {
             case OUT -> {
                 if (!nether) return false;
                 saved.leg = Leg.LAST;
-                saved.leave = saved.back;
             }
         }
         if (saved.leg == now) return false;
-        if (saved.leg != Leg.LAST) saved.leave = false;
+        saved.leave = false;
         // Without having wanted it, the portal only carried it over while it was logging in.
         if (saved.back && saved.leg == Leg.GOING) saved.badArrivals++;
         if (saved.back && saved.leg == Leg.LAST) saved.badExits++;
@@ -247,7 +263,6 @@ public final class Trip {
 
     private Do last(Seen s, Work work) {
         if (s.airborne()) {
-            saved.leave = false;
             if (did(What.LAND) && work == Work.NEVER) return stop("it can't land in the nether: " + s.why());
             if (did(What.LAND) && work == Work.FAILED) {
                 if (++saved.failed >= 2 * TRIES) return stop("there is no place to land near the mark in the nether");
@@ -261,21 +276,6 @@ public final class Trip {
                 return flying(s, Work.BUSY);
             }
             return new Do(What.LAND, null, goal().x, goal().z, "Looking for a place for the second portal");
-        }
-        if (saved.leave) {
-            if (did(What.STEP_OUT)) {
-                if (failed(work)) return stop("it couldn't get out of the portal in the nether");
-                if (work == Work.BUSY) return last;
-                saved.leave = false;
-                leg(Leg.FLY);
-                return flying(s, Work.BUSY);
-            }
-            Verdict v = s.verdict();
-            if (!s.ready() || v == null || v.how() == How.UNKNOWN) return ++unknown > UNKNOWN ? stop("the world in the nether didn't load") : plain(What.WAIT, "Looking round in the nether");
-            unknown = 0;
-            if (v.how() == How.GOOD) return new Do(What.STEP_OUT, v.out(), 0, 0, "Leaving for another place");
-            // It is the place it built at before, so this is somebody else's doing.
-            return ++bad < COMPANY ? plain(What.WAIT, "Waiting in the portal, " + v.why()) : stop("it can't leave the portal in the nether, because " + v.why());
         }
         // The second happens when the server went back in time.
         if (!did(What.PORTAL) && (goal().away(s.x(), s.z()) > 4 * NEAR || spoiled(s.x(), s.z()))) {
@@ -291,6 +291,21 @@ public final class Trip {
             return flying(s, Work.BUSY);
         }
         return s.ready() || did(What.PORTAL) ? plain(What.PORTAL, "Making the second portal") : plain(What.WAIT, "Waiting for the world");
+    }
+
+    /** Out of the portal it stands in. @return null once it is out */
+    private Do leave(Seen s, Work work) {
+        String where = s.nether() ? "in the nether" : "in the overworld";
+        if (did(What.STEP_OUT)) {
+            if (failed(work)) return stop("it couldn't get out of the portal " + where);
+            return work == Work.BUSY ? last : null;
+        }
+        Verdict v = s.verdict();
+        if (!s.ready() || v == null || v.how() == How.UNKNOWN) return ++unknown > UNKNOWN ? stop("the world " + where + " didn't load") : plain(What.WAIT, "Looking round " + where);
+        unknown = 0;
+        if (v.how() == How.GOOD) return new Do(What.STEP_OUT, v.out(), 0, 0, "Leaving for another place");
+        // It is the place it built at before, so this is somebody else's doing.
+        return ++bad < COMPANY ? plain(What.WAIT, "Waiting in the portal, " + v.why()) : stop("it can't leave the portal " + where + ", because " + v.why());
     }
 
     // ---- places ----

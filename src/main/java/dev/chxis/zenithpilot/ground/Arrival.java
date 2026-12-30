@@ -45,10 +45,19 @@ public final class Arrival {
 
     private static Verdict bad(Blocks b, Cell feet, String why) { return new Verdict(How.BAD, aside(b, feet), why); }
 
-    /** Right beside the portal, and not next to anything that burns. */
+    /** Right beside the portal, for a moment. Lava level with the floor next to it is fine when there is nothing better. */
     public static Cell aside(Blocks b, Cell feet) {
-        for (Cell c : Walk.exits(b, feet)) if (!hurts(b, c, 1)) return c;
-        return null;
+        Cell second = null;
+        for (Cell c : Walk.exits(b, feet)) {
+            if (!hurts(b, c, 1)) return c;
+            boolean flows = false;
+            for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) for (int up = 0; up <= 2; up++) {
+                Kind k = b.at(c.add(dx, up, dz));
+                flows |= k == Kind.LAVA || k == Kind.FIRE || k == Kind.HARM;
+            }
+            if (!flows && second == null) second = c;
+        }
+        return second;
     }
 
     private static boolean hurts(Blocks b, Cell c, int reach) {

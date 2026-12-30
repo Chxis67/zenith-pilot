@@ -84,6 +84,22 @@ class ArrivalTest {
         for (int d = -2; d <= 2; d++) assertNotEquals(Kind.LAVA, m.at(v.out().add(d, 1, 0)));
     }
 
+    /** A floor three blocks wide in a lake. It has to go out for a moment, or the portal doesn't take it back. */
+    @Test void lavaAllAround() {
+        Made m = new Made(Kind.AIR);
+        m.fill(-9, 63, -9, 12, 63, 9, Kind.GROUND);
+        m.fill(-9, 64, -9, 12, 64, 9, Kind.LAVA);
+        m.fill(-2, 64, -1, 5, 64, 1, Kind.GROUND);
+        var v = judge(m.portal(), false);
+        assertEquals("lava or fire is at the portal", v.why());
+        assertNotNull(v.out());
+        walk(m, v.out());
+        // Above the floor it flows, and then there is no place to stand.
+        m.fill(-2, 65, 2, 5, 65, 2, Kind.LAVA);
+        m.fill(-2, 65, -2, 5, 65, -2, Kind.LAVA);
+        assertNull(judge(m, false).out());
+    }
+
     @Test void company() {
         Made m = platform(null);
         assertEquals("something dangerous is near", Arrival.judge(m, IN, false, List.of(new Site.Thing(8, 66, 6)), NATURAL).why());
@@ -128,6 +144,7 @@ class ArrivalTest {
             for (; !o.done(); t++) {
                 assertTrue(t < 400 && !o.failed(), "seed " + seed + " stuck at " + w.x + " " + w.y + " " + w.z + " on the way to " + out);
                 w.run(o.tick(w));
+                assertNotEquals(Kind.LAVA, m.at((int) Math.floor(w.x), 64, (int) Math.floor(w.z)), "seed " + seed + " over lava");
             }
             assertEquals(out, Walk.feet(w));
             assertNotEquals(Kind.PORTAL, m.at(Walk.feet(w)));
@@ -138,6 +155,7 @@ class ArrivalTest {
             for (t = 0; b.state() == Builder.State.WORKING; t++) {
                 assertTrue(t < 600, "didn't get back in");
                 w.run(b.tick(w, true));
+                assertNotEquals(Kind.LAVA, m.at((int) Math.floor(w.x), 64, (int) Math.floor(w.z)), "seed " + seed + " over lava");
             }
             assertEquals(Builder.State.DONE, b.state(), b.why());
             assertEquals(Kind.PORTAL, m.at(Walk.feet(w)));

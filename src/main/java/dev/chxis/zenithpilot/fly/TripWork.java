@@ -11,6 +11,7 @@ import dev.chxis.zenithpilot.ground.Arrival;
 import dev.chxis.zenithpilot.ground.Cell;
 import dev.chxis.zenithpilot.ground.Chute;
 import dev.chxis.zenithpilot.ground.Glide;
+import dev.chxis.zenithpilot.ground.Kind;
 import dev.chxis.zenithpilot.ground.NetherSites;
 import dev.chxis.zenithpilot.ground.Stuff;
 import dev.chxis.zenithpilot.task.Disk;
@@ -32,6 +33,9 @@ final class TripWork {
     /** Looking around costs something, and little changes in a few ticks. */
     private static final int LOOK_EVERY = 5;
     private static final int LONGEST_SEARCH = 2400;
+    /** A jump or a step down is shorter. */
+    private static final int JUMP = 30;
+    private static final int TAKE_OFF = 1200, STARTS = 3;
     private static final Gson GSON = new Gson();
 
     private final FlyModule fly;
@@ -48,8 +52,10 @@ final class TripWork {
     private Do now;
     private Work flown = Work.BUSY;
     private Arrival.Verdict verdict;
-    private int looked, searching;
+    private int looked, searching, up, down, starts;
     private boolean out;
+    /** Whether it stands, or null right after another connection. */
+    private Boolean stands;
 
     TripWork(FlyModule fly, GroundWork ground, Config.Fly config, Path file, Disk disk) {
         this.fly = fly;
@@ -167,9 +173,10 @@ final class TripWork {
         if (trip != null) trip.forget();
         now = null;
         verdict = null;
-        looked = searching = 0;
+        looked = searching = down = starts = 0;
         flown = Work.BUSY;
         out = false;
+        stands = null;
         sites.restart();
         chute.stop();
         if (wings != null) wings.stop();
@@ -181,7 +188,7 @@ final class TripWork {
     boolean tick(boolean airborne) {
         if (out) return true; // the connection is about to close
         ground.count();
-        boolean air = airborne && !(BOT.isOnGround() && FlyModule.standing()), nether = World.getCurrentDimension().name().contains("nether");
+        boolean air = inTheAir(airborne), nether = World.getCurrentDimension().name().contains("nether");
         if (wings == null || World.getCurrentDimension().name().contains("end")) {
             end();
             fly.out("it can't go on with the trip here", 0);
@@ -193,14 +200,23 @@ final class TripWork {
             default -> Work.BUSY;
         };
         String why = now != null && (now.what() == What.FLY || now.what() == What.LAND) ? now.what() == What.FLY ? wings.why() : "no good place was found" : ground.why();
-        Do next = trip.tick(new Trip.Seen(nether, ground.ready(), air, BOT.getX(), BOT.getZ(), work, why, air ? null : look(nether), Bag.count(GroundWork.stuff(Stuff.OBSIDIAN))));
+        Do next = trip.tick(new Trip.Seen(nether, ground.ready(), air, BOT.getX(), BOT.getZ(), work, why, air ? null : look(nether), Bag.count(GroundWork.stuff(Stuff.OBSIDIAN)),
+            ground.at(Cell.at(BOT.getX(), BOT.getY() + 0.01, BOT.getZ())) == Kind.PORTAL));
         boolean fresh = !next.equals(now);
         if (fresh) begin(next, now);
         now = next;
         fly.doing(next.text());
         return switch (next.what()) {
             case WAIT, PORTAL, STEP_OUT, BACK -> ground.tick(airborne);
-            case ONWARD -> false;
+            case ONWARD -> {
+                if (air) down = starts = 0;
+                else if (++down > TAKE_OFF) {
+                    down = 0;
+                    if (++starts >= STARTS) trip.halt("it can't take off");
+                    else fly.order();
+                }
+                yield false;
+            }
             case FLY -> {
                 if (unsafe()) yield true;
                 flown = wings.tick(next.x(), next.z());
@@ -222,6 +238,17 @@ final class TripWork {
                 yield true;
             }
         };
+    }
+
+    /** A jump isn't flying yet, and touching the ground in the glide isn't standing. */
+    private boolean inTheAir(boolean airborne) {
+        boolean floor = BOT.isOnGround() && FlyModule.standing();
+        up = floor ? 0 : up + 1;
+        if (stands == null) stands = floor || !airborne;
+        // At the end of a landing at once, or it would try to get back into the glide.
+        else if (!airborne || floor && chute.site() != null) stands = true;
+        else if (!floor && (Steady.gliding() || up > JUMP)) stands = false;
+        return !stands;
     }
 
     private void begin(Do next, Do before) {
