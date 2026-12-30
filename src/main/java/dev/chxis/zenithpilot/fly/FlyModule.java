@@ -321,7 +321,10 @@ public final class FlyModule extends Module implements Pilot {
             if (launching) glider.launch(true);
         }
         // It is up, so the order is carried out. Landing later needs a new one.
-        if (!launching && Steady.gliding()) ordered = false;
+        if (!launching && Steady.gliding()) {
+            if (ordered) warning = "";
+            ordered = false;
+        }
         ticks++;
         measure();
 
