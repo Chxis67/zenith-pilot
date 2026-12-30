@@ -10,8 +10,8 @@ final class SaverWatch {
     static final int GAP = 40;
     /** One burst this long with the chestplate on: wear the elytra until it is over. */
     static final int STORM = 200, STORM_REST = 300;
-    /** Every failure doubles the rest, until it has worked for long again. */
-    static final int FIRST_REST = 300, LONGEST_REST = 10 * MINUTE, WORKS = 10 * MINUTE;
+    /** Every failure doubles the rest, until it has worked for a while again. Resting is what wears the elytra. */
+    static final int FIRST_REST = 100, LONGEST_REST = 10 * MINUTE, WORKS = MINUTE;
     /**
      * With this many bursts within the time, see how it goes without the saving. That wears the elytra a lot, and being
      * moved back only costs some distance, so this is for extremes: 2b2t has had about 5 in that time in a bad hour.
