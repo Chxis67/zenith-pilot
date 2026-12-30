@@ -246,6 +246,9 @@ public final class SavedWorldMap implements WorldMap, Closeable {
         return Png.indexed(tile.ages, Tile.ageSide(level), colors);
     }
 
+    /** Changes whenever {@link #terrain} or {@link #ages} would. Null when nothing was seen there. */
+    public String stamp(String dimension, int level, int x, int z) { return tiles.stamp(new Key(dimension, level, x, z)); }
+
     /** The flown lines through a box, as x, z pairs. */
     public List<int[]> route(String dimension, double west, double north, double east, double south, double step) {
         return route(dimension).near(west, north, east, south, step, LINES);

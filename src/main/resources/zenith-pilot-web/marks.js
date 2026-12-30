@@ -1,0 +1,102 @@
+'use strict';
+
+/**
+ * The route, the plan and the finds. A long plan has thousands of dashes, which can take longer than a frame,
+ * so this runs as a worker and the map only shows the picture it makes.
+ */
+function drawMarks(g, view, marks) {
+  g.setTransform(view.ratio, 0, 0, view.ratio, view.margin, view.margin);
+  g.lineJoin = g.lineCap = 'round';
+  for (const line of marks.route) drawLine(g, view, line, '#ffffff', 2);
+  drawLine(g, view, marks.plan, '#fda4af', 2.5, [8, 7]);
+  for (const f of marks.finds) drawDot(g, view, f.x, f.z, f.big ? 7 : 4.5, '#facc15');
+}
+
+const markX = (view, x) => (x - view.x) / view.scale + view.width / 2;
+const markY = (view, z) => (z - view.z) / view.scale + view.height / 2;
+
+function drawLine(g, view, points, color, width, dash = []) {
+  const parts = partsInView(view, points), all = new Path2D();
+  if (!parts.length) return;
+  for (const part of parts) {
+    part.path = new Path2D();
+    part.path.moveTo(part.points[0], part.points[1]);
+    for (let i = 2; i < part.points.length; i += 2) part.path.lineTo(part.points[i], part.points[i + 1]);
+    all.addPath(part.path);
+  }
+  g.strokeStyle = 'rgba(0,0,0,.5)';
+  g.lineWidth = width + 2.5;
+  g.stroke(all);
+  g.strokeStyle = color;
+  g.lineWidth = width;
+  if (!dash.length) return g.stroke(all);
+  g.setLineDash(dash);
+  for (const part of parts) {
+    g.lineDashOffset = part.start % dash.reduce((a, b) => a + b);
+    g.stroke(part.path);
+  }
+  g.setLineDash([]);
+}
+
+/** Only what is in view, and how far along the line each part starts, so its dashes stay where they were. */
+function partsInView(view, points) {
+  const edge = view.margin / view.ratio + 10, parts = [];
+  const least = [-edge, -edge], most = [view.width + edge, view.height + edge];
+  let part = null, start = 0, x1, y1;
+  for (let i = 0; i < points.length; i += 2) {
+    const x2 = markX(view, points[i]), y2 = markY(view, points[i + 1]);
+    if (i) {
+      const by = [x2 - x1, y2 - y1], at = [x1, y1];
+      let from = 0, to = 1;
+      for (let n = 0; n < 2; n++) {
+        const a = (least[n] - at[n]) / by[n], b = (most[n] - at[n]) / by[n];
+        if (by[n]) [from, to] = [Math.max(from, Math.min(a, b)), Math.min(to, Math.max(a, b))];
+        else if (at[n] < least[n] || at[n] > most[n]) to = -1;
+      }
+      const length = Math.hypot(...by);
+      if (from > to) part = null;
+      else {
+        if (!part || from > 0) parts.push(part = {start: start + from * length, points: [x1 + from * by[0], y1 + from * by[1]]});
+        part.points.push(...to < 1 ? [x1 + to * by[0], y1 + to * by[1]] : [x2, y2]);
+        if (to < 1) part = null;
+      }
+      start += length;
+    }
+    [x1, y1] = [x2, y2];
+  }
+  return parts;
+}
+
+function drawDot(g, view, x, z, radius, color) {
+  const px = markX(view, x), py = markY(view, z), edge = view.margin / view.ratio + 20;
+  if (px < -edge || py < -edge || px > view.width + edge || py > view.height + edge) return;
+  g.beginPath();
+  g.arc(px, py, radius, 0, 7);
+  g.lineWidth = 4;
+  g.strokeStyle = 'rgba(0,0,0,.7)';
+  g.stroke();
+  g.lineWidth = 1.5;
+  g.strokeStyle = '#fff';
+  g.fillStyle = color;
+  g.fill();
+  g.stroke();
+}
+
+if (typeof document === 'undefined') {
+  const STRIP = 200;
+  let marks;
+  self.onmessage = e => {
+    const view = e.data.view;
+    marks = e.data.marks ?? marks;
+    const canvas = new OffscreenCanvas(Math.round(view.width * view.ratio) + view.margin * 2, Math.round(view.height * view.ratio) + view.margin * 2);
+    drawMarks(canvas.getContext('2d'), view, marks);
+    // In strips, since handing all of it to the graphics card at once would hold up a frame.
+    const strips = [];
+    for (let y = 0; y < canvas.height; y += STRIP) {
+      const strip = new OffscreenCanvas(canvas.width, Math.min(STRIP, canvas.height - y));
+      strip.getContext('2d').drawImage(canvas, 0, -y);
+      strips.push(strip.transferToImageBitmap());
+    }
+    self.postMessage(strips, strips);
+  };
+}

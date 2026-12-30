@@ -5,6 +5,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.zip.CRC32;
 import java.util.zip.Deflater;
 import java.util.zip.DeflaterOutputStream;
@@ -19,6 +20,7 @@ final class Tile {
     /** Signs that can be combined where one square stands for many chunks. OURS looks old only because we were near before. */
     static final byte NEW = 1, OLD = 2, OLD_1_12 = 4, OURS = 8;
     private static final int MAGIC = 0x5a504d31;
+    private static final AtomicLong IDS = new AtomicLong(System.currentTimeMillis() * 1000);
 
     record Key(String dimension, int level, int x, int z) {
         Key parent() { return new Key(dimension, level + 1, x >> 1, z >> 1); }
@@ -31,6 +33,8 @@ final class Tile {
     final int[] times;
     /** Goes up with each change. */
     int version, saved;
+    /** Never used before, not even before a restart. */
+    final long id = IDS.incrementAndGet();
     /** Whether the level above has yet to hear about a change. */
     boolean grown;
 

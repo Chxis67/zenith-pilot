@@ -32,10 +32,10 @@ import java.util.zip.CRC32;
 /** The owner's website. Everything but the empty page itself needs a login. */
 public final class WebSite {
     private static final Logger LOG = LoggerFactory.getLogger("ZenithPilot");
-    private static final int THREADS = 6, MOST_BYTES = 4096, PLAN = 400, FINDS = 1000;
+    private static final int THREADS = 6, MOST_BYTES = 4096, PLAN = 400, FINDS = 1000, TILES = 5000;
     private static final double EDGE = 30_000_000;
     private static final List<String> DIMENSIONS = List.of("overworld", "the_nether", "the_end");
-    private static final Map<String, String> FILES = Map.of("/", "index.html", "/app.js", "app.js", "/map.js", "map.js", "/style.css", "style.css", "/icon.svg", "icon.svg");
+    private static final Map<String, String> FILES = Map.of("/", "index.html", "/app.js", "app.js", "/map.js", "map.js", "/marks.js", "marks.js", "/style.css", "style.css", "/icon.svg", "icon.svg");
 
     private record Page(byte[] bytes, String type) { }
 
@@ -56,6 +56,7 @@ public final class WebSite {
     private final IntToLongFunction queueSeconds;
     private final Logins logins;
     private final Map<String, Page> pages = new HashMap<>();
+    private final Object drawing = new Object();
     private HttpServer server;
     private ExecutorService threads;
 
@@ -92,6 +93,8 @@ public final class WebSite {
         limit("sun.net.httpserver.maxReqTime", "20");
         limit("sun.net.httpserver.maxRspTime", "60");
         limit("jdk.httpserver.maxConnections", "200");
+        // Else the second half of an answer can wait 40 ms for the first half to be confirmed.
+        limit("sun.net.httpserver.nodelay", "true");
         var at = new InetSocketAddress(settings.address, settings.port);
         if (at.isUnresolved()) throw new IOException("The website's address " + settings.address + " doesn't exist");
         server = HttpServer.create(at, 50);
@@ -177,6 +180,7 @@ public final class WebSite {
             case "/api/logout" -> {
                 logins.close(cookie);
                 setCookie(exchange, "", 0);
+                exchange.getResponseHeaders().set("Clear-Site-Data", "\"cache\"");
                 json(exchange, 200, named().put("ok", true).put("text", "Logged out of the website."));
             }
             case "/api/do" -> {
@@ -190,6 +194,7 @@ public final class WebSite {
             case "/api/plan" -> json(exchange, 200, plan());
             case "/api/finds" -> json(exchange, 200, finds());
             case "/api/route" -> json(exchange, 200, route(query(exchange)));
+            case "/api/tiles" -> json(exchange, 200, tiles(query(exchange)));
             case "/api/estimate" -> json(exchange, 200, estimate(query(exchange)));
             default -> throw new Refused(404, "There is nothing here.");
         }
@@ -380,6 +385,21 @@ public final class WebSite {
         return out;
     }
 
+    /** Which tiles there are in a part of the map, as x, z and a stamp that belongs in the tile's address as v. */
+    private ObjectNode tiles(Map<String, String> q) {
+        String dimension = dimension(q.get("dimension"));
+        int level = (int) number(q, "level", SavedWorldMap.FIRST_LEVEL, SavedWorldMap.LAST_LEVEL);
+        int x1 = (int) number(q, "x1", -EDGE, EDGE), z1 = (int) number(q, "z1", -EDGE, EDGE), x2 = (int) number(q, "x2", -EDGE, EDGE), z2 = (int) number(q, "z2", -EDGE, EDGE);
+        if (x2 >= x1 && z2 >= z1 && (x2 - x1 + 1L) * (z2 - z1 + 1L) > TILES) throw new Refused(400, "That is too much of the map at once.");
+        ObjectNode out = named();
+        var list = out.putArray("tiles");
+        for (int z = z1; z <= z2; z++) for (int x = x1; x <= x2; x++) {
+            String stamp = map.stamp(dimension, level, x, z);
+            if (stamp != null) list.add(x).add(z).add(stamp);
+        }
+        return out;
+    }
+
     private ObjectNode estimate(Map<String, String> q) {
         OptionalLong seconds = tasks.estimate(number(q, "x1", -EDGE, EDGE), number(q, "z1", -EDGE, EDGE), number(q, "x2", -EDGE, EDGE), number(q, "z2", -EDGE, EDGE),
             (int) number(q, "gap", 0, 1000));
@@ -394,7 +414,7 @@ public final class WebSite {
         return name;
     }
 
-    /** /tile/terrain/overworld/1/0/0.png, or /tile/ages/... with ?show=1 for new, 2 for old and 4 for 1.12, added up. */
+    /** /tile/terrain/overworld/1/0/0.png, or /tile/ages/... with ?show=1 for new, 2 for old and 4 for 1.12, added up. v is its stamp from /api/tiles. */
     private void tile(HttpExchange exchange, String path) throws IOException {
         String[] parts = path.split("/");
         if (parts.length != 7 || !parts[6].endsWith(".png")) throw new Refused(404, "There is nothing here.");
@@ -408,15 +428,21 @@ public final class WebSite {
             throw new Refused(404, "There is nothing here.");
         }
         if (level < SavedWorldMap.FIRST_LEVEL || level > SavedWorldMap.LAST_LEVEL) throw new Refused(404, "There is nothing here.");
-        byte[] png = switch (parts[2]) {
-            case "terrain" -> map.terrain(dimension, level, x, z);
-            case "ages" -> {
-                int show = (int) number(query(exchange), "show", 0, 7);
-                yield map.ages(dimension, level, x, z, (show & 1) != 0, (show & 2) != 0, (show & 4) != 0);
-            }
-            default -> throw new Refused(404, "There is nothing here.");
-        };
-        exchange.getResponseHeaders().set("Cache-Control", "private, no-cache");
+        var query = query(exchange);
+        byte[] png;
+        // One at a time, so the website never takes more than one core from the flying.
+        synchronized (drawing) {
+            png = switch (parts[2]) {
+                case "terrain" -> map.terrain(dimension, level, x, z);
+                case "ages" -> {
+                    int show = (int) number(query, "show", 0, 7);
+                    yield map.ages(dimension, level, x, z, (show & 1) != 0, (show & 2) != 0, (show & 4) != 0);
+                }
+                default -> throw new Refused(404, "There is nothing here.");
+            };
+        }
+        // With a stamp the address changes when the tile does.
+        exchange.getResponseHeaders().set("Cache-Control", png != null && query.containsKey("v") ? "private, max-age=" + Logins.LASTS / 1000 : "private, no-cache");
         if (png == null) {
             exchange.sendResponseHeaders(204, -1);
             return;
