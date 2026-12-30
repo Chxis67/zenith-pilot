@@ -7,6 +7,10 @@ class MapView {
   static LAST = 14;
   static CLOSEST = 0.12;
   static FURTHEST = 20000;
+  /** Two more than a browser's connections, so the next ones are ready. They let the state and orders go first. */
+  static LOADS = 8;
+  /** Device pixels around the picture of the lines and dots, so there is something to move into view. */
+  static MARGIN = 256;
 
   constructor(canvas, events) {
     this.canvas = canvas;
@@ -25,7 +29,23 @@ class MapView {
     this.box = null;
     this.boxing = false;
     this.tiles = new Map();
+    this.lists = new Map();
     this.loading = 0;
+    this.about = [];
+    this.shown = null; // the picture of the lines and dots, in strips
+    this.fresh = [];
+    if (window.Worker && window.OffscreenCanvas) {
+      this.worker = new Worker('/marks.js');
+      this.worker.onmessage = e => {
+        this.next = {...this.marksAsked, strips: e.data};
+        this.fresh = [...e.data];
+        this.draw();
+      };
+      this.worker.onerror = () => {
+        this.worker = null;
+        this.draw();
+      };
+    }
     this.pointers = new Map();
     this.listen();
     new ResizeObserver(() => this.resize()).observe(canvas);
@@ -33,12 +53,13 @@ class MapView {
   }
 
   resize() {
-    this.ratio = window.devicePixelRatio || 1;
-    this.width = this.canvas.clientWidth;
-    this.height = this.canvas.clientHeight;
-    this.canvas.width = Math.round(this.width * this.ratio);
-    this.canvas.height = Math.round(this.height * this.ratio);
+    const ratio = window.devicePixelRatio || 1, width = this.canvas.clientWidth, height = this.canvas.clientHeight;
+    if (ratio === this.ratio && width === this.width && height === this.height) return;
+    [this.ratio, this.width, this.height] = [ratio, width, height];
+    this.canvas.width = Math.round(width * ratio);
+    this.canvas.height = Math.round(height * ratio);
     this.moved();
+    this.paint(); // at once, since a canvas that changes size is empty
   }
 
   // Places
@@ -77,78 +98,137 @@ class MapView {
 
   level() { return Math.min(MapView.LAST, Math.max(MapView.FIRST, Math.round(Math.log2(this.scale / this.ratio)))); }
 
-  tile(kind, level, x, z) {
-    const show = (this.layers.fresh ? 1 : 0) + (this.layers.old ? 2 : 0) + (this.layers.ancient ? 4 : 0);
-    const url = `/tile/${kind}/${this.dimension}/${level}/${x}/${z}.png` + (kind === 'ages' ? `?show=${show}` : '');
-    let tile = this.tiles.get(url);
-    if (!tile) {
-      tile = {url, image: null, asked: 0, busy: false, level, x, z};
-      this.tiles.set(url, tile);
-    } else {
-      this.tiles.delete(url);
-      this.tiles.set(url, tile); // the least used is always first
-    }
-    if (!tile.busy && this.loading < 8 && performance.now() - tile.asked > this.patience(tile)) this.load(tile);
-    return tile;
+  /** The tiles from here to there on a level. */
+  range(level, more = 0) {
+    const size = MapView.TILE * 2 ** level, v = this.view();
+    return {x1: Math.floor(v.x1 / size) - more, z1: Math.floor(v.z1 / size) - more, x2: Math.ceil(v.x2 / size) - 1 + more, z2: Math.ceil(v.z2 / size) - 1 + more};
+  }
+
+  /** Which tiles there are around the view, each with a stamp that changes when the tile does. */
+  list(level) {
+    const name = this.dimension + '/' + level, now = performance.now(), r = this.range(level);
+    let list = this.lists.get(name);
+    if (!list) this.lists.set(name, list = {tiles: new Map(), range: {x1: 0, z1: 0, x2: -1, z2: -1}, asked: 0, wait: 0});
+    const l = list.range, whole = r.x1 >= l.x1 && r.z1 >= l.z1 && r.x2 <= l.x2 && r.z2 <= l.z2;
+    if (!list.busy && now > list.wait && (!whole || now - list.asked > this.patience())) this.loadList(list, level);
+    return list;
   }
 
   /** The ground near the account changes all the time, the rest hardly ever. */
-  patience(tile) {
-    if (!tile.asked) return -1;
-    const size = MapView.TILE * 2 ** tile.level, a = this.account;
-    const near = a && a.online && a.dimension === this.dimension && a.x > tile.x * size - 400 && a.x < (tile.x + 1) * size + 400
-      && a.z > tile.z * size - 400 && a.z < (tile.z + 1) * size + 400;
-    return near ? 4000 : 120000;
+  patience() {
+    const a = this.account, v = this.view();
+    const near = a && a.online && a.dimension === this.dimension && a.x > v.x1 - 400 && a.x < v.x2 + 400 && a.z > v.z1 - 400 && a.z < v.z2 + 400;
+    return near ? 4000 : 60000;
   }
 
-  async load(tile) {
-    tile.busy = true;
-    tile.asked = performance.now();
-    this.loading++;
+  async loadList(list, level) {
+    const seen = this.range(level), more = Math.ceil(Math.max(seen.x2 - seen.x1, seen.z2 - seen.z1) / 4) + 1, r = this.range(level, more);
+    list.busy = true;
+    list.asked = performance.now();
     try {
-      const answer = await fetch(tile.url, {cache: 'no-cache'});
+      const answer = await fetch(`/api/tiles?dimension=${this.dimension}&level=${level}&x1=${r.x1}&z1=${r.z1}&x2=${r.x2}&z2=${r.z2}`);
       if (answer.status === 401) this.events.loggedOut?.();
-      if (answer.status === 200) {
-        const image = await createImageBitmap(await answer.blob());
-        tile.image?.close();
-        tile.image = image;
-      }
-    } catch { /* tried again later */ }
-    tile.busy = false;
-    this.loading--;
-    for (const [url, old] of this.tiles) {
-      if (this.tiles.size <= 500) break;
-      if (old.busy) continue;
-      old.image?.close();
-      this.tiles.delete(url);
+      if (!answer.ok) throw new Error();
+      const all = (await answer.json()).tiles;
+      list.tiles = new Map();
+      for (let i = 0; i < all.length; i += 3) list.tiles.set(all[i] + '/' + all[i + 1], all[i + 2]);
+      list.range = r;
+    } catch {
+      list.wait = performance.now() + 2000;
     }
+    list.busy = false;
     this.draw();
   }
 
+  name(kind, level, x, z) {
+    const show = (this.layers.fresh ? 1 : 0) + (this.layers.old ? 2 : 0) + (this.layers.ancient ? 4 : 0);
+    return `/tile/${kind}/${this.dimension}/${level}/${x}/${z}.png?${kind === 'ages' ? `show=${show}&` : ''}v=`;
+  }
+
+  async load({name, stamp}) {
+    const tile = this.tiles.get(name) ?? {image: null, stamp: null, wait: 0};
+    this.tiles.set(name, tile);
+    tile.busy = true;
+    this.loading++;
+    try {
+      const answer = await fetch(name + stamp, {priority: 'low'});
+      if (answer.status === 401) this.events.loggedOut?.();
+      if (!answer.ok) throw new Error();
+      const image = answer.status === 200 ? await createImageBitmap(await answer.blob()) : null;
+      tile.image?.close();
+      tile.image = image;
+      tile.stamp = stamp;
+    } catch {
+      tile.wait = performance.now() + 2000;
+    }
+    tile.busy = false;
+    this.loading--;
+    const most = Math.max(400, this.inView + 100);
+    for (const [other, old] of this.tiles) {
+      if (this.tiles.size <= most) break;
+      if (old.busy) continue;
+      old.image?.close();
+      this.tiles.delete(other);
+    }
+    this.loadNext();
+    this.draw();
+  }
+
+  /** Only what is in view now is in line, so nothing is loaded for a place already left. */
+  loadNext() {
+    while (this.loading < MapView.LOADS && this.wanted.length) this.load(this.wanted.shift());
+  }
+
+  /** Puts a tile in line if there is a newer one, and gives what is here now. The lowest order goes first, then the middle of the view. */
+  want(kind, level, x, z, list, order) {
+    const name = this.name(kind, level, x, z), stamp = list.tiles.get(x + '/' + z), tile = this.tiles.get(name);
+    this.inView++;
+    if (tile) {
+      this.tiles.delete(name);
+      this.tiles.set(name, tile); // the least used is always first
+    }
+    if (stamp && tile?.stamp !== stamp && !tile?.busy && !(tile?.wait > performance.now())) {
+      const size = MapView.TILE * 2 ** level;
+      this.wanted.push({name, stamp, order: order * 1e9 + Math.hypot((x + .5) * size - this.x, (z + .5) * size - this.z)});
+    }
+    return tile;
+  }
+
   drawTiles(kind) {
-    const g = this.g, level = this.level(), size = MapView.TILE * 2 ** level, v = this.view();
+    const g = this.g, level = this.level(), size = MapView.TILE * 2 ** level, list = this.list(level), l = list.range, r = this.range(level);
+    const up = Math.min(MapView.LAST, level + 3);
+    if (up > level) { // a few tiles that cover everything, to stand in for the rest
+      const rough = this.list(up), all = this.range(up);
+      for (let z = all.z1; z <= all.z2; z++) for (let x = all.x1; x <= all.x2; x++) this.want(kind, up, x, z, rough, 0);
+    }
     g.imageSmoothingEnabled = false;
-    for (let z = Math.floor(v.z1 / size); z * size < v.z2; z++) for (let x = Math.floor(v.x1 / size); x * size < v.x2; x++) {
-      const tile = this.tile(kind, level, x, z);
-      // Whole device pixels, so there are no gaps between tiles.
-      const snap = n => Math.round(n * this.ratio) / this.ratio;
+    // Whole device pixels, so there are no gaps between tiles.
+    const snap = n => Math.round(n * this.ratio) / this.ratio;
+    for (let z = r.z1 - 1; z <= r.z2 + 1; z++) for (let x = r.x1 - 1; x <= r.x2 + 1; x++) {
+      const seen = x >= r.x1 && z >= r.z1 && x <= r.x2 && z <= r.z2, tile = this.want(kind, level, x, z, list, seen ? 1 : 2);
+      if (!seen) continue;
+      const nothing = x >= l.x1 && z >= l.z1 && x <= l.x2 && z <= l.z2 && !list.tiles.has(x + '/' + z);
+      if (nothing) continue;
       const left = snap(this.toX(x * size)), top = snap(this.toY(z * size));
       const right = snap(this.toX((x + 1) * size)), bottom = snap(this.toY((z + 1) * size));
-      if (tile.image) g.drawImage(tile.image, left, top, right - left, bottom - top);
+      if (tile?.image) g.drawImage(tile.image, left, top, right - left, bottom - top);
       else this.drawFrom(kind, level, x, z, left, top, right - left, bottom - top);
     }
   }
 
-  /** Until a tile is here, a part of one from further away stands in for it. */
+  /** Until a tile is here, a part of one from further away or four closer ones stand in for it. */
   drawFrom(kind, level, x, z, left, top, width, height) {
-    const show = (this.layers.fresh ? 1 : 0) + (this.layers.old ? 2 : 0) + (this.layers.ancient ? 4 : 0);
     for (let up = 1; up <= 4 && level + up <= MapView.LAST; up++) {
       const parts = 2 ** up, px = Math.floor(x / parts), pz = Math.floor(z / parts);
-      const tile = this.tiles.get(`/tile/${kind}/${this.dimension}/${level + up}/${px}/${pz}.png` + (kind === 'ages' ? `?show=${show}` : ''));
+      const tile = this.tiles.get(this.name(kind, level + up, px, pz));
       if (!tile?.image) continue;
       const w = tile.image.width / parts, h = tile.image.height / parts;
       this.g.drawImage(tile.image, (x - px * parts) * w, (z - pz * parts) * h, w, h, left, top, width, height);
       return;
+    }
+    if (level > MapView.FIRST) for (let i = 0; i < 4; i++) {
+      const tile = this.tiles.get(this.name(kind, level - 1, x * 2 + i % 2, z * 2 + (i >> 1)));
+      if (tile?.image) this.g.drawImage(tile.image, left + i % 2 * width / 2, top + (i >> 1) * height / 2, width / 2, height / 2);
     }
   }
 
@@ -165,20 +245,68 @@ class MapView {
 
   paint() {
     const g = this.g;
+    if (this.fresh.length) this.takeStrip();
     g.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
     g.fillStyle = '#111318';
     g.fillRect(0, 0, this.width, this.height);
+    this.wanted = [];
+    this.inView = 0;
     if (this.layers.terrain) this.drawTiles('terrain');
     if (this.layers.fresh || this.layers.old || this.layers.ancient) this.drawTiles('ages');
+    this.wanted.sort((a, b) => a.order - b.order);
+    this.loadNext();
     this.drawGrid();
-    g.lineJoin = g.lineCap = 'round';
-    if (this.layers.route) for (const line of this.route) this.line(line, '#ffffff', 2);
     const a = this.account, here = a && !a.inQueue && a.dimension === this.dimension && a.x !== null;
-    if (this.layers.plan && this.planDimension === this.dimension) this.line(here && a.online ? this.ahead(a) : this.plan, '#fda4af', 2.5, [8, 7]);
-    if (this.layers.finds) for (const f of this.finds) if (f.dimension === this.dimension) this.dot(f.x, f.z, f.big ? 7 : 4.5, '#facc15');
+    this.drawLinesAndFinds(here && a.online ? a : null);
+    g.lineJoin = g.lineCap = 'round';
     if (this.box) this.drawBox();
-    if (this.pin) this.dot(this.pin.x, this.pin.z, 6, '#f43f5e');
+    if (this.pin) drawDot(g, this.place(0), this.pin.x, this.pin.z, 6, '#f43f5e');
     if (here) this.drawAccount(a);
+  }
+
+  /** The first time a strip is drawn it goes to the graphics card, which takes a while. So that's one each frame, under all the rest. */
+  takeStrip() {
+    this.g.drawImage(this.fresh.shift(), 0, 0);
+    this.draw();
+    if (this.fresh.length) return;
+    this.shown?.strips.forEach(strip => strip.close());
+    this.shown = this.next;
+    this.marksBusy = false;
+  }
+
+  place(margin) { return {x: this.x, z: this.z, scale: this.scale, width: this.width, height: this.height, ratio: this.ratio, margin}; }
+
+  /** The worker makes a picture of them. Until the next one is here, the last one moves along with the map. */
+  drawLinesAndFinds(a) {
+    if (!this.width || !this.height) return;
+    const plan = this.layers.plan && this.planDimension === this.dimension;
+    const about = [this.dimension, this.layers.route && this.route, plan && this.plan, plan && a?.x, plan && a?.z, this.layers.finds && this.finds];
+    const isNew = about.some((one, i) => one !== this.about[i]);
+    const marks = () => ({
+      route: this.layers.route ? this.route : [],
+      plan: !plan ? [] : a ? this.ahead(a) : this.plan,
+      finds: this.layers.finds ? this.finds.filter(f => f.dimension === this.dimension).map(f => ({x: f.x, z: f.z, big: f.big})) : [],
+    });
+    if (!this.worker) return drawMarks(this.g, this.place(0), marks());
+    const view = this.place(MapView.MARGIN), asked = this.marksAsked;
+    if (!this.marksBusy && (isNew || Object.keys(view).some(k => view[k] !== asked[k]))) {
+      this.worker.postMessage(isNew ? {view, marks: marks()} : {view});
+      this.marksBusy = true;
+      this.marksAsked = {...view, dimension: this.dimension};
+      this.about = about;
+    }
+    const m = this.shown, g = this.g;
+    if (m?.dimension !== this.dimension) return;
+    const grow = m.scale / this.scale * this.ratio / m.ratio;
+    const left = this.toX(m.x) * this.ratio - (m.width / 2 * m.ratio + m.margin) * grow, top = this.toY(m.z) * this.ratio - (m.height / 2 * m.ratio + m.margin) * grow;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.imageSmoothingEnabled = grow !== 1;
+    let y = 0;
+    for (const strip of m.strips) {
+      const from = Math.round(top + y * grow), to = Math.round(top + (y += strip.height) * grow);
+      g.drawImage(strip, Math.round(left), from, strip.width * grow, to - from);
+    }
+    g.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
   }
 
   /** The plan is asked for now and then, so its first part may be flown already. */
@@ -191,39 +319,6 @@ class MapView {
       if (far < best) [best, from, x, z] = [far, i + 2, p[i] + t * dx, p[i + 1] + t * dz];
     }
     return best < 300 ? [a.x, a.z, x, z, ...p.slice(from)] : p;
-  }
-
-  line(points, color, width, dash = []) {
-    if (points.length < 4) return;
-    const g = this.g;
-    g.beginPath();
-    for (let i = 0; i < points.length; i += 2) {
-      const x = this.toX(points[i]), y = this.toY(points[i + 1]);
-      i ? g.lineTo(x, y) : g.moveTo(x, y);
-    }
-    g.strokeStyle = 'rgba(0,0,0,.5)';
-    g.lineWidth = width + 2.5;
-    g.stroke();
-    g.setLineDash(dash);
-    g.strokeStyle = color;
-    g.lineWidth = width;
-    g.stroke();
-    g.setLineDash([]);
-  }
-
-  dot(x, z, radius, color) {
-    const g = this.g, px = this.toX(x), py = this.toY(z);
-    if (px < -20 || py < -20 || px > this.width + 20 || py > this.height + 20) return;
-    g.beginPath();
-    g.arc(px, py, radius, 0, 7);
-    g.lineWidth = 4;
-    g.strokeStyle = 'rgba(0,0,0,.7)';
-    g.stroke();
-    g.lineWidth = 1.5;
-    g.strokeStyle = '#fff';
-    g.fillStyle = color;
-    g.fill();
-    g.stroke();
   }
 
   drawAccount(a) {

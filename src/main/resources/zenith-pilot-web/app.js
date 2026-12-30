@@ -1,7 +1,8 @@
 'use strict';
 
 const $ = id => document.getElementById(id);
-const number = n => Math.round(n).toLocaleString('en-US').replaceAll(',', '\u00a0');
+const digits = new Intl.NumberFormat('en-US');
+const number = n => digits.format(Math.round(n)).replaceAll(',', '\u00a0');
 let map, state = null, gap = 0, ownGap = 20, findsKey = '', card = null, asking = 0, following = true, first = true;
 
 // Talking to the plugin
@@ -473,7 +474,10 @@ function tick() {
   ticks++;
 }
 
+let shownScale;
 function showScale() {
+  if (map.scale === shownScale) return;
+  shownScale = map.scale;
   const rough = map.scale * 110, ten = 10 ** Math.floor(Math.log10(rough)), blocks = [5, 2, 1].map(n => n * ten).find(n => n <= rough);
   $('scale').style.width = blocks / map.scale + 'px';
   $('scale').textContent = short(blocks);

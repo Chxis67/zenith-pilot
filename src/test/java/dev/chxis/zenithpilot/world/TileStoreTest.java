@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -45,6 +46,29 @@ class TileStoreTest {
         Tile.Key key = new Tile.Key("overworld", 1, -1, -2);
         assertArrayEquals(store.look(key).colors, again.look(key).colors);
         assertArrayEquals(store.look(key).times, again.look(key).times);
+    }
+
+    @Test void stampsChangeWithTheTile() {
+        TileStore store = store();
+        Tile.Key key = new Tile.Key("overworld", 1, 0, 0);
+        assertNull(store.stamp(key));
+        store.age("overworld", 5, 6);
+        assertNull(store.stamp(key));
+        var all = new HashSet<String>();
+        store.put("overworld", 5, 6, plain(1), Age.NEW, NOW);
+        assertTrue(all.add(store.stamp(key)));
+        store.put("overworld", 5, 6, plain(2), Age.NEW, NOW);
+        assertTrue(all.add(store.stamp(key)));
+        store.save();
+        String saved = store.stamp(key);
+        assertTrue(all.add(saved));
+        // The first change after a restart must not look like the first one before it.
+        TileStore again = store();
+        assertEquals(saved, again.stamp(key));
+        assertEquals(Age.NEW, again.age("overworld", 5, 6));
+        assertEquals(saved, again.stamp(key));
+        again.put("overworld", 5, 6, plain(3), Age.NEW, NOW);
+        assertTrue(all.add(again.stamp(key)));
     }
 
     @Test void everyLevelKnows() {

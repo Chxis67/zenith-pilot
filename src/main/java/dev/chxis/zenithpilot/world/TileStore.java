@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
@@ -140,6 +141,20 @@ final class TileStore {
             }
         }
         return read(key);
+    }
+
+    /** Changes whenever the tile does. Null when nothing was seen there. */
+    String stamp(Key key) {
+        synchronized (this) {
+            Tile tile = tiles.get(key);
+            if (tile != null && tile.dirty()) return Long.toString(tile.id, 36) + "." + tile.version;
+        }
+        try {
+            var is = Files.readAttributes(file(key), BasicFileAttributes.class);
+            return Long.toString(is.lastModifiedTime().to(TimeUnit.MICROSECONDS), 36) + "-" + Long.toString(is.size(), 36);
+        } catch (IOException e) {
+            return null;
+        }
     }
 
     /** From memory or disk, or a new one. */

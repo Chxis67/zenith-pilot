@@ -34,6 +34,7 @@ import java.util.zip.CRC32;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -75,7 +76,7 @@ class WebSiteTest {
     private static JsonNode json(HttpResponse<String> answer) { return WebSettings.JSON.readTree(answer.body()); }
 
     @Test void nothingWithoutLogin() throws Exception {
-        for (String path : List.of("/api/state", "/api/plan", "/api/finds", "/api/route", "/api/estimate", "/tile/terrain/overworld/1/0/0.png", "/other")) {
+        for (String path : List.of("/api/state", "/api/plan", "/api/finds", "/api/route", "/api/tiles", "/api/estimate", "/tile/terrain/overworld/1/0/0.png", "/other")) {
             var answer = send(to(path));
             assertEquals(401, answer.statusCode(), path);
             assertFalse(answer.body().contains("Tester"));
@@ -141,7 +142,7 @@ class WebSiteTest {
         assertEquals(405, send(to("/api/state").header("Cookie", cookie).DELETE()).statusCode());
         assertTrue(asked.isEmpty());
         for (String path : List.of("/../website.json", "/%2e%2e/website.json", "/website.json", "/tile/terrain/../1/0/0.png", "/tile/terrain/overworld/99/0/0.png",
-                "/tile/terrain/overworld/1/0/x.png", "/tile/secret/overworld/1/0/0.png", "/api/route?dimension=..%2F..", "/api/estimate?x1=1")) {
+                "/tile/terrain/overworld/1/0/x.png", "/tile/secret/overworld/1/0/0.png", "/api/route?dimension=..%2F..", "/api/tiles?dimension=..&level=1&x1=0&z1=0&x2=1&z2=1", "/api/tiles?dimension=overworld&level=1&x1=0&z1=0&x2=999&z2=999", "/api/estimate?x1=1")) {
             int code = send(to(path).header("Cookie", cookie)).statusCode();
             assertTrue(code == 404 || code == 400, path + " gave " + code);
         }
@@ -155,6 +156,14 @@ class WebSiteTest {
         String tag = tile.headers().firstValue("ETag").orElseThrow();
         assertEquals(304, send(to("/tile/terrain/overworld/1/0/0.png").header("Cookie", cookie).header("If-None-Match", tag)).statusCode());
         assertEquals(200, send(to("/tile/ages/overworld/1/0/0.png?show=6").header("Cookie", cookie)).statusCode());
+        JsonNode list = json(send(to("/api/tiles?dimension=overworld&level=1&x1=-3&z1=-3&x2=3&z2=3").header("Cookie", cookie))).path("tiles");
+        String stamp = null;
+        for (int i = 0; i < list.size(); i += 3) if (list.path(i).asInt() == 0 && list.path(i + 1).asInt() == 0) stamp = list.path(i + 2).asString();
+        assertNotNull(stamp);
+        // Only with a stamp may a browser keep it without asking.
+        assertTrue(tile.headers().firstValue("Cache-Control").orElse("").contains("no-cache"));
+        assertTrue(send(to("/tile/terrain/overworld/1/0/0.png?v=" + stamp).header("Cookie", cookie)).headers().firstValue("Cache-Control").orElse("").startsWith("private, max-age="));
+        assertEquals(0, json(send(to("/api/tiles?dimension=overworld&level=1&x1=50&z1=50&x2=51&z2=51").header("Cookie", cookie))).path("tiles").size());
         assertEquals(204, send(to("/tile/terrain/overworld/1/50/50.png").header("Cookie", cookie)).statusCode());
         assertEquals(1, json(send(to("/api/finds").header("Cookie", cookie))).path("finds").size());
         assertEquals(4, json(send(to("/api/plan").header("Cookie", cookie))).path("line").size());
