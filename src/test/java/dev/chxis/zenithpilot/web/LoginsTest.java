@@ -12,7 +12,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class LoginsTest {
     private static final String HASH = Passwords.hash("right password");
     private final AtomicLong now = new AtomicLong(1_000_000);
-    private final Logins logins = new Logins(HASH, now::get);
+    private String hash = HASH;
+    private final Logins logins = new Logins(() -> hash, now::get);
 
     @Test void hashesAreSaltedAndChecked() {
         assertNotEquals(HASH, Passwords.hash("right password"));
@@ -36,6 +37,20 @@ class LoginsTest {
     @Test void manyAddressesAreStoppedToo() {
         for (int i = 0; i < Logins.ALL_TRIES; i++) assertEquals(Logins.Result.WRONG, logins.check("guess", "address " + i));
         assertEquals(Logins.Result.WAIT, logins.check("guess", "another"));
+    }
+
+    @Test void aNewPasswordEndsOldLogins() {
+        String cookie = logins.open();
+        hash = Passwords.hash("another password");
+        assertEquals(Logins.Result.WRONG, logins.check("right password", "a"));
+        assertTrue(logins.isOpen(cookie));
+        assertEquals(Logins.Result.OK, logins.check("another password", "a"));
+        assertFalse(logins.isOpen(cookie));
+    }
+
+    /** Made by scripts/website-password for "a test password". */
+    @Test void theScriptMakesTheSameHash() {
+        assertTrue(Passwords.matches("a test password", "pbkdf2$310000$CNwrKoGuL8wx5XuAk/AUcw==$ruGRC57B2xBbrvju/ml3WY+hPXhWsltl9UozpE5ffNA="));
     }
 
     @Test void sessionsEnd() {

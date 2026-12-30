@@ -7,6 +7,7 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 
 /** Who is logged in, and how often someone has tried. */
 final class Logins {
@@ -18,15 +19,18 @@ final class Logins {
 
     private record Tries(int count, long since) { }
 
-    private final String passwordHash;
+    private final Supplier<String> passwordHash;
+    private String lastHash;
     private final LongSupplier clock;
     /** Hashes of the cookies, so that looking one up tells nothing about it. */
     private final Map<String, Long> sessions = new LinkedHashMap<>();
     private final Map<String, Tries> tries = new LinkedHashMap<>();
     private Tries all = new Tries(0, 0);
 
-    Logins(String passwordHash, LongSupplier clock) {
+    /** @param passwordHash asked at every login, since the owner can choose a new password meanwhile */
+    Logins(Supplier<String> passwordHash, LongSupplier clock) {
         this.passwordHash = passwordHash;
+        lastHash = passwordHash.get();
         this.clock = clock;
     }
 
@@ -46,8 +50,12 @@ final class Logins {
             if (tries.size() > MOST_ADDRESSES) tries.remove(tries.keySet().iterator().next());
             if (wait) return Result.WAIT;
         }
-        if (!Passwords.matches(password, passwordHash)) return Result.WRONG;
+        String hash = passwordHash.get();
+        if (!Passwords.matches(password, hash)) return Result.WRONG;
         synchronized (this) {
+            // Whoever logged in with the old password has to do it again.
+            if (!hash.equals(lastHash)) sessions.clear();
+            lastHash = hash;
             Tries here = tries.remove(address);
             if (here != null) all = new Tries(Math.max(0, all.count() - here.count()), all.since());
         }

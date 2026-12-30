@@ -19,7 +19,7 @@ import java.util.List;
  * What the owner can set, in website.json.
  *
  * <p>The first start makes a random password. It's written once to {@link #PASSWORD_FILE} and only its hash is kept.
- * To choose another one, write it as newPassword and start again.
+ * To choose another one, run scripts/website-password on the server, or write it as newPassword and start again.
  */
 public final class WebSettings {
     static final String PASSWORD_FILE = "website-password.txt";
@@ -64,6 +64,17 @@ public final class WebSettings {
         }
         settings.write(file);
         return settings;
+    }
+
+    /** Reads the file again, because scripts/website-password changes it while this runs. */
+    synchronized String passwordHash() {
+        try {
+            String now = JSON.readTree(Files.readString(folder.resolve("website.json"))).path("passwordHash").asString("");
+            if (!now.isEmpty()) passwordHash = now;
+        } catch (IOException | JacksonException e) {
+            // The one we know still counts.
+        }
+        return passwordHash;
     }
 
     private String read(JsonNode all) {
