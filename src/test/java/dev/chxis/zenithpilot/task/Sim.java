@@ -5,8 +5,9 @@ import dev.chxis.zenithpilot.core.Course;
 import dev.chxis.zenithpilot.core.Pilot;
 import dev.chxis.zenithpilot.core.PilotState;
 
-import java.util.HashSet;
-import java.util.Set;
+import java.util.BitSet;
+import java.util.HashMap;
+import java.util.Map;
 
 /** An account in the air: turns 1.5 degrees a tick at most, flies 30 blocks a second and slides a little in turns. */
 final class Sim implements Pilot {
@@ -19,7 +20,10 @@ final class Sim implements Pilot {
     String dimension = "overworld";
     int above;
     Course course;
-    final Set<Long> seen = new HashSet<>();
+    /** Chunks along x for each z, counted from FAR west of zero. */
+    private static final int FAR = 8192;
+    private Map<Integer, BitSet> seen = new HashMap<>();
+    private int lastX = Integer.MIN_VALUE, lastZ, lastView;
 
     Sim(double x, double z, double yaw) {
         this.x = x;
@@ -38,13 +42,18 @@ final class Sim implements Pilot {
         x += vx;
         z += vz;
         int cx = (int) Math.floor(x / 16), cz = (int) Math.floor(z / 16);
-        for (int dx = -view; dx <= view; dx++) for (int dz = -view; dz <= view; dz++) seen.add(key(cx + dx, cz + dz));
+        if (cx == lastX && cz == lastZ && view == lastView) return;
+        for (int dz = -view; dz <= view; dz++) seen.computeIfAbsent(cz + dz, k -> new BitSet()).set(FAR + cx - view, FAR + cx + view + 1);
+        lastX = cx;
+        lastZ = cz;
+        lastView = view;
     }
 
     void fly(int ticks) { for (int i = 0; i < ticks; i++) tick(); }
 
-    static long key(int x, int z) { return (long) x << 32 | z & 0xffffffffL; }
-    boolean saw(int cx, int cz) { return seen.contains(key(cx, cz)); }
+    boolean saw(int cx, int cz) { return seen.getOrDefault(cz, new BitSet()).get(FAR + cx); }
+    /** The same flight, continued by another program. */
+    void remember(Sim before) { seen = before.seen; }
     Vec2 at() { return new Vec2(x, z); }
 
     @Override public void follow(Course c) { course = c; }

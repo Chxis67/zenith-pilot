@@ -1,7 +1,9 @@
 package dev.chxis.zenithpilot.task;
 
+import dev.chxis.stashfinder.core.AtomicFile;
 import dev.chxis.stashfinder.core.Vec2;
 import dev.chxis.stashfinder.flight.Box;
+import dev.chxis.stashfinder.flight.PatternFile;
 import dev.chxis.stashfinder.follow.TrailBrain;
 import dev.chxis.zenithpilot.core.Finds.Find;
 import dev.chxis.zenithpilot.core.Pilot;
@@ -11,6 +13,7 @@ import dev.chxis.zenithpilot.core.WorldMap;
 import dev.chxis.zenithpilot.task.News.Tone;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.Deque;
@@ -38,6 +41,9 @@ public final class FlightTasks implements Tasks {
     /** Further away than this from everything known about it, a saved trail is not worth flying back to. */
     private static final double TRAIL_RESUME = 20_000;
     private static final int STATUS_MINUTES = 60;
+    private static final String IMPORT = "import-pattern.json";
+    /** Blocks a saved spot may be from its line. It can lie off it while turning into it. */
+    private static final double OFF_LINE = 1000;
 
     private final Path folder, file;
     private final Pilot pilot;
@@ -214,6 +220,50 @@ public final class FlightTasks implements Tasks {
         trailDimension = current;
         fly(trail(memory, heading()));
         return yes(goOn ? "Going on with the trail from " + Flight.text(memory.lastTrail()) + "." : "Following the trail it is flying along.");
+    }
+
+    /** Goes on with a pattern that Chxis Tools saved, on the same lines and from the same spot. The file stays. */
+    public synchronized Answer importPattern() {
+        Path from = folder.resolve(IMPORT);
+        if (Files.notExists(from)) return no("There is no " + IMPORT + " in this account's folder. Copy the pattern file from Chxis Tools there first.");
+        PatternFile p;
+        try {
+            p = PatternFile.read(from);
+        } catch (PatternFile.Unusable e) {
+            return no(e.getMessage() + " Nothing was changed.");
+        } catch (IOException e) {
+            return no("The file can't be read (" + e.getClass().getSimpleName() + "). Nothing was changed.");
+        }
+        Vec2 corner = p.pattern().corner(p.leg());
+        Legs legs = inWorld(corner.x(), corner.z()) && inWorld(p.spot().x(), p.spot().z()) ? Legs.of(p.pattern(), p.box(), p.leg()) : null;
+        if (legs == null) return no("The lines of this pattern can't be made the same here, so it isn't carried over. Nothing was changed.");
+        double along = legs.progress(p.spot());
+        if (along < -OFF_LINE || along > legs.length() + OFF_LINE || legs.point(along).distance(p.spot()) > OFF_LINE) {
+            return no("The saved spot isn't on lane " + legs.lane() + " of the pattern, so the file doesn't fit together. Nothing was changed.");
+        }
+        String kept = "";
+        if (flight != null) {
+            Path old = folder.resolve("task-before-import-" + System.currentTimeMillis() + ".json");
+            try {
+                AtomicFile.write(old, json());
+            } catch (IOException e) {
+                return no("The task it has now couldn't be put aside (" + e.getClass().getSimpleName() + "). Nothing was changed.");
+            }
+            kept = " The task before it is kept in " + old.getFileName() + ".";
+        }
+        boolean wasPaused = paused;
+        Vec2 here = place();
+        Flight next = pattern(legs, p.spot(), false);
+        fly(next);
+        if (wasPaused) pause();
+        String shape = switch (legs.shape()) {
+            case SPIRAL -> "Spiral";
+            case LANES -> p.finished() ? "Lanes beside a box that is already searched" : "Lanes";
+            case BOX -> "Box";
+        };
+        return yes(String.format(Locale.ROOT, "%s from Chxis Tools: gap %d, lane %,d, going on at %s%s in %s. The file doesn't say which dimension it is for, so check that. "
+                + "The gap stays as it is until you change it, and the blocks flown so far aren't carried over.", shape, legs.gap(), legs.lane(), Flight.text(p.spot()),
+                way(here, p.spot()), dimension.substring(dimension.indexOf(':') + 1).replace('_', ' ')) + kept + (wasPaused ? " It is paused, so resume it to go there." : "") + offline());
     }
 
     @Override public synchronized Answer gap(int chunks) {
