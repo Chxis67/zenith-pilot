@@ -27,7 +27,7 @@ final class Steady {
     /** Seeing the elytra on for longer than this means that the server refused the chestplate. */
     private static final int REFUSED_TICKS = 8;
     private static final int SHOWN_WRONG_TICKS = 20;
-    private static final int FAILED_MAX = 3, REST_TICKS = 300;
+    private static final int FAILED_MAX = 3;
     /** After the elytra is back on, a glide that is lost within this time is started again. */
     private static final int SETTLE_TICKS = 40;
     private static final int CLEAR_BELOW = 12, CLEAR_TICKS = 10;
@@ -37,6 +37,7 @@ final class Steady {
     private static final int JOIN_WAIT = 5;
 
     private final Pongs pongs;
+    private final SaverWatch watch;
     /** The chestplate is on because of us, or we think so. */
     private volatile boolean plate;
     /** The server pushed us, and an anti-cheat wants to see that from the next answer on. Set on the network thread. */
@@ -49,10 +50,13 @@ final class Steady {
     /** Started again without that message, so one that still comes is about the glide before. */
     private boolean stale;
     private int pair = -1;
-    private int sinceStart = 100, sinceOut, clear, settle, answer = 6, failed, rest;
+    private int sinceStart = 100, sinceOut = 100, clear, settle, answer = 6, failed;
     private int seenBack, joined, rounds, missed;
 
-    Steady(Pongs pongs) { this.pongs = pongs; }
+    Steady(Pongs pongs, SaverWatch watch) {
+        this.pongs = pongs;
+        this.watch = watch;
+    }
 
     int rounds() { return rounds; }
     int missed() { return missed; }
@@ -108,7 +112,7 @@ final class Steady {
     void reset() {
         if (plate) pongs.open(true);
         plate = ended = stale = pushed = jump = false;
-        settle = clear = failed = rest = joined = 0;
+        settle = clear = failed = joined = 0;
         sinceStart = 100;
         pair = -1;
     }
@@ -123,14 +127,13 @@ final class Steady {
         sinceStart++;
         sinceOut++;
         joined++;
-        if (rest > 0) rest--;
         if (plate) pongs.tick();
         if (!airborne) {
             landed(yaw, pitch);
             return;
         }
         clear = room > CLEAR_BELOW + Math.max(0, fall) * (answer + 8) ? clear + 1 : 0;
-        boolean want = save && rest == 0 && !usingItem && clear > (plate ? 0 : CLEAR_TICKS);
+        boolean want = save && !watch.resting() && !usingItem && clear > (plate ? 0 : CLEAR_TICKS);
         if (plate) plate(want, interval, yaw, pitch);
         else if (!gliding()) lost(yaw, pitch);
         else if (settle > 0) settle--;
@@ -171,7 +174,7 @@ final class Steady {
         boolean due = pushed || pongs.urgent() || !want || lost || sinceStart >= interval;
         if (!due) return;
         if (lost) failed();
-        start(want && rest == 0, yaw, pitch);
+        start(want && !watch.resting(), yaw, pitch);
     }
 
     /** All in one go: the answers we kept, elytra on, start, and chestplate on again. */
@@ -226,6 +229,8 @@ final class Steady {
             if (pair < 0) return;
             Bag.wear(pair, yaw, pitch);
         }
+        // Not after joining or a take-off, where the glide has never been ours.
+        if (sinceOut < 2 * SETTLE_TICKS && settle > 0) watch.failed("The glide was lost");
         stale = false;
         sendStart();
         settle = SETTLE_TICKS;
@@ -252,12 +257,8 @@ final class Steady {
         missed++;
         if (++failed < FAILED_MAX) return;
         failed = 0;
-        rest = REST_TICKS;
+        watch.failed("The server didn't answer the last " + FAILED_MAX + " restarts of the glide");
     }
-
-    /** The server keeps moving us back, so leave the elytra on for this long. */
-    void rest(int ticks) { rest = Math.max(rest, ticks); }
-    boolean resting() { return rest > 0; }
 
     // ---- items ----
 
