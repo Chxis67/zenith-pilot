@@ -16,7 +16,7 @@ import java.util.List;
 import java.util.OptionalLong;
 import java.util.Set;
 
-/** The website with a made-up world and a pilot that only pretends. Takes an empty folder. */
+/** The website with a made-up world and a pilot that only pretends. Takes an empty folder, or one with a map in it. */
 public final class Demo {
     private static final int LANE = 640, RINGS = 6;
     private static final double SPEED = 34;
@@ -63,14 +63,7 @@ public final class Demo {
         }
     }
 
-    public static void main(String[] args) throws Exception {
-        Path folder = Path.of(args[0]);
-        int port = Integer.parseInt(args[1]);
-        String mode = args.length > 2 ? args[2] : "flying";
-        Path mapFolder = folder.resolve("map");
-        double flown = RINGS * RINGS * 4.0 * LANE;
-        long begin = System.currentTimeMillis();
-
+    private static void make(Path mapFolder, double flown, long begin) throws Exception {
         TileStore tiles = new TileStore(mapFolder, 1L << 40, 160);
         Route route = new Route(mapFolder.resolve("overworld").resolve("route.bin"));
         Set<Long> seen = new HashSet<>();
@@ -87,6 +80,17 @@ public final class Demo {
         tiles.save();
         route.save(true);
         System.out.println(seen.size() + " chunks, " + tiles.size() + " bytes on disk, made in " + (System.currentTimeMillis() - begin) + " ms");
+    }
+
+    public static void main(String[] args) throws Exception {
+        Path folder = Path.of(args[0]);
+        int port = Integer.parseInt(args[1]);
+        String mode = args.length > 2 ? args[2] : "flying";
+        Path mapFolder = folder.resolve("map");
+        double flown = RINGS * RINGS * 4.0 * LANE;
+        long begin = System.currentTimeMillis();
+
+        if (!Files.isDirectory(mapFolder)) make(mapFolder, flown, begin);
 
         boolean[] now = {mode.equals("paused"), !mode.equals("offline")};
         PilotState[] state = {null};
