@@ -117,6 +117,7 @@ class PilotCommandTest {
         does("pilot logout", "stays out");
         does("pilot start", "online");
         does("pilot finds", "Big base", "in the nether");
+        assertTrue(run("pilot import").description().startsWith("There is no import-pattern.json"));
         assertTrue(asked.containsAll(List.of("height 240", "out")));
     }
 
