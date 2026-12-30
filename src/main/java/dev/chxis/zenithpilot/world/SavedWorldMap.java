@@ -4,6 +4,8 @@ import dev.chxis.zenithpilot.core.Finds;
 import dev.chxis.zenithpilot.core.PilotState;
 import dev.chxis.zenithpilot.core.WorldMap;
 import dev.chxis.zenithpilot.world.Tile.Key;
+import dev.chxis.zenithpilot.xaero.Surface;
+import dev.chxis.zenithpilot.xaero.SurfaceLog;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -37,7 +39,9 @@ public final class SavedWorldMap implements WorldMap, Closeable {
     private static final int LINES = 4000, FINDS = 500;
 
     /** One chunk as it arrived. */
-    record Look(String dimension, int x, int z, byte[] colors, Age age, long time) { }
+    record Look(String dimension, int x, int z, byte[] colors, Age age, long time, Surface surface) {
+        Look(String dimension, int x, int z, byte[] colors, Age age, long time) { this(dimension, x, z, colors, age, time, null); }
+    }
 
     private final Path folder;
     final TileStore tiles;
@@ -54,6 +58,7 @@ public final class SavedWorldMap implements WorldMap, Closeable {
     /** Only used on the map's thread. */
     private final Deque<Look> held = new ArrayDeque<>();
     private long settled;
+    private volatile SurfaceLog surfaces;
 
     /**
      * @param folder        for this account alone
@@ -68,6 +73,9 @@ public final class SavedWorldMap implements WorldMap, Closeable {
         tiles = new TileStore(folder, (long) mostMegabytes << 20, TILES);
         ages = new AgeIndex(key -> run(() -> readAges(key)));
     }
+
+    /** Also keeps the chunks for the owner's own Xaero map. */
+    public void keepSurfaces(SurfaceLog in) { surfaces = in; }
 
     private void readAges(Key key) { ages.read(key, tiles); }
 
@@ -94,6 +102,7 @@ public final class SavedWorldMap implements WorldMap, Closeable {
                 Thread.currentThread().interrupt();
             }
         }
+        if (surfaces != null) surfaces.close();
         safe(() -> save(true)).run();
     }
 
@@ -162,6 +171,8 @@ public final class SavedWorldMap implements WorldMap, Closeable {
     private void keep(Look look) {
         Age age = tiles.put(look.dimension(), look.x(), look.z(), look.colors(), look.age(), look.time());
         ages.put(look.dimension(), look.x(), look.z(), age, tiles);
+        SurfaceLog also = surfaces;
+        if (also != null) also.add(look.dimension(), look.x(), look.z(), look.surface(), age, look.time());
         if (tiles.overcrowded()) tiles.save();
         else if (tiles.crowded() && saving.compareAndSet(false, true)) writer.execute(safe(() -> {
             saving.set(false);

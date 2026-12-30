@@ -8,7 +8,11 @@ import com.zenith.network.client.ClientSession;
 import com.zenith.network.codec.PacketHandlerCodec;
 import com.zenith.network.codec.PacketHandlerStateCodec;
 import dev.chxis.zenithpilot.core.WorldMap.Age;
+import dev.chxis.zenithpilot.xaero.Surface;
+import dev.chxis.zenithpilot.xaero.SurfaceReader;
+import dev.chxis.zenithpilot.xaero.XaeroBlocks;
 import org.geysermc.mcprotocollib.protocol.data.ProtocolState;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.player.PlayerSpawnInfo;
 import org.geysermc.mcprotocollib.protocol.data.game.level.block.BlockChangeEntry;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.ClientboundLoginPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.ClientboundRespawnPacket;
@@ -40,12 +44,16 @@ public final class ChunkListener {
     private final Map<At, Long> watched = new LinkedHashMap<>() {
         @Override protected boolean removeEldestEntry(Map.Entry<At, Long> eldest) { return size() > WATCHED; }
     };
+    /** Null when nothing is kept for the owner's Xaero map. */
+    private final XaeroBlocks xaero;
     private DimensionData dimension;
+    private long seed;
     private boolean complained;
 
-    public ChunkListener(SavedWorldMap map, BlockFacts facts) {
+    public ChunkListener(SavedWorldMap map, BlockFacts facts, XaeroBlocks xaero) {
         this.map = map;
         this.facts = facts;
+        this.xaero = xaero;
     }
 
     /** To register in PacketCodecRegistries.CLIENT_REGISTRY. */
@@ -55,10 +63,10 @@ public final class ChunkListener {
             .setPriority(PRIORITY)
             .state(ProtocolState.GAME, PacketHandlerStateCodec.clientBuilder()
                 .inbound(ClientboundLoginPacket.class, (packet, session) -> after(packet, () -> {
-                    world(packet.getCommonPlayerSpawnInfo().getDimension());
+                    world(packet.getCommonPlayerSpawnInfo());
                     map.joined();
                 }))
-                .inbound(ClientboundRespawnPacket.class, (packet, session) -> after(packet, () -> world(packet.getCommonPlayerSpawnInfo().getDimension())))
+                .inbound(ClientboundRespawnPacket.class, (packet, session) -> after(packet, () -> world(packet.getCommonPlayerSpawnInfo())))
                 .inbound(ClientboundLevelChunkWithLightPacket.class, (packet, session) -> after(packet, () -> chunk(packet)))
                 .inbound(ClientboundBlockUpdatePacket.class, (packet, session) -> after(packet, () -> changed(packet.getEntry())))
                 .inbound(ClientboundSectionBlocksUpdatePacket.class, (packet, session) -> after(packet, () -> {
@@ -79,8 +87,9 @@ public final class ChunkListener {
         return packet;
     }
 
-    private void world(int id) {
-        dimension = DimensionRegistry.REGISTRY.get(id);
+    private void world(PlayerSpawnInfo into) {
+        dimension = DimensionRegistry.REGISTRY.get(into.getDimension());
+        seed = into.getHashedSeed();
         watched.clear();
     }
 
@@ -92,11 +101,27 @@ public final class ChunkListener {
         var sections = packet.getSections();
         long now = System.currentTimeMillis();
         Age age = AgeRules.age(sections, in.minSection(), name, packet.getX(), packet.getZ(), facts, biomes());
-        map.arrived(new SavedWorldMap.Look(name, packet.getX(), packet.getZ(), TopDown.draw(sections, name.equals("the_nether"), facts), age, now));
+        boolean nether = name.equals("the_nether");
+        map.arrived(new SavedWorldMap.Look(name, packet.getX(), packet.getZ(), TopDown.draw(sections, nether, facts), age, now, surface(packet, in, nether)));
         At at = new At(packet.getX(), packet.getZ());
         watched.remove(at);
         if (age == Age.UNKNOWN && !AgeRules.hasFlown(sections, facts)) watched.put(at, now);
     }
+
+    private Surface surface(ClientboundLevelChunkWithLightPacket packet, DimensionData in, boolean nether) {
+        if (xaero == null) return null;
+        try {
+            return SurfaceReader.read(packet.getSections(), packet.getLightData(), in.minSection(), packet.getX(), packet.getZ(), nether,
+                dimension != null ? seed : CACHE.getChunkCache().getHashedSeed(), xaero, id -> name(BiomeRegistry.REGISTRY.get(id)));
+        } catch (RuntimeException e) {
+            // The bot's own map goes on without it.
+            if (!complained) LOG.error("A chunk can't be read for the Xaero map. This is only said once.", e);
+            complained = true;
+            return null;
+        }
+    }
+
+    private static String name(Biome biome) { return biome == null ? "the_void" : biome.name(); }
 
     private void changed(BlockChangeEntry entry) {
         if (watched.isEmpty() || !facts.is(entry.getBlock(), BlockFacts.FLOWING)) return;
