@@ -9,7 +9,7 @@ import java.util.List;
  */
 final class RouteSearch {
     static final int CELL = 4;
-    private static final int LAYERS = Land.HEIGHT / CELL, NODES = 600_000;
+    private static final int LAYERS = Land.HEIGHT / CELL, NODES = 3_000_000;
     /** Chunks along each side of the square it can look at, with the start in the middle, and what is kept for each one it gets to. */
     private static final int SPAN = 256, SIDE = SPAN * 4, PAGE = 16 * LAYERS, PAGES_KEPT = 4096;
     /** Looking a bit more for the short way than for the best finds it much sooner. */
@@ -20,7 +20,7 @@ final class RouteSearch {
     private static final double AVOID_NEAR = 24;
     /** A place to wait has to be about this near. */
     private static final double REST_NEAR = 90;
-    private static final int REST_ROOM = 4;
+    private static final int REST_ROOM = 4, REST_DROP = 12;
 
     /** x, y, z of the start is the middle of a free cell. */
     record Want(Land land, double x, double y, double z, double goalX, double goalZ, double reach, List<double[]> avoid) { }
@@ -29,7 +29,7 @@ final class RouteSearch {
      * @param points where it goes, from the start. Empty when there is none.
      * @param arrives whether it ends at the goal and not at land nobody has seen
      * @param cut     whether it ends in land we know, because it only looks so far
-     * @param rest    the roomiest place near the start, or null
+     * @param rest    the roomiest and highest place near the start, or null
      */
     record Route(double[][] points, boolean arrives, boolean cut, double[] rest, int looked, long nanos) { }
 
@@ -104,7 +104,7 @@ final class RouteSearch {
                 break;
             }
             if (cost[u] < REST_NEAR) {
-                double room = room(cx, cy, cz) * 20 - cost[u] * 0.2;
+                double room = room(cx, cy, cz) * 20 + drop(u / LAYERS, cy) * 6 - cost[u] * 0.2;
                 if (room > best) {
                     best = room;
                     rest = new double[]{x, level(cy), z};
@@ -129,7 +129,10 @@ final class RouteSearch {
         }
         double[][] points = end < 0 ? new double[0][] : trace(end);
         land = null;
-        if (pageAt.length > PAGES_KEPT) room(PAGES_KEPT);
+        if (pageAt.length > PAGES_KEPT) {
+            room(PAGES_KEPT);
+            heap = new long[4096];
+        }
         return new Route(points, arrives, cut || end < 0 && queued > 0, rest, looked, System.nanoTime() - began);
     }
 
@@ -215,6 +218,12 @@ final class RouteSearch {
             }
         }
         return REST_ROOM;
+    }
+
+    /** Free cells below, up to a limit. Whoever waits sinks, and a rocket can fail. */
+    private int drop(int column, int cy) {
+        int below = ~free[column] & (1 << cy) - 1;
+        return Math.min(REST_DROP, below == 0 ? cy : cy - 32 + Integer.numberOfLeadingZeros(below));
     }
 
     private double[][] trace(int end) {

@@ -10,7 +10,9 @@ import java.util.List;
 final class Steer {
     /** Slower than this it takes a rocket, and when it only has to stay in the air only below the second. */
     private static final double FIRE_BELOW = 1.2, FIRE_LOW = 0.7;
-    private static final int TICKS = 13, ENOUGH = 24, WAIT_MOST = 16, TRIES = 14, TRIES_ROCKET = 6;
+    private static final int LOW = 6, FAILS = 5;
+    private static final double SINKS = 0.17;
+    private static final int TICKS = 13, ENOUGH = 24, WAIT_MOST = 16, AGAIN = 12, TRIES = 14, TRIES_ROCKET = 6;
     private static final double[] MARGINS = {0.5, 0.2, 0.02};
     private static final double[] PITCHES = {0, -8, 8, -16, 16, -28, 28, -45, 45}, YAWS = {0, 15, -15, 35, -35, 70, -70, 120, -120, 180};
     /** Ways out without a rocket: turned from where we fly, up or down, and how much it turns on each tick. */
@@ -49,14 +51,17 @@ final class Steer {
      * @param burning whether a rocket pushes us in this tick
      * @param coming  whether one was used and hasn't shown up yet
      * @param rocket  whether one may be used now
+     * @param early   whether the burning one is over by the time the next would push
      * @param calm    stay near the place, slowly, instead of going there
      * @param wait    ticks until a rocket used now pushes
      */
-    void choose(Glide now, double tx, double ty, double tz, boolean burning, boolean coming, boolean rocket, boolean calm, int wait, List<NetherFlight.Fireball> fireballs) {
+    void choose(Glide now, double tx, double ty, double tz, boolean burning, boolean coming, boolean rocket, boolean early, boolean calm, int wait, List<NetherFlight.Fireball> fireballs) {
         double dx = tx - now.x, dy = ty - now.y, dz = tz - now.z, flat = Math.sqrt(dx * dx + dz * dz), far = Math.max(1, Math.sqrt(flat * flat + dy * dy));
         double yaw0 = Math.toDegrees(Math.atan2(-dx, dz)), pitch0 = -Math.toDegrees(Math.atan2(dy, Math.max(1, flat)));
         double speed = now.speed();
-        boolean want = rocket && speed < FIRE_BELOW && (calm ? now.y < ty - 5 : ty > now.y - 6 || speed < FIRE_LOW);
+        int need = need(wait);
+        boolean low = (rocket && speed < FIRE_BELOW || early) && land.below(now.x, now.y, now.z, need) < need;
+        boolean want = low || rocket && speed < FIRE_BELOW && (calm ? now.y < ty - 5 : ty > now.y - 6 || speed < FIRE_LOW);
         follow(fireballs);
         int n = 0;
         for (double dYaw : YAWS) for (double dPitch : PITCHES) {
@@ -65,7 +70,7 @@ final class Steer {
             int free = roll(look, burning, TICKS, MARGINS[0], true);
             double x = a.x - now.x, y = a.y - now.y, z = a.z - now.z, on = (x * dx + y * dy + z * dz) / far, end = a.speed();
             double score = free * 1.5 - ballCost;
-            if (calm) score -= Math.sqrt((dx - x) * (dx - x) + (dy - y) * (dy - y) + (dz - z) * (dz - z)) * 0.5 + end * 5;
+            if (calm) score -= Math.sqrt((dx - x) * (dx - x) + (dy - y) * (dy - y) + (dz - z) * (dz - z)) * 0.5 + end * 2;
             else score += on * 0.6 - Math.abs(y - dy / far * on) * 0.5 - Math.abs(x * dz - z * dx) / far * 0.3;
             if (end > TOO_FAST) score -= (end - TOO_FAST) * 20;
             double past = ((look.yaw % 90) + 90) % 90;
@@ -78,6 +83,9 @@ final class Steer {
             order[i] = n - 1;
         }
         int ticks = ENOUGH + Math.min(WAIT_MOST, wait);
+        // One rocket may fail, and still be missed only after a while.
+        if (take(now, MARGINS[0], ticks + Math.min(WAIT_MOST, wait) + AGAIN, burning, coming, want)) return;
+        want |= rocket && !burning;
         for (double margin : MARGINS) {
             if (take(now, margin, ticks, burning, coming, want)) return;
             // Without a rocket there is nothing left, but with one there is.
@@ -85,6 +93,9 @@ final class Steer {
         }
         longest(now, burning, rocket);
     }
+
+    /** Room below for some rockets that fail, one after the other. */
+    static int need(int wait) { return LOW + (int) (FAILS * (wait + NetherFlight.ROCKET_LATE) * SINKS); }
 
     private boolean take(Glide now, double margin, int ticks, boolean burning, boolean coming, boolean want) {
         int spare = -1, tried = 0;
@@ -95,8 +106,8 @@ final class Steer {
             if (!land.clear(now.x, now.y, now.z, b.x, b.y, b.z, margin)) continue;
             if (burning) b.push(look);
             tried++;
-            if (!out(false, ticks, margin) || (burning || coming) && !out(true, ticks, margin)) continue;
-            if (!want || out(true, ticks, margin)) {
+            if (!out(false, ticks, margin) || (burning || coming) && !out(true, ENOUGH, margin)) continue;
+            if (!want || out(true, ENOUGH, margin)) {
                 answer(look, want, true);
                 return true;
             }

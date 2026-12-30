@@ -195,6 +195,7 @@ public final class NetherSim {
                         FakeGame g = game(land, a[2], seed, search, shortest, longest);
                         if (g == null) continue;
                         g.keepLog = trace;
+                        g.name = name + " seed " + seed;
                         double x = g.x, z = g.z;
                         boolean late = fly(g);
                         if (g.dead || g.touches > 0 || g.lavaTicks > 0 || late || g.stoodStill > 0 || !g.flight.arrived())
@@ -217,6 +218,7 @@ public final class NetherSim {
     static boolean fly(FakeGame g) {
         int most = 20 * 3600, circled = 0;
         while (g.t < most) {
+            if (g.t > 0 && g.t % 15000 == 0) System.out.printf("   . still flying after %d ticks: %s, at %.0f %.0f %.0f, left %.0f, %d searches%n", g.t, g.name, g.x, g.y, g.z, g.flight.left(g.x, g.z), g.searches);
             if (!g.tick()) return false;
             if (g.flight.arrived() && ++circled > FakeGame.CIRCLES) return false;
         }

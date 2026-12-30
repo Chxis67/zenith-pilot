@@ -63,7 +63,7 @@ final class FakeGame {
     private final Map<Long, Boolean> refused = new HashMap<>();
 
     // What came of it.
-    String end, how = "";
+    String name = "", end, how = "";
     boolean dead;
     int touches, landings, lavaTicks, lavaTouches, usedRockets, wornOff, backs, ownBacks, holds, waits, noWayOut, rejoins, ballHits, softTouches, stoodStill;
     double flown, damage, least = 20;
@@ -342,8 +342,9 @@ final class FakeGame {
         }
         double far = Math.sqrt((x - ox) * (x - ox) + (y - oy) * (y - oy) + (z - oz) * (z - oz));
         int biome = terrain.at(Land.chunk(x), Land.chunk(z)).biome();
-        flown += far;
-        flownIn[biome] += far;
+        // Going round in circles while it waits is no distance.
+        if (!flight.waiting() && !flight.arrived()) flown += far;
+        if (!flight.waiting() && !flight.arrived()) flownIn[biome] += far;
         if (gliding && vy > -0.5) fallen = Math.min(fallen, 1);
         if (y < oy) fallen += oy - y;
         if (onGround) {

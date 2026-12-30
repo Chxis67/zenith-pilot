@@ -40,15 +40,15 @@ public final class NetherFlight {
 
     static final int HEALTH_OUT = 8, ROCKETS_KEPT = 8, WEAR_CHANGE = 40, WEAR_BROKEN = 1;
     /** Ticks after which a rocket that was used and doesn't show up counts as failed, on top of the ping. */
-    private static final int ROCKET_LATE = 12;
+    static final int ROCKET_LATE = 8;
     private static final int ROUTE_EVERY = 20, ROUTE_SOON = 5, ROUTE_CALM = 600, STRAYED = 24, SEARCH_SHARE = 5;
-    /** Blocks of known land ahead below which it goes slowly, waits, and goes on again. */
-    private static final int SLOW_AHEAD = 60, WAIT_AHEAD = 28, GO_AHEAD = 44;
+    /** Blocks of known land ahead below which it looks for another way, waits, and goes on again. */
+    private static final int LOOK_AHEAD_BELOW = 60, WAIT_AHEAD = 28, GO_AHEAD = 44;
     private static final int GO_AROUND = 200, WAIT_MOST = 2400, GOING_WELL = 200, COME_BACKS = 3;
     private static final int BACKS_FEW = 3, BACKS_FEW_TICKS = 200, BACKS_MANY = 10, BACKS_MANY_TICKS = 1200;
     private static final int NO_PROGRESS = 1200, NO_NEARER = 24000, STRIKES = 3, NEARER = 8, NEW_LAND = 30;
     private static final int BOXED_IN = 1200, BOXED_NEAR = 6;
-    private static final int LOOK_AHEAD = 11, TIDY_EVERY = 100;
+    private static final int LOOK_AHEAD = 11, UNDER_CEILING = 5, SHORTEST_BURN = 40, FIRE_AGAIN = 6, TIDY_EVERY = 100;
     private static final double SEE_MARGIN = 0.4;
 
     private final Land land;
@@ -64,13 +64,13 @@ public final class NetherFlight {
     private boolean jumped, arrived;
     private String over;
     private boolean coming;
-    private int sinceFired, failed, swapping;
+    private int sinceFired, failed, burned, swapping;
     private double[][] way = new double[0][];
     private boolean wayArrives;
     private int at, sinceAsked = 1000, askedAt;
     /** Ticks to leave between two searches when they take long, so that one core has time for other things. */
     private int searchTook;
-    private boolean waiting, slow;
+    private boolean waiting;
     private int waited, waitedInAll, going, held, slowUntil, comeBacks;
     private double[] rest, newRest;
     private double nearest = Double.MAX_VALUE, boxX, boxZ;
@@ -172,9 +172,11 @@ public final class NetherFlight {
 
     private void rockets(Now now) {
         if (now.rocket) {
-            coming = false;
+            if (burned == 0) coming = false;
+            burned++;
             failed = 0;
-        } else if (coming && ++sinceFired > now.pingTicks + ROCKET_LATE) {
+        } else burned = 0;
+        if (coming && ++sinceFired > now.pingTicks + ROCKET_LATE) {
             coming = false;
             failed++;
         }
@@ -204,7 +206,7 @@ public final class NetherFlight {
         // Otherwise it keeps to the one it has. Going back and forth between two that are almost as good gets nowhere.
         // Where the old way ended there is land now.
         boolean news = !lost && !wayArrives && land.count() != askedAt && land.ready(way[way.length - 1][0], way[way.length - 1][2]);
-        if (!router.busy() && sinceAsked >= Math.max(lost || news ? ROUTE_SOON : ahead < SLOW_AHEAD || ticks % ROUTE_EVERY == 0 && blocked() ? ROUTE_EVERY : ROUTE_CALM, searchTook)) {
+        if (!router.busy() && sinceAsked >= Math.max(lost || news ? ROUTE_SOON : ahead < LOOK_AHEAD_BELOW || ticks % ROUTE_EVERY == 0 && blocked() ? ROUTE_EVERY : ROUTE_CALM, searchTook)) {
             double[] start = start(now);
             if (start != null) {
                 sinceAsked = 0;
@@ -215,7 +217,6 @@ public final class NetherFlight {
         }
         boolean open = way.length > 0 && wayArrives && last == way.length - 1;
         waiting = !open && ahead < (waiting ? GO_AHEAD : WAIT_AHEAD);
-        slow = !open && ahead < SLOW_AHEAD;
         if (!waiting) {
             waited = 0;
             if (++going > GOING_WELL) waitedInAll = 0;
@@ -322,7 +323,7 @@ public final class NetherFlight {
             if (rest == null || !land.sees(now.x, now.y, now.z, rest[0], rest[1], rest[2], 0.1))
                 rest = newRest != null && land.sees(now.x, now.y, now.z, newRest[0], newRest[1], newRest[2], 0.1) ? newRest : rest != null ? rest : new double[]{now.x, now.y, now.z};
             tx = rest[0];
-            ty = rest[1];
+            ty = rest[1] + Math.max(0, lift(now));
             tz = rest[2];
             return;
         }
@@ -336,6 +337,12 @@ public final class NetherFlight {
         tx = way[to][0];
         ty = way[to][1];
         tz = way[to][2];
+    }
+
+    /** Waiting is best done high up, so that there is time for another rocket when one fails. */
+    private int lift(Now now) {
+        int need = Steer.need(now.pingTicks), below = land.below(rest[0], rest[1], rest[2], need);
+        return below >= need ? 0 : Math.min(need - below, land.above(rest[0], rest[1], rest[2], need) - UNDER_CEILING);
     }
 
     private Order fly(Now now) {
@@ -354,15 +361,16 @@ public final class NetherFlight {
             steer.launch(glide, tx, tz);
             return order(jump, false, swap);
         }
-        boolean mayFire = now.gliding && !now.rocket && !coming && now.rockets > 0;
+        // When it gets tight it doesn't wait to hear that one failed. Two at once push no faster than one.
+        boolean mayFire = now.gliding && !now.rocket && now.rockets > 0 && (!coming || !steer.wayOut && sinceFired >= FIRE_AGAIN);
         if (now.inLava) {
             // Straight up and out. Holding jump helps.
             steer.yaw = (float) Math.toDegrees(Math.atan2(-(tx - now.x), tz - now.z));
             steer.pitch = -85;
             return order(now.gliding || jump, mayFire, swap);
         }
-        boolean calm = stay || slow;
-        steer.choose(glide, tx, ty, tz, now.rocket, coming, mayFire, calm, now.pingTicks, now.fireballs);
+        boolean early = now.gliding && burned > SHORTEST_BURN - now.pingTicks && !coming && now.rockets > 0;
+        steer.choose(glide, tx, ty, tz, now.rocket, coming, mayFire, early, stay, now.pingTicks, now.fireballs);
         glide.step(look.at(steer.yaw, steer.pitch));
         if (!land.readyAround(glide.x, glide.z, Land.HALF + 0.1)) {
             jumped = jump;
