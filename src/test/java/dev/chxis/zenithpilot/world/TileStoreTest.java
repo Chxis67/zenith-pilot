@@ -1,6 +1,8 @@
 package dev.chxis.zenithpilot.world;
 
 import dev.chxis.zenithpilot.core.WorldMap.Age;
+import dev.chxis.zenithpilot.search.Squares;
+import dev.chxis.zenithpilot.search.Squares.Place;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -12,10 +14,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -46,6 +50,29 @@ class TileStoreTest {
         Tile.Key key = new Tile.Key("overworld", 1, -1, -2);
         assertArrayEquals(store.look(key).colors, again.look(key).colors);
         assertArrayEquals(store.look(key).times, again.look(key).times);
+    }
+
+    @Test void squaresHaveEachChunk() throws IOException {
+        TileStore store = store();
+        store.put("overworld", -1, -33, plain(1), Age.OLD, NOW);
+        store.put("overworld", -2, -33, plain(1), Age.OLD_1_12, NOW);
+        store.put("overworld", -3, -33, plain(1), Age.NEW, NOW);
+        store.put("overworld", -4, -33, plain(1), Age.UNKNOWN, NOW);
+        store.put("overworld", 700, 3, null, Age.OLD, NOW);
+        store.save();
+        AgeSquares squares = new AgeSquares(store);
+        var stamps = squares.stamps("overworld");
+        assertEquals(Set.of(new Place(-1, -1), new Place(2, 0)), stamps.keySet());
+        assertTrue(squares.stamps("the_end").isEmpty());
+        byte[] cells = squares.square("overworld", new Place(-1, -1));
+        int at = (-33 & 255) * 256;
+        assertArrayEquals(new byte[]{Squares.UNSEEN, Squares.NEW, Squares.NEW, Squares.OLD_1_12, Squares.OLD}, Arrays.copyOfRange(cells, at + 251, at + 256));
+        assertEquals(Squares.OLD, squares.square("overworld", new Place(2, 0))[3 * 256 + 700 - 512]);
+        assertNull(squares.square("overworld", new Place(9, 9)));
+        store.put("overworld", -9, -33, plain(1), Age.OLD, NOW);
+        store.save();
+        assertNotEquals(stamps.get(new Place(-1, -1)), squares.stamps("overworld").get(new Place(-1, -1)));
+        assertEquals(stamps.get(new Place(2, 0)), squares.stamps("overworld").get(new Place(2, 0)));
     }
 
     @Test void stampsChangeWithTheTile() {

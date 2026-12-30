@@ -288,7 +288,8 @@ final class TileStore {
         checkRoom();
     }
 
-    private Key key(Path file) {
+    /** Null for a file that isn't a tile. */
+    Key key(Path file) {
         Path in = folder.relativize(file);
         String name = file.getFileName().toString();
         if (in.getNameCount() != 4 || !name.endsWith(".map")) return null;

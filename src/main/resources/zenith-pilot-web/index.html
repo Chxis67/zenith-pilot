@@ -47,6 +47,7 @@
         <label><input type="checkbox" data-layer="route"><i class="swatch route"></i> Flown route</label>
         <label><input type="checkbox" data-layer="plan"><i class="swatch plan"></i> Planned route</label>
         <label><input type="checkbox" data-layer="finds"><i class="swatch finds"></i> Finds</label>
+        <label><input type="checkbox" data-layer="leads"><i class="swatch leads"></i> Where to search</label>
       </fieldset>
     </div>
 
@@ -97,6 +98,11 @@
         </div>
         <form id="gap-form" class="set"><label for="gap">Gap, in chunks</label><input id="gap" type="number" inputmode="numeric" min="1" max="256" step="1" required><button type="submit">Set</button><label class="check"><input id="gap-auto" type="checkbox"> Choose the gap for me</label></form>
         <form id="height-form" class="set"><label for="height">Fly above, in blocks</label><input id="height" type="number" inputmode="numeric" min="-64" max="1000" step="1" required placeholder="Y"><button type="submit">Set</button></form>
+      </section>
+      <section>
+        <h2>Where to search</h2>
+        <ul id="leads"></ul>
+        <div class="row"><button id="leads-more" class="link" hidden></button><button id="leads-hidden" class="link" hidden></button></div>
       </section>
       <section id="bag">
         <h2>Inventory</h2>

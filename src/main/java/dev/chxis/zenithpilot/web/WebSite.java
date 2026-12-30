@@ -4,6 +4,7 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import dev.chxis.zenithpilot.core.Finds;
 import dev.chxis.zenithpilot.core.Item;
+import dev.chxis.zenithpilot.core.Leads;
 import dev.chxis.zenithpilot.core.Pilot;
 import dev.chxis.zenithpilot.core.PilotState;
 import dev.chxis.zenithpilot.core.Tasks;
@@ -33,7 +34,7 @@ import java.util.zip.CRC32;
 /** The owner's website. Everything but the empty page itself needs a login. */
 public final class WebSite {
     private static final Logger LOG = LoggerFactory.getLogger("ZenithPilot");
-    private static final int THREADS = 6, MOST_BYTES = 4096, PLAN = 400, FINDS = 1000, TILES = 5000;
+    private static final int THREADS = 6, MOST_BYTES = 4096, PLAN = 400, FINDS = 1000, TILES = 5000, LEADS = 30;
     private static final double EDGE = 30_000_000;
     private static final List<String> DIMENSIONS = List.of("overworld", "the_nether", "the_end");
     private static final Map<String, String> FILES = Map.of("/", "index.html", "/app.js", "app.js", "/items.js", "items.js", "/map.js", "map.js", "/marks.js", "marks.js", "/style.css", "style.css", "/icon.svg", "icon.svg");
@@ -58,6 +59,7 @@ public final class WebSite {
     private final Logins logins;
     private final Map<String, Page> pages = new HashMap<>();
     private volatile MapLinkDoor mapLink;
+    private volatile Leads leads;
     private final Object drawing = new Object();
     private HttpServer server;
     private ExecutorService threads;
@@ -82,6 +84,9 @@ public final class WebSite {
 
     /** Lets the owner's computer fetch the chunks for its Xaero map. */
     public void open(MapLinkDoor door) { mapLink = door; }
+
+    /** Shows where it's worth searching. */
+    public void suggest(Leads from) { leads = from; }
 
     private static String type(String name) {
         return switch (name.substring(name.lastIndexOf('.'))) {
@@ -205,6 +210,7 @@ public final class WebSite {
             case "/api/items" -> json(exchange, 200, items());
             case "/api/plan" -> json(exchange, 200, plan());
             case "/api/finds" -> json(exchange, 200, finds());
+            case "/api/leads" -> json(exchange, 200, leads(query(exchange)));
             case "/api/route" -> json(exchange, 200, route(query(exchange)));
             case "/api/tiles" -> json(exchange, 200, tiles(query(exchange)));
             case "/api/estimate" -> json(exchange, 200, estimate(query(exchange)));
@@ -291,6 +297,8 @@ public final class WebSite {
             case "box" -> tasks.box(place(b, "x1"), place(b, "z1"), place(b, "x2"), place(b, "z2"), gap(b));
             case "trail" -> tasks.trail();
             case "gap" -> tasks.gap(gap(b));
+            case "hide" -> suggestions().hide(b.path("id").asString(""));
+            case "show-hidden" -> suggestions().showHidden();
             case "height" -> tasks.height((int) number(b, "y", -64, 1000));
             case "pause" -> tasks.pause();
             case "resume" -> tasks.resume();
@@ -388,6 +396,27 @@ public final class WebSite {
         for (Finds.Find f : all.subList(Math.max(0, all.size() - FINDS), all.size())) {
             list.addObject().put("time", f.time()).put("dimension", SavedWorldMap.dimension(f.dimension())).put("x", f.x()).put("y", f.y()).put("z", f.z())
                 .put("title", f.title()).put("why", f.why()).put("big", f.big());
+        }
+        return out;
+    }
+
+    private Leads suggestions() {
+        Leads from = leads;
+        if (from == null) throw new Refused(404, "There are no suggestions here.");
+        return from;
+    }
+
+    private ObjectNode leads(Map<String, String> q) {
+        String dimension = dimension(q.getOrDefault("dimension", ""));
+        Leads from = suggestions();
+        PilotState s = pilot.state();
+        boolean here = s != null && s.online() && !s.inQueue() && dimension.equals(SavedWorldMap.dimension(s.dimension()));
+        ObjectNode out = named().put("dimension", dimension).put("ready", from.ready()).put("hidden", from.hidden());
+        var list = out.putArray("leads");
+        for (Leads.Lead l : from.best(dimension, here ? s.x() : Double.NaN, here ? s.z() : Double.NaN, LEADS)) {
+            ObjectNode one = list.addObject().put("id", l.id()).put("title", l.kind().title).put("x", l.x()).put("z", l.z()).put("good", l.good()).put("why", l.why());
+            put(one, "yaw", l.yaw());
+            put(one, "away", l.away());
         }
         return out;
     }

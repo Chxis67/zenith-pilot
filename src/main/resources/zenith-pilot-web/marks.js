@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * The route, the plan and the finds. A long plan has thousands of dashes, which can take longer than a frame,
+ * The route, the plan, the finds and where to search. A long plan has thousands of dashes, which can take longer than a frame,
  * so this runs as a worker and the map only shows the picture it makes.
  */
 function drawMarks(g, view, marks) {
@@ -9,6 +9,7 @@ function drawMarks(g, view, marks) {
   g.lineJoin = g.lineCap = 'round';
   for (const line of marks.route) drawLine(g, view, line, '#ffffff', 2);
   drawLine(g, view, marks.plan, '#fda4af', 2.5, [8, 7]);
+  for (const l of marks.leads) drawLead(g, view, l);
   for (const f of marks.finds) drawDot(g, view, f.x, f.z, f.big ? 7 : 4.5, '#facc15');
 }
 
@@ -80,6 +81,31 @@ function drawDot(g, view, x, z, radius, color) {
   g.fillStyle = color;
   g.fill();
   g.stroke();
+}
+
+/** A diamond, full when it's a good one, with a line towards where it goes on. */
+function drawLead(g, view, l) {
+  const px = markX(view, l.x), py = markY(view, l.z), edge = view.margin / view.ratio + 40, r = 7;
+  if (px < -edge || py < -edge || px > view.width + edge || py > view.height + edge) return;
+  const shape = new Path2D();
+  if (l.yaw !== null) {
+    const yaw = l.yaw * Math.PI / 180, x = -Math.sin(yaw), y = Math.cos(yaw); // yaw 0 is south, which is down
+    shape.moveTo(px + x * 8, py + y * 8);
+    shape.lineTo(px + x * 24, py + y * 24);
+  }
+  shape.moveTo(px, py - r);
+  shape.lineTo(px + r, py);
+  shape.lineTo(px, py + r);
+  shape.lineTo(px - r, py);
+  shape.closePath();
+  g.lineWidth = 6;
+  g.strokeStyle = 'rgba(0,0,0,.7)';
+  g.stroke(shape);
+  g.lineWidth = 2.5;
+  g.strokeStyle = '#c084fc';
+  g.fillStyle = l.good ? '#c084fc' : '#16181f';
+  g.fill(shape);
+  g.stroke(shape);
 }
 
 if (typeof document === 'undefined') {

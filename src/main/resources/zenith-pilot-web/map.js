@@ -11,6 +11,7 @@ class MapView {
   static LOADS = 8;
   /** Device pixels around the picture of the lines and dots, so there is something to move into view. */
   static MARGIN = 256;
+  static NONE = [];
 
   constructor(canvas, events) {
     this.canvas = canvas;
@@ -20,11 +21,12 @@ class MapView {
     this.z = 0;
     this.scale = 4; // blocks per CSS pixel
     this.dimension = 'overworld';
-    this.layers = {terrain: true, fresh: false, old: true, ancient: true, route: true, plan: true, finds: true};
+    this.layers = {terrain: true, fresh: false, old: true, ancient: true, route: true, plan: true, finds: true, leads: true};
     this.account = null;
     this.route = [];
     this.plan = [];
     this.finds = [];
+    this.leads = []; // of the dimension in leadsDimension
     this.pin = null;
     this.box = null;
     this.boxing = false;
@@ -280,12 +282,14 @@ class MapView {
   drawLinesAndFinds(a) {
     if (!this.width || !this.height) return;
     const plan = this.layers.plan && this.planDimension === this.dimension;
-    const about = [this.dimension, this.layers.route && this.route, plan && this.plan, plan && a?.x, plan && a?.z, this.layers.finds && this.finds];
+    const leads = this.shownLeads();
+    const about = [this.dimension, this.layers.route && this.route, plan && this.plan, plan && a?.x, plan && a?.z, this.layers.finds && this.finds, leads];
     const isNew = about.some((one, i) => one !== this.about[i]);
     const marks = () => ({
       route: this.layers.route ? this.route : [],
       plan: !plan ? [] : a ? this.ahead(a) : this.plan,
       finds: this.layers.finds ? this.finds.filter(f => f.dimension === this.dimension).map(f => ({x: f.x, z: f.z, big: f.big})) : [],
+      leads: leads.map(l => ({x: l.x, z: l.z, yaw: l.yaw, good: l.good})),
     });
     if (!this.worker) return drawMarks(this.g, this.place(0), marks());
     const view = this.place(MapView.MARGIN), asked = this.marksAsked;
@@ -308,6 +312,8 @@ class MapView {
     }
     g.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
   }
+
+  shownLeads() { return this.layers.leads && this.leadsDimension === this.dimension ? this.leads : MapView.NONE; }
 
   /** The plan is asked for now and then, so its first part may be flown already. */
   ahead(a) {
@@ -477,12 +483,17 @@ class MapView {
   }
 
   pick(px, py) {
-    let find = null, best = 16;
+    let find = null, lead = null, best = 16;
     if (this.layers.finds) for (const f of this.finds) {
       if (f.dimension !== this.dimension) continue;
       const far = Math.hypot(this.toX(f.x) - px, this.toY(f.z) - py);
       if (far < best) [find, best] = [f, far];
     }
+    for (const l of this.shownLeads()) {
+      const far = Math.hypot(this.toX(l.x) - px, this.toY(l.z) - py);
+      if (far < best) [find, lead, best] = [null, l, far];
+    }
+    if (lead) return this.events.pickedLead?.(lead);
     this.events.picked?.(find ? find.x : Math.round(this.blockX(px)), find ? find.z : Math.round(this.blockZ(py)), find);
   }
 }

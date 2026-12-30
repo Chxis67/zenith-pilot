@@ -7,8 +7,10 @@ import com.zenith.command.api.CommandSource;
 import com.zenith.discord.Embed;
 import dev.chxis.zenithpilot.core.Course;
 import dev.chxis.zenithpilot.core.Finds;
+import dev.chxis.zenithpilot.core.Leads;
 import dev.chxis.zenithpilot.core.Pilot;
 import dev.chxis.zenithpilot.core.PilotState;
+import dev.chxis.zenithpilot.core.Tasks;
 import dev.chxis.zenithpilot.core.WorldMap;
 import dev.chxis.zenithpilot.task.Disk;
 import dev.chxis.zenithpilot.task.FlightTasks;
@@ -55,6 +57,18 @@ class PilotCommandTest {
         }
     };
 
+    private List<Leads.Lead> suggested = List.of();
+    private final Leads leads = new Leads() {
+        @Override public List<Lead> best(String dimension, double x, double z, int most) {
+            asked.add("best " + dimension + " " + (int) x + " " + (int) z + " " + most);
+            return suggested;
+        }
+        @Override public boolean ready() { return true; }
+        @Override public Tasks.Answer hide(String id) { return null; }
+        @Override public Tasks.Answer showHidden() { return null; }
+        @Override public int hidden() { return 0; }
+    };
+
     @BeforeEach void register() throws IOException {
         Link link = new Link() {
             @Override public void logOut() { asked.add("out"); }
@@ -63,7 +77,7 @@ class PilotCommandTest {
         };
         tasks = new FlightTasks(folder, pilot, map, link, (ping, tone, title, text, d, x, z) -> { }, f -> { }, disk);
         Finds finds = () -> List.of(new Finds.Find(0, "minecraft:overworld", 1, 2, 3, "Stash", "", false), new Finds.Find(9, "minecraft:the_nether", 4, 5, 6, "Big base", "", true));
-        dispatcher.register(new PilotCommand(tasks, finds, pilot, map).register());
+        dispatcher.register(new PilotCommand(tasks, finds, leads, pilot, map).register());
     }
 
     @AfterEach void written() {
@@ -119,6 +133,14 @@ class PilotCommandTest {
         does("pilot finds", "Big base", "in the nether");
         assertTrue(run("pilot import").description().startsWith("There is no import-pattern.json"));
         assertTrue(asked.containsAll(List.of("height 240", "out")));
+    }
+
+    @Test void suggestions() throws CommandSyntaxException {
+        does("pilot suggest", "Nothing worth searching");
+        suggested = List.of(new Leads.Lead("a", Leads.Kind.TRAIL, "overworld", 8000, -160, 90, true, 12345, "It goes on."),
+                new Leads.Lead("b", Leads.Kind.PATCH, "overworld", 1, 2, Float.NaN, false, Double.NaN, "It is wide."));
+        does("pilot suggest", "**Trail goes on here**, good", "X 8000, Z -160 in the overworld", "12,345 blocks away", "It goes on.", "**Someone was busy here**, maybe", "It is wide.");
+        assertEquals(List.of("best overworld 800 -1600 5", "best overworld 800 -1600 5"), asked);
     }
 
     @Test void wrongOnesChangeNothing() {
