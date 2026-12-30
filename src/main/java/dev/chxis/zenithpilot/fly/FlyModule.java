@@ -557,6 +557,7 @@ public final class FlyModule extends Module implements Pilot {
 
         int lower = config.lowestY + DIP;
         boolean gliding = Steady.gliding(), elytraOn = gliding && !steady.plate() && Bag.elytra(Bag.worn());
+        if (config.ground && !launching && BOT.getY() < config.lowestY && ticks % 5 == 0 && Bag.count(Bag::rocket) > 0 && ground.tooLow()) climbAway();
         if (launching) launch(lower);
         else climb(lower);
         var status = glider.tick(lower, config.emergencyRockets, gliding, elytraOn);

@@ -22,7 +22,7 @@ All of this is off until `.pilot ground on` (`fly.ground`), and nothing of it st
 - `.pilot portal` does the same, then builds a nether portal with 10 obsidian and 4 other blocks, and lights it from outside. `.pilot portal through` also goes through, after an enchanted golden apple or a potion of fire resistance.
 - Any order to fly (`.pilot resume`) ends that and takes off, with about two rockets instead of climbing on them all the way.
 
-On the ground it eats by itself, keeps the totem in the offhand, and logs out when a monster or a stranger comes close, when it gets dark, or when something keeps hitting it. After a disconnect it looks at the world and goes on where it was. The order is in `plugins/config/zenith-pilot/ground.json`. The decisions are in the package `ground`, without any Zenith code, and `fly/GroundWork.java` carries them out. `gradlew test -Pmany=7` tries over 10,000 made-up landings and portals instead of the usual few.
+On the ground it eats by itself, keeps the totem in the offhand, and logs out when a monster or a stranger comes close, when it gets dark, when its health is low, or when something keeps hitting it so it can't eat. In water, lava or fire it first gets out. After a disconnect it looks at the world and goes on where it was. The order is in `plugins/config/zenith-pilot/ground.json`. The decisions are in the package `ground`, without any Zenith code, and `fly/GroundWork.java` carries them out. `gradlew test -Pmany=7` tries over 10,000 made-up landings and portals instead of the usual few.
 
 ## The inventory on the website
 

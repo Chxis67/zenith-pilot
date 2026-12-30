@@ -17,6 +17,7 @@ import com.zenith.network.codec.PacketHandlerStateCodec;
 import dev.chxis.zenithpilot.Config;
 import dev.chxis.zenithpilot.core.Tasks.Answer;
 import dev.chxis.zenithpilot.ground.Act;
+import dev.chxis.zenithpilot.ground.Ascent;
 import dev.chxis.zenithpilot.ground.Builder;
 import dev.chxis.zenithpilot.ground.Care;
 import dev.chxis.zenithpilot.ground.Cell;
@@ -216,6 +217,12 @@ public final class GroundWork extends Module implements Game {
         save();
         fly.say(order.what == What.STAND ? "On the ground. It stays there until an order to fly, such as resume." : "On the ground. Now the portal.");
         return foot(true);
+    }
+
+    /** For the flight up, in which nothing else looks at the ground. */
+    boolean tooLow() {
+        var v = BOT.getVelocity();
+        return World.getCurrentDimension().name().contains("overworld") && Ascent.tooLow(blocks, BOT.getX(), BOT.getY(), BOT.getZ(), v.getX(), v.getZ());
     }
 
     private double room() {

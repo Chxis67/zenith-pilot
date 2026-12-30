@@ -79,4 +79,14 @@ class CareTest {
         assertTrue(Ascent.highEnough(120, 0.3, 4, false));
         assertTrue(Ascent.highEnough(60, 0.3, 6, false), "never more than that");
     }
+
+    @Test void upAgainWhenTheGroundIsClose() {
+        var land = new Flat();
+        assertFalse(Ascent.tooLow(land, 0, 164, 0, 0, 1), "high enough");
+        assertTrue(Ascent.tooLow(land, 0, 100, 0, 0, 1), "cut in a take-off");
+        land.set(0, 89, 60, Kind.GROUND);
+        assertTrue(Ascent.tooLow(land, 0, 130, 0, 0, 1), "a hill in the way");
+        assertFalse(Ascent.tooLow(land, 0, 130, 0, 0, -1), "a hill behind it");
+        assertFalse(Ascent.tooLow(land, 500, 70, 0, 0, 1), "nothing is known there");
+    }
 }
