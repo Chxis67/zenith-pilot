@@ -15,6 +15,12 @@ class TopDownTest {
         assertEquals(1 << 2 | MapColors.HIGH, colors[7]);
     }
 
+    @Test void grassOnTheGroundIsNotDrawn() {
+        BlockFacts facts = facts();
+        facts.set(30, "short_grass", 7, false, false);
+        for (byte color : TopDown.draw(make(24, false, PLAINS, (x, y, z) -> y < 100 ? GRASS : y == 100 ? 30 : AIR), false, facts)) assertEquals(1 << 2 | MapColors.NORMAL, color);
+    }
+
     @Test void deepWaterIsDarker() {
         byte[] colors = TopDown.draw(make(24, false, PLAINS, (x, y, z) -> y < (x < 8 ? 98 : 60) ? STONE : y < 100 ? WATER : AIR), false, FACTS);
         assertEquals(12 << 2 | MapColors.HIGH, colors[0]);

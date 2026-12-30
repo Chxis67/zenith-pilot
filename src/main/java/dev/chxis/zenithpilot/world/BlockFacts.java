@@ -15,6 +15,9 @@ public final class BlockFacts {
     private static final Set<String> NETHER_1_16 = Set.of("nether_gold_ore", "ancient_debris", "blackstone", "basalt", "soul_soil",
         "crimson_nylium", "warped_nylium", "crimson_stem", "warped_stem", "nether_wart_block", "warped_wart_block", "shroomlight");
 
+    /** Xaero's World Map leaves these out, and so do we, or the parts of the map that come from there would look different. */
+    private static final Set<String> NOT_DRAWN = Set.of("short_grass", "tall_grass", "large_fern");
+
     private final byte[] colors, facts;
 
     BlockFacts(int states) {
@@ -38,7 +41,7 @@ public final class BlockFacts {
     }
 
     void set(int state, String name, int color, boolean fluid, boolean flowing) {
-        colors[state] = (byte) color;
+        colors[state] = (byte) (NOT_DRAWN.contains(name) ? 0 : color);
         int fact = 0;
         if (fluid) fact |= FLUID;
         if (flowing) fact |= FLOWING;
