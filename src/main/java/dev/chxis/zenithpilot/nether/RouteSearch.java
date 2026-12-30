@@ -1,0 +1,285 @@
+package dev.chxis.zenithpilot.nether;
+
+import java.util.Arrays;
+import java.util.List;
+
+/**
+ * Finds a way through the cells of {@link Land}, up to the goal or to the first cell nobody has seen that looks best for
+ * getting there. Keeps its memory from one search to the next, so each thread needs its own.
+ */
+final class RouteSearch {
+    static final int CELL = 4;
+    private static final int LAYERS = Land.HEIGHT / CELL, NODES = 1_500_000;
+    /** Chunks along each side of the square it can look at, with the start in the middle, and what is kept for each one it gets to. */
+    private static final int SPAN = 256, SIDE = SPAN * 4, PAGE = 16 * LAYERS, PAGES_KEPT = 2048, PAGES_MOST = 8192, HEAP_KEPT = 1 << 16;
+    /** Looking a bit more for the short way than for the best finds it much sooner. */
+    private static final double EAGER = 1.15;
+    /** The lava sea's top is at 31. Below LOW it costs extra, and so does flying low over any lava. */
+    private static final int LOW = 13, OVER_LAVA = 5;
+    private static final double COST_LOW = 0.12, COST_LAVA = 0.35, COST_WALL = 0.25, COST_UNKNOWN = 1.3, COST_HEIGHT = 2, COST_AVOID = 5;
+    private static final double AVOID_NEAR = 24;
+    /** A place to wait has to be about this near. */
+    private static final double REST_NEAR = 90;
+    private static final int REST_ROOM = 4, REST_DROP = 12;
+
+    /**
+     * @param starts middles of free cells it can begin in, and what it costs to get to each: x, y, z, cost. More than one, because
+     *               a gap we fit through can be the end of a room in cells.
+     */
+    record Want(Land land, double[][] starts, double goalX, double goalZ, double reach, List<double[]> avoid) { }
+
+    /**
+     * @param points where it goes, from the start. Empty when there is none.
+     * @param arrives whether it ends at the goal and not at land nobody has seen
+     * @param cut     whether it ends in land we know, because it only looks so far
+     * @param rest    the roomiest and highest place near the start, or null
+     */
+    record Route(double[][] points, boolean arrives, boolean cut, double[] rest, int looked, long nanos) { }
+
+    private static final int[][] STEPS = new int[18][];
+    private static final double[] LENGTH = new double[18];
+    static {
+        int n = 0;
+        for (int far = 1; far <= 2; far++) for (int d = 0; d < 27; d++) {
+            int[] s = {d % 3 - 1, d / 3 % 3 - 1, d / 9 - 1};
+            int sum = s[0] * s[0] + s[1] * s[1] + s[2] * s[2];
+            if (sum != far) continue;
+            LENGTH[n] = Math.sqrt(sum) * CELL;
+            STEPS[n++] = s;
+        }
+    }
+
+    private static final byte NEVER = -2;
+
+    /** For each chunk of the square its page plus 1, or 0. A page is made when the search gets there, so most cost nothing. */
+    private final int[] pages = new int[SPAN * SPAN];
+    private int used;
+    /** The most pages it ever had, each about 5 kB. */
+    int most;
+    private int[] pageAt = new int[256];
+    private float[] cost = new float[256 * PAGE], prices = new float[256 * PAGE];
+    /** The step that led to a cell, -1 for a start. */
+    private byte[] from = new byte[256 * PAGE];
+    /** Free and lava cells per column, and whether the chunk was ever seen: 0 no, 1 yes, 2 it doesn't come. */
+    private int[] free = new int[256 * 16], hot = new int[256 * 16];
+    private byte[] seen = new byte[256];
+    private Land land;
+    /** The corner of the square, in cells. */
+    private int left, top;
+    private long[] heap = new long[4096];
+    private int queued;
+
+    static int cell(double at) { return Math.floorDiv((int) Math.floor(at), CELL); }
+    /** The middle of a cell for a gliding player's feet. */
+    static double middle(int cell) { return cell * CELL + 2; }
+    static double level(int cell) { return cell * CELL + 1.7; }
+
+    Route find(Want w) {
+        long began = System.nanoTime();
+        land = w.land;
+        left = (cell(w.starts[0][0]) & -4) - SIDE / 2;
+        top = (cell(w.starts[0][2]) & -4) - SIDE / 2;
+        Arrays.fill(pages, 0);
+        used = queued = 0;
+        for (double[] s : w.starts) {
+            int cx = cell(s[0]) - left, cy = cell(s[1]), cz = cell(s[2]) - top, column = column(cx, cz), start = column * LAYERS + cy;
+            prices[start] = (float) price(w, cx, cy, cz, column);
+            cost[start] = (float) s[3];
+            from[start] = -1;
+            push((float) (s[3] + ahead(w, cx, cz)), start);
+        }
+        int looked = 0, end = -1;
+        boolean arrives = false, cut = false;
+        double[] rest = null;
+        double best = -1;
+        while (queued > 0) {
+            long next = pop();
+            int u = (int) next;
+            int cy = u % LAYERS, cx = cellX(u), cz = cellZ(u);
+            // Reached for less since.
+            if (Float.intBitsToFloat((int) (next >>> 32)) > cost[u] + ahead(w, cx, cz) + 0.01) continue;
+            // Enough for one search, also for the memory: up to the best it has so far, and on from there.
+            if (++looked > NODES || used > PAGES_MOST - 16) {
+                end = u;
+                cut = true;
+                break;
+            }
+            double x = middle(cx + left), z = middle(cz + top);
+            if (Math.sqrt((x - w.goalX) * (x - w.goalX) + (z - w.goalZ) * (z - w.goalZ)) <= w.reach) {
+                end = u;
+                arrives = true;
+                break;
+            }
+            boolean unknown = seen[u / PAGE] == 0;
+            cut = !unknown && (cx == 0 || cz == 0 || cx == SIDE - 1 || cz == SIDE - 1);
+            if (unknown || cut) {
+                end = u;
+                break;
+            }
+            if (cost[u] < REST_NEAR) {
+                double room = room(cx, cy, cz) * 20 + drop(u / LAYERS, cy) * 6 - cost[u] * 0.2;
+                if (room > best) {
+                    best = room;
+                    rest = new double[]{x, level(cy), z};
+                }
+            }
+            for (int k = 0; k < STEPS.length; k++) {
+                int[] s = STEPS[k];
+                int a = cx + s[0], b = cy + s[1], c = cz + s[2];
+                if (b < 1 || b > 30) continue;
+                int column = column(a, c), v = column * LAYERS + b;
+                if (seen[column >> 4] == 2 || !open(a, b, c)) continue;
+                // Diagonally only when both corners are free too.
+                if (k >= 6 && !(s[1] == 0 ? open(a, b, cz) && open(cx, b, c) : open(cx, b, cz) && open(a, cy, c))) continue;
+                boolean been = from[v] != NEVER;
+                if (!been) prices[v] = (float) price(w, a, b, c, column);
+                float total = (float) (cost[u] + LENGTH[k] * prices[v] + Math.abs(s[1]) * COST_HEIGHT);
+                if (been && total >= cost[v] - 1e-3) continue;
+                cost[v] = total;
+                from[v] = (byte) k;
+                push((float) (total + ahead(w, a, c)), v);
+            }
+        }
+        double[][] points = end < 0 ? new double[0][] : trace(end);
+        land = null;
+        if (pageAt.length > PAGES_KEPT) room(PAGES_KEPT);
+        if (heap.length > HEAP_KEPT) heap = new long[HEAP_KEPT];
+        return new Route(points, arrives, cut, rest, looked, System.nanoTime() - began);
+    }
+
+    private void room(int pages) {
+        most = Math.max(most, pages);
+        pageAt = Arrays.copyOf(pageAt, pages);
+        cost = Arrays.copyOf(cost, pages * PAGE);
+        prices = Arrays.copyOf(prices, pages * PAGE);
+        from = Arrays.copyOf(from, pages * PAGE);
+        free = Arrays.copyOf(free, pages * 16);
+        hot = Arrays.copyOf(hot, pages * 16);
+        seen = Arrays.copyOf(seen, pages);
+    }
+
+    /** The column of a cell, times LAYERS plus its height is the cell. */
+    private int column(int cx, int cz) {
+        int chunk = (cz >> 2) * SPAN + (cx >> 2), page = pages[chunk] - 1;
+        if (page < 0) page = page(chunk);
+        return page * 16 + (cz & 3) * 4 + (cx & 3);
+    }
+
+    private int page(int chunk) {
+        int page = used++, x = (left >> 2) + chunk % SPAN, z = (top >> 2) + chunk / SPAN;
+        if (page == pageAt.length) room(Math.min(PAGES_MOST + 64, page * 2));
+        pages[chunk] = page + 1;
+        pageAt[page] = chunk;
+        Land.Chunk c = land.seen(x, z);
+        seen[page] = (byte) (c != null ? 1 : land.isMissing(x, z) ? 2 : 0);
+        for (int i = 0; i < 16; i++) {
+            free[page * 16 + i] = c == null ? -1 : c.free[i];
+            hot[page * 16 + i] = c == null ? 0 : c.hot[i];
+        }
+        Arrays.fill(from, page * PAGE, (page + 1) * PAGE, NEVER);
+        return page;
+    }
+
+    private int cellX(int node) { return pageAt[node / PAGE] % SPAN * 4 + (node / LAYERS & 3); }
+    private int cellZ(int node) { return pageAt[node / PAGE] / SPAN * 4 + (node / LAYERS >> 2 & 3); }
+
+    /** The free cells of a column. Making room for a new page replaces the arrays, so the column comes first. */
+    private int freeAt(int cx, int cz) {
+        int column = column(cx, cz);
+        return free[column];
+    }
+
+    private boolean open(int cx, int cy, int cz) { return (freeAt(cx, cz) >>> cy & 1) != 0; }
+
+    /** About what is left from a cell to the goal. */
+    private double ahead(Want w, int cx, int cz) {
+        double x = middle(cx + left) - w.goalX, z = middle(cz + top) - w.goalZ;
+        return Math.sqrt(x * x + z * z) * EAGER;
+    }
+
+    /** What a block of flight through a cell costs, 1 in the open. */
+    private double price(Want w, int cx, int cy, int cz, int column) {
+        if (seen[column >> 4] == 0) return COST_UNKNOWN;
+        int walls = 0;
+        for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++)
+            if (inside(cx + dx, cz + dz)) walls += Integer.bitCount(~freeAt(cx + dx, cz + dz) >>> cy - 1 & 7);
+        double price = 1 + Math.min(8, walls) * COST_WALL;
+        if (cy < LOW) price += (LOW - cy) * COST_LOW;
+        int below = ~free[column] & (1 << cy) - 1;
+        if (below != 0) {
+            int floor = 31 - Integer.numberOfLeadingZeros(below);
+            if (cy - floor <= OVER_LAVA && (hot[column] >>> floor & 1) != 0) price += COST_LAVA;
+        }
+        for (double[] p : w.avoid) {
+            double x = middle(cx + left) - p[0], y = level(cy) - p[1], z = middle(cz + top) - p[2];
+            if (x * x + y * y + z * z < AVOID_NEAR * AVOID_NEAR) price += COST_AVOID;
+        }
+        return price;
+    }
+
+    private static boolean inside(int cx, int cz) { return cx >= 0 && cz >= 0 && cx < SIDE && cz < SIDE; }
+
+    /** How many cells around are free in all directions. */
+    private int room(int cx, int cy, int cz) {
+        for (int r = 1; r <= REST_ROOM; r++) {
+            if (cy < r || cy + r >= LAYERS) return r - 1;
+            int mask = (1 << 2 * r + 1) - 1;
+            for (int z = cz - r; z <= cz + r; z++) for (int x = cx - r; x <= cx + r; x++) {
+                int column = column(x, z);
+                if (seen[column >> 4] != 1 || (free[column] >>> cy - r & mask) != mask) return r - 1;
+            }
+        }
+        return REST_ROOM;
+    }
+
+    /** Free cells below, up to a limit. Whoever waits sinks, and a rocket can fail. */
+    private int drop(int column, int cy) {
+        int below = ~free[column] & (1 << cy) - 1;
+        return Math.min(REST_DROP, below == 0 ? cy : cy - 32 + Integer.numberOfLeadingZeros(below));
+    }
+
+    private double[][] trace(int end) {
+        int n = 1;
+        for (int u = end; from[u] >= 0; u = back(u)) n++;
+        double[][] points = new double[n][];
+        for (int u = end; ; u = back(u)) {
+            points[--n] = new double[]{middle(cellX(u) + left), level(u % LAYERS), middle(cellZ(u) + top)};
+            if (n == 0) return points;
+        }
+    }
+
+    private int back(int u) {
+        int[] s = STEPS[from[u]];
+        return column(cellX(u) - s[0], cellZ(u) - s[2]) * LAYERS + u % LAYERS - s[1];
+    }
+
+    // ---- the queue: the cost in the upper half, the cell in the lower ----
+
+    private void push(float cost, int node) {
+        if (queued == heap.length) heap = Arrays.copyOf(heap, queued * 2);
+        long value = (long) Float.floatToIntBits(cost) << 32 | node;
+        int i = queued++;
+        while (i > 0) {
+            int up = i - 1 >> 1;
+            if (heap[up] <= value) break;
+            heap[i] = heap[up];
+            i = up;
+        }
+        heap[i] = value;
+    }
+
+    private long pop() {
+        long first = heap[0], last = heap[--queued];
+        int i = 0;
+        while (true) {
+            int down = 2 * i + 1;
+            if (down >= queued) break;
+            if (down + 1 < queued && heap[down + 1] < heap[down]) down++;
+            if (heap[down] >= last) break;
+            heap[i] = heap[down];
+            i = down;
+        }
+        heap[i] = last;
+        return first;
+    }
+}
