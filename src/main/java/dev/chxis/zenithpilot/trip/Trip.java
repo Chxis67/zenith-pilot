@@ -75,6 +75,8 @@ public final class Trip {
         public List<Spot> spoiledHere = new ArrayList<>(), spoiledNether = new ArrayList<>();
         /** Why it stopped, or null. */
         public String stopped;
+        /** Whether it stood on the ground then. */
+        public boolean stands;
         public long started;
 
         public boolean valid() { return Double.isFinite(x) && Double.isFinite(z) && leg != null && spoiledHere != null && spoiledNether != null; }
@@ -111,6 +113,7 @@ public final class Trip {
     /** Someone stops it where it can't just end. */
     public void halt(String why) {
         saved.stopped = why;
+        saved.stands = false;
         save.run();
     }
 
@@ -147,7 +150,10 @@ public final class Trip {
         }
         if (next.what == What.FINISH || next.what == What.STOP || !next.equals(last)) {
             if (next.what == What.BACK) saved.back = true;
-            if (next.what == What.STOP) saved.stopped = next.text;
+            if (next.what == What.STOP) {
+                saved.stopped = next.text;
+                saved.stands = !s.airborne();
+            }
             save.run();
         }
         return last = next;

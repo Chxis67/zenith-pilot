@@ -132,6 +132,14 @@ final class TripWork {
 
     Answer stop() {
         if (!busy()) return new Answer(false, "It isn't on a trip through the nether.");
+        if (fly.offline()) {
+            boolean stood = trip.saved().stopped != null && trip.saved().stands;
+            if (deep() && !stood) return new Answer(false, "It logged out in the air in the nether, and it would fall without the trip. Start it, and it goes on.");
+            boolean inside = deep();
+            end();
+            if (inside) ground.stand("The trip is ended");
+            return new Answer(true, "The trip is ended. " + (inside ? "When you start it, it stands where it is in the nether." : "When you start it, it flies on through the overworld."));
+        }
         boolean inside = deep(), stands = fly.canAct() && BOT.isOnGround();
         if (inside && !stands) {
             onBot(() -> { if (trip != null) trip.halt("it was told to stop in the air, where it can't wait"); });
@@ -195,6 +203,12 @@ final class TripWork {
             fly.out("it can't go on with the trip here", 0);
             return true;
         }
+        // Before anything is decided. In the flight the wings do that.
+        if (BOT.isTouchingLava() && !(now != null && now.what() == What.FLY)) {
+            if (!ground.busy()) ground.linger("Getting out of lava");
+            fly.doing("Getting out of lava");
+            return ground.tick(airborne);
+        }
         Work work = now == null ? Work.BUSY : switch (now.what()) {
             case PORTAL, STEP_OUT, BACK -> ground.work();
             case FLY, LAND -> flown;
@@ -234,10 +248,6 @@ final class TripWork {
                 yield false;
             }
             case STOP -> {
-                if (BOT.isTouchingLava()) {
-                    if (!ground.busy()) ground.linger("Getting out of the lava before it logs out");
-                    yield ground.tick(airborne);
-                }
                 out = true;
                 fly.out(next.text(), 0);
                 yield true;

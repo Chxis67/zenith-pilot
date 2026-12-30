@@ -212,7 +212,7 @@ public final class GroundWork extends Module implements Game {
         next.at = at;
         next.text = text;
         next.dimension = World.getCurrentDimension().name();
-        next.landed = BOT.isOnGround() && FlyModule.standing(); // after a teleport Zenith says so in the air too
+        next.landed = fly.offline() || BOT.isOnGround() && FlyModule.standing(); // after a teleport Zenith says so in the air too
         builder = null;
         stepOut = null;
         descent = null;
@@ -455,7 +455,7 @@ public final class GroundWork extends Module implements Game {
         return true;
     }
 
-    /** It eats while it gets out, an enchanted apple first. */
+    /** An enchanted apple on the way up, and then to the shore. */
     private boolean lava() {
         if (builder != null) builder.again();
         var body = body();
@@ -470,7 +470,8 @@ public final class GroundWork extends Module implements Game {
         }
         boolean was = eat.eating(), click = eat.tick(want);
         if (!was && eat.eating() && (want == Care.Do.APPLE || want == Care.Do.ENCHANTED)) sinceApple = 0;
-        Act out = Walk.out(this);
+        // Up meanwhile, but not forward: Zenith is slowed down by eating at another moment than the server thinks.
+        Act out = eat.eating() ? new Act(BOT.getYaw(), BOT.getPitch(), false, true, false, null) : Walk.out(this);
         input(out != null ? out : swim.tick(this), click);
         return true;
     }

@@ -377,6 +377,11 @@ public final class FlyModule extends Module implements Pilot {
         return why != null;
     }
 
+    boolean offline() {
+        var client = Proxy.getInstance().getClient();
+        return client == null || !client.isConnected();
+    }
+
     static boolean inNether() { return World.getCurrentDimension().name().contains("nether"); }
 
     /** Whether it goes on after a totem went off a moment ago, and its health is still low from that. */
