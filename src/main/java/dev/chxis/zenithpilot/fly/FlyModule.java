@@ -33,6 +33,7 @@ import dev.chxis.zenithpilot.core.PilotState;
 import dev.chxis.zenithpilot.core.Tasks.Answer;
 import dev.chxis.zenithpilot.ground.Ascent;
 import dev.chxis.zenithpilot.ground.Cell;
+import dev.chxis.zenithpilot.ground.Kind;
 import dev.chxis.zenithpilot.ground.Lander;
 import dev.chxis.zenithpilot.ground.Totems;
 import dev.chxis.zenithpilot.trip.Coast;
@@ -1144,7 +1145,28 @@ public final class FlyModule extends Module implements Pilot {
         dangerOut(status == Glider.Status.NO_ROCKET ? "too low to get back up without rockets" : "it fell and couldn't glide");
     }
 
-    private void dangerOut(String why) { leave(why, "It stays out until you start it again.", logOut); }
+    private void dangerOut(String why) { leave(why, "It stays out until you start it again." + falls(), logOut); }
+
+    /** What whoever joins has to know when it left in the air of the nether. */
+    private String falls() {
+        if (!inNether() || BOT.getY() >= 128 || !inAir && !Steady.gliding()) return "";
+        int totems = Bag.count(Bag::totem), elytras = goodElytras(), rockets = Bag.count(Bag::rocket);
+        return " IT IS IN THE AIR OF THE NETHER" + (overLava() ? ", OVER LAVA" : "") + ". Whoever joins falls at once, and has to open the elytra and use a rocket right away."
+            + (Bag.elytra(Bag.worn()) ? "" : " The elytra isn't on.")
+            + (trip.busy() ? " Safer is: pilot start. Then it joins by itself and flies on with the trip." : "")
+            + " It has " + totems + (totems == 1 ? " totem, " : " totems, ") + elytras + (elytras == 1 ? " good elytra and " : " good elytras and ") + rockets + (rockets == 1 ? " rocket" : " rockets") + " left."
+            + (totems == 0 ? " Flying on without a totem is a risk." : "");
+    }
+
+    /** Whether lava is the first thing below, or right beside that. */
+    private boolean overLava() {
+        for (int dx = -2; dx <= 2; dx += 2) for (int dz = -2; dz <= 2; dz += 2) {
+            int x = (int) Math.floor(BOT.getX()) + dx, y = (int) Math.floor(BOT.getY()), z = (int) Math.floor(BOT.getZ()) + dz;
+            while (y > 0 && !ground.at(x, y, z).full() && ground.at(x, y, z) != Kind.LAVA) y--;
+            if (ground.at(x, y, z) == Kind.LAVA) return true;
+        }
+        return false;
+    }
 
     private void leave(String why, String next, Runnable how) {
         if (!out.isEmpty()) return;

@@ -322,4 +322,46 @@ class SkyTripTest {
         }
         assertEquals(java.util.List.of(2, 2, 2, 0), outs, () -> s.c.warning() + told());
     }
+
+    /** Whoever joins there has to know, and what the message tells them to do has to work. */
+    @Test void tellsThatItIsInTheAirAndFliesOnWhenItIsStarted() {
+        for (int ms : new int[]{50, 100}) for (boolean lava : new boolean[]{false, true}) {
+            if (s != null) s.c.end();
+            first(8, ms);
+            s.c.config.highwayBlocks = s.c.config.spawnBlocks = 0;
+            s.c.saved().leg = Trip.Leg.FLY;
+            s.c.saved().x = 160;
+            s.world(true, 100, 8, ms);
+            if (lava) for (int x = -100; x <= 100; x++) for (int z = -60; z <= 60; z++) s.c.block(x, s.land, z, "lava");
+            for (int i = 0; i < 60; i++) s.step();
+            assertTrue(s.server.gliding(), this::told);
+            s.c.saved().flightOuts = 3;
+            s.c.saved().flightTo = new Trip.Spot(20, 0);
+            s.c.config.logOutOnTotem = false;
+            s.c.config.netherTotems = 0;
+            for (int i = 0; i < 100 && s.c.outs.isEmpty(); i++) {
+                s.c.health = Math.max(2, s.c.health - 6);
+                for (int slot = 9; slot <= 45; slot++) if (Bag.totem(Bag.item(slot)) || slot == 21 || slot == 22 || slot == 42) s.c.put(slot, "netherrack", 0);
+                s.step();
+            }
+            assertEquals(java.util.List.of(0), s.c.outs, this::told);
+            String said = s.c.warning();
+            assertTrue(said.contains("IN THE AIR OF THE NETHER") && said.contains("falls at once") && said.contains("pilot start") && said.contains(" 0 totems, ") && said.contains("without a totem is a risk"), said);
+            assertEquals(lava, said.contains("OVER LAVA"), said);
+            // The health it left with, and the same speed as before: none.
+            s.c.outs.clear();
+            s.world(true, s.server.y(), 8, ms);
+            if (lava) for (int x = -100; x <= 100; x++) for (int z = -60; z <= 60; z++) s.c.block(x, s.land, z, "lava");
+            s.c.health = 8;
+            s.c.fly.startAgain();
+            s.c.settle();
+            s.c.joinAgain();
+            for (int i = 0; i < 300; i++) {
+                s.step();
+                assertTrue(s.server.y() > 60, this::told);
+            }
+            assertEquals(java.util.List.of(), s.c.outs, () -> s.c.warning() + told());
+            assertTrue(s.server.gliding() || onBlock(), this::told);
+        }
+    }
 }
