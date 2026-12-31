@@ -163,6 +163,16 @@ class DangerTest {
         assertTrue(c.warning().contains("an angry enderman and a hoglin and a wither skeleton are beside it"), c.warning());
     }
 
+    /** It is as weak when it comes back, and what is there hits it again before it has eaten. */
+    @Test void doesNotComeBackToAMonsterWithLittleHealth() {
+        c.health = 10;
+        c.tick(3);
+        c.monster(8.5, FakeClient.FLOOR, 14.5);
+        c.tick(3);
+        assertEquals(List.of(0), c.outs, c.doing());
+        assertTrue(c.warning().contains("a monster came close, and it has about 10 health") && c.warning().contains("at once"), c.warning());
+    }
+
     @Test void staysOutAtOnceWithAnEndermanAndAZombie() {
         c.put(31, "netherite_sword", 1);
         c.monster(EntityType.ENDERMAN, 5, 8.5, FakeClient.FLOOR, 18, true);

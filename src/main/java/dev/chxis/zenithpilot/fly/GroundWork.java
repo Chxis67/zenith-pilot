@@ -92,6 +92,8 @@ public final class GroundWork extends Module implements Sky {
     private static final int NEAR = 16, SEES = 24, FOE_NEAR = 4, CLOSE = 5;
     /** Degrees. Nobody has eyes down there. */
     private static final float DOWN = 40;
+    /** Health with which it doesn't come back to a monster by itself. */
+    private static final int WEAK = 10;
     private static final double ENDERMAN_EYES = 2.55, STARES = 64;
     private static final int SPOILED_MAX = 3, OUTS_MAX = 3, FALLEN = 8, PORTAL_WAIT = 600;
     /** Whoever comes out of a portal, or logs in inside one, may have to leave it before it carries them. */
@@ -537,7 +539,7 @@ public final class GroundWork extends Module implements Sky {
         var many = stay == Danger.Stay.PORTAL && !body.hurting() ? List.<Fight.Foe>of() : Fight.tooHard(this, foes);
         if (!many.isEmpty()) {
             if (order.trip) fly.tripWork().fled();
-            return leave(names(many) + " are beside it" + (healthKnown ? ", and it has about " + Math.round(body.health() + body.extra()) + " health" : "") + ". Whoever joins there should eat an apple or leave at once", 0, true);
+            return leave(names(many) + " are beside it" + beware(body), 0, true);
         }
         // Right after a portal or a login neither the health nor the ground around is known.
         boolean early = sinceJoin < JOIN_WAIT && !body.hurting() && !creeper;
@@ -554,6 +556,8 @@ public final class GroundWork extends Module implements Sky {
             if (next.mob()) fly.info("Not fighting: {}", around(able, foes));
             if (next.mob() && order.trip) fly.tripWork().fled();
             if (next.mob() && next.minutes() > 0 && order.what == What.PORTAL && !order.trip) order.fled = true;
+            // As weak as now it would be when it comes back, and it isn't given the time to eat there.
+            if (next.mob() && next.minutes() > 0 && healthKnown && body.health() + body.extra() <= WEAK) return leave(next.why() + beware(body), 0, true);
             return leave(next.why(), next.minutes(), next.mob());
         }
         if (next.what() == Foot.What.WAIT) return still("Waiting for the world");
@@ -1082,6 +1086,8 @@ public final class GroundWork extends Module implements Sky {
         return (all.isEmpty() ? "nothing near" : String.join(", ", all)) + (able ? "" : ". Health " + (healthKnown ? body().health() + body().extra() : "unknown") + ", " + Bag.count(Bag::totem) + " totems, "
             + (has(Stuff.SWORD) == 0 ? "no sword" : Fight.able(this, foes) ? "room for it" : "too many or no room for it"));
     }
+
+    private String beware(Care.Body body) { return (healthKnown ? ", and it has about " + Math.round(body.health() + body.extra()) + " health" : "") + ". Whoever joins there should eat an apple or leave at once"; }
 
     /** Such as "an angry enderman and 2 hoglins". */
     private static String names(List<Fight.Foe> foes) {
