@@ -99,6 +99,17 @@ class BuilderTest {
         }
     }
 
+    /** With the fast frame it stands in there when they come, and the last job kept it from eating. */
+    @Test void canEatWhenItIsFinished() {
+        World w = new World(new Flat(), new Random(1));
+        w.stand(0.5, 64, 0.5);
+        w.frame = Frame.near(w, Walk.feet(w), 4);
+        Builder b = new Builder(w.frame, true, 6, 2);
+        for (int i = 0; i < 1000 && b.state() == Builder.State.WORKING; i++) w.run(b.tick(w, w.alive()));
+        assertEquals(Builder.State.DONE, b.state());
+        assertTrue(b.calm());
+    }
+
     private static boolean inTheWay(Frame f, int x, int z) {
         for (int c = 0; c < Frame.WIDE; c++) if (f.cell(c, 0).distance(new Cell(x, 64, z)) < 1.5) return true;
         return false;

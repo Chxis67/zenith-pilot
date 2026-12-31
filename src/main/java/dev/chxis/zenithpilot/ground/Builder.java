@@ -67,7 +67,7 @@ public final class Builder {
     /** Whether it still builds from one place. */
     public boolean quick() { return burst != null; }
     /** Nothing is half done, so there is time to eat. */
-    public boolean calm() { return waiting < 0 && jumped < 0 && (job == null || job.what() == PortalPlan.What.WALK); }
+    public boolean calm() { return state != State.WORKING || waiting < 0 && jumped < 0 && (job == null || job.what() == PortalPlan.What.WALK); }
 
     /** The next thing is the fire. */
     public boolean lights() { return waiting < 0 && job != null && job.what() == PortalPlan.What.LIGHT; }
