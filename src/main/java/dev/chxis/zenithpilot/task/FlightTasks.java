@@ -340,11 +340,12 @@ public final class FlightTasks implements Tasks {
     }
 
     @Override public synchronized Answer pause() {
-        if (inside() != null) return inside();
+        if (!pilot.canPause()) return no("It is past the first portal of a trip through the nether, where it can't wait. It can be paused again when it is through, or end the trip with: pilot nether stop");
         paused = true;
         pilot.pause(true);
         save();
-        return yes("Paused. It circles in the air until you resume.");
+        return yes(pilot.trip() == null ? "Paused. It circles in the air until you resume."
+                : "Paused, and the trip waits too. It circles in the air, or stands beside the portal when it has landed already, until you resume.");
     }
 
     @Override public synchronized Answer resume() {

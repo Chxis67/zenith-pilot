@@ -10,6 +10,7 @@ import com.zenith.mc.item.ItemRegistry;
 import com.zenith.network.client.ClientSession;
 import dev.chxis.zenithpilot.Config;
 import dev.chxis.zenithpilot.task.Disk;
+import dev.chxis.zenithpilot.trip.Trip;
 import dev.chxis.zenithpilot.world.FakeChunk;
 import org.geysermc.mcprotocollib.network.packet.Packet;
 import org.geysermc.mcprotocollib.network.tcp.TcpConnectionManager;
@@ -123,6 +124,8 @@ final class FakeClient {
         e.setEntityId(77).setEntityType(EntityType.HOGLIN).setX(x).setY(y).setZ(z);
         CACHE.getEntityCache().add(e);
     }
+
+    void leg(Trip.Leg leg) { ((Trip) get(fly.tripWork(), "trip")).saved().leg = leg; }
 
     void queue(boolean in) { set(Proxy.getInstance(), "inQueue", in); }
 

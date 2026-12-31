@@ -40,7 +40,7 @@ Mark a place in the overworld on the website and press "Nether trip", or use `.p
 
 In the nether it stays at full food, and eats enchanted golden apples only in lava or when something keeps hitting it. In lava it eats while it swims to the nearest shore, and logs out there only as the very last thing. After a totem goes off it gets out of the danger, and then goes on if at least two are left, or logs out and stays out. `.pilot totems <number/always>` changes that (`fly.netherTotems`). Two within two minutes, or a stranger near, always end it. Every one is told on Discord.
 
-`.pilot nether stop` ends a trip. In the air in the nether it logs out instead, and `.pilot start` goes on with it. The trip is in `plugins/config/zenith-pilot/trip.json`; after every login the world decides where it goes on. The steps are in `trip/Trip.java`, without any Zenith code, and `fly/TripWork.java` carries them out.
+`.pilot pause` holds a trip until the first portal: it circles, or stands beside the portal. After that it can't wait, and says so. `.pilot nether stop` ends a trip. In the air in the nether it logs out instead, and `.pilot start` goes on with it. The trip is in `plugins/config/zenith-pilot/trip.json`; after every login the world decides where it goes on. The steps are in `trip/Trip.java`, without any Zenith code, and `fly/TripWork.java` carries them out.
 
 ## The daily summary
 

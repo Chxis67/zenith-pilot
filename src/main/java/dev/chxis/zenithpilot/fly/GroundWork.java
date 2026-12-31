@@ -123,6 +123,7 @@ public final class GroundWork extends Module implements Game {
     private final SiteSearch search = new SiteSearch();
 
     private volatile Order order;
+    private boolean hold;
     /** Portals that are still to come after this one. */
     private int later;
     private Descent descent;
@@ -195,6 +196,11 @@ public final class GroundWork extends Module implements Game {
     Work work() { return work; }
     String why() { return why; }
     boolean ready() { return sinceJoin >= JOIN_WAIT && (healthKnown || healthWait >= HEALTH_WAIT); }
+
+    /** On its way down to a place. */
+    boolean landing() { return descent != null; }
+    /** Doesn't go through the portal for now. */
+    void hold(boolean on) { hold = on; }
 
     void linger(String text) { job(What.STAND, null, text); }
     void stepOut(Cell to) { job(What.OUT, to, "Stepping out of the portal"); }
@@ -417,12 +423,21 @@ public final class GroundWork extends Module implements Game {
             if (fly.shaken() && body().health() < FULL) return still("Healing after a totem");
             if (World.getCurrentDimension().name().contains("overworld") && order.what != What.OUT && dress()) return still("Putting the chestplate on");
         }
-        if (order.what == What.PORTAL) return portal();
+        if (order.what == What.PORTAL) return hold && order.trip ? held() : portal();
         if (!order.trip) return standing();
         if (order.what == What.OUT) return outside(order.text) || done();
         if (order.what == What.BACK) return outside(order.text) || again();
         if (order.what == What.UP) return builder == null && outside(order.text) || up();
         return still(order.text != null ? order.text : "On the ground. It takes off when you start or resume it");
+    }
+
+    private boolean held() {
+        if (builder != null) builder.again();
+        if (stepOut == null && inPortal()) {
+            Cell out = Arrival.aside(this, Cell.at(x(), y() + 0.01, z()));
+            if (out != null) stepOut = new StepOut(out);
+        }
+        return stepOut != null && !stepOut.done() ? outside("Stepping out of the portal to wait") : still("Paused, waiting on the ground");
     }
 
     /** Without a trip it doesn't stay in a portal, because that would carry it away. */

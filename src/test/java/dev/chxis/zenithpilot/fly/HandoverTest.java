@@ -1,10 +1,15 @@
 package dev.chxis.zenithpilot.fly;
 
+import dev.chxis.zenithpilot.task.Disk;
+import dev.chxis.zenithpilot.task.FlightTasks;
+import dev.chxis.zenithpilot.task.Link;
+import dev.chxis.zenithpilot.trip.Trip;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -157,5 +162,59 @@ class HandoverTest {
         c.joinAgain();
         c.tick(5);
         assertEquals("Getting ready to take off", c.doing());
+    }
+
+    private FlightTasks tasks() throws IOException {
+        return new FlightTasks(folder, c.fly, null, new Link() {
+            @Override public void logOut() { }
+            @Override public void logIn() { }
+            @Override public boolean chunkLoaded(int x, int z) { return true; }
+        }, (ping, tone, title, text, dim, x, z) -> { }, f -> { }, new Disk((text, e) -> { throw new AssertionError(text, e); }));
+    }
+
+    @Test void aPauseHoldsTheTripInTheAir() throws IOException {
+        trip();
+        c.at(8.5, 500, 8.5);
+        c.glide(true);
+        c.tick(40);
+        assertFalse(c.doing().endsWith("Circling"), c.doing());
+        assertTrue(tasks().pause().ok());
+        c.tick(5);
+        assertTrue(c.doing().endsWith("Circling"), c.doing());
+        assertFalse(c.fly.ground().busy(), "nothing lands it");
+        assertEquals("to the first portal", c.fly.trip());
+        tasks().resume();
+        c.settle();
+        c.tick(5);
+        assertTrue(c.fly.ground().busy());
+    }
+
+    @Test void aPauseHoldsTheTripOnTheGround() throws IOException {
+        trip();
+        c.portal();
+        c.tick(60);
+        assertTrue(tasks().pause().ok());
+        c.tick(5);
+        assertEquals("Nether trip, to the first portal. Stepping out of the portal to wait", c.doing());
+        c.at(8.5, FakeClient.FLOOR, 7.5);
+        c.tick(30);
+        assertEquals("Nether trip, to the first portal. Paused, waiting on the ground", c.doing());
+        tasks().resume();
+        c.settle();
+        c.tick(5);
+        assertNotEquals("Nether trip, to the first portal. Paused, waiting on the ground", c.doing());
+        assertEquals("to the first portal", c.fly.trip());
+    }
+
+    @Test void noPauseAfterTheFirstPortal() throws IOException {
+        across();
+        assertFalse(tasks().pause().ok());
+        assertFalse(c.fly.paused());
+        c.leg(Trip.Leg.LAST);
+        c.world(false);
+        c.portal();
+        c.tick(5);
+        assertEquals("coming out", c.fly.trip());
+        assertFalse(tasks().pause().ok());
     }
 }

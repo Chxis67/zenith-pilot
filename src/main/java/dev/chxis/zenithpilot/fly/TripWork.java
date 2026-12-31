@@ -106,6 +106,11 @@ final class TripWork {
         return t != null && (t.saved().leg == Trip.Leg.IN || t.saved().leg == Trip.Leg.FLY || t.saved().leg == Trip.Leg.LAST);
     }
 
+    boolean canPause() {
+        Trip t = trip;
+        return t == null || t.saved().leg == Trip.Leg.GOING;
+    }
+
     /** Which part it is on, or null without a trip. */
     String part() {
         Trip t = trip;
@@ -224,6 +229,18 @@ final class TripWork {
             if (!ground.busy()) ground.linger("Getting out of lava");
             fly.doing("Getting out of lava");
             return ground.tick(airborne);
+        }
+        boolean paused = fly.paused() && canPause() && !nether;
+        ground.hold(paused);
+        if (paused && air) {
+            if (now != null) {
+                boolean landing = ground.landing();
+                ground.cancel();
+                if (landing) fly.climbAway();
+                trip.forget();
+                now = null;
+            }
+            return false;
         }
         Work work = now == null ? Work.BUSY : switch (now.what()) {
             case PORTAL, STEP_OUT, BACK, DIG_UP -> ground.work();

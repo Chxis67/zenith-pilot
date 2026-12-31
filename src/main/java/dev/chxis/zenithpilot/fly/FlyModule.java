@@ -343,6 +343,7 @@ public final class FlyModule extends Module implements Pilot {
     @Override public Answer stopTrip() { return trip.stop(); }
     @Override public String trip() { return trip.part(); }
     @Override public boolean inTheNether() { return trip.deep(); }
+    @Override public boolean canPause() { return trip.canPause(); }
     @Override public Answer land() { return ground.land(); }
     @Override public Answer portal(boolean through) { return ground.portal(through); }
 
