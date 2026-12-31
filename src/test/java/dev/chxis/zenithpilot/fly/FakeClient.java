@@ -1,0 +1,197 @@
+package dev.chxis.zenithpilot.fly;
+
+import com.zenith.Proxy;
+import com.zenith.cache.CacheResetType;
+import com.zenith.cache.data.chunk.Chunk;
+import com.zenith.cache.data.entity.EntityLiving;
+import com.zenith.mc.block.BlockRegistry;
+import com.zenith.mc.dimension.DimensionRegistry;
+import com.zenith.mc.item.ItemRegistry;
+import com.zenith.network.client.ClientSession;
+import dev.chxis.zenithpilot.Config;
+import dev.chxis.zenithpilot.task.Disk;
+import dev.chxis.zenithpilot.world.FakeChunk;
+import org.geysermc.mcprotocollib.network.packet.Packet;
+import org.geysermc.mcprotocollib.network.tcp.TcpConnectionManager;
+import org.geysermc.mcprotocollib.protocol.MinecraftProtocol;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.MetadataTypes;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.type.ByteEntityMetadata;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.player.GameMode;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.type.EntityType;
+import org.geysermc.mcprotocollib.protocol.data.game.item.ItemStack;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.nio.file.Path;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.List;
+
+import static com.zenith.Globals.*;
+
+/** The flying module in Zenith's real caches, with a flat world and a connection that goes nowhere. Only one at a time. */
+final class FakeClient {
+    static final int FLOOR = 64;
+
+    /** What was handed to the client's thread and hasn't run yet. */
+    final Deque<Runnable> waiting = new ArrayDeque<>();
+    /** Whether that runs at once. */
+    boolean atOnce = true;
+    boolean connected = true, online = true;
+    /** Reasons are in {@link FlyModule#state()}. 0 is for good. */
+    final List<Integer> outs = new ArrayList<>();
+    final Config.Fly config = new Config.Fly();
+    final FlyModule fly;
+
+    FakeClient(Path folder) {
+        config.ground = true;
+        set(Proxy.getInstance(), "client", new ClientSession("localhost", 1, "0.0.0.0", new MinecraftProtocol("Some_One"), new TcpConnectionManager()) {
+            @Override public boolean isConnected() { return connected; }
+            @Override public boolean isOnline() { return online; }
+            @Override public void sendAsync(Packet p) { }
+            @Override public void executeInEventLoop(Runnable work) {
+                if (atOnce) work.run();
+                else waiting.add(work);
+            }
+        });
+        queue(false);
+        CACHE.reset(CacheResetType.FULL);
+        fly = new FlyModule(config, folder.resolve("records"));
+        fly.onDanger(() -> outs.add(0));
+        fly.onStranger(outs::add);
+        set(fly.ground(), "healthKnown", true);
+        CACHE.getPlayerCache().setGameMode(GameMode.SURVIVAL);
+        world(false);
+        put(45, "totem_of_undying", 1);
+    }
+
+    /** What the server does on the way through a portal, or at the login. */
+    void world(boolean nether) {
+        CACHE.getChunkCache().getCache().clear();
+        CACHE.getChunkCache().setCurrentDimension((nether ? DimensionRegistry.THE_NETHER : DimensionRegistry.OVERWORLD).get());
+        int bottom = CACHE.getChunkCache().getMinSection() * 16, stone = BlockRegistry.STONE.minStateId();
+        for (int x = -3; x <= 3; x++) for (int z = -3; z <= 3; z++)
+            CACHE.getChunkCache().getCache().put(Chunk.chunkPosToLong(x, z), new Chunk(x, z, FakeChunk.make(CACHE.getChunkCache().getSectionsCount(), true, 0, (bx, y, bz) -> y + bottom < FLOOR ? stone : 0),
+                CACHE.getChunkCache().getMaxSection(), CACHE.getChunkCache().getMinSection(), new ArrayList<>(), null));
+        at(8.5, FLOOR, 8.5);
+    }
+
+    void at(double x, double y, double z) {
+        CACHE.getPlayerCache().setX(x).setY(y).setZ(z);
+        BOT.syncFromCache(true);
+        set(BOT, "onGround", y == Math.floor(y) && FlyModule.standing());
+    }
+
+    void block(int x, int y, int z, String name) { CACHE.getChunkCache().updateBlock(x, y, z, BlockRegistry.REGISTRY.get(name).minStateId()); }
+
+    /** Lit, and the account stands in it. */
+    void portal() {
+        for (int x = 7; x <= 10; x++) for (int y = FLOOR - 1; y <= FLOOR + 3; y++)
+            block(x, y, 8, x == 7 || x == 10 || y == FLOOR - 1 || y == FLOOR + 3 ? "obsidian" : "nether_portal");
+        at(8.5, FLOOR, 8.5);
+    }
+
+    void put(int slot, String item, int count) {
+        CACHE.getPlayerCache().setInventorySlot(0, count == 0 ? null : new ItemStack(ItemRegistry.REGISTRY.get(item).id(), count), slot);
+    }
+
+    /** Everything a trip needs, and more. */
+    void pack() {
+        put(6, "elytra", 1);
+        for (int i = 9; i < 13; i++) put(i, "elytra", 1);
+        put(13, "firework_rocket", 64);
+        for (int i = 14; i < 20; i++) put(i, "firework_rocket", 64);
+        put(20, "obsidian", 64);
+        put(21, "enchanted_golden_apple", 64);
+        put(22, "golden_carrot", 64);
+        for (int i = 23; i < 27; i++) put(i, "totem_of_undying", 1);
+        put(27, "flint_and_steel", 1);
+        put(28, "netherite_pickaxe", 1);
+        put(29, "netherite_chestplate", 1);
+        put(30, "netherrack", 64);
+    }
+
+    /** Whether the server has it in a glide. */
+    void glide(boolean on) {
+        CACHE.getPlayerCache().getThePlayer().getMetadata().put(0, new ByteEntityMetadata(0, MetadataTypes.BYTE, (byte) (on ? 0x80 : 0)));
+        BOT.getVelocity().set(on ? 1.5 : 0, 0, 0);
+    }
+
+    void monster(double x, double y, double z) {
+        var e = new EntityLiving();
+        e.setEntityId(77).setEntityType(EntityType.HOGLIN).setX(x).setY(y).setZ(z);
+        CACHE.getEntityCache().add(e);
+    }
+
+    void queue(boolean in) { set(Proxy.getInstance(), "inQueue", in); }
+
+    void tick(int times) {
+        for (int i = 0; i < times; i++) {
+            call("tick");
+            call("look");
+            CACHE.getPlayerCache().getThePlayer().setHealth(20f);
+        }
+    }
+
+    void call(String method) {
+        try {
+            Method m = FlyModule.class.getDeclaredMethod(method);
+            m.setAccessible(true);
+            m.invoke(fly);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e.getCause() == null ? e : e.getCause());
+        }
+    }
+
+    /** Another connection, seen from the module. */
+    void joinAgain() {
+        call("handOver");
+        call("connected");
+        call("takeOver");
+        fly.ground().forget();
+        call("look");
+    }
+
+    /** Orders may take another thread on the way. */
+    void settle() {
+        try {
+            EXECUTOR.submit(() -> { }).get();
+            Thread.sleep(20);
+        } catch (Exception e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    /** Everything is written, so the folder can go. */
+    void end() {
+        ((Disk) get(fly.ground(), "disk")).awaitDone();
+        ((Disk) get(fly.tripWork(), "disk")).awaitDone();
+    }
+
+    String doing() { return fly.state().doing(); }
+
+    private static Object get(Object of, String name) {
+        try {
+            return field(of, name).get(of);
+        } catch (IllegalAccessException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    private static void set(Object of, String name, Object value) {
+        try {
+            field(of, name).set(of, value);
+        } catch (IllegalAccessException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    private static Field field(Object of, String name) {
+        for (Class<?> c = of.getClass(); c != null; c = c.getSuperclass()) for (Field f : c.getDeclaredFields()) if (f.getName().equals(name)) {
+            f.setAccessible(true);
+            return f;
+        }
+        throw new AssertionError("No " + name);
+    }
+}

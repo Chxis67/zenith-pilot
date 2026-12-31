@@ -214,10 +214,19 @@ public final class FlyModule extends Module implements Pilot {
             if (!Steady.gliding()) tell("Can't take off: someone is playing on the account. Tell it again when they have left.");
             return;
         }
-        if (trip.deep()) return;
-        trip.cancel();
-        ground.cancel();
-        order();
+        onBot(() -> {
+            if (trip.deep()) return;
+            trip.cancel();
+            ground.cancel();
+            order();
+        });
+    }
+
+    /** Orders come from other threads. They are carried out between two ticks, and in the order they came. */
+    static void onBot(Runnable work) {
+        var client = Proxy.getInstance().getClient();
+        if (client == null) work.run(); // no ticks either
+        else client.executeInEventLoop(work);
     }
 
     void order() {
@@ -227,8 +236,10 @@ public final class FlyModule extends Module implements Pilot {
     }
 
     @Override public void startAgain() {
-        trip.again();
-        if (!ground.busy() && !trip.busy()) takeOff();
+        onBot(() -> {
+            trip.again();
+            if (!ground.busy() && !trip.busy()) takeOff();
+        });
     }
 
     @Override public PilotState state() {
@@ -326,12 +337,14 @@ public final class FlyModule extends Module implements Pilot {
     @Override public Answer portal(boolean through) { return ground.portal(through); }
 
     @Override public void groundWork(boolean on) {
-        if (!on && trip.deep()) return; // it couldn't get out of there any more
-        if (!on) trip.cancel();
-        config.ground = on;
-        saveConfigAsync();
-        if (!on) ground.cancel();
-        ground.syncEnabledFromConfig();
+        onBot(() -> {
+            if (!on && trip.deep()) return; // it couldn't get out of there any more
+            if (!on) trip.cancel();
+            config.ground = on;
+            saveConfigAsync();
+            if (!on) ground.cancel();
+            ground.syncEnabledFromConfig();
+        });
     }
 
     void doing(String text) { doing = text; }

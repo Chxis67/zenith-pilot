@@ -179,11 +179,11 @@ public final class GroundWork extends Module implements Game {
         next.what = what;
         next.through = through;
         next.dimension = dimension;
-        EXECUTOR.execute(() -> Proxy.getInstance().getClient().executeInEventLoop(() -> {
+        FlyModule.onBot(() -> {
             forget();
             order = next;
             save();
-        }));
+        });
         String then = what == What.PORTAL ? through ? "builds a portal and goes through" : "builds a portal and lights it" : up ? "waits there" : "stays where it is";
         return new Answer(true, (up ? "It lands at the next good place, and then " : "It ") + then + ". Any order to fly, such as resume, ends that.");
     }

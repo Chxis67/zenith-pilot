@@ -138,7 +138,7 @@ final class TripWork {
         s.z = z;
         s.shortest = config.netherFrom / 3.0;
         s.started = System.currentTimeMillis();
-        onBot(() -> {
+        FlyModule.onBot(() -> {
             forget();
             ground.cancel();
             wings.begin();
@@ -159,10 +159,10 @@ final class TripWork {
         }
         boolean inside = deep(), stands = fly.canAct() && BOT.isOnGround();
         if (inside && !stands) {
-            onBot(() -> { if (trip != null) trip.halt("it was told to stop in the air, where it can't wait"); });
+            FlyModule.onBot(() -> { if (trip != null) trip.halt("it was told to stop in the air, where it can't wait"); });
             return new Answer(true, "It can't wait in the air in the nether, so it logs out. When you start it, it goes on with the trip.");
         }
-        onBot(() -> {
+        FlyModule.onBot(() -> {
             end();
             if (stands) ground.stand("The trip is ended");
         });
@@ -186,8 +186,6 @@ final class TripWork {
         ground.cancel();
         save();
     }
-
-    private static void onBot(Runnable work) { EXECUTOR.execute(() -> Proxy.getInstance().getClient().executeInEventLoop(work)); }
 
     /** Someone wants it to go on, and that is also so when it connects again after it stopped: nobody else does that. */
     void again() {
