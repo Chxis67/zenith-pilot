@@ -164,6 +164,73 @@ final class Terrain {
         return this;
     }
 
+    /** The same land with a wall of rock around a place, from the bottom to the top, and maybe one door in it at this angle. */
+    Terrain walled(double x, double z, double from, double thick, double door) {
+        Terrain t = new Terrain(this.x, this.z, width, length);
+        double to = from + thick;
+        for (int i = 0; i < pieces.length; i++) {
+            int cx = (this.x + i % width) * 16, cz = (this.z + i / width) * 16;
+            Piece p = t.pieces[i] = pieces[i];
+            if (cx > x + to || cx + 16 < x - to || cz > z + to || cz + 16 < z - to) continue;
+            long[] solid = p.solid.clone(), light = p.light.clone(), lava = p.lava.clone();
+            for (int k = 0; k < 256; k++) {
+                double dx = cx + (k & 15) + 0.5 - x, dz = cz + (k >> 4) + 0.5 - z, d = Math.hypot(dx, dz);
+                // The door is 13 blocks wide.
+                double along = dx * Math.cos(door) + dz * Math.sin(door), aside = dz * Math.cos(door) - dx * Math.sin(door);
+                if (d < from || d > to || along > 0 && Math.abs(aside) < 6.5) continue;
+                for (int half = 0; half < 2; half++) {
+                    solid[k * 2 + half] = -1;
+                    light[k * 2 + half] = lava[k * 2 + half] = 0;
+                }
+            }
+            t.pieces[i] = new Piece(solid, light, lava, p.biome);
+        }
+        return t;
+    }
+
+    /** Whether one can fly from near a place to another, in the cells of the search. */
+    boolean leads(double x, double z, double near, double toX, double toY, double toZ) {
+        int wide = width * 4, along = length * 4;
+        int[][] cells = new int[pieces.length][];
+        long[] been = new long[wide * along * 32 / 64 + 1];
+        int[] queue = new int[1 << 16];
+        int tail = 0, end = cell((int) Math.floor(toX / 4) - this.x * 4, (int) toY / 4, (int) Math.floor(toZ / 4) - this.z * 4);
+        int cx = (int) Math.floor(x / 4) - this.x * 4, cz = (int) Math.floor(z / 4) - this.z * 4, r = (int) (near / 4) + 1;
+        for (int c = Math.max(0, cz - r); c <= Math.min(along - 1, cz + r); c++) for (int a = Math.max(0, cx - r); a <= Math.min(wide - 1, cx + r); a++) {
+            if (Math.hypot((a + this.x * 4) * 4 + 2 - x, (c + this.z * 4) * 4 + 2 - z) > near) continue;
+            for (int y = 1; y < 31; y++) {
+                int u = cell(a, y, c);
+                if (!free(cells, a, y, c)) continue;
+                been[u >> 6] |= 1L << u;
+                queue[tail++] = u;
+            }
+        }
+        for (int head = 0; head < tail; head++) {
+            int u = queue[head], uy = u & 31, ux = (u >> 5) % wide, uz = (u >> 5) / wide;
+            if (u == end) return true;
+            for (int k = 0; k < 6; k++) {
+                int a = ux + (k == 0 ? 1 : k == 1 ? -1 : 0), b = uy + (k == 2 ? 1 : k == 3 ? -1 : 0), c = uz + (k == 4 ? 1 : k == 5 ? -1 : 0);
+                if (a < 0 || c < 0 || b < 1 || a >= wide || c >= along || b > 30) continue;
+                int v = cell(a, b, c);
+                if ((been[v >> 6] >>> v & 1) != 0 || !free(cells, a, b, c)) continue;
+                been[v >> 6] |= 1L << v;
+                if (tail == queue.length) queue = Arrays.copyOf(queue, tail * 2);
+                queue[tail++] = v;
+            }
+        }
+        return false;
+    }
+
+    private boolean free(int[][] cells, int a, int y, int c) {
+        int i = c / 4 * width + a / 4;
+        if (cells[i] == null) {
+            Land land = new Land();
+            land.came(0, 0, pieces[i].blocks());
+            cells[i] = land.seen(0, 0).free;
+        }
+        return (cells[i][(c & 3) * 4 + (a & 3)] >>> y & 1) != 0;
+    }
+
     static Terrain made(int chunksWide, int chunksLong, Blocks blocks) {
         Terrain t = new Terrain(0, 0, chunksWide, chunksLong);
         for (int i = 0; i < t.pieces.length; i++) {

@@ -25,9 +25,10 @@ final class RouteSearch {
     /**
      * @param starts middles of free cells it can begin in, and what it costs to get to each: x, y, z, cost. More than one, because
      *               a gap we fit through can be the end of a room in cells.
+     * @param farthest blocks from the goal beyond which it doesn't look
      */
-    record Want(Land land, double[][] starts, double goalX, double goalZ, double reach, List<double[]> avoid, double lowest, double highest) {
-        Want(Land land, double[][] starts, double goalX, double goalZ, double reach, List<double[]> avoid) { this(land, starts, goalX, goalZ, reach, avoid, 0, Land.HEIGHT); }
+    record Want(Land land, double[][] starts, double goalX, double goalZ, double reach, List<double[]> avoid, double lowest, double highest, double farthest) {
+        Want(Land land, double[][] starts, double goalX, double goalZ, double reach, List<double[]> avoid) { this(land, starts, goalX, goalZ, reach, avoid, 0, Land.HEIGHT, Double.MAX_VALUE); }
     }
 
     /**
@@ -35,8 +36,9 @@ final class RouteSearch {
      * @param arrives whether it ends at the goal and not at land nobody has seen
      * @param cut     whether it ends in land we know, because it only looks so far
      * @param rest    the roomiest and highest place near the start, or null
+     * @param closed  whether nothing leads to the goal, whatever the land nobody has seen is like
      */
-    record Route(double[][] points, boolean arrives, boolean cut, double[] rest, int looked, long nanos) { }
+    record Route(double[][] points, boolean arrives, boolean cut, double[] rest, boolean closed, int looked, long nanos) { }
 
     private static final int[][] STEPS = new int[18][];
     private static final double[] LENGTH = new double[18];
@@ -70,6 +72,10 @@ final class RouteSearch {
     private int left, top;
     private long[] heap = new long[4096];
     private int queued;
+    /** For looking whether the goal is closed in: cells along each side of the square around it, and from how near it looks. */
+    private static final int AROUND = 128, CLOSED_NEAR = 400;
+    private final long[] been = new long[AROUND * AROUND * LAYERS / 64], ours = new long[AROUND * AROUND * LAYERS / 64];
+    private final int[] queue = new int[40_000];
 
     static int cell(double at) { return Math.floorDiv((int) Math.floor(at), CELL); }
     /** The middle of a cell for a gliding player's feet. */
@@ -131,6 +137,7 @@ final class RouteSearch {
                 if (b < 1 || b > 30) continue;
                 int column = column(a, c), v = column * LAYERS + b;
                 if (seen[column >> 4] == 2 || !open(a, b, c)) continue;
+                if (w.farthest < SIDE * CELL && Math.hypot(middle(a + left) - w.goalX, middle(c + top) - w.goalZ) > w.farthest) continue;
                 // Diagonally only when both corners are free too.
                 if (k >= 6 && !(s[1] == 0 ? open(a, b, cz) && open(cx, b, c) : open(cx, b, cz) && open(a, cy, c))) continue;
                 boolean been = from[v] != NEVER;
@@ -143,10 +150,65 @@ final class RouteSearch {
             }
         }
         double[][] points = end < 0 ? new double[0][] : trace(end);
+        // Far away it costs time and can still change.
+        boolean closed = !arrives && Math.hypot(w.starts[0][0] - w.goalX, w.starts[0][2] - w.goalZ) < CLOSED_NEAR && closed(w);
         land = null;
         if (pageAt.length > PAGES_KEPT) room(PAGES_KEPT);
         if (heap.length > HEAP_KEPT) heap = new long[HEAP_KEPT];
-        return new Route(points, arrives, cut, rest, looked, System.nanoTime() - began);
+        return new Route(points, arrives, cut, rest, closed, looked, System.nanoTime() - began);
+    }
+
+    /**
+     * Whether the goal is closed in: from there back it ends in rock all around, before it comes to us or to land nobody has seen.
+     * Without this the search goes for all the land that isn't known yet, farther and farther away.
+     */
+    private boolean closed(Want w) {
+        int x0 = cell(w.goalX) - AROUND / 2, z0 = cell(w.goalZ) - AROUND / 2, reach = (int) (w.reach / CELL) + 1, tail = 0;
+        Arrays.fill(been, 0);
+        for (double[] s : w.starts) {
+            int x = cell(s[0]) - x0, z = cell(s[2]) - z0;
+            // The place of the starts is marked, so that it notices when it gets there.
+            if (x >= 0 && z >= 0 && x < AROUND && z < AROUND) ours[(z * AROUND + x) * LAYERS + cell(s[1]) >> 6] |= 1L << (z * AROUND + x) * LAYERS + cell(s[1]);
+        }
+        boolean closed = true;
+        for (int z = AROUND / 2 - reach; z <= AROUND / 2 + reach && closed; z++) for (int x = AROUND / 2 - reach; x <= AROUND / 2 + reach && closed; x++) {
+            if (Math.hypot(middle(x + x0) - w.goalX, middle(z + z0) - w.goalZ) > w.reach) continue;
+            for (int y = 1; y <= 30 && closed; y++) if (level(y) >= w.lowest && level(y) <= w.highest) {
+                int t = visit(x, y, z, x0, z0, tail);
+                closed = t >= 0;
+                tail = Math.max(tail, t);
+            }
+        }
+        for (int head = 0; head < tail && closed; head++) {
+            int u = queue[head], y = u % LAYERS, x = u / LAYERS % AROUND, z = u / LAYERS / AROUND;
+            for (int k = 0; k < 6 && closed; k++) {
+                int[] s = STEPS[k];
+                if (y + s[1] < 1 || y + s[1] > 30) continue;
+                int t = visit(x + s[0], y + s[1], z + s[2], x0, z0, tail);
+                closed = t >= 0;
+                tail = Math.max(tail, t);
+            }
+        }
+        for (double[] s : w.starts) {
+            int x = cell(s[0]) - x0, z = cell(s[2]) - z0;
+            if (x >= 0 && z >= 0 && x < AROUND && z < AROUND) ours[(z * AROUND + x) * LAYERS + cell(s[1]) >> 6] = 0;
+        }
+        return closed;
+    }
+
+    /** Adds a cell when it is free and new. Returns how many there are then, or -1 when it isn't closed in. */
+    private int visit(int x, int y, int z, int x0, int z0, int tail) {
+        if (x < 0 || z < 0 || x >= AROUND || z >= AROUND) return -1;
+        int n = (z * AROUND + x) * LAYERS + y;
+        if ((been[n >> 6] >>> n & 1) != 0) return tail;
+        been[n >> 6] |= 1L << n;
+        Land.Chunk c = land.seen(x + x0 >> 2, z + z0 >> 2);
+        if (c == null || tail == queue.length) return -1;
+        int i = (z + z0 & 3) * 4 + (x + x0 & 3);
+        if (((c.free[i] | c.drips[i]) >>> y & 1) == 0) return tail;
+        if ((ours[n >> 6] >>> n & 1) != 0) return -1;
+        queue[tail] = n;
+        return tail + 1;
     }
 
     private void room(int pages) {

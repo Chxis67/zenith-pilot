@@ -86,6 +86,17 @@ public final class NetherSim {
                 f.blow = 1 / 4000.0;
                 f.poorly = true;
             }
+            // Everything that has gone wrong lately at once: hangs of 2 to 20 s, move-backs, fireballs and a skull on top of land
+            // that comes slowly.
+            case "rough" -> {
+                f = faults("newland");
+                f.stall = 1 / 2400.0;
+                f.longStalls = true;
+                f.moveBack = 1 / 400.0;
+                f.fireball = 1 / 600.0;
+                f.skull = true;
+                f.farBack = true;
+            }
             case "slow" -> {
                 f.chunksFrom = 10;
                 f.chunksTo = 35;
@@ -107,6 +118,16 @@ public final class NetherSim {
 
     /** A start in the open and a goal some way off, or null when this seed gives none. */
     static FakeGame game(Terrain land, String faults, long seed, RouteSearch search, double shortest, double longest) {
+        FakeGame g = begin(land, faults, seed, search, shortest, longest);
+        if (g != null && g.faults.skull) g.skullAt = 100 + (int) (seed * 7919 % 3000);
+        if (g != null && Boolean.getBoolean("noTotems")) {
+            g.totems = 0;
+            g.totemInHand = false;
+        }
+        return g;
+    }
+
+    private static FakeGame begin(Terrain land, String faults, long seed, RouteSearch search, double shortest, double longest) {
         Random r = new Random(seed * 7919);
         if (NARROW) return narrow(land, faults, seed, search, shortest, longest, r);
         int wide = land.width * 16, along = land.length * 16;
