@@ -17,6 +17,7 @@ import dev.chxis.zenithpilot.find.StashFinder;
 import dev.chxis.zenithpilot.task.Diary;
 import dev.chxis.zenithpilot.task.FlightTasks;
 import dev.chxis.zenithpilot.task.News.Tone;
+import dev.chxis.zenithpilot.task.Supplies;
 import org.geysermc.mcprotocollib.protocol.data.ProtocolState;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.level.ClientboundLevelChunkWithLightPacket;
 
@@ -34,6 +35,7 @@ public final class PilotModule extends Module {
     private final StashFinder finder;
     private final DiscordNews news;
     private final Diary diary;
+    private final Supplies supplies = new Supplies();
     private ScheduledFuture<?> clock;
     /** Where the account was last, for the message when it leaves. */
     private volatile PilotState seen;
@@ -90,6 +92,8 @@ public final class PilotModule extends Module {
             if (s == null || !s.online() || s.inQueue()) return;
             seen = s;
             diary.tick(s, System.currentTimeMillis());
+            String low = supplies.tick(s);
+            if (low != null) news.tell(true, Tone.WARNING, "Running low", low, null, Double.NaN, Double.NaN);
             int minutes = tasks.statusMinutes();
             if (minutes == 0 || ++seconds < minutes * 60) return;
             seconds = 0;

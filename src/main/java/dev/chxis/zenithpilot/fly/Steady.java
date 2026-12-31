@@ -39,7 +39,18 @@ final class Steady {
     private static final int JOIN_WAIT = 5;
     /** The message usually comes within three or four ticks. */
     private static final int SILENT_TICKS = 6;
+    /**
+     * The server kicks after 80 ticks of floating. After this many of them look down, since one move down ends the count, and
+     * from the steepest climb that takes about 30. A start is only the last try: while the server is silent, an anti-cheat
+     * still sees the glide before and refuses.
+     */
+    private static final int SINK_AFTER = 20, START_AFTER = 60;
 
+    /**
+     * Ticks between looks while standing still. One is enough until the next move, and more are only in case one comes too
+     * late. After 20 without a position an anti-cheat finds them odd, and floating ends in a kick after 80 ticks.
+     */
+    private static final int LOOK_AGAIN = 40;
     /** Degrees, so little that it doesn't matter for the glide. */
     private static final float NUDGE = 0.02f;
 
@@ -49,6 +60,7 @@ final class Steady {
     private volatile boolean plate;
     /** The server pushed us, and an anti-cheat wants to see that from the next answer on. Set on the network thread. */
     private volatile boolean pushed;
+    private volatile boolean teleported;
     /** Whether the last input the server got has jump pressed. */
     private volatile boolean jumpDown;
     private boolean jump;
@@ -62,6 +74,10 @@ final class Steady {
     private boolean heard;
     /** Whether the last look went a little to the side. */
     private boolean nudged;
+    private int sinceLook = LOOK_AGAIN;
+    /** The last start came when the server had no glide, so there is no doubt that it counted. */
+    private boolean sure = true;
+    private final Floating floating = new Floating();
     private int pair = -1;
     private int sinceStart = 100, sinceOut = 100, sinceEdge = 100, clear, settle, answer = 6, failed;
     private int seenBack, joined, rounds, missed;
@@ -110,8 +126,51 @@ final class Steady {
     /** The server should have told us by now that the glide is over. */
     boolean silent() { return plate && !ended && sinceOut > SILENT_TICKS; }
 
-    /** For how many ticks it has been missing. */
-    int silence() { return silent() ? sinceOut : 0; }
+    /** For how many ticks the server can have seen us float, that is rise or hover without a glide. */
+    static final class Floating {
+        /** Moves that go down less than this many blocks count. For the server it is 0.03125. */
+        private static final double SINKS = -0.04;
+        private boolean floats;
+        private int ticks;
+
+        /**
+         * @param rise   blocks we went up on this tick, or NaN without a move. The server then still goes by the last one
+         * @param looked whether we only looked. It counts that as a move that doesn't go down
+         * @param glide  whether it surely had us gliding when that came
+         */
+        void tick(double rise, boolean looked, boolean glide) {
+            if (!Double.isNaN(rise)) floats = rise > SINKS && !glide;
+            else if (looked) floats = !glide;
+            ticks = floats ? ticks + 1 : 0;
+        }
+
+        int ticks() { return ticks; }
+
+        void forget() {
+            floats = false;
+            ticks = 0;
+        }
+    }
+
+    int floating() { return floating.ticks(); }
+
+    /** The answer to a teleport says where we are, and for the server that is a move that doesn't go down. */
+    void teleported() { teleported = true; }
+
+    /** At the end of every tick. @param rise blocks we went up on it, or NaN when we didn't move */
+    void moved(double rise) {
+        boolean looked = sinceLook == 0 || teleported;
+        floating.tick(teleported ? Double.NaN : rise, looked, surely() && (!plate || sinceStart == 0));
+        teleported = false;
+    }
+
+    /** Whether there is no doubt that the server had us gliding after the last start. */
+    private boolean surely() { return sure && gliding(); }
+
+    /** Whether to look down, because the server doesn't let us start the glide again and would kick us. */
+    boolean mustSink() { return floating.ticks() >= SINK_AFTER && !ended; }
+
+    private boolean mustStart() { return floating.ticks() >= START_AFTER && sinceStart >= START_AFTER / 2; }
 
     /** The message got lost. */
     private boolean messageLost() { return !ended && Math.min(sinceOut, sinceEdge) > ANSWER_MAX; }
@@ -136,11 +195,22 @@ final class Steady {
 
     /** For another server, world or player in control. The gate must not stay closed. */
     void reset() {
-        if (plate) pongs.open(true);
+        if (plate) {
+            pongs.open(true);
+            sure = false; // the server has ended that glide or is about to, and might not tell us
+        }
         plate = ended = stale = heard = pushed = jump = false;
         settle = clear = failed = joined = 0;
         sinceStart = 100;
         pair = -1;
+    }
+
+    /** On another connection. What the server saw before doesn't count there. */
+    void joined() {
+        reset();
+        sure = true;
+        teleported = false;
+        floating.forget();
     }
 
     /**
@@ -154,6 +224,7 @@ final class Steady {
         sinceOut++;
         joined++;
         nudged = false;
+        sinceLook = LOOK_AGAIN;
         if (jumpDown && !zenithJump) press(false); // by hold(), which Zenith doesn't know about
         if (plate) pongs.tick();
         if (airborne) glide(save, interval, usingItem, room, fall, yaw, pitch);
@@ -164,7 +235,8 @@ final class Steady {
     private void glide(boolean save, int interval, boolean usingItem, double room, double fall, float yaw, float pitch) {
         clear = room > CLEAR_BELOW + Math.max(0, fall) * (answer + 8) ? clear + 1 : 0;
         boolean want = save && !watch.resting() && !usingItem && clear > (plate ? 0 : CLEAR_TICKS);
-        if (plate) plate(want, interval, yaw, pitch);
+        if (mustStart() && canStart()) start(false, yaw, pitch);
+        else if (plate) plate(want, interval, yaw, pitch);
         else if (!gliding()) lost(yaw, pitch);
         else {
             boolean settled = settle == 0 || heard;
@@ -186,33 +258,44 @@ final class Steady {
     void hold(boolean answer, boolean wear, int round, boolean look, float yaw, float pitch) {
         sinceStart++;
         sinceOut++;
+        sinceLook++;
         if (jumpDown) {
             press(false);
             return;
         }
-        if (!plate) return;
+        boolean must = mustStart() || !plate && !gliding() && floating.ticks() >= SINK_AFTER && sinceStart >= ASK_AGAIN;
+        if (!plate && !must) return;
         if (answer) pongs.flush();
-        else pongs.tick();
-        if (!answer && !wear && !pushed && !pongs.urgent() && sinceStart < round) return;
-        if (sinceStart < MIN_ROUND || !ended && !messageLost()) return;
-        // Using an item has to say the same direction as the look in that tick.
-        if (look) yaw = aside(yaw);
-        start(!wear && !watch.resting(), yaw, pitch);
+        else if (plate) pongs.tick();
+        if (!must) {
+            if (!answer && !wear && !pushed && !pongs.urgent() && sinceStart < round) return;
+            if (sinceStart < MIN_ROUND || !ended && !messageLost()) return;
+        }
+        look = must || look && sinceLook >= LOOK_AGAIN;
+        if (look) nudged = !nudged;
+        // Using an item has to say the same direction as the look in that tick, or the one before.
+        yaw = aside(yaw);
+        start(!must && !wear && !watch.resting(), yaw, pitch);
         if (!jump) return;
         jump = false;
         press(true);
         if (look) send(yaw, pitch);
     }
 
-    void look(float yaw, float pitch) { send(aside(yaw), pitch); }
-
-    private static void send(float yaw, float pitch) { Bag.send(new ServerboundMovePlayerRotPacket(false, false, yaw, pitch)); }
-
-    /** Not exactly where it looked last: the game never sends that, and an anti-cheat knows. */
-    private float aside(float yaw) {
+    /** Only during a glide. Without one, the server would take the look for floating and start to count, and else it doesn't. */
+    void look(float yaw, float pitch) {
+        if (plate || !surely()) return;
         nudged = !nudged;
-        return nudged ? Angles.yaw(yaw + NUDGE, yaw) : yaw;
+        send(aside(yaw), pitch);
     }
+
+    private void send(float yaw, float pitch) {
+        sinceLook = 0;
+        Bag.send(new ServerboundMovePlayerRotPacket(false, false, yaw, pitch));
+    }
+
+    /** Where it looks. Not exactly where it looked before: the game never sends that, and an anti-cheat knows. */
+    private float aside(float yaw) { return nudged ? Angles.yaw(yaw + NUDGE, yaw) : yaw; }
 
     private static void press(boolean jump) { Bag.send(new ServerboundPlayerInputPacket(false, false, false, false, jump, false, false)); }
 
@@ -242,6 +325,7 @@ final class Steady {
                 Bag.click(Bag.CHEST, pair);
                 Bag.closeWindow();
                 stale = !ended;
+                sure = ended;
                 sendStart();
                 back();
                 return;
@@ -271,8 +355,10 @@ final class Steady {
             }
             Bag.wear(pair, yaw, pitch);
         }
-        boolean told = ended;
-        stale = !told;
+        boolean told = ended || !gliding();
+        // Next to missing land it isn't on its way, so the next one that comes is the answer to this start.
+        stale = !told && sinceEdge > sinceOut;
+        sure = told;
         sendStart();
         ended = false;
         if (again) {
@@ -314,8 +400,9 @@ final class Steady {
             Bag.wear(pair, yaw, pitch);
         }
         // Not after joining or a take-off, where the glide has never been ours.
-        if (sinceOut < 2 * SETTLE_TICKS && settle > 0) watch.failed("The glide was lost");
+        if (sure && sinceOut < 2 * SETTLE_TICKS && settle > 0) watch.failed("The glide was lost");
         stale = heard = false;
+        sure = true;
         sendStart();
         settle = SETTLE_TICKS;
     }
@@ -330,6 +417,7 @@ final class Steady {
 
     private void landed(float yaw, float pitch) {
         clear = settle = 0;
+        floating.forget();
         if (!plate) return;
         pongs.open(false);
         plate = ended = stale = pushed = false;

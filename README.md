@@ -46,6 +46,10 @@ In the nether it stays at full food, and eats enchanted golden apples only in la
 
 `.pilot pause` holds a trip until the first portal: it circles, or stands beside the portal. After that it can't wait, and says so. `.pilot nether stop` ends a trip. In the air in the nether it logs out instead, and `.pilot start` goes on with it. The trip is in `plugins/config/zenith-pilot/trip.json`; after every login the world decides where it goes on. The steps are in `trip/Trip.java`, without any Zenith code, and `fly/TripWork.java` carries them out.
 
+## When something runs low
+
+Discord pings you once when 2 good elytras (with the one it wears), 32 rockets or no totem are left, so there is time to bring more before it has to log out.
+
 ## The daily summary
 
 Every day at 20:00 Discord gets a message with what the last day gave and cost: blocks flown, stashes and bases, durability, rockets, times it left the server, and how long the good elytras last at that pace. `.pilot today` and "Today" on the website show it so far. `.pilot summary <hour>` changes the hour, `.pilot summary off` turns the message off. The numbers are kept in `diary.json`.
