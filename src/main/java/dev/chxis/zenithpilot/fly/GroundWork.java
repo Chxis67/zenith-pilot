@@ -333,8 +333,12 @@ public final class GroundWork extends Module implements Sky {
     boolean tick(boolean airborne) {
         if (!busy()) return false;
         if (!order.trip) count();
-        if (order.landed && airborne && !BOT.isOnGround() && room() > FALLEN) order.landed = false; // the server went back in time
-        if (falls() && !nether()) {
+        boolean left = false;
+        if (order.landed && airborne && !BOT.isOnGround() && room() > FALLEN && !close()) {
+            order.landed = false; // the server went back in time
+            left = sky.hangs(order.frame); // or it was pushed off, and the elytra has opened before that looked like a fall
+        }
+        if (left || falls() && !nether()) {
             order.landed = false;
             order.frame = null;
             builder = null;
@@ -389,6 +393,12 @@ public final class GroundWork extends Module implements Sky {
     private double room() {
         Cell c = Site.surface(blocks, (int) Math.floor(BOT.getX()), (int) Math.floor(BOT.getZ()));
         return c == null ? 0 : BOT.getY() - c.y();
+    }
+
+    /** Whether something is right below. The surface is only looked up now and then, and a new block in the air isn't in there yet. */
+    private boolean close() {
+        for (int i = 0; i <= FALLEN; i++) if (at(Cell.at(x(), y() - i, z())).firm()) return true;
+        return false;
     }
 
     private void health() {

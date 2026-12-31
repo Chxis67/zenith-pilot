@@ -19,6 +19,8 @@ public final class SkyDown {
     private static final double AHEAD = 25, NEXT_START = 4;
     /** Blocks above the wanted height of the block at which it should be slow, and from where on it is over the place for sure. */
     private static final int START = 5, TAKES_OVER = 4;
+    /** Who circles over a place in the nether has to be this much higher than over one on the ground, or there is no way to glide there. */
+    public static final int OVER = START + 2;
     /** Free blocks under a place in the nether, for the clicks that fail. */
     static final int BELOW = 14, NOT_LOWER = 11;
     private static final int SAME = 12;

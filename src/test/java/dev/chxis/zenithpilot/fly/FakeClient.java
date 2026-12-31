@@ -61,6 +61,7 @@ final class FakeClient {
         });
         queue(false);
         CACHE.reset(CacheResetType.FULL);
+        CACHE.getEntityCache().getEntities().clear();
         set(BOT, "isTouchingLava", false);
         set(BOT, "startedUsingItem", false);
         fly = new FlyModule(config, folder.resolve("records"));
@@ -74,12 +75,15 @@ final class FakeClient {
     }
 
     /** What the server does on the way through a portal, or at the login. */
-    void world(boolean nether) {
+    void world(boolean nether) { world(nether, 3, (x, y, z) -> y < FLOOR ? BlockRegistry.STONE.minStateId() : 0); }
+
+    /** @param chunks each way, @param land by height in the world and not in the chunk */
+    void world(boolean nether, int chunks, FakeChunk.Blocks land) {
         CACHE.getChunkCache().getCache().clear();
         CACHE.getChunkCache().setCurrentDimension((nether ? DimensionRegistry.THE_NETHER : DimensionRegistry.OVERWORLD).get());
-        int bottom = CACHE.getChunkCache().getMinSection() * 16, stone = BlockRegistry.STONE.minStateId();
-        for (int x = -3; x <= 3; x++) for (int z = -3; z <= 3; z++)
-            CACHE.getChunkCache().getCache().put(Chunk.chunkPosToLong(x, z), new Chunk(x, z, FakeChunk.make(CACHE.getChunkCache().getSectionsCount(), true, 0, (bx, y, bz) -> y + bottom < FLOOR ? stone : 0),
+        int bottom = CACHE.getChunkCache().getMinSection() * 16;
+        for (int x = -chunks; x <= chunks; x++) for (int z = -chunks; z <= chunks; z++)
+            CACHE.getChunkCache().getCache().put(Chunk.chunkPosToLong(x, z), new Chunk(x, z, FakeChunk.make(CACHE.getChunkCache().getSectionsCount(), true, 0, (bx, y, bz) -> land.at(bx, y + bottom, bz)),
                 CACHE.getChunkCache().getMaxSection(), CACHE.getChunkCache().getMinSection(), new ArrayList<>(), null));
         at(8.5, FLOOR, 8.5);
     }
@@ -190,7 +194,7 @@ final class FakeClient {
 
     String doing() { return fly.state().doing(); }
 
-    private static Object get(Object of, String name) {
+    static Object get(Object of, String name) {
         try {
             return field(of, name).get(of);
         } catch (IllegalAccessException e) {
@@ -198,7 +202,7 @@ final class FakeClient {
         }
     }
 
-    private static void set(Object of, String name, Object value) {
+    static void set(Object of, String name, Object value) {
         try {
             field(of, name).set(of, value);
         } catch (IllegalAccessException e) {

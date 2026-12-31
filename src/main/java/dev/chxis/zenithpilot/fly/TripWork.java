@@ -16,6 +16,7 @@ import dev.chxis.zenithpilot.ground.Glide;
 import dev.chxis.zenithpilot.ground.Kind;
 import dev.chxis.zenithpilot.ground.NetherSites;
 import dev.chxis.zenithpilot.ground.SkyBase;
+import dev.chxis.zenithpilot.ground.SkyDown;
 import dev.chxis.zenithpilot.ground.Stuff;
 import dev.chxis.zenithpilot.ground.Walk;
 import dev.chxis.zenithpilot.task.Disk;
@@ -638,7 +639,8 @@ final class TripWork {
             over = left.stream().filter(c -> clear(x, y, z, c)).findFirst().orElse(rounds > 0 && !left.isEmpty() ? left.getFirst() : null);
             sinceOver = above = 0;
         }
-        Work way = over == null ? wings.tick(toX, toZ, GOAL) : wings.above(over.x() + 0.5, over.y(), over.z() + 0.5, y > over.y() + CALM_ABOVE && above % CALM_EVERY > CALM_FROM);
+        int from = over == null ? 0 : over.y() + (high ? SkyDown.OVER : 0);
+        Work way = over == null ? wings.tick(toX, toZ, GOAL) : wings.above(over.x() + 0.5, from, over.z() + 0.5, y > from + CALM_ABOVE && above % CALM_EVERY > CALM_FROM);
         if (over == null) {
             if (!settles && (way == Work.DONE && ++there > NOTHING || way == Work.FAILED)) flown = Work.FAILED;
         } else if (way == Work.DONE && ++above > ABOVE || ++sinceOver > GETS_THERE || way == Work.FAILED || !settles && Math.hypot(x - to.x(), z - to.z()) > ASTRAY) {

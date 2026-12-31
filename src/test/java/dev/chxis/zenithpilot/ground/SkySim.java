@@ -50,8 +50,9 @@ final class SkySim implements Sky {
     final Glide g = new Glide();
     boolean onGround, sneak, gliding = true;
     private boolean moving;
-    private int sequence, answered, sinceStart = 100, digTicks;
-    private Stuff hand;
+    private int sequence, sinceStart = 100, digTicks;
+    int answered;
+    Stuff hand;
     private Cell digging;
 
     // the server

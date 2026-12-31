@@ -1,0 +1,106 @@
+package dev.chxis.zenithpilot.fly;
+
+import com.zenith.feature.player.ClickTarget;
+import com.zenith.feature.player.InputRequest;
+import com.zenith.mc.block.BlockRegistry;
+import com.zenith.mc.item.ItemRegistry;
+import dev.chxis.zenithpilot.ground.Blocks;
+import dev.chxis.zenithpilot.ground.Cell;
+import dev.chxis.zenithpilot.ground.Frame;
+import dev.chxis.zenithpilot.ground.Kind;
+import dev.chxis.zenithpilot.ground.SkyServer;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.Pose;
+import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundUseItemOnPacket;
+import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundUseItemPacket;
+
+import java.nio.file.Path;
+
+import static com.zenith.Globals.*;
+
+/**
+ * The whole module against {@link SkyServer}: orders, trip and ground work are the real ones, and what they send and press
+ * goes to the simulator. Only Zenith's own movement is left out, that is the simulator's.
+ */
+final class SkyClient {
+    static final int FLOOR = 40, ROOF = 124;
+
+    final FakeClient c;
+    SkyServer server;
+    boolean nether;
+    int ticks;
+    /** The least height it had, and whether a chestplate was ever on. */
+    double lowest = 1000;
+    boolean plate;
+
+    SkyClient(Path folder) {
+        c = new FakeClient(folder);
+        c.config.skyPortal = true;
+        c.pack();
+        // Where it can reach them without the clicks that a real server answers.
+        c.put(37, "obsidian", SkyServer.OBSIDIAN);
+        c.put(20, "obsidian", 0);
+        c.put(38, "netherrack", SkyServer.FILLER);
+        c.put(30, "netherrack", 0);
+        c.put(39, "flint_and_steel", 1);
+        c.put(27, "flint_and_steel", 0);
+        c.put(40, "netherite_pickaxe", 1);
+        c.put(41, "firework_rocket", 64);
+        c.put(42, "enchanted_golden_apple", 64);
+    }
+
+    /** In a glide over flat land. In the nether there is a roof, and under it nothing else. */
+    void world(boolean nether, double y, long seed, int ms) {
+        this.nether = nether;
+        int stone = BlockRegistry.STONE.minStateId(), rack = BlockRegistry.NETHERRACK.minStateId();
+        c.world(nether, 9, (x, h, z) -> h < FLOOR ? nether ? rack : stone : nether && h > ROOF ? rack : 0);
+        Blocks land = new Blocks() {
+            @Override public Kind at(int x, int h, int z) { return h < FLOOR || nether && h > ROOF ? Kind.GROUND : Kind.AIR; }
+            @Override public int top(int x, int z) { return nether ? 128 : FLOOR; }
+        };
+        server = new SkyServer(land, seed, ms);
+        server.start(-40, y, 8.5, 1.5, 0, 0);
+        see();
+    }
+
+    void step() {
+        ticks++;
+        int from = c.sent.size();
+        c.call("tick");
+        if (FakeClient.get(c.fly.ground(), "order") instanceof Object o && FakeClient.get(o, "frame") instanceof Frame f) server.frame(f);
+        for (var p : c.sent.subList(from, c.sent.size()).toArray()) {
+            if (p instanceof ServerboundUseItemOnPacket u)
+                server.click(u.getX(), u.getY(), u.getZ(), u.getFace().ordinal(), u.getCursorX(), u.getCursorY(), u.getCursorZ(), ItemRegistry.REGISTRY.get(Bag.item(Bag.held()).getId()).name(), u.getSequence());
+            if (p instanceof ServerboundUseItemPacket && Bag.rocket(Bag.item(Bag.held()))) server.rocket();
+        }
+        var request = (InputRequest) FakeClient.get(INPUTS, "currentMovementInputRequest");
+        FakeClient.set(INPUTS, "currentMovementInputRequest", FakeClient.get(INPUTS, "DEFAULT_MOVEMENT_INPUT_REQUEST"));
+        var in = request == null ? null : request.input();
+        server.boost();
+        server.tick(request == null || request.yaw() == null ? BOT.getYaw() : request.yaw(), request == null || request.pitch() == null ? BOT.getPitch() : request.pitch(),
+            in != null && in.isPressingForward(), in != null && in.isJumping(), in != null && in.isSneaking(),
+            in != null && in.isLeftClick() && in.getClickTarget() instanceof ClickTarget.BlockPosition b ? new int[]{(int) FakeClient.get(b, "x"), (int) FakeClient.get(b, "y"), (int) FakeClient.get(b, "z")} : null, in != null && in.isJumping());
+        see();
+        c.call("look");
+        CACHE.getPlayerCache().getThePlayer().setHealth(c.health);
+    }
+
+    /** What the server tells and Zenith works out. */
+    void see() {
+        server.blocks().forEach((cell, name) -> c.block(cell.x(), cell.y(), cell.z(), name));
+        CACHE.getPlayerCache().setX(server.x()).setY(server.y()).setZ(server.z()).setYaw(server.yaw()).setPitch(server.pitch());
+        BOT.syncFromCache(true);
+        c.glide(server.gliding());
+        BOT.getVelocity().set(server.vx(), server.vy(), server.vz());
+        FakeClient.set(BOT, "onGround", server.onGround());
+        FakeClient.set(BOT, "pose", server.gliding() ? Pose.FALL_FLYING : server.sneaks() ? Pose.SNEAKING : Pose.STANDING);
+        FakeClient.set(c.fly.ground(), "answered", server.answered());
+        FakeClient.set(c.fly.ground(), "silent", 0);
+        c.put(37, "obsidian", server.obsidian());
+        c.put(38, "netherrack", server.filler());
+        lowest = Math.min(lowest, server.y());
+        plate |= Bag.chestplate(Bag.worn());
+    }
+
+    boolean inPortal() { return at(server.x(), server.y(), server.z()) == Kind.PORTAL; }
+    private Kind at(double x, double y, double z) { return c.fly.ground().at(Cell.at(x, y + 0.01, z)); }
+}
