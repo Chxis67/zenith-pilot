@@ -751,6 +751,10 @@ public final class GroundWork extends Module implements Sky {
         return true;
     }
 
+    /** Ticks, for coming down after a hit. In water it would never. */
+    private static final int FALL_WAIT = 40;
+    private int falling;
+
     private boolean portal() {
         working++;
         if (stepOut != null && !stepOut.done()) return outside("Stepping out of the portal and in again");
@@ -760,6 +764,9 @@ public final class GroundWork extends Module implements Sky {
         }
         if (!World.getCurrentDimension().name().equals(order.dimension)) return finished(Work.DONE, "It went through the portal and stands on the other side.");
         if (builder == null) {
+            // A hit can have thrown it into the air, and from up there it finds no place that it could walk to.
+            if (order.frame == null && !BOT.isOnGround() && ++falling < FALL_WAIT) return still("Coming down for the portal");
+            falling = 0;
             Cell feet = Cell.at(x(), y() + 0.01, z());
             if (order.frame != null && order.frame.left(this, feet)) order.frame = null; // the server went back in time, or something pushed it far away
             if (order.frame == null) {

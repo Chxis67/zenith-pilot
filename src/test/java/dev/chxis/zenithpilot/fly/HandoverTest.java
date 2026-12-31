@@ -259,6 +259,20 @@ class HandoverTest {
         assertEquals(List.of(), c.outs, c.doing());
     }
 
+    /** From up there no place could be walked to, and it said that a flat floor had none. */
+    @Test void comesDownBeforeItChoosesAPlace() {
+        assertTrue(c.fly.ground().portal(false).ok());
+        c.settle();
+        c.tick(3);
+        for (int i = 0; i < 70; i++) {
+            c.at(8.5, FakeClient.FLOOR + 1.3, 8.5);
+            c.tick(1);
+        }
+        c.at(8.5, FakeClient.FLOOR, 8.5);
+        c.tick(5);
+        assertTrue(c.doing().contains("Building a portal"), c.doing());
+    }
+
     @Test void stopsInTheQueue() {
         across();
         c.online = false;
