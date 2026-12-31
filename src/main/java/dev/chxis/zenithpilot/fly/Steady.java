@@ -8,6 +8,7 @@ import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.level.Serve
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundMovePlayerRotPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundPlayerCommandPacket;
 
+import static com.zenith.Globals.BOT;
 import static com.zenith.Globals.CACHE;
 
 /**
@@ -61,11 +62,13 @@ final class Steady {
     /** The server pushed us, and an anti-cheat wants to see that from the next answer on. Set on the network thread. */
     private volatile boolean pushed;
     private volatile boolean teleported;
+    private final Backs backs = new Backs();
     /** Whether the last input the server got has jump pressed. */
     private volatile boolean jumpDown;
+    /** Whether that was us, and Zenith doesn't know about it. */
+    private boolean told;
+    /** The glide has been started, and the server still has to hear that jump is down. */
     private boolean jump;
-    /** Whether Zenith has jump pressed, as far as it knows. It only sends what differs from that. */
-    private boolean zenithJump;
     /** The server's message has been applied here, and undone. */
     private boolean ended;
     /** Started again without that message, so one that still comes is about the glide before. */
@@ -92,8 +95,6 @@ final class Steady {
     boolean plate() { return plate; }
     /** Whether we may click in the inventory: nobody can do that with a movement key down. */
     boolean mayClick() { return !jumpDown && !jump; }
-    /** Press jump this tick. */
-    boolean jump() { return jump; }
 
     // ---- packets ----
 
@@ -153,6 +154,25 @@ final class Steady {
     }
 
     int floating() { return floating.ticks(); }
+    /** Whether it is moved back again and again, so that there can't be a glide. */
+    boolean noGlide() { return backs.noGlide(); }
+
+    /** Several move-backs in a row since the last start mean that the server has no glide, whatever it told us. */
+    static final class Backs {
+        /** The next one comes when the answer to the last one has been there and back, so on a slow line not in every tick. */
+        private static final int MOST_BETWEEN = 10, NO_GLIDE = 4;
+        private int row, since;
+
+        void tick(boolean back) {
+            if (back) {
+                row++;
+                since = 0;
+            } else if (++since > MOST_BETWEEN) row = 0;
+        }
+
+        boolean noGlide() { return row >= NO_GLIDE; }
+        void forget() { row = 0; }
+    }
 
     /** The answer to a teleport says where we are, and for the server that is a move that doesn't go down. */
     void teleported() { teleported = true; }
@@ -160,6 +180,7 @@ final class Steady {
     /** On the ground, or before the first tick in the air. The server doesn't count there. */
     void notInAir() {
         teleported = false;
+        backs.forget();
         floating.forget();
     }
 
@@ -167,6 +188,7 @@ final class Steady {
     void moved(double rise) {
         boolean looked = sinceLook == 0 || teleported;
         floating.tick(teleported ? Double.NaN : rise, looked, surely() && (!plate || sinceStart == 0));
+        backs.tick(teleported);
         teleported = false;
     }
 
@@ -203,7 +225,10 @@ final class Steady {
     void reset() {
         if (plate) {
             pongs.open(true);
-            sure = false; // the server has ended that glide or is about to, and might not tell us
+            // The server has ended that glide or is about to. If it has told us already it won't again, and whoever goes on
+            // as if gliding is moved back on every tick.
+            sure = false;
+            setGliding(false);
         }
         plate = ended = stale = heard = pushed = jump = false;
         settle = clear = failed = joined = 0;
@@ -230,11 +255,11 @@ final class Steady {
         joined++;
         nudged = false;
         sinceLook = LOOK_AGAIN;
-        if (jumpDown && !zenithJump) press(false); // by hold(), which Zenith doesn't know about
+        if (jumpDown) press(false);
         if (plate) pongs.tick();
         if (airborne) glide(save, interval, usingItem, room, fall, yaw, pitch);
         else landed(yaw, pitch);
-        zenithJump = jump;
+        tellJump();
     }
 
     private void glide(boolean save, int interval, boolean usingItem, double room, double fall, float yaw, float pitch) {
@@ -242,7 +267,7 @@ final class Steady {
         boolean want = save && !watch.resting() && !usingItem && clear > (plate ? 0 : CLEAR_TICKS);
         if (joined >= JOIN_WAIT && mustStart() && canStart()) start(false, yaw, pitch);
         else if (plate) plate(want, interval, yaw, pitch);
-        else if (!gliding()) lost(yaw, pitch);
+        else if (!gliding() || noGlide() && sinceStart >= ASK_AGAIN) lost(yaw, pitch);
         else {
             boolean settled = settle == 0 || heard;
             if (settle > 0) settle--;
@@ -281,10 +306,7 @@ final class Steady {
         // Using an item has to say the same direction as the look in that tick, or the one before.
         yaw = aside(yaw);
         start(!must && !wear && !watch.resting(), yaw, pitch);
-        if (!jump) return;
-        jump = false;
-        press(true);
-        if (look) send(yaw, pitch);
+        if (tellJump() && look) send(yaw, pitch);
     }
 
     /** Only during a glide. Without one, the server would take the look for floating and start to count, and else it doesn't. */
@@ -305,7 +327,10 @@ final class Steady {
     /** Where it looks. Not exactly where it looked before: the game never sends that, and an anti-cheat knows. */
     private float aside(float yaw) { return nudged ? Angles.yaw(yaw + NUDGE, yaw) : yaw; }
 
-    private static void press(boolean jump) { Bag.send(new ServerboundPlayerInputPacket(false, false, false, false, jump, false, false)); }
+    private void press(boolean down) {
+        jumpDown = told = down;
+        Bag.send(new ServerboundPlayerInputPacket(false, false, false, false, down, false, false));
+    }
 
     /** The server is about to need the answers we keep back. */
     void answerSoon() {
@@ -314,7 +339,33 @@ final class Steady {
         if (!ended) pongs.flush();
     }
 
-    private boolean canStart() { return sinceStart >= MIN_ROUND && !jumpDown && !zenithJump; }
+    /**
+     * Not on the ground: there the server refuses, and an anti-cheat moves us back for the jump. In the air it never waits
+     * for that, because each move-back can end the glide, and only a start with the next move ends the move-backs.
+     */
+    private boolean canStart() { return sinceStart >= MIN_ROUND && !jumpDown && !(BOT.isOnGround() && FlyModule.standing()); }
+
+    /**
+     * Zenith itself doesn't press jump. After a teleport it takes us to be on the ground until we have moved, also in the air,
+     * and there it would be a real jump. A teleport could also come between the start and Zenith's turn, and its answer has
+     * to come after the jump.
+     */
+    private boolean tellJump() {
+        if (!jump) return false;
+        jump = false;
+        press(true);
+        return true;
+    }
+
+    /** Starts the glide in the air, for someone who flies without {@link #tick}. {@link #release} has to come on the next tick. */
+    void startInAir() {
+        sendStart();
+        tellJump();
+    }
+
+    void release() {
+        if (told) press(false);
+    }
 
     private void plate(boolean want, int interval, float yaw, float pitch) {
         seenBack = Bag.elytra(Bag.worn()) ? seenBack + 1 : 0;
@@ -396,6 +447,7 @@ final class Steady {
 
     /** Falling: put an elytra on if it isn't, and start. */
     private void lost(float yaw, float pitch) {
+        if (noGlide()) stale = false;
         if (stale && settle > 0) {
             stale = false; // about the glide before: the server has us gliding, and another start would end that
             setGliding(true);
@@ -418,9 +470,10 @@ final class Steady {
     private void sendStart() {
         setGliding(true);
         Bag.send(new ServerboundPlayerCommandPacket(CACHE.getPlayerCache().getEntityId(), PlayerState.START_ELYTRA_FLYING));
-        jump = true; // a glide is started by jumping, so the input sent this tick says so too
+        jump = true; // a glide is started by jumping, so the input sent this tick has to say so too
         rounds++;
         sinceStart = 0;
+        backs.forget();
     }
 
     private void landed(float yaw, float pitch) {
@@ -428,6 +481,7 @@ final class Steady {
         floating.forget();
         if (!plate) return;
         pongs.open(false);
+        setGliding(false); // like in reset(), or the next take-off wouldn't start one
         plate = ended = stale = pushed = false;
         pair = find(false);
         if (!Bag.elytra(Bag.worn()) && pair >= 0) Bag.wear(pair, yaw, pitch);

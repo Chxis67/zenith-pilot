@@ -3,6 +3,8 @@ package dev.chxis.zenithpilot.fly;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SteadyTest {
     private static final double STILL = Double.NaN;
@@ -40,5 +42,24 @@ class SteadyTest {
         assertEquals(0, after(100, STILL, false));
         floating.tick(STILL, true, false);
         assertEquals(11, after(10, STILL, false));
+    }
+
+    private static Steady.Backs backs(int count, int between) {
+        var backs = new Steady.Backs();
+        for (int i = 0; i < count; i++) {
+            for (int n = 0; n < between; n++) backs.tick(false);
+            backs.tick(true);
+        }
+        return backs;
+    }
+
+    @Test void moveBacksInARowMeanThereIsNoGlide() {
+        assertFalse(backs(3, 0).noGlide());
+        assertTrue(backs(4, 0).noGlide());
+        assertTrue(backs(4, 5).noGlide());
+        assertFalse(backs(40, 20).noGlide());
+        var started = backs(4, 0);
+        started.forget();
+        assertFalse(started.noGlide());
     }
 }
