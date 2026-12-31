@@ -106,6 +106,50 @@ class WayOutTest {
         }
     }
 
+    /** A ghast is enough for that. The lava runs in where it stands, so it doesn't look round, light it again or walk back in. */
+    @Test void leavesAPoolWhenThePortalGoesOut() {
+        for (int i = 0; i < 200; i++) {
+            World w = land(i, c -> c.y() < 0 ? Kind.GROUND : c.y() == 0 ? Kind.LAVA : Kind.AIR);
+            assertEquals(WayOut.State.DONE, run(w).state());
+            assertFalse(Arrival.judge(w, Walk.feet(w), false, java.util.List.of(), c -> false).soon());
+            assertFalse(w.frame.floods(w));
+            for (int[] in : Frame.INSIDE) w.set(w.frame.cell(in), Kind.AIR);
+            for (int t = 0; t < 40; t++) w.run(Act.still(w));
+            assertTrue(w.frame.floods(w));
+            var v = Arrival.judge(w, Walk.feet(w), false, java.util.List.of(), c -> false);
+            assertTrue(v.soon());
+            assertEquals(65, v.start().y());
+            StepOut out = new StepOut(v.start());
+            for (int t = 0; t < 600 && !out.done() && !out.failed(); t++) dry(w, out.tick(w), i);
+            assertTrue(out.done(), "run " + i + ", at " + w.x + " " + w.y + " " + w.z);
+            // Once it is up there, too.
+            v = Arrival.judge(w, Walk.feet(w), false, java.util.List.of(), c -> false);
+            assertEquals(Walk.feet(w), v.start());
+        }
+    }
+
+    /** The same before it has put anything there. One block, and up onto it. */
+    @Test void putsABlockWhenThePortalGoesOutFirst() {
+        for (int i = 0; i < 200; i++) {
+            World w = land(i, c -> c.y() < 0 ? Kind.GROUND : c.y() == 0 ? Kind.LAVA : Kind.AIR);
+            for (int[] in : Frame.INSIDE) w.set(w.frame.cell(in), Kind.AIR);
+            for (int t = 0; t < 40; t++) w.run(Act.still(w));
+            var v = Arrival.judge(w, Walk.feet(w), false, java.util.List.of(), c -> false);
+            assertTrue(v.soon());
+            assertNull(v.start());
+            int blocks = w.bag.get(Stuff.FILLER);
+            WayOut o = new WayOut(6);
+            int took = 0;
+            for (; took < 2000 && o.state() == WayOut.State.WORKING; took++) dry(w, o.tick(w), i);
+            assertEquals(WayOut.State.DONE, o.state(), "run " + i + " " + o.why());
+            v = Arrival.judge(w, Walk.feet(w), false, java.util.List.of(), c -> false);
+            assertEquals(65, v.start().y());
+            StepOut out = new StepOut(v.start());
+            for (int t = 0; t < 600 && !out.done() && !out.failed(); t++) dry(w, out.tick(w), i);
+            assertTrue(out.done(), "run " + i + ", at " + w.x + " " + w.y + " " + w.z);
+        }
+    }
+
     /** One of 112 stood on a beach like that. Gravel with nothing below would come down with it. */
     @Test void walksOutOnGravel() {
         for (Kind k : new Kind[]{Kind.GRAVEL, Kind.SAND}) {

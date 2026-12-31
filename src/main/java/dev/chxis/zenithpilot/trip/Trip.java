@@ -422,7 +422,7 @@ public final class Trip {
         if (did(What.BACK)) return !failed(work) ? last : start(s) ? away(s) : stop("the place " + where + " was bad and it couldn't go back: " + s.why());
         if ((did(What.STEP_OUT) || did(What.OPEN)) && work == Work.BUSY) return last;
         if (did(What.STEP_OUT) && failed(work)) return stop("it couldn't get out of the portal " + where);
-        if (did(What.OPEN) && failed(work)) return stop("the portal " + where + " is closed in, and it can't open it: " + s.why());
+        if (did(What.OPEN) && failed(work) && !soon(s)) return stop("the portal " + where + " is closed in, and it can't open it: " + s.why());
         Verdict v = s.verdict();
         if (!s.ready() || v == null || v.how() == How.UNKNOWN) {
             return ++unknown > UNKNOWN ? stop("the world " + where + " didn't load") : plain(What.WAIT, "Looking round " + where);
@@ -437,12 +437,15 @@ public final class Trip {
             bad = 0;
             return new Do(What.DIG_UP, v.out(), 0, 0, "Digging up out of a cave");
         }
-        if (++bad < (v.how() == How.COMPANY ? COMPANY : SURE)) return plain(What.WAIT, "Looking round " + where + ", " + v.why());
+        if (v.soon() && start(s)) return away(s);
+        if (!v.soon() && ++bad < (v.how() == How.COMPANY ? COMPANY : SURE)) return plain(What.WAIT, "Looking round " + where + ", " + v.why());
         bad = 0;
         if (v.out() == null && !opened) {
             opened = true;
             return plain(What.OPEN, "Making a way out of the portal " + where + ", because " + v.why());
         }
+        // Logging out there means coming back in lava. The wings get it out when it comes, or whoever looks after it on the ground.
+        if (v.out() == null && v.soon() && ++flooding < COMPANY) return plain(What.WAIT, "Lava is about to run in where it stands");
         if (v.out() == null) return start(s) ? away(s) : stop(v.why() + " " + where + ", and there is no way back into it");
         if (saved.leg == Leg.OUT && saved.badExits + 1 >= EXITS) {
             // The side it came in on is known to be good, so ending here is only the last thing.
@@ -471,6 +474,7 @@ public final class Trip {
 
     /** Whether it can take off there although the place isn't good. */
     private static boolean start(Seen s) { return s.nether() && s.verdict() != null && s.verdict().start() != null; }
+    private static boolean soon(Seen s) { return s.verdict() != null && s.verdict().soon(); }
     private Do away(Seen s) {
         saved.back = false;
         return new Do(What.STEP_OUT, s.verdict().start(), 0, 0, "Flying out, because there is no way back");
@@ -478,6 +482,7 @@ public final class Trip {
 
     private static final String NO_ROOM = "There is no room to take off";
     private boolean walks, walked, opened;
+    private int flooding;
 
     private Do flying(Seen s, Work work) {
         if (s.airborne()) walked = false;

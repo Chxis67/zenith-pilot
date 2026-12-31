@@ -12,8 +12,10 @@ public final class Arrival {
      * @param out   where to stand for taking off, or when it isn't good, for a moment before going back in. Null without such a place
      * @param start where there would be room to take off although it isn't good, for when there is no way back, or null
      * @param sea   whether it is somewhere under the sea. Then the next place has to be far from there
+     * @param soon  whether the portal is out and lava can run in where it stands, so that nothing is left to wait for
      */
-    public record Verdict(How how, Cell out, String why, Cell start, boolean sea) {
+    public record Verdict(How how, Cell out, String why, Cell start, boolean sea, boolean soon) {
+        public Verdict(How how, Cell out, String why, Cell start, boolean sea) { this(how, out, why, start, sea, false); }
         public Verdict(How how, Cell out, String why, Cell start) { this(how, out, why, start, false); }
         public Verdict(How how, Cell out, String why) { this(how, out, why, null); }
     }
@@ -68,24 +70,34 @@ public final class Arrival {
 
     private static Verdict bad(Blocks b, Cell feet, String why) { return bad(b, feet, why, false); }
     private static Verdict bad(Blocks b, Cell feet, String why, boolean sea) {
-        Cell start = null;
-        for (Cell c : Walk.around(b, Walk.exits(b, feet), STEPS)) if (start == null && !hurts(b, c, 1) && roomy(b, c)) start = c;
-        return new Verdict(How.BAD, aside(b, feet), why, start, sea);
+        Cell start = null, second = null;
+        for (Cell c : Walk.around(b, Walk.exits(b, feet), STEPS)) {
+            if (!roomy(b, c)) continue;
+            if (start == null && !hurts(b, c, 1)) start = c;
+            if (second == null && !flows(b, c)) second = c;
+        }
+        // With the lava only below, on a block that it has put into it.
+        return new Verdict(How.BAD, aside(b, feet), why, start != null ? start : second, sea, b.at(feet) != Kind.PORTAL && flows(b, feet));
     }
 
     /** Right beside the portal, for a moment. Lava level with the floor next to it is fine when there is nothing better, and so is a wall of magma. */
     public static Cell aside(Blocks b, Cell feet) {
         Cell second = null;
-        for (Cell c : Walk.exits(b, feet)) {
+        List<Cell> exits = Walk.exits(b, feet);
+        // A portal that went out has nobody standing in it any more, but the ways out are the same.
+        for (Cell c : b.at(feet) == Kind.PORTAL ? exits : Walk.around(b, exits, 1)) {
             if (!hurts(b, c, 1)) return c;
-            boolean flows = false;
-            for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) for (int up = 0; up <= 2; up++) {
-                Kind k = b.at(c.add(dx, up, dz));
-                flows |= k == Kind.LAVA || k == Kind.FIRE;
-            }
-            if (!flows && second == null) second = c;
+            if (second == null && !flows(b, c)) second = c;
         }
         return second;
+    }
+
+    private static boolean flows(Blocks b, Cell c) {
+        for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) for (int up = 0; up <= 2; up++) {
+            Kind k = b.at(c.add(dx, up, dz));
+            if (k == Kind.LAVA || k == Kind.FIRE) return true;
+        }
+        return false;
     }
 
     private static boolean hurts(Blocks b, Cell c, int reach) {

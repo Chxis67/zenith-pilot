@@ -49,6 +49,16 @@ public record Frame(Cell start, boolean alongX) {
     /** Something pushed it so far away that it is better to begin a new one there. */
     public boolean left(Blocks b, Cell feet) { return cell(2, 0).distance(feet) > (done(b) == 0 && !lit(b) ? REACH + 2 : FAR); }
 
+    /** Whether it has gone out, and what is beside it runs in. Nobody lights it then, and nobody should stand in it. */
+    public boolean floods(Blocks b) {
+        if (lit(b)) return false;
+        for (int[] i : INSIDE) for (int off = -1; off <= 1; off++) {
+            Kind k = b.at(before(i[0], i[1], off));
+            if (k == Kind.LAVA || k == Kind.WATER) return true;
+        }
+        return false;
+    }
+
     /** How many of the ten are there. */
     public int done(Blocks b) {
         int n = 0;

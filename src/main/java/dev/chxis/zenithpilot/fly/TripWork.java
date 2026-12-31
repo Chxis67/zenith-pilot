@@ -126,7 +126,7 @@ final class TripWork {
     private Boolean stands;
     private boolean back;
     /** The wings get it out of lava, or they couldn't. */
-    private boolean rises, sinks;
+    private boolean rises, sinks, touched;
     /** Where it stood last. */
     private double floorY = Double.NaN;
 
@@ -376,7 +376,11 @@ final class TripWork {
             return true;
         }
         // The seas of lava are wide, so far from a shore only rockets help. Then it is flying, whatever it did before.
-        if (!BOT.isTouchingLava()) {
+        // It doesn't wait for the lava to reach it when it is about to and there is nowhere to step to.
+        boolean in = BOT.isTouchingLava(), lava = in || nether && !flies() && Walk.inTrouble(ground) && Walk.out(ground) == null;
+        if (in && !touched) sinks = false;
+        touched = in;
+        if (!lava) {
             if (rises) {
                 stands = false;
                 air = true;
@@ -420,7 +424,7 @@ final class TripWork {
             default -> Work.BUSY;
         };
         // It doesn't look the same after that.
-        if (now != null && now.what() == What.OPEN && work == Work.DONE) verdict = null;
+        if (now != null && (now.what() == What.OPEN && work == Work.DONE || now.what() == What.BACK && work == Work.FAILED)) verdict = null;
         chart();
         trip.roads(roads());
         trip.enough(far -> NetherTrip.back(far, Bag.all()));
