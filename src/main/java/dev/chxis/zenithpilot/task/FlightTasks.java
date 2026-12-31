@@ -150,9 +150,10 @@ public final class FlightTasks implements Tasks {
         String why = pilot.refuseTrip(x, z);
         if (why != null) return no(why);
         Answer way = flyTo(x, z, after);
+        String but = way.ok() ? pilot.warnTrip(x, z) : null;
         if (way.ok()) pilot.beginTrip(x, z);
         return way.ok() ? yes("Through the nether to about " + Flight.text(new Vec2(x, z)) + ". It lands at the next good place by day and makes a portal, and another one near the mark to come out. Then: "
-                + after.name().toLowerCase(Locale.ROOT) + ". End it with: pilot nether stop") : way;
+                + after.name().toLowerCase(Locale.ROOT) + ". End it with: pilot nether stop." + (but == null ? "" : "\n\nCareful: " + but)) : way;
     }
 
     /** Nothing else can be flown from in there, and it can't wait in the air. */

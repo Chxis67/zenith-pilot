@@ -21,6 +21,8 @@ public interface Pilot {
     default Tasks.Answer portal(boolean through) { return land(); }
     /** @return why it can't go to these overworld blocks through the nether, or null */
     default String refuseTrip(double x, double z) { return "This can't fly in the nether."; }
+    /** What speaks against that mark without making it impossible, or null. Reads the map from the disk. */
+    default String warnTrip(double x, double z) { return null; }
     /** Through the nether to about there. The course is flown before and after it. Only when {@link #refuseTrip} has nothing against it. */
     default void beginTrip(double x, double z) {}
     default Tasks.Answer stopTrip() { return new Tasks.Answer(false, "It isn't on a trip through the nether."); }
