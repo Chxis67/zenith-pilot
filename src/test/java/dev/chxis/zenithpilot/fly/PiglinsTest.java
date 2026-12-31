@@ -330,6 +330,21 @@ class PiglinsTest {
         assertTrue(c.doing().contains("Closing"), c.doing());
     }
 
+    /** One hit pushes it out of the portal, and the walls are what helps against the next one. */
+    @Test void stepsBackIntoThePortalWhenAHitPushesItOut() {
+        cave();
+        threeBeside();
+        assertTrue(until(60, () -> c.doing().contains("Closing")), c.doing() + c.outs);
+        c.at(8.5, FLOOR, 7.4);
+        for (int i = 0; i < 10; i++) {
+            c.fly.ground().count();
+            c.fly.ground().tick(false);
+        }
+        assertTrue(c.fly.ground().closes(), c.doing() + c.outs);
+        assertTrue(c.doing().contains("Back into the portal"), c.doing());
+        assertEquals(List.of(), c.outs, c.warning());
+    }
+
     /** The fake client puts nothing itself. */
     private void walled() {
         assertTrue(until(60, () -> c.doing().contains("Closing")), c.doing() + c.outs);

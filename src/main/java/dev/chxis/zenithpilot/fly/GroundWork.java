@@ -648,6 +648,11 @@ public final class GroundWork extends Module implements Sky {
         }
         if (shelter && !walls.done()) {
             eat.reset();
+            if (!nook.in(this, Walk.at(this, x(), y(), z()))) {
+                fly.doing("Back into the portal, a hit pushed it out");
+                input(Walk.back(this, home), false);
+                return true;
+            }
             fly.doing("Closing the portal in against monsters");
             input(walls.tick(this), false);
             return true;
@@ -824,6 +829,12 @@ public final class GroundWork extends Module implements Sky {
     /** Its own block in front of the step, once that is closed in as well. */
     private Cell opens;
     private int shelled;
+    /** Where it stood in the portal. A hit pushes it about a block away from there. */
+    private Cell home;
+    private static final double PUSHED = 2.5;
+
+    /** Whether it can step back in, and go on there. */
+    private boolean pushed() { return home != null && Math.hypot(home.middleX() - x(), home.middleZ() - z()) < PUSHED && Math.abs(y() - home.y()) < 1.5 && at(home) == Kind.PORTAL; }
     private static final int SHELL_LONGEST = 600, SHELL_LOOK = 10;
 
     /** When one side is free, the step there gets its walls first, and then the block in between goes. */
@@ -899,13 +910,14 @@ public final class GroundWork extends Module implements Sky {
             nook = next;
             walls = wall(next);
             opens = null;
+            home = feet;
             shelled = 0;
             fly.info("Closing the portal in against {} monsters with {} blocks", from.size(), next.walls().size());
         }
         if (walls == null) return false;
         boolean inside = CACHE.getEntityCache().getEntities().values().stream().anyMatch(e -> fierce(e) && Math.abs(e.getY() - nook.front().y()) < 3 && nook.in(this, Cell.at(e.getX(), e.getY() + 0.5, e.getZ())));
         // With one of them in there it has to fight.
-        if (inside || !walls.done() && (++sinceNook > NOOK_LONGEST || !nook.in(this, Walk.at(this, x(), y(), z())))) {
+        if (inside || !walls.done() && (++sinceNook > NOOK_LONGEST || !nook.in(this, Walk.at(this, x(), y(), z())) && !pushed())) {
             fly.info("Not closed in after {} blocks: {}", walls.blocks(), inside ? "one of them is in there" : sinceNook > NOOK_LONGEST ? "it took too long" : "it isn't in there any more");
             walls = null;
             return false;
@@ -925,7 +937,7 @@ public final class GroundWork extends Module implements Sky {
             }
         } else if (walls.done() && cell != null) cell = null;
         if (walls != null && walls.done() && nook.shell(this) && nook.closed(this)) widen();
-        return walls != null && nook.in(this, Walk.at(this, x(), y(), z()));
+        return walls != null && (nook.in(this, Walk.at(this, x(), y(), z())) || !walls.done() && pushed());
     }
 
     /** Closed in under a roof that is too low for going up. It would take off against its own walls. */
