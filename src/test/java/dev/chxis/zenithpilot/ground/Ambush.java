@@ -29,6 +29,7 @@ final class Ambush {
                 case "WITHER_SKELETON", "HOGLIN" -> dev.chxis.zenithpilot.ground.Fight.Type.HARD;
                 case "BLAZE", "SKELETON" -> dev.chxis.zenithpilot.ground.Fight.Type.ARCHER;
                 case "ZOMBIE" -> dev.chxis.zenithpilot.ground.Fight.Type.USUAL;
+                case "CREEPER" -> dev.chxis.zenithpilot.ground.Fight.Type.CREEPER;
                 default -> null;
             };
         }
@@ -318,7 +319,7 @@ final class Ambush {
             double d = Math.hypot(Math.hypot(m.x - w.x, m.z - w.z), m.y - w.y);
             if (m.who == Who.ENDERMAN && !f.tactic.fights || !visible(m)) continue;
             if (d <= SEES && (flies(m) || m.who == Who.SKELETON)) archer = Math.min(archer, d);
-            else if (d <= SEES && m.who == Who.CREEPER) creeper = Math.min(creeper, d);
+            else if (d <= SEES && m.who == Who.CREEPER && !fights) creeper = Math.min(creeper, d);
             else if (d <= SEES && !(fights && m.who.type != null)) other = Math.min(other, d);
         }
         return new Danger.Seen(creeper, archer, other, 0, 6000, false, false);
@@ -493,9 +494,10 @@ final class Ambush {
                 }
             }
             case CREEPER -> {
-                if (thrown(m)) return;
+                // It goes on swelling while it flies from a hit.
+                boolean air = thrown(m);
                 if (m.charge > 0 || d < 3) m.charge = Math.max(0, m.charge + (d > 7 || !sees ? -1 : 1));
-                else walk(m, d, 0.138, 0);
+                else if (!air) walk(m, d, 0.138, 0);
                 if (m.charge < 30) return;
                 explode(m.x, m.y, m.z, 3, "creeper");
                 mobs.remove(m);

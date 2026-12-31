@@ -36,7 +36,7 @@ class DangerTest {
 
     /** What it did before was to log out for good because of one enderman, in every single fight. */
     @Test void winsAgainstWhatComesInTheNether() {
-        for (var place : Ambush.Place.values()) for (var who : new Ambush.Who[]{Ambush.Who.ENDERMAN, Ambush.Who.WITHER_SKELETON, Ambush.Who.HOGLIN, Ambush.Who.ZOMBIE}) for (var gear : new Ambush.Gear[]{Ambush.Gear.NETHERITE, Ambush.Gear.PLAIN}) {
+        for (var place : Ambush.Place.values()) for (var who : new Ambush.Who[]{Ambush.Who.ENDERMAN, Ambush.Who.WITHER_SKELETON, Ambush.Who.HOGLIN, Ambush.Who.ZOMBIE, Ambush.Who.CREEPER}) for (var gear : new Ambush.Gear[]{Ambush.Gear.NETHERITE, Ambush.Gear.PLAIN}) {
             var s = Ambush.many(new Ambush.Fight(who, 1, gear, 4, 2, place, Ambush.Tactic.FIGHTS), RUNS / 3);
             assertTrue(s.through + s.flew >= 0.95 * s.runs && s.deaths + s.fell + s.pops == 0, place + " " + who + " " + gear + ": " + s);
         }

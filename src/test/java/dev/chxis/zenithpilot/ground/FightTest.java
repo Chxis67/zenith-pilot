@@ -53,6 +53,18 @@ class FightTest {
         assertTrue(fights > 300 && fights < 700, fights + " of 1000 ticks");
     }
 
+    /** So many that it would use totems, or hardly ever win. */
+    @Test void leavesTooMany() {
+        w.stand(0.5, 64, 0.5);
+        int[] most = {2, 2, 5, 1, 3};
+        for (var t : Fight.Type.values()) for (int n = 1; n <= 6; n++) {
+            var all = new ArrayList<Fight.Foe>();
+            for (int i = 0; i < n; i++) all.add(new Fight.Foe(i, t, 0.5, 64, 3, 0.6, 1.9));
+            assertEquals(n <= most[t.ordinal()], Fight.able(w, all), n + " " + t);
+        }
+        assertFalse(Fight.able(w, List.of(foe(0.5, 3), new Fight.Foe(6, Fight.Type.CREEPER, 3, 64, 0.5, 0.6, 1.7))), "a creeper goes off meanwhile");
+    }
+
     /** A server that is behind can leave one standing there that no hit does anything to. */
     @Test void doesNotHitTheSameOneForEver() {
         fight(3000, foe(0.5, 3));

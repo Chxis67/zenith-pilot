@@ -1,6 +1,8 @@
 package dev.chxis.zenithpilot.fly;
 
 import dev.chxis.zenithpilot.ground.Cell;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.MetadataTypes;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.type.BooleanEntityMetadata;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.type.EntityType;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundUseItemPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundInteractPacket;
@@ -12,6 +14,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Path;
 import java.util.List;
 
+import static com.zenith.Globals.CACHE;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** What can kill the account on the ground during a trip. */
@@ -61,6 +64,23 @@ class DangerTest {
         assertEquals(List.of(), c.outs, c.doing());
         assertTrue(hits().size() >= 3 && hits().size() <= 8, "each with its full force: " + hits());
         assertTrue(hits().stream().allMatch(i -> i == 5));
+    }
+
+    @Test void throwsACreeperBack() {
+        c.put(31, "netherite_sword", 1);
+        c.monster(EntityType.CREEPER, 5, 8.5, FakeClient.FLOOR, 11, false);
+        c.tick(60);
+        assertEquals(List.of(), c.outs, c.doing());
+        assertTrue(hits().size() >= 2, hits().toString());
+    }
+
+    @Test void leavesAChargedCreeper() {
+        c.put(31, "netherite_sword", 1);
+        c.monster(EntityType.CREEPER, 5, 8.5, FakeClient.FLOOR, 13, false);
+        CACHE.getEntityCache().get(5).getMetadata().put(17, new BooleanEntityMetadata(17, MetadataTypes.BOOLEAN, true));
+        c.tick(3);
+        assertEquals(List.of(5), c.outs, c.doing());
+        assertEquals(List.of(), hits());
     }
 
     @Test void leavesTheCalmOnesAlone() {

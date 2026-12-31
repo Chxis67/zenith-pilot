@@ -817,6 +817,8 @@ public final class GroundWork extends Module implements Game {
                 yield angry(e) && !e.isBaby() && (hand == null || hand.getId() != ItemRegistry.CROSSBOW.id()) ? Fight.Type.HARD : null;
             }
             case WITHER_SKELETON -> Fight.Type.HARD;
+            // Each hit throws it back before it goes off. A charged one is too much.
+            case CREEPER -> Boolean.TRUE.equals(e.getMetadataValue(17, MetadataTypes.BOOLEAN, Boolean.class)) ? null : Fight.Type.CREEPER;
             case ZOMBIE, HUSK, ZOMBIE_VILLAGER, SPIDER, CAVE_SPIDER, SILVERFISH, ENDERMITE -> Fight.Type.USUAL;
             case SKELETON, STRAY, BOGGED, BLAZE -> Fight.Type.ARCHER;
             default -> null;

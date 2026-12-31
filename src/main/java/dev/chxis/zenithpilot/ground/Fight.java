@@ -8,17 +8,22 @@ import java.util.List;
  * cubes aren't worth it, because they turn into more of them.
  */
 public final class Fight {
-    /** From how far it gets ready for them, and whether their hits are hard enough for an apple before. */
+    /**
+     * From how far it gets ready for them, whether their hits are hard enough for an apple before, and how many there may be
+     * of all kinds together. With more it doesn't win often enough, or uses totems, as measured with Ambush in the tests.
+     */
     public enum Type {
-        ENDERMAN(24, true), HARD(10, true), USUAL(10, false),
+        ENDERMAN(24, true, 2), HARD(10, true, 2), USUAL(10, false, 5), CREEPER(10, false, 1),
         /** They stay away and shoot. */
-        ARCHER(4, false);
+        ARCHER(4, false, 3);
 
         final double from;
         final boolean hard;
-        Type(double from, boolean hard) {
+        final int most;
+        Type(double from, boolean hard, int most) {
             this.from = from;
             this.hard = hard;
+            this.most = most;
         }
     }
 
@@ -34,8 +39,6 @@ public final class Fight {
     private static final int PATIENCE = 100;
     /** Ticks. Nothing takes that long, so by then its hits don't count, or it hits something that is only there for us. */
     private static final int LONGEST = 1200;
-    /** More of them hit it faster than it can throw them back. */
-    private static final int MOST = 3;
     /** Blocks. Closer than that there is no time for walking to a better place. */
     private static final double CLOSE = 5;
     /** Health, with what an apple gives on top, to fight with. Below it leaves them. */
@@ -63,7 +66,7 @@ public final class Fight {
         if (g.has(Stuff.SWORD) == 0) return false;
         int near = 0;
         for (Foe f : foes) if (away(g, f) < f.type.from) near++;
-        if (near > MOST) return false;
+        for (Foe f : foes) if (near > f.type.most && away(g, f) < f.type.from) return false;
         Cell feet = Walk.feet(g);
         double push = push(g, foes);
         if (safe(g, feet, push)) return true;
