@@ -357,6 +357,18 @@ class TripTest {
         }
     }
 
+    /** Also across a restart, because every login may be one. */
+    @Test void comesBackToOnePlaceOnlyAFewTimes() {
+        Fake f = new Fake(new Random(3), 0, 0);
+        for (int i = 0; i < 3; i++) {
+            assertTrue(f.trip.leaves(10 * i, 0));
+            f.load();
+        }
+        assertFalse(f.trip.leaves(30, 0));
+        assertTrue(f.trip.leaves(30, 0), "someone started it again");
+        for (int i = 1; i < 10; i++) assertTrue(f.trip.leaves(100 * i, 0), "it gets on in between");
+    }
+
     @Test void startsAgainAfterItStopped() {
         Fake f = new Fake(new Random(2), 0, 1);
         f.nether = true;

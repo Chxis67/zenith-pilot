@@ -102,6 +102,8 @@ public final class GroundWork extends Module implements Game {
     private static final class Order {
         What what = What.STAND;
         boolean landed, through;
+        /** Takes off once it isn't in a portal. */
+        boolean fly;
         String dimension;
         Frame frame;
         int spoiled, outs;
@@ -121,6 +123,7 @@ public final class GroundWork extends Module implements Game {
     private final SiteSearch search = new SiteSearch();
 
     private volatile Order order;
+    private boolean hold;
     /** Portals that are still to come after this one. */
     private int later;
     private Descent descent;
@@ -181,11 +184,11 @@ public final class GroundWork extends Module implements Game {
         next.what = what;
         next.through = through;
         next.dimension = dimension;
-        EXECUTOR.execute(() -> Proxy.getInstance().getClient().executeInEventLoop(() -> {
+        FlyModule.onBot(() -> {
             forget();
             order = next;
             save();
-        }));
+        });
         String then = what == What.PORTAL ? through ? "builds a portal and goes through" : "builds a portal and lights it" : up ? "waits there" : "stays where it is";
         return new Answer(true, (up ? "It lands at the next good place, and then " : "It ") + then + ". Any order to fly, such as resume, ends that.");
     }
@@ -195,6 +198,11 @@ public final class GroundWork extends Module implements Game {
     Work work() { return work; }
     String why() { return why; }
     boolean ready() { return sinceJoin >= JOIN_WAIT && (healthKnown || healthWait >= HEALTH_WAIT); }
+
+    /** On its way down to a place. */
+    boolean landing() { return descent != null; }
+    /** Doesn't go through the portal for now. */
+    void hold(boolean on) { hold = on; }
 
     void linger(String text) { job(What.STAND, null, text); }
     void stepOut(Cell to) { job(What.OUT, to, "Stepping out of the portal"); }
@@ -237,11 +245,16 @@ public final class GroundWork extends Module implements Game {
     }
 
     /** It stays where it stands, without a trip. */
-    void stand(String text) {
+    void stand(String text, boolean thenFly) {
         job(What.STAND, null, text);
         order.trip = false;
+        order.fly = thenFly;
+        // It may have to get out of a portal in time.
+        if (fly.settled()) sinceJoin = JOIN_WAIT;
         save();
     }
+
+    boolean inPortal() { return at(Cell.at(BOT.getX(), BOT.getY() + 0.01, BOT.getZ())) == Kind.PORTAL; }
 
     /** What a portal needs and isn't there. The same as {@link Builder#missing}, with everything new. */
     private String needs() {
@@ -414,11 +427,48 @@ public final class GroundWork extends Module implements Game {
             if (fly.shaken() && body().health() < FULL) return still("Healing after a totem");
             if (World.getCurrentDimension().name().contains("overworld") && order.what != What.OUT && !winged && dress()) return still("Putting the chestplate on");
         }
-        if (order.what == What.PORTAL) return portal();
+        if (order.what == What.PORTAL) return hold && order.trip ? held() : portal();
+        if (!order.trip) return standing();
         if (order.what == What.OUT) return outside(order.text) || done();
         if (order.what == What.BACK) return outside(order.text) || again();
         if (order.what == What.UP) return builder == null && outside(order.text) || up();
         return still(order.text != null ? order.text : "On the ground. It takes off when you start or resume it");
+    }
+
+    private boolean held() {
+        if (builder != null) builder.again();
+        if (stepOut == null && inPortal()) {
+            Cell out = Arrival.aside(this, Cell.at(x(), y() + 0.01, z()));
+            if (out != null) stepOut = new StepOut(out);
+        }
+        return stepOut != null && !stepOut.done() ? outside("Stepping out of the portal to wait") : still("Paused, waiting on the ground");
+    }
+
+    /** Without a trip it doesn't stay in a portal, because that would carry it away. */
+    private boolean standing() {
+        if (!World.getCurrentDimension().name().equals(order.dimension)) {
+            if (order.what == What.OUT) fly.say("The portal took it along before it got out. It stays there. Back again: pilot portal through");
+            order.what = What.STAND;
+            order.dimension = World.getCurrentDimension().name();
+            order.fly = false;
+            order.text = null;
+            save();
+        }
+        if (order.what == What.OUT && !outside("Stepping out of the portal")) {
+            order.what = What.STAND;
+            save();
+        } else if (order.what == What.OUT) return true;
+        if (work != Work.FAILED && !nether() && inPortal() && (order.at = Arrival.aside(this, Cell.at(x(), y() + 0.01, z()))) != null) {
+            order.what = What.OUT;
+            stepOut = null;
+            work = Work.BUSY;
+            save();
+            return outside("Stepping out of the portal");
+        }
+        if (!order.fly || work == Work.FAILED) return still(order.text != null ? order.text : "On the ground. It takes off when you start or resume it");
+        cancel();
+        fly.order();
+        return still("Getting ready to take off");
     }
 
     /** @return whether it is still on the way there */
@@ -604,6 +654,8 @@ public final class GroundWork extends Module implements Game {
 
     /** Once it burns, it is in the other world four seconds later, and that may be next to lava. */
     private boolean precaution() {
+        String missing = order.trip ? fly.tripWork().missing() : null;
+        if (missing != null) return finished(Work.NEVER, "Something is missing for the nether by now: " + missing);
         var body = body();
         var what = Care.before(body, Eat.carried());
         if (what != Care.Do.NOTHING && meal(what)) return true;
@@ -687,7 +739,8 @@ public final class GroundWork extends Module implements Game {
 
     /** With nothing left to do on the ground, or after too many times, someone has to look first. */
     private boolean leave(String why, int minutes) {
-        boolean comesBack = minutes > 0 && (order.trip || order.what != What.STAND) && ++order.outs <= OUTS_MAX;
+        if (fly.leaving()) return true; // counted once, although some ticks still come
+        boolean comesBack = minutes > 0 && (order.trip ? fly.tripWork().leaves() : order.what != What.STAND && ++order.outs <= OUTS_MAX);
         save();
         fly.out(why, comesBack ? minutes : 0);
         return true;

@@ -28,7 +28,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.stream.Collectors;
 
 import static com.zenith.Globals.*;
 
@@ -153,6 +152,18 @@ final class TripWork {
         return t != null && (t.saved().leg == Trip.Leg.IN || t.saved().leg == Trip.Leg.FLY || t.saved().leg == Trip.Leg.LAST);
     }
 
+    /** Counted again right before it goes into the nether, because the way there took some of it. @return what is missing, or null */
+    String missing() {
+        Trip t = trip;
+        if (t == null || t.saved().leg != Trip.Leg.GOING) return null;
+        return NetherTrip.missingAtPortal(BOT.getX(), BOT.getZ(), t.saved().x, t.saved().z, Bag.all(), fly.totemsNeeded());
+    }
+
+    boolean canPause() {
+        Trip t = trip;
+        return t == null || t.saved().leg == Trip.Leg.GOING;
+    }
+
     /** Which part it is on, or null without a trip. */
     String part() {
         Trip t = trip;
@@ -174,7 +185,7 @@ final class TripWork {
         if (!World.getCurrentDimension().name().contains("overworld")) return "A trip has to start in the overworld.";
         NetherTrip needs = NetherTrip.of(BOT.getX(), BOT.getZ(), x, z, fly.items(), fly.totemsNeeded());
         if (needs.blocks() < config.netherFrom) return String.format(java.util.Locale.ROOT, "That is %,.0f blocks away, and below %,d the portals take longer than the way.", needs.blocks(), config.netherFrom);
-        if (!needs.enough()) return "Something is missing: " + needs.needs().stream().filter(n -> !n.enough()).map(n -> n.missing() + " x " + n.name().toLowerCase(java.util.Locale.ROOT)).collect(Collectors.joining(", ")) + ".";
+        if (!needs.enough()) return "Something is missing: " + needs.missing() + ".";
         if (!Bag.totem(Bag.item(Bag.OFFHAND))) return "It needs a totem in the other hand.";
         return null;
     }
@@ -185,9 +196,9 @@ final class TripWork {
         s.z = z;
         s.shortest = config.netherFrom / 3.0;
         s.started = System.currentTimeMillis();
-        coast = Coast.NOTHING;
-        sinceChart = CHART_EVERY;
-        onBot(() -> {
+        FlyModule.onBot(() -> {
+            coast = Coast.NOTHING;
+            sinceChart = CHART_EVERY;
             forget();
             ground.cancel();
             wings.begin();
@@ -200,20 +211,28 @@ final class TripWork {
         if (!busy()) return new Answer(false, "It isn't on a trip through the nether.");
         if (fly.offline()) {
             boolean stood = trip.saved().stopped != null && trip.saved().stands;
+            if (deep() && !stood && fly.inTheQueue()) {
+                // No tick comes to carry it out, and the next login would go on with the trip.
+                FlyModule.onBot(() -> {
+                    if (trip != null) trip.halt("it was told to stop in the queue");
+                    fly.out("it was told to stop in the queue", 0);
+                });
+                return new Answer(true, "It is in the queue. In the nether it may be in the air, where it can't wait, so it logs out. When you start it, it goes on with the trip.");
+            }
             if (deep() && !stood) return new Answer(false, "It logged out in the air in the nether, and it would fall without the trip. Start it, and it goes on.");
             boolean inside = deep();
             end();
-            if (inside) ground.stand("The trip is ended");
+            if (inside) ground.stand("The trip is ended", false);
             return new Answer(true, "The trip is ended. " + (inside ? "When you start it, it stands where it is in the nether." : "When you start it, it flies on through the overworld."));
         }
         boolean inside = deep(), stands = fly.canAct() && BOT.isOnGround();
         if (inside && !stands) {
-            onBot(() -> { if (trip != null) trip.halt("it was told to stop in the air, where it can't wait"); });
+            FlyModule.onBot(() -> { if (trip != null) trip.halt("it was told to stop in the air, where it can't wait"); });
             return new Answer(true, "It can't wait in the air in the nether, so it logs out. When you start it, it goes on with the trip.");
         }
-        onBot(() -> {
+        FlyModule.onBot(() -> {
             end();
-            if (stands) ground.stand("The trip is ended");
+            if (stands) ground.stand("The trip is ended", false);
         });
         return new Answer(true, "The trip is ended. " + (stands ? "It stays where it stands." : "It flies on through the overworld."));
     }
@@ -236,7 +255,11 @@ final class TripWork {
         save();
     }
 
-    private static void onBot(Runnable work) { EXECUTOR.execute(() -> Proxy.getInstance().getClient().executeInEventLoop(work)); }
+    /** @return whether it comes back by itself */
+    boolean leaves() {
+        Trip t = trip;
+        return t != null && t.leaves(BOT.getX(), BOT.getZ());
+    }
 
     /** Someone wants it to go on, and that is also so when it connects again after it stopped: nobody else does that. */
     void again() {
@@ -277,6 +300,18 @@ final class TripWork {
             fly.doing("Getting out of lava");
             return ground.tick(airborne);
         }
+        boolean paused = fly.paused() && canPause() && !nether;
+        ground.hold(paused);
+        if (paused && air) {
+            if (now != null) {
+                boolean landing = ground.landing();
+                ground.cancel();
+                if (landing) fly.climbAway();
+                trip.forget();
+                now = null;
+            }
+            return false;
+        }
         Work work = now == null ? Work.BUSY : switch (now.what()) {
             case PORTAL, STEP_OUT, BACK, DIG_UP -> ground.work();
             case FLY, LAND -> flown;
@@ -316,7 +351,7 @@ final class TripWork {
             case FINISH -> {
                 end();
                 fly.say(next.text() + ".");
-                fly.takeOff();
+                fly.takeOffAfterTrip();
                 yield false;
             }
             case STOP -> {
