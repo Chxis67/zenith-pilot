@@ -5,6 +5,7 @@ import com.zenith.cache.data.entity.Entity;
 import com.zenith.cache.data.entity.EntityLiving;
 import com.zenith.mc.item.ItemRegistry;
 import dev.chxis.zenithpilot.ground.Care;
+import dev.chxis.zenithpilot.ground.Cell;
 import dev.chxis.zenithpilot.nether.BlockKinds;
 import dev.chxis.zenithpilot.nether.Land;
 import dev.chxis.zenithpilot.nether.NetherFlight;
@@ -191,7 +192,11 @@ final class NetherWings implements Wings {
             jump = false;
             flight.notJumped();
         }
-        if (hold) fly.freeze();
+        Cell vine = hold || Steady.gliding() || BOT.isTouchingLava() ? null : WorldBlocks.climbs();
+        if (vine != null) {
+            if (jump) flight.notJumped();
+            fly.cut(vine);
+        } else if (hold) fly.freeze();
         else fly.wing(yaw, pitch, jump && !fetch, use);
         return flight.arrived() ? Work.DONE : Work.BUSY;
     }

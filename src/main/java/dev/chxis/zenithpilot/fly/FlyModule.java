@@ -396,6 +396,17 @@ public final class FlyModule extends Module implements Pilot {
             .input(Input.builder().jumping(jump).rightClick(use).hand(Hand.MAIN_HAND).clickTarget(ClickTarget.None.INSTANCE).build()).build());
     }
 
+    /** Hanging in a vine it only climbs. One hit from above and it is gone. */
+    void cut(Cell vine) {
+        missingTicks = 0;
+        steady.moved();
+        flying = true;
+        ticks++;
+        measure();
+        INPUTS.submit(InputRequest.builder().owner(this).priority(INPUT_PRIORITY).yaw(BOT.getYaw()).pitch(90)
+            .input(Input.builder().leftClick(true).hand(Hand.MAIN_HAND).clickTarget(new ClickTarget.BlockPosition(vine.x(), vine.y(), vine.z())).build()).build());
+    }
+
     /** A tick in which nothing moves, like the game does it where the land isn't loaded. */
     void freeze() {
         flying = true;
