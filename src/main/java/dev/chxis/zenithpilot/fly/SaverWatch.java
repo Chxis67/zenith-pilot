@@ -10,8 +10,11 @@ final class SaverWatch {
     static final int GAP = 40;
     /** One burst this long with the chestplate on: wear the elytra until it is over. */
     static final int STORM = 200, STORM_REST = 300;
-    /** Every failure doubles the rest, until it has worked for a while again. Resting is what wears the elytra. */
-    static final int FIRST_REST = 100, LONGEST_REST = 10 * MINUTE, WORKS = MINUTE;
+    /**
+     * Every failure doubles the rest, until it has worked for a while again. Resting is what wears the elytra, so it stays
+     * short. After this many in a row something is really broken, and trying all the time would only get us moved back.
+     */
+    static final int FIRST_REST = 100, SHORT_REST = 800, BROKEN = 10, LONGEST_REST = 10 * MINUTE, WORKS = MINUTE;
     /**
      * With this many bursts within the time, see how it goes without the saving. That wears the elytra a lot, and being
      * moved back only costs some distance, so this is for extremes: 2b2t has had about 5 in that time in a bad hour.
@@ -66,7 +69,7 @@ final class SaverWatch {
     void failed(String why) {
         if (rest > 0 && !comparing) return;
         comparing = false;
-        rest(Math.min(LONGEST_REST, FIRST_REST << Math.min(failures, 10)), why);
+        rest(failures < BROKEN ? Math.min(SHORT_REST, FIRST_REST << failures) : LONGEST_REST, why);
         failures++;
         sinceFailure = 0;
     }

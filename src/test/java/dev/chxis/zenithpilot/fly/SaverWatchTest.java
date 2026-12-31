@@ -80,10 +80,10 @@ class SaverWatchTest {
     }
 
     @Test void failuresRestLongerEachTime() {
-        int before = 0;
-        for (int i = 0; i < 12; i++) {
+        int before = FIRST_REST / 2;
+        for (int i = 0; i < BROKEN + 2; i++) {
             watch.failed("x");
-            assertTrue(watch.rest() == Math.min(LONGEST_REST, 2 * before) || i == 0);
+            assertEquals(i < BROKEN ? Math.min(SHORT_REST, 2 * before) : LONGEST_REST, watch.rest());
             before = watch.rest();
             watch.failed("not twice");
             assertEquals(before, watch.rest());
