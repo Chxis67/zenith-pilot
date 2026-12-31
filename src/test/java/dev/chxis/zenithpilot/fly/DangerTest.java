@@ -134,6 +134,44 @@ class DangerTest {
         assertEquals(List.of(), hits());
     }
 
+    /** Each login beside two of them costs about 5 health, and in the end it came back with 3. */
+    @Test void staysOutAtOnceWithTwoAngryEndermen() {
+        c.put(31, "netherite_sword", 1);
+        c.monster(EntityType.ENDERMAN, 5, 8.5, FakeClient.FLOOR, 18, true);
+        c.monster(EntityType.ENDERMAN, 6, 8.5, FakeClient.FLOOR, 22, false);
+        c.tick(20);
+        assertEquals(List.of(), c.outs, "one of them it fights: " + c.doing());
+        c.health = 17;
+        c.tick(1);
+        c.monster(EntityType.ENDERMAN, 6, 8.5, FakeClient.FLOOR, 22, true);
+        c.tick(5);
+        assertEquals(List.of(0), c.outs, c.doing());
+        String said = c.warning();
+        assertTrue(said.contains("2 angry endermen are beside it") && said.contains("about 17 health") && said.contains("at once"), said);
+    }
+
+    /** The same with others that hit hard, but not with as many as it wins against. */
+    @Test void staysOutAtOnceWithMoreThanItWinsAgainst() {
+        c.put(31, "netherite_sword", 1);
+        c.monster(EntityType.HOGLIN, 5, 8.5, FakeClient.FLOOR, 22, false);
+        c.monster(EntityType.WITHER_SKELETON, 6, 9.5, FakeClient.FLOOR, 22, false);
+        c.tick(20);
+        assertEquals(List.of(), c.outs, c.doing());
+        c.monster(EntityType.ENDERMAN, 7, 7.5, FakeClient.FLOOR, 22, true);
+        c.tick(5);
+        assertEquals(List.of(0), c.outs, c.doing());
+        assertTrue(c.warning().contains("an angry enderman and a hoglin and a wither skeleton are beside it"), c.warning());
+    }
+
+    @Test void staysOutAtOnceWithAnEndermanAndAZombie() {
+        c.put(31, "netherite_sword", 1);
+        c.monster(EntityType.ENDERMAN, 5, 8.5, FakeClient.FLOOR, 18, true);
+        c.monster(EntityType.ZOMBIE, 6, 9.5, FakeClient.FLOOR, 16, false);
+        c.tick(5);
+        assertEquals(List.of(0), c.outs, c.doing());
+        assertTrue(c.warning().contains("an angry enderman and a zombie are beside it"), c.warning());
+    }
+
     @Test void leavesTheCalmOnesAlone() {
         c.put(31, "netherite_sword", 1);
         c.monster(EntityType.ENDERMAN, 5, 8.5, FakeClient.FLOOR, 11, false);

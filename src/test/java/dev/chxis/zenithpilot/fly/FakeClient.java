@@ -221,6 +221,8 @@ final class FakeClient {
 
     String doing() { return fly.state().doing(); }
 
+    String warning() { return (String) get(fly, "warning"); }
+
     private static Object get(Object of, String name) {
         try {
             return field(of, name).get(of);

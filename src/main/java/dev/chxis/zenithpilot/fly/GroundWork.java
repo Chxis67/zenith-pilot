@@ -529,6 +529,12 @@ public final class GroundWork extends Module implements Sky {
         List<Fight.Foe> foes = foes();
         boolean creeper = foes.stream().anyMatch(f -> f.type() == Fight.Type.CREEPER);
         var stay = stay();
+        // Each login beside those costs about 5 health, so it doesn't come back to them by itself. Into the portal beside it is quicker, unless they already hit it.
+        var many = stay == Danger.Stay.PORTAL && !body.hurting() ? List.<Fight.Foe>of() : Fight.tooHard(this, foes);
+        if (!many.isEmpty()) {
+            if (order.trip) fly.tripWork().fled();
+            return leave(names(many) + " are beside it" + (healthKnown ? ", and it has about " + Math.round(body.health() + body.extra()) + " health" : "") + ". Whoever joins there should eat an apple or leave at once", 0, true);
+        }
         // Right after a portal or a login neither the health nor the ground around is known.
         boolean early = sinceJoin < JOIN_WAIT && !body.hurting() && !creeper;
         var dare = stay == Danger.Stay.LAST ? Fight.Dare.ALL : order.trip && fly.tripWork().comesOut() ? Fight.Dare.CREEPERS : Fight.Dare.USUAL;
@@ -1052,6 +1058,17 @@ public final class GroundWork extends Module implements Sky {
         }
         return (all.isEmpty() ? "nothing near" : String.join(", ", all)) + (able ? "" : ". Health " + (healthKnown ? body().health() + body().extra() : "unknown") + ", " + Bag.count(Bag::totem) + " totems, "
             + (has(Stuff.SWORD) == 0 ? "no sword" : Fight.able(this, foes) ? "room for it" : "too many or no room for it"));
+    }
+
+    /** Such as "an angry enderman and 2 hoglins". */
+    private static String names(List<Fight.Foe> foes) {
+        var all = new java.util.TreeMap<String, Integer>();
+        for (var f : foes) {
+            var e = CACHE.getEntityCache().get(f.id());
+            if (e != null) all.merge((f.type() == Fight.Type.ENDERMAN ? "angry " : "") + e.getEntityType().name().toLowerCase(java.util.Locale.ROOT).replace('_', ' '), 1, Integer::sum);
+        }
+        return all.entrySet().stream().map(e -> e.getValue() == 1 ? (e.getKey().startsWith("a") ? "an " : "a ") + e.getKey() : e.getValue() + " " + (e.getKey().endsWith("man") ? e.getKey().replace("man", "men") : e.getKey() + "s"))
+            .collect(java.util.stream.Collectors.joining(" and "));
     }
 
     /** Those no hit may touch. */
