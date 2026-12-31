@@ -73,7 +73,7 @@ public final class GroundWork extends Module implements Game {
     private static final int INPUT_PRIORITY = 100_000;
     private static final int JOIN_WAIT = 40, HEALTH_WAIT = 100, HURT_TICKS = 60, ALIVE = 60;
     private static final int GET_OUT = 200;
-    private static final int STAND_STILL = 10, DRESS_TRIES = 3;
+    private static final int STAND_STILL = 10, DRESS_TRIES = 3, WINGS_EVERY = 10;
     private static final int SPOILED_MAX = 3, OUTS_MAX = 3, MEALS_MAX = 3, FALLEN = 8, PORTAL_WAIT = 600;
     /** Whoever comes out of a portal, or logs in inside one, may have to leave it before it carries them. */
     private static final int CARRIED = 140;
@@ -140,6 +140,8 @@ public final class GroundWork extends Module implements Game {
     /** The last input the server got has a movement key down, and then nobody can click in the inventory. */
     private boolean moving;
     private int still, dressed, waitFull;
+    /** It has the elytra on for the other side, so the chestplate stays off. */
+    private boolean winged;
     private int sinceJoin, sinceHurt = 1000, sinceApple = 1000, working, waitInPortal, stir, getting;
     private float lastHealth = -1;
     private double searched, lastX, lastZ;
@@ -234,7 +236,8 @@ public final class GroundWork extends Module implements Game {
         builder = null;
         stepOut = null;
         descent = null;
-        working = waitInPortal = waitFull = 0;
+        working = waitInPortal = waitFull = dressed = 0;
+        winged = false;
         work = Work.BUSY;
         why = "";
         order = next;
@@ -282,6 +285,7 @@ public final class GroundWork extends Module implements Game {
         builder = null;
         stepOut = null;
         still = dressed = 0;
+        winged = false;
         search.restart();
         blocks.forget();
         eat.reset();
@@ -421,7 +425,7 @@ public final class GroundWork extends Module implements Game {
             if (want == Care.Do.OUT || eat.failed() >= MEALS_MAX && sinceHurt < HURT_TICKS) return leave("health was " + Math.round(body().health()), 0);
             if (meal(want)) return true;
             if (fly.shaken() && body().health() < FULL) return still("Healing after a totem");
-            if (World.getCurrentDimension().name().contains("overworld") && order.what != What.OUT && dress()) return still("Putting the chestplate on");
+            if (World.getCurrentDimension().name().contains("overworld") && order.what != What.OUT && !winged && dress()) return still("Putting the chestplate on");
         }
         if (order.what == What.PORTAL) return hold && order.trip ? held() : portal();
         if (!order.trip) return standing();
@@ -484,12 +488,14 @@ public final class GroundWork extends Module implements Game {
     }
 
     private boolean again() {
-        order.frame = Frame.burning(this, Cell.at(x(), y() + 0.01, z()), REACH_BACK);
+        Cell feet = Cell.at(x(), y() + 0.01, z());
+        order.frame = Frame.burning(this, feet, REACH_BACK);
+        if (order.frame == null) order.frame = Frame.out(this, feet, REACH_BACK); // and lights it again
         order.what = What.PORTAL;
         stepOut = null;
         builder = null;
         save();
-        return order.frame == null ? finished(Work.FAILED, "The portal behind it went out") : portal();
+        return order.frame == null ? finished(Work.FAILED, "The portal behind it is gone") : portal();
     }
 
     private boolean up() {
@@ -586,6 +592,17 @@ public final class GroundWork extends Module implements Game {
         return true;
     }
 
+    /** @return whether there is still hope of getting one on */
+    private boolean wings() {
+        if (dressed >= DRESS_TRIES * WINGS_EVERY) return false;
+        if (moving || dressed++ % WINGS_EVERY != 0) return true;
+        int best = -1;
+        for (int i = 9; i <= Bag.OFFHAND; i++) if (fly.good(Bag.item(i)) && (best < 0 || Bag.left(Bag.item(i)) > Bag.left(Bag.item(best)))) best = i;
+        if (best < 0) return false;
+        Bag.changeWorn(best);
+        return true;
+    }
+
     private boolean still(String text) {
         fly.doing(text);
         // Also so that AntiAFK doesn't walk it around.
@@ -614,7 +631,10 @@ public final class GroundWork extends Module implements Game {
             if (missing != null) return finished(Work.NEVER, "The portal can't be built. " + missing + ".");
             builder = new Builder(order.frame, order.through, config.groundPace);
         }
-        if (order.through && builder.lights() && precaution()) return true;
+        // Before it lights it, and before it walks into one that burns already.
+        boolean inside = at(Cell.at(x(), y() + 0.01, z())) == Kind.PORTAL;
+        if (order.through && (builder.lights() || !inside && builder.calm() && BOT.isOnGround() && order.frame.lit(this)) && precaution()) return true;
+        if (order.through && inside && !fly.good(Bag.worn()) && wings()) return still("Putting the elytra on in the portal");
         fly.doing("Building a portal, " + order.frame.done(this) + " of 10 obsidian");
         input(builder.tick(this, silent < ALIVE), false);
         return switch (builder.state()) {
@@ -641,6 +661,16 @@ public final class GroundWork extends Module implements Game {
             if (!moving) Eat.fetch(Care.Do.ENCHANTED);
             return still("Getting ready for the other side");
         }
+        // The other side may be a platform in the air, and with the chestplate on it would only fall.
+        if (!fly.good(Bag.worn())) {
+            if (!winged) {
+                winged = true;
+                dressed = 0;
+            }
+            if (wings()) return still("Putting the elytra on before it goes through");
+            if (!nether()) return finished(Work.NEVER, "It can't put a good elytra on to go through");
+        }
+        winged = true;
         boolean totem = Bag.totem(Bag.item(Bag.OFFHAND));
         if ((!totem || body.health() < FULL) && ++waitFull < FULL_WAIT) return still("Getting healthy before it goes through");
         // On the way out of the nether there is nothing better than going on.

@@ -4,6 +4,7 @@ import dev.chxis.zenithpilot.core.Finds;
 import dev.chxis.zenithpilot.core.PilotState;
 import dev.chxis.zenithpilot.core.WorldMap;
 import dev.chxis.zenithpilot.search.Squares;
+import dev.chxis.zenithpilot.trip.Coast;
 import dev.chxis.zenithpilot.world.Tile.Key;
 import dev.chxis.zenithpilot.xaero.Surface;
 import dev.chxis.zenithpilot.xaero.SurfaceLog;
@@ -236,6 +237,17 @@ public final class SavedWorldMap implements WorldMap, Closeable {
     public byte[] terrain(String dimension, int level, int x, int z) {
         Tile tile = tiles.look(new Key(dimension, level, x, z));
         return tile == null ? null : Png.indexed(tile.colors, Tile.SIDE, TERRAIN);
+    }
+
+    /** Land and sea in the overworld this many blocks around. It reads the disk, so never on the bot's thread. */
+    public Coast coast(double x, double z, int around) {
+        int west = (int) Math.floor(x - around) >> 4, north = (int) Math.floor(z - around) >> 4, side = around * 2 / 16 + 1;
+        var chart = new Chart(west, north, side);
+        for (int tx = west >> 5; tx <= west + side - 1 >> 5; tx++) for (int tz = north >> 5; tz <= north + side - 1 >> 5; tz++) {
+            Tile tile = tiles.look(new Key("overworld", Tile.FIRST, tx, tz));
+            if (tile != null) chart.take(tile);
+        }
+        return chart;
     }
 
     /** Which chunks are new and old, for the same places as {@link #terrain}. */

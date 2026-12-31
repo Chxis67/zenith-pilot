@@ -8,8 +8,13 @@ public final class Arrival {
     /** COMPANY may go away by itself. CAVE is bad too, but there may be a way up from it. */
     public enum How { GOOD, BAD, CAVE, COMPANY, UNKNOWN }
 
-    /** @param out where to stand for taking off, or when it isn't good, for a moment before going back in. Null without such a place */
-    public record Verdict(How how, Cell out, String why) { }
+    /**
+     * @param out   where to stand for taking off, or when it isn't good, for a moment before going back in. Null without such a place
+     * @param start where there would be room to take off although it isn't good, for when there is no way back, or null
+     */
+    public record Verdict(How how, Cell out, String why, Cell start) {
+        public Verdict(How how, Cell out, String why) { this(how, out, why, null); }
+    }
 
     private static final int STEPS = 20, HURTS = 2, LOOK = 6, BUILT = 40, MOB = 16;
     /** Free blocks around that a take-off in the nether needs. The flyer finds its own way from there. */
@@ -48,7 +53,11 @@ public final class Arrival {
         return bad(b, feet, hurts ? "lava or fire is at the portal" : sky ? "it came out in a cave" : "there is no room to take off");
     }
 
-    private static Verdict bad(Blocks b, Cell feet, String why) { return new Verdict(How.BAD, aside(b, feet), why); }
+    private static Verdict bad(Blocks b, Cell feet, String why) {
+        Cell start = null;
+        for (Cell c : Walk.around(b, Walk.exits(b, feet), STEPS)) if (start == null && !hurts(b, c, 1) && roomy(b, c)) start = c;
+        return new Verdict(How.BAD, aside(b, feet), why, start);
+    }
 
     /** Right beside the portal, for a moment. Lava level with the floor next to it is fine when there is nothing better. */
     public static Cell aside(Blocks b, Cell feet) {

@@ -37,6 +37,7 @@ import dev.chxis.zenithpilot.ground.Lander;
 import dev.chxis.zenithpilot.ground.Totems;
 import dev.chxis.zenithpilot.task.Disk;
 import dev.chxis.zenithpilot.task.ZenithLink;
+import dev.chxis.zenithpilot.world.SavedWorldMap;
 import org.geysermc.mcprotocollib.protocol.data.ProtocolState;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.player.GameMode;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.player.Hand;
@@ -340,6 +341,9 @@ public final class FlyModule extends Module implements Pilot {
     public GroundWork ground() { return ground; }
     TripWork tripWork() { return trip; }
     @Override public String refuseTrip(double x, double z) { return trip.refuse(x, z); }
+    @Override public String warnTrip(double x, double z) { return trip.warn(x, z); }
+    /** The map of this account, to see where land is. */
+    public void map(SavedWorldMap map) { trip.coasts(map::coast); }
     @Override public void beginTrip(double x, double z) { trip.begin(x, z); }
     @Override public Answer stopTrip() { return trip.stop(); }
     @Override public String trip() { return trip.part(); }

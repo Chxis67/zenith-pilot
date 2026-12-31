@@ -36,6 +36,11 @@ class TripTest {
         double x, z;
         /** Nether blocks around the mark that no way leads into. */
         double closed;
+        /** The flyer never gives up. */
+        boolean wanders;
+        /** Where the sea is in the overworld. */
+        Coast coast = Coast.NOTHING;
+        java.util.function.BiPredicate<Double, Double> under = (ox, oz) -> false;
         int obsidian = 30, join, busy, inside, crossings;
         Pair at;
         Trip trip;
@@ -59,6 +64,7 @@ class TripTest {
 
         void load() {
             trip = new Trip(GSON.fromJson(file, Trip.Saved.class), () -> file = GSON.toJson(trip.saved()));
+            trip.coast((ox, oz) -> coast.at(ox, oz));
             doing = null;
             work = Work.BUSY;
             join = busy = inside = 0;
@@ -74,6 +80,9 @@ class TripTest {
             f.z = z;
             f.obsidian = obsidian;
             f.closed = closed;
+            f.wanders = wanders;
+            f.coast = coast;
+            f.under = under;
             f.at = at;
             return f;
         }
@@ -99,7 +108,7 @@ class TripTest {
             if (r.nextDouble() >= badly) return new Verdict(How.GOOD, new Cell(3, 65, 3), "");
             if (r.nextInt(4) == 0) return new Verdict(How.COMPANY, new Cell(1, 65, 1), "something dangerous is near");
             if (inOverworld && r.nextInt(3) == 0) return new Verdict(How.CAVE, new Cell(1, 65, 1), "it came out in a cave");
-            return new Verdict(How.BAD, r.nextInt(10) == 0 ? null : new Cell(1, 65, 1), "there is lava");
+            return new Verdict(How.BAD, r.nextInt(10) == 0 ? null : new Cell(1, 65, 1), "there is lava", r.nextInt(2) == 0 ? null : new Cell(4, 65, 4));
         }
 
         void through() {
@@ -172,7 +181,8 @@ class TripTest {
                         } else {
                             if (nether) assertFalse(trip.spoiled(x, z), "built at a bad place again");
                             obsidian -= 10;
-                            at = nether ? new Pair(x * 8 + r.nextInt(-16, 17), z * 8 + r.nextInt(-16, 17), x, z, verdict(true), good()) : new Pair(x, z, x / 8, z / 8, good(), verdict(false));
+                            boolean sea = nether && under.test(x * 8, z * 8);
+                            at = nether ? new Pair(x * 8 + r.nextInt(-16, 17), z * 8 + r.nextInt(-16, 17), x, z, sea ? new Verdict(How.CAVE, new Cell(1, 65, 1), "it came out in a cave") : verdict(true), good()) : new Pair(x, z, x / 8, z / 8, good(), verdict(false));
                             portals.add(at);
                         }
                         return;
@@ -207,7 +217,8 @@ class TripTest {
                     double dx = d.x() - x, dz = d.z() - z, far = Math.hypot(dx, dz);
                     double wall = Math.hypot(x - trip.saved().x / 8, z - trip.saved().z / 8);
                     if (closed > 0 && Math.hypot(d.x() - trip.saved().x / 8, d.z() - trip.saved().z / 8) < closed && wall < closed + 10) {
-                        if (busy > 600) end(Work.FAILED, "Found no way");
+                        if (!wanders && busy > 600) end(Work.FAILED, "Found no way");
+                        if (wanders) x += 5;
                         return;
                     }
                     if (far < 20) end(Work.DONE, "");
@@ -225,7 +236,7 @@ class TripTest {
                         return;
                     }
                     double nx = d.x() + r.nextInt(-20, 21), nz = d.z() + r.nextInt(-20, 21);
-                    if (trip.spoiled(nx, nz)) return;
+                    if (!trip.fits(nx, nz)) return;
                     x = nx;
                     z = nz;
                     air = false;
@@ -276,10 +287,29 @@ class TripTest {
         for (int run = 0; run < 400; run++) {
             Fake f = new Fake(new Random(run), 0, 0);
             f.closed = 400;
+            f.wanders = run % 3 == 0;
             Do d = run(f, run % 2 == 0 ? 0 : 1.0 / 3000, 400_000);
             assertNotNull(d, "run " + run + " never ended: " + f.file + " " + f.doing);
             assertEquals(What.FINISH, d.what(), "run " + run + " " + d.text());
             assertFalse(f.nether);
+        }
+    }
+
+    /** A mark in the sea with an island some way off: it comes out on the island. Known at the start, or only after coming out under the sea. */
+    @Test void comesOutOnLand() {
+        for (int run = 0; run < 400; run++) {
+            Fake f = new Fake(new Random(run), 0, run % 4 * 0.1);
+            double a = run * 0.7, ix = 100_000 + Math.sin(a) * 600, iz = -40_000 + Math.cos(a) * 600;
+            boolean early = run % 2 == 0;
+            f.obsidian = 60;
+            f.coast = (x, z) -> !early && f.trip.saved().badExits == 0 && f.trip.saved().leg != Leg.OUT ? Coast.Is.UNKNOWN : Math.hypot(x - ix, z - iz) < 300 ? Coast.Is.LAND : Coast.Is.SEA;
+            // The sea is there whether the map knows it or not.
+            f.under = (x, z) -> Math.hypot(x - ix, z - iz) >= 300;
+            Do d = run(f, run % 3 == 0 ? 1.0 / 3000 : 0, 400_000);
+            assertNotNull(d, "run " + run + " never ended: " + f.file + " " + f.doing);
+            if (d.text().contains("got stuck") || d.text().contains("couldn't get out")) continue;
+            assertEquals(What.FINISH, d.what(), "run " + run + " " + d.text() + " " + f.file);
+            assertTrue(f.crossings <= (early ? 2 : 4) || f.trip.saved().failed >= 6 || run % 3 == 0, "run " + run + " " + f.crossings + " " + f.file);
         }
     }
 

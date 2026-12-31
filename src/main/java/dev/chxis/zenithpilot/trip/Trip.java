@@ -100,6 +100,10 @@ public final class Trip {
     public static final int APART = 48;
     /** It begins to look for ground this far away, and goes back when it is carried off further than that. Every block here is eight out there, and the mark is on land where a place further off may be under the sea. */
     private static final int LOOK_FROM = 48, TOO_FAR = 120;
+    /** Known land may be this close to a bad place. The server looks 128 blocks around for a portal that is there already, so 16 would be the least. */
+    private static final int CLOSE = 24;
+    /** How far from where it wants to come out it looks for land on the map, and how close to each other. */
+    private static final int COAST = 120, BETWEEN = 12;
     private static final int TRIES = 3, EXITS = 2, OUTS = 3;
     /** Places it tries in the nether for the way out. */
     private static final int PLACES = 12, WAYS = 3;
@@ -107,12 +111,19 @@ public final class Trip {
     private static final int NEARER = 100, STEP = 16;
     /** For one portal in and one out. */
     private static final int OBSIDIAN = 20;
+    /** Ticks without getting nearer. A way around that takes longer isn't worth it. */
+    private static final int LONGEST_WAY = 2400;
     private static final int SURE = 40, COMPANY = 200, UNKNOWN = 1200;
 
     private final Saved saved;
     private final Runnable save;
     private Do last;
     private int bad, unknown;
+    /** How near to the goal it has been, and ticks since then. */
+    private double closest;
+    private Spot toward;
+    private int strayed;
+    private Coast coast = Coast.NOTHING;
 
     public Trip(Saved saved, Runnable save) {
         this.saved = saved;
@@ -120,6 +131,11 @@ public final class Trip {
     }
 
     public Saved saved() { return saved; }
+    /** What the map knows by now. */
+    public void coast(Coast now) { coast = now; }
+    /** Where it wants to come out, in overworld blocks. */
+    public Spot exit() { return new Spot(around().x * SCALE, around().z * SCALE); }
+
     /** Someone starts it again after it stopped. They know why it did, so it gets every try again. */
     public void again() {
         if (saved.stopped == null) return;
@@ -168,7 +184,7 @@ public final class Trip {
                 work = Work.BUSY;
             }
             if (s.nether()) nearest(s);
-            if (s.nether() && spoiled(goal().x, goal().z)) elsewhere(s);
+            if (s.nether() && (spoiled(goal().x, goal().z) || saved.goal == null && sea(goal().x, goal().z))) elsewhere(s);
             next = next(s, work);
             // Nothing takes off inside a portal, and it would be carried away while it tries.
             if (s.inPortal() && !s.airborne() && (next.what == What.ONWARD || next.what == What.FLY || next.what == What.FINISH)) {
@@ -277,7 +293,7 @@ public final class Trip {
 
     /** The other side of a portal, on the ground. */
     private Do judge(Seen s, Work work, String where) {
-        if (did(What.BACK)) return failed(work) ? stop("the place " + where + " was bad and it couldn't go back: " + s.why()) : last;
+        if (did(What.BACK)) return !failed(work) ? last : start(s) ? away(s) : stop("the place " + where + " was bad and it couldn't go back: " + s.why());
         if (did(What.STEP_OUT) && work == Work.BUSY) return last;
         if (did(What.STEP_OUT) && failed(work)) return stop("it couldn't get out of the portal " + where);
         Verdict v = s.verdict();
@@ -296,11 +312,31 @@ public final class Trip {
         if (++bad < (v.how() == How.COMPANY ? COMPANY : SURE)) return plain(What.WAIT, "Looking round " + where + ", " + v.why());
         bad = 0;
         if (saved.leg == Leg.OUT && saved.badExits + 1 >= EXITS) return stop("it came out at a bad place " + EXITS + " times, now because " + v.why());
-        if (v.out() == null) return stop(v.why() + " " + where + ", and there is no way back into it");
+        if (v.out() == null) return start(s) ? away(s) : stop(v.why() + " " + where + ", and there is no way back into it");
         return new Do(What.BACK, v.out(), 0, 0, "Going back, because " + v.why());
     }
 
+    /** Whether it can take off there although the place isn't good. */
+    private static boolean start(Seen s) { return s.nether() && s.verdict() != null && s.verdict().start() != null; }
+    private Do away(Seen s) {
+        saved.back = false;
+        return new Do(What.STEP_OUT, s.verdict().start(), 0, 0, "Flying out, because there is no way back");
+    }
+
     private Do flying(Seen s, Work work) {
+        // Around something closed the flyer keeps finding land that it hasn't seen, further and further off.
+        if (s.airborne()) {
+            double left = goal().away(s.x(), s.z());
+            if (left < closest - STEP || !goal().equals(toward)) {
+                closest = left;
+                toward = goal();
+                strayed = 0;
+            } else if (++strayed > LONGEST_WAY && work != Work.NEVER) {
+                strayed = 0;
+                last = new Do(What.FLY, null, 0, 0, "");
+                work = Work.FAILED;
+            }
+        }
         if (did(What.FLY) && work == Work.NEVER) return stop("the flight through the nether ended: " + s.why());
         if (did(What.FLY) && work == Work.FAILED) {
             // Looking for a way takes minutes each time.
@@ -328,6 +364,8 @@ public final class Trip {
             }
             // Blown or carried far off, or cut off on the way to another place.
             if (goal().away(s.x(), s.z()) > TOO_FAR) {
+                // It counts, or it could go back and forth forever.
+                if (++saved.failed >= PLACES && !settle()) return stop("there is no place to land in the nether");
                 leg(Leg.FLY);
                 return flying(s, Work.BUSY);
             }
@@ -411,15 +449,34 @@ public final class Trip {
 
     private void spoil(Seen s) { (s.nether() ? saved.spoiledNether : saved.spoiledHere).add(new Spot(s.x(), s.z())); }
 
-    /** Whether it shouldn't build there in the nether. */
-    public boolean spoiled(double x, double z) { return saved.spoiledNether.stream().anyMatch(p -> p.away(x, z) < APART); }
+    private Coast.Is above(double x, double z) { return coast.at(x * SCALE, z * SCALE); }
+    private boolean sea(double x, double z) { return above(x, z) == Coast.Is.SEA; }
 
-    /** Another place around there, away from here and from all bad ones, in rings that get wider. */
+    /** Whether it built too near to there in the nether, and it was bad. */
+    boolean spoiled(double x, double z) {
+        int apart = above(x, z) == Coast.Is.LAND ? CLOSE : APART;
+        return saved.spoiledNether.stream().anyMatch(p -> p.away(x, z) < apart);
+    }
+
+    /** Whether to build there in the nether. Under the sea only when nothing else worked. */
+    public boolean fits(double x, double z) { return !spoiled(x, z) && (saved.failed >= PLACES / 2 || !sea(x, z)); }
+
+    /** Another place around there, away from here and from all bad ones: known land if there is any, or in rings that get wider. */
     private void elsewhere(Seen s) {
+        var land = new ArrayList<Spot>();
+        for (int far = 0; far <= COAST; far += BETWEEN) for (int i = 0, n = Math.max(1, far / 2); i < n; i++) {
+            Spot p = new Spot(around().x + Math.sin(2 * Math.PI * i / n) * far, around().z + Math.cos(2 * Math.PI * i / n) * far);
+            if (above(p.x, p.z) == Coast.Is.LAND && !spoiled(p.x, p.z) && p.away(s.x(), s.z()) >= CLOSE && land.stream().noneMatch(o -> o.away(p.x, p.z) < CLOSE)) land.add(p);
+        }
+        // The nearest first, and another one after each that didn't work.
+        if (!land.isEmpty()) {
+            saved.goal = land.get(saved.failed % land.size());
+            return;
+        }
         for (int i = 0; ; i++) {
             double far = 1.5 * APART * (1 + i / 8), a = Math.PI / 4 * i + saved.failed;
             Spot p = new Spot(around().x + Math.sin(a) * far, around().z + Math.cos(a) * far);
-            if (p.away(s.x(), s.z()) < APART || spoiled(p.x, p.z)) continue;
+            if (p.away(s.x(), s.z()) < APART || spoiled(p.x, p.z) || i < 24 && sea(p.x, p.z)) continue;
             saved.goal = p;
             return;
         }
