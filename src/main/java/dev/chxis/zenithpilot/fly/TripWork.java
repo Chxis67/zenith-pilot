@@ -628,7 +628,7 @@ final class TripWork {
             if (ground.at(feet) != Kind.PORTAL) feet = Walk.feet(ground);
             // In a cave the rest of the rock arrives later than the block it stands on, and until then there seems to be nothing above.
             verdict = !nether && !loaded(feet) ? new Arrival.Verdict(Arrival.How.UNKNOWN, null, "the world isn't loaded") : Arrival.judge(ground, feet, !nether, back() && !arrives() ? List.of() : ground.seen(), c -> WorldBlocks.built(c.x(), c.y(), c.z()), fly::runway);
-            if (arrives() && verdict.how() == Arrival.How.GOOD && hollow != null && hollow.narrow() && ground.sharesCave(feet)) {
+            if (arrives() && verdict.how() == Arrival.How.GOOD && hollow != null && (hollow.narrow() || ground.low()) && ground.sharesCave(feet)) {
                 // It would fly round among them. A tunnel leads away from there, and otherwise only the portal does.
                 if (hollow.way() != null && !tunnelled) trip.trapped();
                 else verdict = new Arrival.Verdict(Arrival.How.COMPANY, Arrival.aside(ground, feet), "monsters are in the cave that it would fly through");

@@ -603,8 +603,8 @@ public final class GroundWork extends Module implements Sky {
         if (stranger()) return true;
         boolean ground = !airborne && BOT.isOnGround(), calm = (builder == null || builder.calm()) && (tunnel == null || tunnel.calm());
         var body = body();
-        boolean shelter = shelter();
-        List<Fight.Foe> foes = foes();
+        boolean shelter = sheltered = shelter();
+        List<Fight.Foe> foes = shelter ? List.of() : foes();
         boolean creeper = foes.stream().anyMatch(f -> f.type() == Fight.Type.CREEPER);
         var stay = staying();
         // Each login beside those costs about 5 health, so it doesn't come back to them by itself. Into the portal beside it is quicker, unless they already hit it.
@@ -772,6 +772,9 @@ public final class GroundWork extends Module implements Sky {
     /** It is about to close itself in. What it sees from there is different after that. */
     boolean closes() { return walls != null && !walls.done(); }
 
+    /** Those that walk don't get at it now, also while it goes up from there and sees them. */
+    private boolean sheltered;
+
     boolean closed() { return walls != null && walls.done(); }
 
     private Cover wall(Nook n) {
@@ -806,25 +809,29 @@ public final class GroundWork extends Module implements Sky {
             walls = null;
             return false;
         }
-        // One of them stood where the block belongs. As long as the cell itself is closed, there is time.
-        if (walls.done() && cell != null && !nook.closed(this) && cell.closed(this)) {
-            walls = wall(++again < WALLS ? nook : cell);
-            if (again >= WALLS) {
+        if (walls.done() && !rose && !nook.closed(this)) {
+            boolean digs = cell == null && lined;
+            // One of them stood where the block belongs.
+            if (!digs && sinceHurt > 0 && ++again < WALLS) walls = wall(nook);
+            else if (cell != null && cell.closed(this)) {
                 nook = cell;
                 cell = null;
+                walls = wall(nook);
                 if (order.what == What.TUNNEL) finished(Work.FAILED, "They stand where the walls of the way out belong");
+            } else {
+                fly.info("Not closed in any more, {} of {} blocks are there", nook.walls().stream().filter(c -> at(c).full()).count(), nook.walls().size());
+                walls = null;
             }
-        }
-        if (walls.done() && !rose && !nook.closed(this)) {
-            fly.info("Not closed in any more, {} of {} blocks are there", nook.walls().stream().filter(c -> at(c).full()).count(), nook.walls().size());
-            walls = null;
-        }
+        } else if (walls.done() && cell != null) cell = null;
         return walls != null && nook.in(this, Walk.at(this, x(), y(), z()));
     }
 
+    /** Closed in under a roof that is too low for going up. It would take off against its own walls. */
+    boolean low() { return closed() && nook.up(this) == 0; }
+
     /** From the closed step up to where those that walk don't reach it, and then it takes off. @return whether it is on its way */
     private boolean higher() {
-        if (nook == null || walls == null || !nook.front().equals(order.at) || rose && builder == null) return false;
+        if (nook == null || !nook.front().equals(order.at) || rose && builder == null) return false;
         if (builder == null) {
             int up = nook.up(this);
             if (up == 0) return false;
@@ -1389,7 +1396,7 @@ public final class GroundWork extends Module implements Sky {
                 // It breaks what is in between.
                 if (far < Danger.WITHER || visible(e.getX(), e.getY() + 2, e.getZ())) wither = Math.min(wither, far);
             }
-            if (!monster(e) || below(e) || able && !shoots && e instanceof EntityLiving l && type(l) != null) continue;
+            if (!monster(e) || below(e) || sheltered && fierce(e) || able && !shoots && e instanceof EntityLiving l && type(l) != null) continue;
             double d = Math.hypot(Math.hypot(e.getX() - x(), e.getZ() - z()), e.getY() - y());
             if (d > SEES || !visible(e.getX(), e.getY() + 1.4, e.getZ())) continue;
             if (e.getEntityType() == EntityType.CREEPER) {
