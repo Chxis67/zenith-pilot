@@ -63,6 +63,10 @@ final class Steady {
     private volatile boolean pushed;
     private volatile boolean teleported;
     private final Backs backs = new Backs();
+    /** A round was stopped, so the next start may meet messages about the glide before. And whether the last start was that one. */
+    private boolean stopped, afterStop;
+    /** Whether the time for an answer comes from this connection. */
+    private boolean measured;
     /** Whether the last input the server got has jump pressed. */
     private volatile boolean jumpDown;
     /** The glide has been started, and the server still has to hear that jump is down. */
@@ -204,7 +208,10 @@ final class Steady {
         jump = false;
         if (!plate || gliding() || !airborne) return;
         setGliding(true);
-        if (!ended) answer = Math.max(1, Math.min(ANSWER_MAX, sinceOut));
+        if (!ended) {
+            answer = Math.max(1, Math.min(ANSWER_MAX, sinceOut));
+            measured = true;
+        }
         ended = true;
     }
 
@@ -233,15 +240,17 @@ final class Steady {
     /**
      * Stopping in the middle of a round. If the server has told us already that the glide is over it won't again, and whoever
      * goes on as if gliding is moved back on every tick. If not, that is still on its way, and has to come before the next
-     * start, or it looks as if that one was lost.
+     * start. It can come twice, and the second one must not look as if that start was lost.
      */
     private void forgetGlide() {
+        stopped = true;
         if (ended || messageLost()) setGliding(false);
     }
 
     /** On another connection. What the server saw before doesn't count there. */
     void joined() {
         reset();
+        stopped = measured = false;
         sure = true;
         notInAir();
     }
@@ -438,11 +447,19 @@ final class Steady {
     /** Whether there can't be a glide, although nobody said so: with something else on, or moved back again and again. */
     private boolean noGlide() { return sinceStart >= ASK_AGAIN && (backs.noGlide() || settle == 0 && joined > ANSWER_MAX && !Bag.elytra(Bag.worn())); }
 
+    /**
+     * Whether this comes too soon after a start to be about that one. Never more than two ticks, because the line may have become
+     * faster.
+     * @param answer ticks until the last answer, or 0 when there was none yet
+     */
+    static boolean tooSoon(int sinceStart, int answer) { return sinceStart < (answer == 0 ? 2 : Math.min(answer / 2, 3)); }
+
     /** Falling: put an elytra on if it isn't, and start. */
     private void lost(float yaw, float pitch) {
         if (backs.noGlide()) stale = false;
-        if (stale && settle > 0) {
-            stale = false; // about the glide before: the server has us gliding, and another start would end that
+        // About the glide before: the server has us gliding, and another start would end that.
+        if (stale && settle > 0 || afterStop && clear > 0 && tooSoon(sinceStart, measured ? answer : 0)) {
+            stale = false;
             setGliding(true);
             return;
         }
@@ -457,6 +474,8 @@ final class Steady {
         stale = heard = false;
         sure = true;
         sendStart();
+        afterStop = stopped;
+        stopped = false;
         settle = SETTLE_TICKS;
     }
 
@@ -466,6 +485,7 @@ final class Steady {
         jump = true; // a glide is started by jumping, so the input sent this tick has to say so too
         rounds++;
         sinceStart = 0;
+        afterStop = false;
         backs.forget();
     }
 

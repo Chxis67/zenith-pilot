@@ -62,4 +62,12 @@ class SteadyTest {
         started.forget();
         assertFalse(started.noGlide());
     }
+
+    @Test void anAnswerNeedsItsTime() {
+        assertTrue(Steady.tooSoon(1, 0));
+        assertFalse(Steady.tooSoon(2, 0));
+        assertFalse(Steady.tooSoon(1, 2)); // a fast line
+        assertTrue(Steady.tooSoon(2, 6));
+        assertFalse(Steady.tooSoon(3, 40)); // it may have become faster
+    }
 }
