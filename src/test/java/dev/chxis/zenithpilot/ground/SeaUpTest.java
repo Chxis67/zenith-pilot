@@ -63,6 +63,7 @@ class SeaUpTest {
             w.bag.put(Stuff.FILLER, r.nextInt(3) == 0 ? 0 : 10);
             w.bag.put(Stuff.OBSIDIAN, 34);
             w.delay = r.nextInt(5);
+            w.skips = run % 2 == 0;
             w.refuse = run % 5 == 0 ? 0.03 : 0;
             w.stand(0.5, sea.cave, 0.5);
             for (int i = 0; i < 10; i++) w.run(Act.look(0, 0));

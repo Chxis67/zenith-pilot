@@ -35,7 +35,7 @@ public final class SeaUp {
     static final int DEEPEST = 32;
     /** Sand and gravel that lies on the floor and comes down first. */
     private static final int LOOSE = 5, PIT = 3, BY_HAND = 2;
-    private static final int BREATH = 300, SPARE = 60, WAITS = 1200, FLOATS = 400, POURS = 200, STUCK = 40, LONGEST_BACK = 3600;
+    private static final int BREATH = 300, SPARE = 60, WAITS = 1200, FLOATS = 400, POURS = 200, STUCK = 40, NO_ANSWER = 40, LONGEST_BACK = 3600;
     /** Blocks in a tick, slower than it really is. */
     private static final double RISES = 0.13, SINKS = 0.1;
     private static final double BESIDE = 0.15;
@@ -52,7 +52,9 @@ public final class SeaUp {
     private final List<Cell> closed = new ArrayList<>();
     private int waited, poured, floated, turned, ticks, tries;
     private double highest = Double.NEGATIVE_INFINITY;
-    private int since;
+    private int since, number, unanswered;
+    /** The server has answered what was put or dug last. */
+    private boolean settled;
     /** Why it goes back, or null. */
     private String back;
     private State state = State.WORKING;
@@ -141,6 +143,10 @@ public final class SeaUp {
 
     public Act tick(Game g, boolean alive, Now now) {
         ticks++;
+        // Not every number is answered: some it only counts up.
+        unanswered = g.answered(g.sequence()) || g.sequence() != number ? 0 : unanswered + 1;
+        number = g.sequence();
+        settled = g.answered(number) || unanswered > NO_ANSWER;
         if (state != State.WORKING) return Act.still(g);
         Cell feet = Walk.at(g, g.x(), g.y(), g.z());
         // Its head can be in the water there too, until the hole is free.
@@ -206,7 +212,7 @@ public final class SeaUp {
             poured = 0;
             return hand(g, hands.dig(g, in.up(up)), "it couldn't dig the hole");
         }
-        if (shut && !g.answered(g.sequence())) return Act.still(g);
+        if (shut && !settled) return Act.still(g);
         if (shut) return hand(g, hands.dig(g, in.up(2)), "it couldn't open the floor of the sea");
         int top = surface(g, in.x(), in.y(), in.z());
         if (top < 0) return ++poured > POURS ? giveUp(g, "the sea didn't come in as it should") : Act.still(g);
@@ -304,7 +310,7 @@ public final class SeaUp {
             back = text;
             return toward(g, column, true);
         }
-        if (pad != null && g.at(pad).firm() && g.answered(g.sequence())) return climb(g);
+        if (pad != null && g.at(pad).firm() && settled) return climb(g);
         int y = surface(g, feet.x(), feet.y(), feet.z()) - 1;
         if (y < 0) return toward(g, column, true);
         if (pad == null || pad.y() != y) for (Side s : Side.FLAT) {
@@ -349,7 +355,7 @@ public final class SeaUp {
         }
         if (feet.equals(door)) return failed(g, back);
         // The server may put back what it has just dug, and then it would stand in that.
-        if (feet.equals(step) && !g.answered(g.sequence())) return Act.still(g);
+        if (feet.equals(step) && !settled) return Act.still(g);
         Cell to = next(g, feet, door);
         if (to != null) return Walk.to(g, to, feet);
         // After a disconnect it only sees that the steps go on behind there.

@@ -37,7 +37,7 @@ final class World implements Game {
     int quick, inAir;
     boolean noAir;
     /** Others change blocks here too, so a click may meet something else than what it was meant for. */
-    boolean disturbed;
+    boolean disturbed, skips;
     private int silence;
     double x, y, z, vx, vy, vz, fell, worstFall;
     float yaw, pitch;
@@ -382,6 +382,8 @@ final class World implements Game {
         if (at(c) == Kind.OBSIDIAN) for (int[] o : Frame.OBSIDIAN) if (frame != null && frame.cell(o).equals(c)) throw new Wrong("breaks the frame");
         int n = ++sequence;
         guess(c, Kind.AIR, n);
+        // A number that the server never hears of.
+        if (skips && random.nextInt(8) == 0) sequence++;
         digTicks = 0;
         send(() -> {
             if (random.nextDouble() < refuse) refused++;
