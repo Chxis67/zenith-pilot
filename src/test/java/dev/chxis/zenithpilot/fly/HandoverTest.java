@@ -166,6 +166,20 @@ class HandoverTest {
         assertEquals(List.of(2, 0), c.outs, "and stays out when that was no use");
     }
 
+    @Test void theQueueMayMoveItBack() {
+        c.wearElytra(400);
+        c.at(8.5, 400, 8.5);
+        c.glide(true);
+        c.queue(true);
+        movedBack(3 * Nowhere.MOST);
+        assertTrue(c.outs.isEmpty());
+        c.queue(false);
+        movedBack(Nowhere.MOST - 1);
+        assertTrue(c.outs.isEmpty(), "what came in the queue doesn't count after it");
+        movedBack(1);
+        assertEquals(List.of(2), c.outs);
+    }
+
     private void waits(int ticks) {
         c.tick(ticks);
         assertTrue(c.outs.isEmpty(), c.doing());
