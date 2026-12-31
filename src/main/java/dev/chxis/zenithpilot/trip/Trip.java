@@ -261,6 +261,7 @@ public final class Trip {
         }
         Work work = last == null ? Work.BUSY : s.work();
         if (s.airborne()) saved.leave = false;
+        air = s.airborne() ? air + 1 : 0;
         Do next = low(s, work);
         if (next == null && saved.leave) next = leave(s, work);
         if (next == null) {
@@ -273,7 +274,7 @@ public final class Trip {
             if (s.nether() && (spoiled(goal().x, goal().z) || saved.goal == null && sea(goal().x, goal().z))) elsewhere(s);
             next = stuck(s, work);
             if (next == null) next = saved.ends != null && !s.nether() ? new Do(What.FINISH, null, 0, 0, saved.ends) : next(s, work);
-            if (next.what == What.FINISH && !s.airborne()) {
+            if (next.what == What.FINISH && air < UP) {
                 saved.ends = next.text;
                 next = plain(What.ONWARD, "Taking off");
             }
@@ -468,6 +469,7 @@ public final class Trip {
                 news = "It came out in a cave, and it can't dig up from there: " + s.why() + ".";
             }
         }
+        if (s.airborne() && air < UP) return plain(What.ONWARD, "Taking off");
         if (s.airborne() || did(What.STEP_OUT) && work == Work.DONE || did(What.DIG_UP) && work == Work.DONE) return finish("Through the nether. It flies the rest to the mark");
         return judge(s, work, "in the overworld");
     }
@@ -480,6 +482,7 @@ public final class Trip {
         }
         if (stuck > 0 && (did(What.STEP_OUT) || did(What.DIG_UP) || did(What.BACK))) {
             if (work == Work.BUSY) return last;
+            if (did(What.DIG_UP) && failed(work)) saved.noWayUp = true;
             if (did(What.BACK)) return stop("it couldn't take off, and it couldn't go back either: " + s.why());
             if (!failed(work)) return plain(What.ONWARD, "Taking off");
         } else {
@@ -497,7 +500,6 @@ public final class Trip {
         }
         if (stuck < 2 && at != null && !v.sea() && !saved.noWayUp) {
             stuck = 2;
-            saved.noWayUp = true;
             return new Do(What.DIG_UP, at, 0, 0, "Digging up to where there is room to take off");
         }
         // Waiting for obsidian is better here than in the nether.
@@ -509,6 +511,9 @@ public final class Trip {
     }
     private Do grounded() { return stop((saved.ends != null ? saved.ends.substring(0, 1).toLowerCase(java.util.Locale.ROOT) + saved.ends.substring(1) + ", but " : "") + "it can't take off: " + wrong); }
     private int stuck;
+    /** Ticks in the air. A fall in a cave, or the first ones after coming back, don't mean that it is up. */
+    private int air;
+    private static final int UP = 40;
     private String wrong;
 
     /** The other side of a portal, on the ground. */

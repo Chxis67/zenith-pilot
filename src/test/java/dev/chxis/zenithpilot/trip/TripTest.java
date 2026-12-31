@@ -758,6 +758,47 @@ class TripTest {
         assertNull(saved.stopped);
     }
 
+    private static final Verdict CAVE = new Verdict(How.CAVE, new Cell(0, 64, 0), "it came out in a cave");
+    private static Seen above(boolean air, Work work, String why) { return new Seen(false, true, air, 0, 0, work, why, air ? null : CAVE, 30, false, null, false); }
+    private static Trip out(String ends) {
+        var saved = new Trip.Saved();
+        saved.x = 80_000;
+        saved.shortest = 100;
+        saved.leg = Leg.OUT;
+        saved.ends = ends;
+        return new Trip(saved, () -> { });
+    }
+
+    /** The first ticks after coming back look like being in the air, and a fall in a cave is one. */
+    @Test void isOnlyThroughOnceItIsUp() {
+        Trip t = out(null);
+        for (int back = 0; back < 3; back++) {
+            t.forget();
+            for (int i = 0; i < 10; i++) assertEquals(What.ONWARD, t.tick(above(true, Work.BUSY, null)).what());
+            What what = null;
+            for (int i = 0; i < 100; i++) what = t.tick(above(false, Work.BUSY, null)).what();
+            assertEquals(What.DIG_UP, what, "goes on digging, time " + back);
+        }
+        assertEquals(What.ONWARD, t.tick(above(false, Work.DONE, null)).what());
+        What what = null;
+        for (int i = 0; i < 60 && what != What.FINISH; i++) what = t.tick(above(true, Work.BUSY, null)).what();
+        assertEquals(What.FINISH, what);
+    }
+
+    @Test void digsAgainAfterALogOutWhenItCouldNotTakeOff() {
+        Trip t = out("Through the nether");
+        for (int back = 0; back < 3; back++) {
+            t.forget();
+            assertEquals(What.ONWARD, t.tick(above(false, Work.BUSY, null)).what());
+            assertEquals(What.DIG_UP, t.tick(above(false, Work.FAILED, "something is above it")).what(), "time " + back);
+            assertEquals(What.DIG_UP, t.tick(above(false, Work.BUSY, null)).what());
+        }
+        assertNotEquals(What.DIG_UP, t.tick(above(false, Work.FAILED, "there is no safe way up")).what());
+        t.forget();
+        t.tick(above(false, Work.BUSY, null));
+        assertNotEquals(What.DIG_UP, t.tick(above(false, Work.FAILED, "something is above it")).what(), "it can't from there");
+    }
+
     @Test void countsTheMonstersOfOnePlace() {
         Fake f = new Fake(new Random(3), 0, 0);
         f.trip.leaves(0, 0, true);

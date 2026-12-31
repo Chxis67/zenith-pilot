@@ -137,6 +137,68 @@ class DigUpTest {
         assertTrue(all > RUNS * 0.6);
     }
 
+    /** Thick woods over flat land, and a cave below when it starts lower than that. */
+    private static final class Woods implements Blocks {
+        static final int LAND = 70;
+        final Map<Long, Kind> trees = new java.util.HashMap<>();
+        final int floor;
+
+        /** @param tall of the trees, one every few blocks, with leaves that touch */
+        Woods(Random r, int tall, int floor) {
+            this.floor = floor;
+            for (int x = -WIDE; x <= WIDE; x += 5) for (int z = -WIDE; z <= WIDE; z += 5) {
+                int tx = x + r.nextInt(3), tz = z + r.nextInt(3), up = tall * 2 / 3 + r.nextInt(tall / 3 + 1);
+                if (Math.abs(tx) < 2 && Math.abs(tz) < 2) continue;
+                for (int dx = -3; dx <= 3; dx++) for (int dz = -3; dz <= 3; dz++) for (int y = up - 3; y <= up; y++) if (r.nextInt(12) > 0) trees.put(key(tx + dx, LAND + y, tz + dz), Kind.BLOCK);
+                for (int dx = 0; dx < 2; dx++) for (int dz = 0; dz < 2; dz++) for (int y = 0; y < up; y++) trees.put(key(tx + dx, LAND + y, tz + dz), Kind.BLOCK);
+            }
+        }
+
+        private static long key(int x, int y, int z) { return (x + 100L) * 1_000_000 + (z + 100L) * 1000 + y; }
+        @Override public Kind at(int x, int y, int z) {
+            if (Math.abs(x) > WIDE || Math.abs(z) > WIDE) return Kind.UNKNOWN;
+            if (y < LAND) return floor < LAND && y >= floor && y < floor + 4 && Math.abs(x) < 5 && Math.abs(z) < 5 ? Kind.AIR : Kind.GROUND;
+            return trees.getOrDefault(key(x, y, z), Kind.AIR);
+        }
+        @Override public int top(int x, int z) {
+            if (Math.abs(x) > WIDE || Math.abs(z) > WIDE) return Integer.MIN_VALUE;
+            int y = LAND + 60;
+            while (at(x, y - 1, z) == Kind.AIR) y--;
+            return y;
+        }
+    }
+
+    /** Only above the tree tops there is room to take off. */
+    @Test void outOfTheWoods() {
+        long slowest = 0;
+        for (int run = 0; run < 60; run++) {
+            Random r = new Random(run);
+            int tall = new int[]{8, 15, 30}[run % 3];
+            Woods woods = new Woods(r, tall, run % 2 == 0 ? Woods.LAND : 40);
+            World w = new World(woods, r);
+            w.falls = true;
+            w.bag.put(Stuff.FILLER, run % 4 < 2 ? 0 : 12);
+            w.bag.put(Stuff.OBSIDIAN, 54);
+            w.delay = r.nextInt(5);
+            w.stand(0.5, woods.floor, 0.5);
+            for (int i = 0; i < 10; i++) w.run(Act.look(0, 0));
+            java.util.function.Predicate<Cell> up = c -> dev.chxis.zenithpilot.fly.Runway.any(c.x() + 0.5, c.y(), c.z() + 0.5, 320, (x, y, z) -> w.at(x, y, z) != Kind.AIR && w.at(x, y, z) != Kind.UNKNOWN);
+            Builder b = new Builder(new DigUp(up), 6);
+            int t = 0;
+            for (; t < 20_000 && b.state() == Builder.State.WORKING; t++) {
+                long since = System.nanoTime();
+                Act a = b.tick(w, true);
+                slowest = Math.max(slowest, System.nanoTime() - since);
+                w.run(a);
+            }
+            String at = "run " + run + ", trees of " + tall + ", from Y " + woods.floor + ", after " + t + " ticks at Y " + w.y + ": " + b.why();
+            assertEquals(Builder.State.DONE, b.state(), at);
+            assertTrue(up.test(Walk.feet(w)), at);
+            assertTrue(w.worstFall < 3, at);
+        }
+        System.out.println("woods: slowest tick " + slowest / 1_000_000 + " ms");
+    }
+
     private static String column(World w, int floor) {
         StringBuilder s = new StringBuilder();
         for (int y = floor + 9; y >= floor - 1; y--) {

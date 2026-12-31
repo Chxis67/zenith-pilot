@@ -97,9 +97,9 @@ class HandoverTest {
     @Test void theTripComesBeforeAQuickClimb() {
         trip();
         c.wearElytra(400);
-        // 40,000 blocks take 384.
-        assertFalse(climbs(200, 448));
-        assertEquals(384, c.fly.tripWork().rockets());
+        // 40,000 blocks take 215.
+        assertFalse(climbs(200, 331));
+        assertEquals(215, c.fly.tripWork().rockets());
         c.leg(Trip.Leg.OUT);
         assertEquals(0, c.fly.tripWork().rockets(), "through, so nothing is left to do with them");
     }
@@ -362,6 +362,19 @@ class HandoverTest {
         assertEquals(1, c.outs.size(), c.doing());
     }
 
+    @Test void goesOnDiggingAfterALogOut() {
+        trip();
+        c.leg(Trip.Leg.OUT);
+        for (int x = -40; x <= 40; x++) for (int z = -40; z <= 40; z++) c.block(x, FakeClient.FLOOR + 3, z, "stone");
+        for (int i = 0; i < 3; i++) {
+            c.joinAgain();
+            c.tick(1);
+            assertFalse(flies(), "it stands there");
+            c.tick(150);
+            assertTrue(c.doing().contains("Digging up"), c.doing());
+        }
+    }
+
     @Test void takesOffAfterTheTripAlsoWhenTheConnectionGoes() {
         trip();
         c.put(20, "obsidian", 5);
@@ -388,7 +401,7 @@ class HandoverTest {
         assertTrue(c.doing().endsWith("Getting ready to take off"), "it tries again: " + c.doing());
         c.glide(true);
         c.at(8.5, 500, 8.5);
-        c.tick(5);
+        c.tick(50);
         assertNull(c.fly.trip());
         c.end();
         c = new FakeClient(folder);
