@@ -183,11 +183,15 @@ final class SkyWork {
         return false;
     }
 
-    /** One tick in the air in the nether. @return how to look, or null when the wings go on */
-    Lander.Look nether(boolean may, Predicate<Cell> allowed) {
+    /**
+     * One tick in the air in the nether.
+     * @param going whether it is on its way to one of the places
+     * @return how to look, or null when the wings go on
+     */
+    Lander.Look nether(boolean may, boolean going, Predicate<Cell> allowed) {
         Lander.Look look = tick(true, may, allowed);
         if (look == null && down.found().stream().noneMatch(allowed)) searched++;
-        if (look == null && wanted() && (searched > SEARCH || ++looking > LONGEST)) {
+        if (look == null && wanted() && (searched > SEARCH || !going && ++looking > LONGEST)) {
             places = SkyDown.PLACES;
             fly.info("No place for a portal in the air here, so it looks for one on the ground");
         }

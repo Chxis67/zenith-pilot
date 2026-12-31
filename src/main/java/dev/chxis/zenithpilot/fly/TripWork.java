@@ -592,11 +592,13 @@ final class TripWork {
         boolean settles = to.what() == What.SETTLE, late = searching >= (settles ? Choice.SHORT : Choice.LONG);
         var mobs = GroundWork.dangers();
         SkyWork sky = ground.sky();
+        // On its way to a place that it has found. That may take a while, and is no circling.
+        boolean going = !settles && over != null && above == 0;
         // Rather a place further from the goal than none.
         int near = !settles && sky.wanted() && sky.found().stream().noneMatch(c -> suits(c, to) && !tried.contains(c)) ? SKY_NEAR : NEAR;
         if (!settles && sky.wanted()) {
             boolean came = sky.coming();
-            var look = sky.nether(!wings.pushed(), c -> suits(c, to, near) && Choice.may(c, mobs, ground::sees, false) && !wings.lavaComes(c.x(), c.y(), c.z()));
+            var look = sky.nether(!wings.pushed(), going, c -> suits(c, to, near) && Choice.may(c, mobs, ground::sees, false) && !wings.lavaComes(c.x(), c.y(), c.z()));
             if (look != null) {
                 if (!came) {
                     wings.stop();
@@ -646,7 +648,7 @@ final class TripWork {
         }
         if (++searching > (settles ? LONGEST_SETTLE : LONGEST_SEARCH)) flown = Work.FAILED;
         // Whatever shoots around here gets better at it, so there is no staying for long.
-        if (!settles && ++circled > CIRCLES) {
+        if (!settles && !going && ++circled > CIRCLES) {
             fly.info("No way down around here in {} s, so it looks far from here", circled / 20);
             circled = 0;
             trip.farOff();
