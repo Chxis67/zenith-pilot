@@ -929,7 +929,7 @@ public final class Trip {
                 leg(Leg.FLY);
                 return flying(s, Work.BUSY);
             }
-            if (goesHome() && saved.door != null && saved.gates < TRIES) return new Do(What.GATE, saved.door, saved.door.middleX(), saved.door.middleZ(), "Going back into the portal it came in through, try " + (saved.gates + 1));
+            if (goesHome() && saved.door != null && saved.gate != null && saved.gates < TRIES) return new Do(What.GATE, saved.door, saved.door.middleX(), saved.door.middleZ(), "Going back into the portal it came in through, try " + (saved.gates + 1));
             return new Do(What.LAND, null, goal().x, goal().z, goesHome() ? "Landing at the portal it came in through, try " + (saved.failed + 1) : "Looking for a place for the second portal");
         }
         if (goesHome() && saved.gate != null && !did(What.PORTAL) && goal().away(s.x(), s.z()) < WALKS) {

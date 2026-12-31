@@ -238,7 +238,7 @@ public final class Hollow {
     /** Blocks it puts into the air for that at most, and what each costs. */
     static final int PUTS = 3;
     /** The same back to the end of a tunnel. It needs some blocks to each side to get down before it. */
-    static final int BRIDGE = 7;
+    static final int BRIDGE = 10;
     private static final double PUT = 6;
     /** Whether it stands on a block of its own in the air. */
     private boolean hangs() { return b.at(at.up(-1)).floor() && b.at(at.up(-2)) == Kind.AIR && b.at(at.up(-3)) == Kind.AIR; }
@@ -293,29 +293,48 @@ public final class Hollow {
         return all == null ? null : new Way(all, 0, 0);
     }
 
-    /** The same from a block in the air right before that, with the floor that is missing in between, or null. */
-    public static Way over(Blocks b, Cell from, Cell to) {
-        Way best = back(b, from, to);
-        for (Side s : Side.FLAT) {
-            List<Cell> all = new ArrayList<>(List.of(from));
-            Set<Cell> put = new HashSet<>();
-            for (Cell c = from.to(s); put.size() <= BRIDGE && free(b, c.up(1)) && safe(b, c.up(1)); c = c.to(s)) {
-                // The last one may be a step up or down.
-                Cell on = free(b, c) ? Walk.holds(b, c.up(-1)) ? c : Walk.holds(b, c.up(-2)) && free(b, c.up(-1)) ? c.up(-1) : null : free(b, c.up(2)) && Walk.holds(b, c) ? c.up(1) : null;
-                if (on != null) {
-                    Way rest = put.isEmpty() ? null : back(b, on, to);
-                    if (rest != null && (best == null || all.size() + rest.way.size() < best.way.size())) {
-                        all.addAll(rest.way);
-                        best = new Way(List.copyOf(all), 0, 0, null, Set.copyOf(put));
-                    }
-                    break;
-                }
-                if (!free(b, c) || b.at(c.up(-1)) != Kind.AIR || !safe(b, c.up(-1))) break;
-                put.add(c.up(-1));
-                all.add(c);
+    /** The same from a block in the air near that, with the floor that is missing in between, or null. */
+    public static Way over(Blocks b, Cell from, Cell to) { return over(b, from, to, BRIDGE); }
+
+    /** @param most blocks it may put */
+    static Way over(Blocks b, Cell from, Cell to, int most) {
+        PriorityQueue<Open> open = new PriorityQueue<>((p, q) -> Double.compare(p.cost + left(p.c, to), q.cost + left(q.c, to)));
+        // With fewer blocks used so far a place is worth looking at again.
+        Map<Cell, Integer> done = new HashMap<>();
+        open.add(new Open(from, null, 0, 0, 0, 0));
+        while (!open.isEmpty()) {
+            Open o = open.remove();
+            Integer before = done.get(o.c);
+            if (before != null && before <= o.put) continue;
+            done.put(o.c, o.put);
+            if (o.c.equals(to)) {
+                List<Cell> all = new ArrayList<>();
+                for (Open p = o; p != null; p = p.from) all.add(p.c);
+                Collections.reverse(all);
+                Set<Cell> put = new HashSet<>();
+                for (Cell c : all) if (!Walk.holds(b, c.up(-1))) put.add(c.up(-1));
+                return new Way(List.copyOf(all), 0, 0, null, Set.copyOf(put));
+            }
+            for (Side s : Side.FLAT) for (int up = -1; up <= 1; up++) {
+                Cell c = o.c.to(s).up(up), on = c.up(-1);
+                if (c.distance(to) > 2 * FURTHER) continue;
+                boolean floor = Walk.holds(b, on);
+                if (!floor && (o.put >= most || b.at(on) != Kind.AIR || !safe(b, on))) continue;
+                boolean ok = true;
+                for (Cell f : cells(o.c, c)) ok &= free(b, f) && safe(b, f) && !f.equals(from.up(-1)) && !puts(b, o, f);
+                if (ok) open.add(new Open(c, o, o.cost + (floor ? 1 : PUT) + Math.abs(up) * 0.5, 0, 0, o.put + (floor ? 0 : 1)));
             }
         }
-        return best;
+        return null;
+    }
+
+    /** At least so many steps. */
+    private static int left(Cell c, Cell to) { return Math.abs(c.x() - to.x()) + Math.abs(c.z() - to.z()); }
+
+    /** Whether it has put a block there itself by then. */
+    private static boolean puts(Blocks b, Open o, Cell c) {
+        for (Open p = o; p != null && p.put > 0; p = p.from) if (p.c.up(-1).equals(c) && !Walk.holds(b, c)) return true;
+        return false;
     }
 
     /** Whether there still is room to fly at its end. */

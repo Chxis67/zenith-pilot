@@ -8,14 +8,16 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Back from the air into a tunnel in a wall, at the end of which a portal burns. It begins above that, up to three times, as in the trip. */
 class GateTest {
-    private static final int FLOOR = 100, LONG = 16, HIGH = 15;
+    private static final int FLOOR = 100, LONG = 16;
+    /** How high the hall is above the end of the tunnel, and how high it comes. */
+    private static int roof = 22, HIGH = 15;
     private static final Cell DOOR = new Cell(-1, FLOOR, 0), GATE = new Cell(-LONG, FLOOR, 0);
 
     /** A hall that begins at x = 0, and a tunnel of two blocks height that comes out in its wall. */
     private static Blocks hall(int out) {
         return new Blocks() {
             @Override public Kind at(int x, int y, int z) {
-                boolean hall = x >= 0 && x < 60 && y >= 70 && y < 122 && z >= -30 && z < 30;
+                boolean hall = x >= 0 && x < 60 && y >= 70 && y < FLOOR + roof && z >= -30 && z < 30;
                 boolean tunnel = x < 0 && x >= -LONG && z == 0 && (y == FLOOR || y == FLOOR + 1);
                 // What stands out below the end of it.
                 if (y == FLOOR - 1 && x >= 0 && x < out && z == 0) return Kind.BLOCK;
@@ -25,27 +27,33 @@ class GateTest {
         };
     }
 
+    /** The trip begins it nearer to the door when the hall is low. */
+    private static double from(Random r) { return 7 + Math.min(12, HIGH) * 0.5 * (2 * r.nextDouble() - 1); }
+
+    private double slowest;
     private int tries, stood, back;
 
     private void run(long seed, int out, String trouble) {
         Random r = new Random(seed);
         SkySim w = SkyTries.world(hall(out), seed, SkyTries.TROUBLES.keySet().stream().filter(k -> k.startsWith(trouble)).findFirst().orElseThrow());
-        w.start(3 + 18 * r.nextDouble(), FLOOR + HIGH + 4 * r.nextDouble(), -9 + 18 * r.nextDouble(), 0.8 * r.nextDouble() - 0.4, -0.1, 0.8 * r.nextDouble() - 0.4, 360 * r.nextFloat());
+        w.start(from(r), FLOOR + HIGH + Math.min(4, roof - HIGH - 1.5) * r.nextDouble(), from(r) - 7, 0.8 * r.nextDouble() - 0.4, -0.1, 0.8 * r.nextDouble() - 0.4, 360 * r.nextFloat());
         tries++;
         Cell door = out == 0 ? DOOR : new Cell(out - 1, FLOOR, 0);
         for (int n = 0; n < 3; n++) {
-            Perch p = new Perch(10, seed % 2 == 0, door, r);
+            Perch p = new Perch(10, seed % 2 == 0, door, GATE, r);
+            long began = System.nanoTime();
             int t = 0;
             while (t++ < 900 && p.state() != Perch.State.STANDS && p.state() != Perch.State.FAILED && !w.onGround()) {
                 var look = p.tick(w, w.gliding());
                 w.run(look != null ? look : new Lander.Look(w.yaw() + 90, 0));
             }
+            slowest = Math.max(slowest, (System.nanoTime() - began) / 1e6 / t);
             if (w.onGround()) p.tick(w, false);
             if (p.state() == Perch.State.STANDS) break;
             // The wings bring it up again.
             if (w.onGround() || n == 2) return;
             w = SkyTries.world(hall(out), seed + 1000 * (n + 1), SkyTries.TROUBLES.keySet().stream().filter(k -> k.startsWith(trouble)).findFirst().orElseThrow());
-            w.start(3 + 18 * r.nextDouble(), FLOOR + HIGH, 0, 0, -0.1, 0.3, 0);
+            w.start(from(r), FLOOR + HIGH, 0, 0, -0.1, 0.3, 0);
         }
         stood++;
         assertEquals("", w.wrong);
@@ -60,12 +68,16 @@ class GateTest {
     }
 
     @Test void walksBackIntoTheTunnel() {
-        for (String trouble : new String[]{"0", "4"}) for (int out : new int[]{0, 3}) {
+        boolean bad = false;
+        for (int high : new int[]{22, 14, 10}) for (String trouble : new String[]{"0", "4"}) for (int out : new int[]{0, 3}) {
+            roof = high;
+            HIGH = Math.min(15, high - 5);
             tries = stood = back = 0;
-            for (long seed = 0; seed < 150; seed++) run(seed, out, trouble);
-            String told = "trouble " + trouble + ", " + out + " out: " + tries + " tries, " + stood + " stood, " + back + " at the portal";
+            for (long seed = 0; seed < 50; seed++) run(seed, out, trouble);
+            String told = roof + " high, trouble " + trouble + ", " + out + " out: " + tries + " tries, " + stood + " stood, " + back + " at the portal, " + Math.round(slowest) + " ms a tick";
             System.out.println(told);
-            assertTrue(stood >= tries * 0.85 && back >= stood * 0.97, told);
+            bad |= !(stood >= tries * (high > 10 ? 0.95 : 0.7) && back >= stood * 0.97);
         }
+        assertFalse(bad);
     }
 }

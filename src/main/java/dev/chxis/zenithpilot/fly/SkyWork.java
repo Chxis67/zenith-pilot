@@ -271,7 +271,7 @@ final class SkyWork {
     /** The next time is another place. */
     void newPerch() { perch = null; }
     /** Right before the end of a tunnel, see {@link Perch}. */
-    void newGate(Cell door) { perch = new Perch(config.skyPace, side, door); }
+    void newGate(Cell door, Cell gate) { perch = new Perch(config.skyPace, side, door, gate); }
     Perch.State perched() { return perch == null ? Perch.State.FLYING : perch.state(); }
     String noPerch() { return perch == null ? "" : perch.why(); }
 

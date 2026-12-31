@@ -548,9 +548,9 @@ final class TripWork {
                 if (gating++ % LOOK_EVERY == 0) before = Perch.above(ground, next.at());
                 Cell to = before == null ? next.at() : before;
                 double off = Math.hypot(to.middleX() - BOT.getX(), to.middleZ() - BOT.getZ());
-                if (!atGate && before != null && off < AT_GATE && BOT.getY() > before.y() + OVER_GATE) {
+                if (!atGate && before != null && off < Math.min(AT_GATE, FROM_LOW + BOT.getY() - next.at().y()) && BOT.getY() > next.at().y() + OVER_GATE) {
                     atGate = true;
-                    ground.sky().newGate(next.at());
+                    ground.sky().newGate(next.at(), trip.saved().gate);
                 }
                 var look = atGate ? ground.sky().perch(!wings.pushed()) : null;
                 if (look != null) {
@@ -561,12 +561,15 @@ final class TripWork {
                     fly.info("Not down to the portal it came in through: {}", atGate ? ground.sky().noPerch() : "it couldn't get near it");
                     flown = Work.FAILED;
                 } else {
-                    // A bit higher, because it sinks before it can begin.
-                    Work way = wings.above(to.middleX(), to.y() + OVER_GATE + 3, to.middleZ(), off < NO_ROCKET && BOT.getY() > to.y() + OVER_GATE);
+                    Work way = before == null ? wings.tick(to.middleX(), to.middleZ(), GOAL) : wings.above(to.middleX(), to.y() - UNDER_ROOF, to.middleZ(), off < NO_ROCKET && BOT.getY() > next.at().y() + OVER_GATE);
+                    if (way == Work.DONE) way = Work.BUSY;
                     if (way == Work.NEVER) {
                         out = true;
                         fly.out(wings.why(), 0);
-                    } else if (way == Work.FAILED) flown = Work.FAILED;
+                    } else if (way == Work.FAILED) {
+                        fly.info("No way through the air to the portal it came in through");
+                        flown = Work.FAILED;
+                    }
                 }
                 yield true;
             }
@@ -688,7 +691,7 @@ final class TripWork {
     private boolean atGate;
     private int gating;
     private Cell before;
-    private static final int AT_GATE = 24, OVER_GATE = 9, GATE_LONGEST = 1200, NOT_THERE = 200;
+    private static final int AT_GATE = 24, FROM_LOW = 3, OVER_GATE = 4, UNDER_ROOF = 4, GATE_LONGEST = 1200, NOT_THERE = 200;
 
     /** What has nearly run out, or null. When it was landed for that, everything has to be there again. */
     private String low(boolean air) {
