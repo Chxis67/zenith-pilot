@@ -1,5 +1,6 @@
 package dev.chxis.zenithpilot.fly;
 
+import com.zenith.mc.item.ItemRegistry;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.player.Hand;
 import org.geysermc.mcprotocollib.protocol.data.game.item.ItemStack;
 
@@ -34,6 +35,7 @@ final class Meal {
                     || Bag.inReach(Meal::any) >= 0 || Bag.inBackpack(Meal::any) >= 0);
             if (!wants || !may) return false;
             slot = Bag.fetch(Meal::normal);
+            if (slot < 0) slot = Bag.fetch(Meal::apple);
             if (slot < 0) slot = Bag.fetch(Meal::any);
             if (slot != Bag.OFFHAND) Bag.select(slot);
             eating = true;
@@ -53,6 +55,9 @@ final class Meal {
         var f = Bag.food(s);
         return f != null && f.isSafeFood();
     }
+
+    /** Before the enchanted ones, which are for lava. */
+    private static boolean apple(ItemStack s) { return s != null && s.getId() == ItemRegistry.GOLDEN_APPLE.id(); }
 
     /** Golden apples are for emergencies. */
     private static boolean normal(ItemStack s) { return any(s) && !Bag.food(s).canAlwaysEat(); }

@@ -654,6 +654,8 @@ public final class GroundWork extends Module implements Game {
 
     /** Once it burns, it is in the other world four seconds later, and that may be next to lava. */
     private boolean precaution() {
+        String missing = order.trip ? fly.tripWork().missing() : null;
+        if (missing != null) return finished(Work.NEVER, "Something is missing for the nether by now: " + missing);
         var body = body();
         var what = Care.before(body, Eat.carried());
         if (what != Care.Do.NOTHING && meal(what)) return true;

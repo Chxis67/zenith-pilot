@@ -28,7 +28,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.stream.Collectors;
 
 import static com.zenith.Globals.*;
 
@@ -151,6 +150,13 @@ final class TripWork {
         return t != null && (t.saved().leg == Trip.Leg.IN || t.saved().leg == Trip.Leg.FLY || t.saved().leg == Trip.Leg.LAST);
     }
 
+    /** Counted again right before it goes into the nether, because the way there took some of it. @return what is missing, or null */
+    String missing() {
+        Trip t = trip;
+        if (t == null || t.saved().leg != Trip.Leg.GOING) return null;
+        return NetherTrip.missingAtPortal(BOT.getX(), BOT.getZ(), t.saved().x, t.saved().z, Bag.all(), fly.totemsNeeded());
+    }
+
     boolean canPause() {
         Trip t = trip;
         return t == null || t.saved().leg == Trip.Leg.GOING;
@@ -177,7 +183,7 @@ final class TripWork {
         if (!World.getCurrentDimension().name().contains("overworld")) return "A trip has to start in the overworld.";
         NetherTrip needs = NetherTrip.of(BOT.getX(), BOT.getZ(), x, z, fly.items(), fly.totemsNeeded());
         if (needs.blocks() < config.netherFrom) return String.format(java.util.Locale.ROOT, "That is %,.0f blocks away, and below %,d the portals take longer than the way.", needs.blocks(), config.netherFrom);
-        if (!needs.enough()) return "Something is missing: " + needs.needs().stream().filter(n -> !n.enough()).map(n -> n.missing() + " x " + n.name().toLowerCase(java.util.Locale.ROOT)).collect(Collectors.joining(", ")) + ".";
+        if (!needs.enough()) return "Something is missing: " + needs.missing() + ".";
         if (!Bag.totem(Bag.item(Bag.OFFHAND))) return "It needs a totem in the other hand.";
         return null;
     }

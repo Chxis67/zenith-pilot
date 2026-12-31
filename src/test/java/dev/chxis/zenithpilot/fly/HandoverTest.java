@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 
+import static com.zenith.Globals.CACHE;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** Who has the account when orders, players, portals and connections come in between. */
@@ -248,5 +249,46 @@ class HandoverTest {
             c.joinAgain();
         }
         assertEquals(List.of(5, 5, 5, 0), c.outs);
+    }
+
+    @Test void countsAgainBeforeItGoesIn() {
+        trip();
+        c.portal();
+        c.at(8.5, FakeClient.FLOOR, 9.5);
+        c.put(13, "firework_rocket", 5);
+        for (int i = 14; i < 20; i++) c.put(i, "firework_rocket", 0);
+        c.tick(80);
+        assertNull(c.fly.trip(), c.doing());
+        assertTrue(c.fly.state().warning().contains("rockets"), c.fly.state().warning());
+    }
+
+    @Test void goesInWithWhatIsLeftAfterTheFirstPortal() {
+        c.put(20, "obsidian", 32);
+        trip();
+        c.put(20, "obsidian", 21);
+        c.put(30, "netherrack", 60);
+        c.portal();
+        c.at(8.5, FakeClient.FLOOR, 9.5);
+        c.tick(80);
+        assertEquals("to the first portal", c.fly.trip(), c.fly.state().warning());
+        assertEquals(List.of(), c.outs);
+    }
+
+    @Test void eatsTheApplesInTheRightOrder() {
+        var meal = new Meal();
+        c.put(22, "golden_carrot", 0);
+        c.put(36, "enchanted_golden_apple", 5);
+        c.put(37, "golden_apple", 5);
+        assertTrue(hungry(meal));
+        assertEquals(37, Bag.held(), "the enchanted ones are for emergencies");
+        c.put(37, "golden_apple", 0);
+        meal = new Meal();
+        assertTrue(hungry(meal));
+        assertEquals(36, Bag.held(), "better than nothing");
+    }
+
+    private static boolean hungry(Meal meal) {
+        CACHE.getPlayerCache().getThePlayer().setFood(5);
+        return meal.tick(true, 14);
     }
 }
