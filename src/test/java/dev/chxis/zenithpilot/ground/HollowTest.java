@@ -86,8 +86,8 @@ class HollowTest {
         assertEquals(Hollow.Do.FLY, look(n).next(false));
     }
 
-    /** The flight tries it first, and that costs a few seconds. */
-    @Test void digsOnlyWhenItCannotFlyOut() {
+    /** It could get out there, but with lag it hits the walls of a gap like that. Only without a tunnel it tries. */
+    @Test void digsRatherThanFlyingThroughAGap() {
         for (int rock = 1; rock <= 6; rock++) {
             Nest n = nest(rock);
             n.box(-3, 64, -3, 3, 70, -1, Kind.AIR);
@@ -95,8 +95,10 @@ class HollowTest {
             n.box(4 + rock, 50, -WIDE, WIDE, 75, WIDE, Kind.AIR);
             var v = look(n);
             assertFalse(v.shut(), v.toString());
-            assertEquals(Hollow.Do.FLY, v.next(false));
-            assertEquals(Hollow.Do.DIG, v.next(true), "after it couldn't fly out");
+            assertEquals(Hollow.Do.DIG, v.next(false));
+            var none = new Hollow.View(v.high(), v.steps(), false, null, v.out());
+            assertEquals(Hollow.Do.FLY, none.next(false));
+            assertEquals(Hollow.Do.BACK, none.next(true), "after it couldn't fly out");
         }
     }
 

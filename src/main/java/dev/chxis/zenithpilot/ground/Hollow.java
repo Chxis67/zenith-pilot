@@ -22,6 +22,8 @@ public final class Hollow {
     static final int ROOM = 7, WAY = 3;
     /** From this many blocks to the next wide place on it is narrow. */
     static final int NARROW = 13;
+    /** With nothing wide this near a safe tunnel is better than flying. */
+    static final int FAR = 40;
     /** The longest tunnel, in steps with something to dig. Going back, another portal and the next exit take longer than that. */
     static final int LONG = 30;
     /** With more steps than this it looks further around for a better one. */
@@ -81,12 +83,16 @@ public final class Hollow {
             return steps >= 0 && o.steps < 0 || steps >= 0 && steps < o.steps || steps == o.steps && high > o.high;
         }
 
+        /** Something gets out, but only through gaps, a long way. With lag that means hitting the walls, or 20 seconds in a low cave. */
+        private boolean gaps() { return steps < 0 || steps > FAR; }
+
         public boolean narrow() { return steps < 0 || steps >= NARROW; }
 
         /** @param stuck whether it has tried to fly out already */
         public Do next(boolean stuck) {
             // The flight says itself when it is too tight, before it takes off. A tunnel is quicker than another portal.
-            return !stuck && !shut ? Do.FLY : way != null ? Do.DIG : Do.BACK;
+            if (way != null && (stuck || shut || gaps())) return Do.DIG;
+            return stuck || shut ? Do.BACK : Do.FLY;
         }
 
         @Override public String toString() {

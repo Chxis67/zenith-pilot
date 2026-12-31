@@ -140,7 +140,9 @@ public final class Trip {
     /** Nether blocks between two places to build. Closer than 17 the same bad exit would catch it again. */
     public static final int APART = 48;
     /** It begins to look for ground this far away, and goes back when it is carried off further than that. Every block here is eight out there, and the mark is on land where a place further off may be under the sea. */
-    private static final int LOOK_FROM = 48, TOO_FAR = 120;
+    private static final int LOOK_FROM = 48, TOO_FAR = 170;
+    /** With the goal this much further on there may be another way past the highways. */
+    private static final int OTHER_WAY = 120;
     /** Known land may be this close to a bad place. The server looks 128 blocks around for a portal that is there already, so 16 would be the least. */
     private static final int CLOSE = 24;
     /** How far from where it wants to come out it looks for land on the map, and how close to each other. */
@@ -898,7 +900,7 @@ public final class Trip {
     /** Where to fly now on the way to the goal. */
     private Spot over(Seen s) {
         Spot g = goal();
-        if (saved.byFor == null || saved.byFor.away(g.x, g.z) > TOO_FAR) {
+        if (saved.byFor == null || saved.byFor.away(g.x, g.z) > OTHER_WAY) {
             saved.byFor = g;
             saved.by = roads.by(s.x(), s.z(), g.x, g.z);
             save.run();
