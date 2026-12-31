@@ -134,9 +134,13 @@ final class FakeClient {
 
     void monster(double x, double y, double z) { monster(EntityType.HOGLIN, x, y, z); }
 
-    void monster(EntityType type, double x, double y, double z) {
+    void monster(EntityType type, double x, double y, double z) { monster(type, 77, x, y, z, false); }
+
+    /** @param angry after someone, as the server tells it */
+    void monster(EntityType type, int id, double x, double y, double z, boolean angry) {
         var e = new EntityLiving();
-        e.setEntityId(77).setEntityType(type).setX(x).setY(y).setZ(z);
+        e.setEntityId(id).setEntityType(type).setX(x).setY(y).setZ(z);
+        if (angry) e.getMetadata().put(15, new ByteEntityMetadata(15, MetadataTypes.BYTE, (byte) 4));
         CACHE.getEntityCache().add(e);
     }
 

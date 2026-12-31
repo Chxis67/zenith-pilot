@@ -13,16 +13,45 @@ import java.util.Random;
  */
 final class Ambush {
     enum Who {
-        GHAST(21, 60), BLAZE(21, 47), ENDERMAN(10, 30), WITHER_SKELETON(10, 30), CREEPER(5, 14);
-        final double near, far;
-        Who(double near, double far) {
+        GHAST(21, 60, 10, 0, 4, 4), BLAZE(21, 47, 20, 0, 0.6, 1.8), ENDERMAN(10, 30, 40, 0, 0.6, 2.9), WITHER_SKELETON(10, 30, 20, 0, 0.7, 2.4), ZOMBIE(10, 30, 20, 2, 0.6, 1.95), HOGLIN(10, 30, 40, 0, 1.4, 1.4),
+        SKELETON(10, 30, 20, 0, 0.6, 1.99), MAGMA_CUBE(10, 30, 16, 12, 2.08, 2.08), MAGMA_MIDDLE(10, 30, 4, 6, 1.04, 1.04), MAGMA_SMALL(10, 30, 1, 3, 0.52, 0.52), CREEPER(5, 14, 20, 0, 0.6, 1.7);
+        final double near, far, health, armor, wide, tall;
+        final dev.chxis.zenithpilot.ground.Fight.Type type;
+        Who(double near, double far, double health, double armor, double wide, double tall) {
             this.near = near;
             this.far = far;
+            this.health = health;
+            this.armor = armor;
+            this.wide = wide;
+            this.tall = tall;
+            type = switch (name()) {
+                case "ENDERMAN" -> dev.chxis.zenithpilot.ground.Fight.Type.ENDERMAN;
+                case "WITHER_SKELETON", "HOGLIN" -> dev.chxis.zenithpilot.ground.Fight.Type.HARD;
+                case "BLAZE", "SKELETON" -> dev.chxis.zenithpilot.ground.Fight.Type.ARCHER;
+                case "ZOMBIE" -> dev.chxis.zenithpilot.ground.Fight.Type.USUAL;
+                default -> null;
+            };
         }
     }
 
-    /** @param many how many of them, @param totems in all, @param lag ticks each way, at most, on top of the one that everything takes */
-    record Fight(Who who, int many, Gear gear, int totems, int lag) { }
+    /** @param clear blocks around the place without any when it lands. They walk around then until they notice it, and otherwise come at once
+     * @param many how many of them, @param totems in all, @param lag ticks each way, at most, on top of the one that everything takes */
+    record Fight(Who who, int many, Gear gear, int totems, int lag, Place place, Tactic tactic, int clear) {
+        Fight(Who who, int many, Gear gear, int totems, int lag) { this(who, many, gear, totems, lag, Place.OPEN, Tactic.FIGHTS); }
+        Fight(Who who, int many, Gear gear, int totems, int lag, Place place, Tactic tactic) { this(who, many, gear, totems, lag, place, tactic, -1); }
+    }
+
+    /** Without an end, or a platform with nothing around it. */
+    enum Place { OPEN, PLATFORM }
+
+    /**
+     * @param fights hits back, as the account does it
+     * @param closes puts blocks all around itself when they come, and waits in there
+     * @param again  comes back after five minutes too when its health was low, and does something else
+     */
+    record Tactic(boolean fights, boolean closes, boolean again) {
+        static final Tactic BEFORE = new Tactic(false, false, false), AGAIN = new Tactic(false, false, true), CLOSES = new Tactic(false, true, true), FIGHTS = new Tactic(true, false, false), BOTH = new Tactic(true, false, true);
+    }
 
     /** @param armor and its toughness without a chestplate, and what the enchantments take: 4 for each level of protection */
     record Gear(double armor, double tough, double protection) {
@@ -32,8 +61,11 @@ final class Ambush {
     private static final class Mob {
         Who who;
         double x, y, z, toX, toY, toZ;
-        int charge, step, rest;
+        int charge, step, rest, id, unhurt, air, hop, side;
+        double health, lastHurt, vx, vz;
         boolean after;
+        /** Where it was in the last ticks. */
+        final ArrayDeque<double[]> was = new ArrayDeque<>();
     }
 
     private static final class Ball {
@@ -49,11 +81,16 @@ final class Ambush {
     }
 
     private static final int JOIN_WAIT = 40, TAKE_OFF = 20, HURT_TICKS = 60, OUT_AT = 8, OUTS_MAX = 3, KEPT = 2, THROUGH = 80, LONGEST = 6000;
-    private static final double SEES = 24;
+    private static final double SEES = 24, NOTICES = 16;
 
     final World w;
     private final Random random;
     private final Gear gear;
+    private final Fight f;
+    private final dev.chxis.zenithpilot.ground.Fight fight = new dev.chxis.zenithpilot.ground.Fight();
+    private int ids, struckAt = -100;
+    int struck, missed, killed, closed;
+    boolean met;
     private final List<Mob> mobs = new ArrayList<>();
     private final List<Ball> balls = new ArrayList<>();
 
@@ -80,10 +117,14 @@ final class Ambush {
     Ambush(long seed, Fight f) {
         random = new Random(seed);
         gear = f.gear;
+        this.f = f;
         totems = f.totems - 1;
-        apples = 4;
-        enchanted = 4;
-        w = new World(new Flat(), random);
+        enchanted = 64;
+        w = new World(f.place == Place.OPEN ? new Flat() : new Flat() {
+            @Override public Kind at(int x, int y, int z) { return Math.max(Math.abs(x), Math.abs(z)) > 7 && y < 64 ? Kind.AIR : super.at(x, y, z); }
+            @Override public int top(int x, int z) { return Math.max(Math.abs(x), Math.abs(z)) > 7 ? Integer.MIN_VALUE : super.top(x, z); }
+        }, random);
+        w.struck = this::struck;
         w.delay = random.nextInt(f.lag + 1);
         w.disturbed = true;
         w.stand(0.5, 64, 0.5);
@@ -92,15 +133,22 @@ final class Ambush {
         sinceJoin = JOIN_WAIT;
         w.frame = Frame.near(w, Walk.feet(w), Frame.REACH);
         for (int i = 0; i < f.many; i++) {
-            Mob m = new Mob();
-            m.who = f.who;
-            double a = random.nextDouble(6.283), d = random.nextDouble(f.who.near, f.who.far);
+            Mob m = mob(f.who);
+            double a = random.nextDouble(6.283), d = f.clear < 0 ? random.nextDouble(f.who.near, f.who.far) : Math.sqrt(random.nextDouble(f.clear * f.clear, 48 * 48));
             m.x = w.x + Math.cos(a) * d;
             m.z = w.z + Math.sin(a) * d;
             m.y = flies(m) ? 64 + random.nextDouble(1, 14) : 64;
             wander(m);
             mobs.add(m);
         }
+    }
+
+    private Mob mob(Who who) {
+        Mob m = new Mob();
+        m.who = who;
+        m.id = ids++;
+        m.health = who.health;
+        return m;
     }
 
     private double away(Mob m) { return Math.hypot(Math.hypot(m.x - w.x, m.z - w.z), m.y - w.y); }
@@ -151,10 +199,18 @@ final class Ambush {
         }
         getting = 0;
         var body = new Care.Body((float) now.health, (float) now.extra, food, now.burning, false, !w.onGround, sinceHurt < HURT_TICKS, proof > 0);
-        var next = Foot.next(new Foot.Now(body, new Care.Carried(20, apples, enchanted, 0), seen(), working, sinceJoin >= JOIN_WAIT, flees, w.onGround, builder == null || builder.calm(),
-            (now.burning && proof == 0 || wither > 0) && mobs.stream().noneMatch(m -> away(m) < 16 || away(m) < Danger.SHOOTS && visible(m)), meal != Care.Do.NOTHING, true, OUT_AT, sinceApple, proof, count.shaken(ms), 0, true, false, sinceHurt, sinceTotem));
+        boolean heals = meal == Care.Do.APPLE || meal == Care.Do.ENCHANTED;
+        boolean able = f.tactic.fights && (heals || now.health + now.extra >= dev.chxis.zenithpilot.ground.Fight.FIT) && totems + inHand > KEPT && dev.chxis.zenithpilot.ground.Fight.able(w, foes());
+        boolean closing = f.tactic.closes && closed < 3 && now.health >= dev.chxis.zenithpilot.ground.Fight.FIT && !heals && closing();
+        var next = Foot.next(new Foot.Now(body, new Care.Carried(20, apples, enchanted, 0), seen(able || f.tactic.closes && closed < 3), working, sinceJoin >= JOIN_WAIT, flees, w.onGround, builder == null || builder.calm(),
+            (now.burning && proof == 0 || wither > 0) && mobs.stream().noneMatch(m -> away(m) < 16 || away(m) < Danger.SHOOTS && visible(m)), meal != Care.Do.NOTHING, true, OUT_AT, sinceApple, proof, count.shaken(ms), 0, true, false, sinceHurt, sinceTotem, able && !heals && fight.wants(w, foes()) || closing, dev.chxis.zenithpilot.ground.Fight.settled(w, foes()), dev.chxis.zenithpilot.ground.Fight.hard(w, foes())));
         switch (next.what()) {
-            case LEAVE -> { return leave(next.why(), next.minutes()); }
+            case LEAVE -> { return leave(next.why(), f.tactic.again && next.mob() ? Math.max(5, next.minutes()) : next.minutes()); }
+            case FIGHT -> {
+                builder = null;
+                meal = Care.Do.NOTHING;
+                return closing ? Act.still(w) : fight.tick(w, foes(), List.of());
+            }
             case WAIT -> { return Act.still(w); }
             case MEAL -> {
                 if (eat(next.meal())) {
@@ -172,7 +228,7 @@ final class Ambush {
         }
         working++;
         if (builder == null) {
-            if (!w.frame.lit(w) && w.frame.wrong(w) != null && w.frame.done(w) == 0) {
+            if (w.frame.left(w, Walk.feet(w)) || !w.frame.lit(w) && w.frame.wrong(w) != null && w.frame.done(w) == 0) {
                 Frame other = Frame.near(w, Walk.feet(w), Frame.REACH);
                 if (other == null) return leave("no level place any more", 0);
                 w.frame = other;
@@ -181,7 +237,11 @@ final class Ambush {
         }
         if (builder.lights() && now.health < 19.5 && ++waits < 600) return Act.still(w);
         Act a = builder.tick(w, true);
-        if (builder.state() == Builder.State.FAILED) return leave(builder.why(), 0);
+        // The trip looks for another place then.
+        if (builder.state() == Builder.State.FAILED) {
+            why = builder.why();
+            flees = true;
+        }
         return a;
     }
 
@@ -203,14 +263,63 @@ final class Ambush {
         return true;
     }
 
-    private Danger.Seen seen() {
+    /** Those near enough for hitting back, where the account sees them: a moment late. */
+    private List<dev.chxis.zenithpilot.ground.Fight.Foe> foes() {
+        List<dev.chxis.zenithpilot.ground.Fight.Foe> all = new ArrayList<>();
+        for (Mob m : mobs) {
+            if (m.who.type == null) continue;
+            double[] at = m.was.peekFirst() == null ? new double[]{m.x, m.y, m.z} : m.was.peekFirst();
+            var foe = new dev.chxis.zenithpilot.ground.Fight.Foe(m.id, m.who.type, at[0], at[1], at[2], m.who.wide, m.who.tall);
+            double d = dev.chxis.zenithpilot.ground.Fight.away(w, foe);
+            if (d < SEES && (d < 4 || visible(m))) all.add(foe);
+        }
+        return all;
+    }
+
+    private int nextPut, shut;
+
+    /** Two blocks high on all four sides, one after the other. In there it waits until an enderman has calmed down and the others have forgotten it. */
+    private boolean closing() {
+        Cell feet = Walk.feet(w);
+        boolean near = foes().stream().anyMatch(o -> dev.chxis.zenithpilot.ground.Fight.away(w, o) < 12);
+        if (shut == 0 && !near && nextPut == 0) return false;
+        if (nextPut == 0) nextPut = tick + 6;
+        Cell missing = null;
+        for (int up = 0; up < 2 && missing == null; up++) for (Side s : Side.FLAT) if (missing == null && !w.real(feet.to(s).up(up)).full()) missing = feet.to(s).up(up);
+        if (missing == null) {
+            if (++shut < 800) return true;
+            closed++;
+            shut = nextPut = 0;
+            mobs.removeIf(m -> m.who == Who.ENDERMAN);
+            for (Mob m : mobs) {
+                double a = random.nextDouble(6.283), d = random.nextDouble(3, 20);
+                m.x = w.x + Math.cos(a) * d;
+                m.z = w.z + Math.sin(a) * d;
+            }
+            return false;
+        }
+        shut = Math.max(shut, 1);
+        if (tick < nextPut) return true;
+        nextPut = tick + 7 + random.nextInt(2 * w.delay + 1);
+        Cell c = missing;
+        if (mobs.stream().noneMatch(m -> Math.abs(m.x - c.middleX()) < 0.5 + m.who.wide / 2 && Math.abs(m.z - c.middleZ()) < 0.5 + m.who.wide / 2) && !Reach.overlaps(c, w.x, w.y, w.z)) w.set(c, Kind.BLOCK);
+        return true;
+    }
+
+    private boolean enclosed() {
+        Cell feet = Cell.at(w.x, w.y + 0.01, w.z);
+        for (Side s : Side.FLAT) if (!w.real(feet.to(s)).full() || !w.real(feet.to(s).up(1)).full()) return false;
+        return true;
+    }
+
+    private Danger.Seen seen(boolean fights) {
         double creeper = Double.POSITIVE_INFINITY, archer = creeper, other = creeper;
         for (Mob m : mobs) {
             double d = Math.hypot(Math.hypot(m.x - w.x, m.z - w.z), m.y - w.y);
-            if (m.who == Who.ENDERMAN || !visible(m)) continue;
-            if (d <= SEES && flies(m)) archer = Math.min(archer, d);
+            if (m.who == Who.ENDERMAN && !f.tactic.fights || !visible(m)) continue;
+            if (d <= SEES && (flies(m) || m.who == Who.SKELETON)) archer = Math.min(archer, d);
             else if (d <= SEES && m.who == Who.CREEPER) creeper = Math.min(creeper, d);
-            else if (d <= SEES) other = Math.min(other, d);
+            else if (d <= SEES && !(fights && m.who.type != null)) other = Math.min(other, d);
         }
         return new Danger.Seen(creeper, archer, other, 0, 6000, false, false);
     }
@@ -237,6 +346,8 @@ final class Ambush {
         meal = Care.Do.NOTHING;
         sinceJoin = up = 0;
         flees = true;
+        fight.reset();
+        nextPut = shut = 0;
         sinceHurt = 1000;
         popped = false;
         now = new Told();
@@ -244,6 +355,7 @@ final class Ambush {
         now.extra = extra;
         for (Mob m : mobs) {
             m.after = false;
+            m.was.clear();
             m.charge = m.step = 0;
         }
     }
@@ -274,7 +386,11 @@ final class Ambush {
         }
         if (fire > 0 && fire-- % 20 == 0 && proof == 0) hurt(1, 1, "fire");
         if (wither > 0 && wither-- % 40 == 0) hurt(1, 1, "wither");
-        for (Mob m : new ArrayList<>(mobs)) act(m);
+        for (Mob m : new ArrayList<>(mobs)) {
+            act(m);
+            m.was.add(new double[]{m.x, m.y, m.z});
+            if (m.was.size() > 1 + w.delay) m.was.remove();
+        }
         for (Ball b : new ArrayList<>(balls)) fly(b);
         inPortal = w.real(feet) == Kind.PORTAL ? inPortal + 1 : 0;
         if (inPortal > THROUGH) through = true;
@@ -351,7 +467,7 @@ final class Ambush {
                 } else if (m.charge > 0) m.charge--;
             }
             case BLAZE -> {
-                if (m.rest-- > 0 || !sees || d >= 48) return;
+                if (thrown(m) || m.rest-- > 0 || !sees || d >= 48) return;
                 if (++m.step == 1) m.rest = 60;
                 else if (m.step <= 4) m.rest = 6;
                 else {
@@ -362,8 +478,22 @@ final class Ambush {
                 if (m.step > 1) shoot(m.x, m.y + 1.4, m.z, dx + h * (random.nextDouble() - random.nextDouble()), dy, dz + h * (random.nextDouble() - random.nextDouble()), true);
             }
             case ENDERMAN -> walk(m, d, 0.44, 10.5);
-            case WITHER_SKELETON -> { if (walk(m, d, 0.138, 12)) wither = 200; }
+            case WITHER_SKELETON -> { if (walk(m, d, 0.198, 12)) wither = 200; }
+            case ZOMBIE -> walk(m, d, 0.117, 4.5);
+            case HOGLIN -> walk(m, d, 0.198, 9);
+            case MAGMA_CUBE -> hop(m, d, 9);
+            case MAGMA_MIDDLE -> hop(m, d, 6);
+            case MAGMA_SMALL -> hop(m, d, 4.5);
+            case SKELETON -> {
+                if (thrown(m) || !sees) return;
+                if (d > 15) walk(m, d, 0.138, 0);
+                else if (++m.charge >= 40) {
+                    m.charge = 0;
+                    if (random.nextInt(4) > 0) hurt(6, 0, "skeleton");
+                }
+            }
             case CREEPER -> {
+                if (thrown(m)) return;
                 if (m.charge > 0 || d < 3) m.charge = Math.max(0, m.charge + (d > 7 || !sees ? -1 : 1));
                 else walk(m, d, 0.138, 0);
                 if (m.charge < 30) return;
@@ -375,15 +505,120 @@ final class Ambush {
 
     private boolean walk(Mob m, double d, double speed, double damage) {
         m.rest--;
-        if (d > 1.6) {
-            m.x += (w.x - m.x) / d * Math.min(speed, d - 1);
-            m.z += (w.z - m.z) / d * Math.min(speed, d - 1);
+        if (thrown(m)) return false;
+        if (f.clear >= 0 && !m.after) {
+            if (d < NOTICES && visible(m)) m.after = true;
+            // Now and then they walk somewhere.
+            else if (m.charge > 0) {
+                m.charge--;
+                double far = Math.max(1, Math.hypot(m.toX - m.x, m.toZ - m.z));
+                m.x += (m.toX - m.x) / far * speed;
+                m.z += (m.toZ - m.z) / far * speed;
+            } else if (random.nextInt(120) == 0) {
+                m.charge = 60;
+                wander(m);
+            }
+            if (!m.after) return false;
+            met = true;
         }
-        if (d > 2 || damage == 0 || m.rest > 0) return false;
+        boolean shut = enclosed();
+        if (d > (shut ? 1.9 : 1)) {
+            double v = Math.min(speed, d - 0.9), mx = (w.x - m.x) / d * v, mz = (w.z - m.z) / d * v;
+            if (m.side != 0) { // around something
+                double turn = mx;
+                mx = -mz * Math.signum(m.side);
+                mz = turn * Math.signum(m.side);
+                m.side -= Integer.signum(m.side);
+            }
+            boolean x = !w.real(Cell.at(m.x + mx, m.y + 0.01, m.z)).full(), z = !w.real(Cell.at(m.x, m.y + 0.01, m.z + mz)).full();
+            if (x) m.x += mx;
+            if (z) m.z += mz;
+            if ((!x || !z) && m.side == 0) m.side = random.nextBoolean() ? 15 : -15;
+        }
+        if (shut || damage == 0 || m.rest > 0 || !touches(m) || !visible(m)) return false;
         m.rest = 20;
         hurt(damage, 0, m.who.name().toLowerCase(Locale.ROOT));
         push((w.x - m.x) / Math.max(d, 0.1) * 0.28, 0.28, (w.z - m.z) / Math.max(d, 0.1) * 0.28);
         return true;
+    }
+
+    /** Mobs reach 0.83 blocks out of their body. */
+    private boolean touches(Mob m) {
+        double r = m.who.wide / 2 + 0.3 + 0.828;
+        return Math.abs(m.x - w.x) < r && Math.abs(m.z - w.z) < r && m.y < w.y + 1.8 && m.y + m.who.tall > w.y;
+    }
+
+    /** Still in the air from a hit. */
+    private boolean thrown(Mob m) {
+        if (m.unhurt > 0) m.unhurt--;
+        if (m.air <= 0) return false;
+        m.air--;
+        m.x += m.vx;
+        m.z += m.vz;
+        m.vx *= 0.91;
+        m.vz *= 0.91;
+        return true;
+    }
+
+    private void hop(Mob m, double d, double damage) {
+        if (!thrown(m)) {
+            if (--m.hop <= 0) m.hop = (10 + random.nextInt(20)) * 4 / 3 + 10;
+            if (m.hop <= 10 && d > 0.5 && !enclosed()) {
+                double v = Math.min(0.3, d);
+                m.x += (w.x - m.x) / d * v;
+                m.z += (w.z - m.z) / d * v;
+            }
+        }
+        if (touches(m) && !enclosed() && unhurt <= 10) hurt(damage, 0, "magma cube");
+    }
+
+    /** A hit got to the server. */
+    private void struck(int id) {
+        for (Mob m : new ArrayList<>(mobs)) if (m.id == id) {
+            var foe = new dev.chxis.zenithpilot.ground.Fight.Foe(id, m.who.type, m.x, m.y, m.z, m.who.wide, m.who.tall);
+            if (dev.chxis.zenithpilot.ground.Fight.away(w, foe) > 3.3) {
+                missed++;
+                return;
+            }
+            struck++;
+            double g = Math.clamp((tick - struckAt + 0.5) / 12.5, 0, 1);
+            struckAt = tick;
+            wound(m, 8 * (0.2 + g * g * 0.8), w.x, w.z);
+            if (g > 0.9 && w.onGround) for (Mob o : new ArrayList<>(mobs)) {
+                double r = (o.who.wide + m.who.wide) / 2 + 1;
+                if (o != m && Math.abs(o.x - m.x) < r && Math.abs(o.z - m.z) < r && away(o) < 3) wound(o, 1, w.x, w.z);
+            }
+        }
+    }
+
+    private void wound(Mob m, double raw, double fromX, double fromZ) {
+        double full = raw;
+        if (m.unhurt > 10) {
+            if (raw <= m.lastHurt) return;
+            raw -= m.lastHurt;
+        }
+        boolean fresh = m.unhurt <= 10;
+        m.lastHurt = full;
+        if (fresh) m.unhurt = 20;
+        m.health -= raw * (1 - Math.clamp(m.who.armor - raw / 2, m.who.armor * 0.2, 20) / 25);
+        if (m.health <= 0) {
+            mobs.remove(m);
+            killed++;
+            Who small = m.who == Who.MAGMA_CUBE ? Who.MAGMA_MIDDLE : m.who == Who.MAGMA_MIDDLE ? Who.MAGMA_SMALL : null;
+            for (int i = random.nextInt(2, 5); small != null && i > 0; i--) {
+                Mob n = mob(small);
+                n.x = m.x + random.nextDouble(-1, 1);
+                n.y = 64;
+                n.z = m.z + random.nextDouble(-1, 1);
+                mobs.add(n);
+            }
+            return;
+        }
+        if (!fresh) return;
+        double d = Math.max(0.1, Math.hypot(m.x - fromX, m.z - fromZ)), v = m.who == Who.HOGLIN ? 0.16 : 0.4;
+        m.vx = m.vx / 2 + (m.x - fromX) / d * v;
+        m.vz = m.vz / 2 + (m.z - fromZ) / d * v;
+        m.air = m.who == Who.HOGLIN ? 5 : 11;
     }
 
     private void push(double x, double y, double z) {
@@ -475,7 +710,8 @@ final class Ambush {
     // ---- many of them ----
 
     static final class Sum {
-        int runs, deaths, through, flew, gone, fell, pops, twice;
+        int runs, deaths, through, flew, gone, fell, pops, twice, met, outs, apples, struck, missed, killed;
+        long ticks;
         long firstDeath = -1;
         final java.util.Map<String, Integer> killers = new java.util.TreeMap<>(), why = new java.util.TreeMap<>();
 
@@ -490,6 +726,13 @@ final class Ambush {
             Ambush a = new Ambush(seed, f).run();
             s.runs++;
             s.pops += a.pops;
+            s.outs += a.outs;
+            if (a.met) s.met++;
+            s.apples += 64 - a.enchanted;
+            s.struck += a.struck;
+            s.missed += a.missed;
+            s.killed += a.killed;
+            s.ticks += a.tick;
             if (a.pops > 1) s.twice++;
             if (a.dead) {
                 s.deaths++;
@@ -506,10 +749,29 @@ final class Ambush {
         return s;
     }
 
-    /** @param a runs, who or all, how many of them, totems, lag */
+    /** How often one of them notices it while it builds. @param a runs, how many of them within 48 blocks at most */
+    static final class Looks {
+        public static void main(String[] a) {
+            for (int many = 1; many <= Integer.parseInt(a[1]); many++) for (int clear : new int[]{0, 16, 24, 32, 40}) {
+                Sum s = many(new Fight(Who.WITHER_SKELETON, many, Gear.NETHERITE, 4, 2, Place.OPEN, Tactic.FIGHTS, clear), Integer.parseInt(a[0]));
+                System.out.printf(Locale.ROOT, "%d around, none within %2d: %3d%% met one, %d through, %d flew, %d for good, %d dead, %d totems%n", many, clear, 100 * s.met / s.runs, s.through, s.flew, s.gone, s.deaths, s.pops);
+            }
+        }
+    }
+
+    /** @param a runs, who or all, how many of them at most, totems, lag */
     public static void main(String[] a) {
-        int runs = Integer.parseInt(a[0]), many = Integer.parseInt(a[2]), totems = Integer.parseInt(a[3]), lag = Integer.parseInt(a[4]);
-        for (Who who : Who.values()) if (a[1].equals("all") || who.name().equals(a[1])) for (Gear gear : new Gear[]{Gear.NETHERITE, Gear.PLAIN}) 
-            System.out.println(many + " " + who + (gear == Gear.PLAIN ? " plain " : " prot4 ") + totems + " totems lag " + lag + ": " + many(new Fight(who, many, gear, totems, lag), runs));
+        int runs = Integer.parseInt(a[0]), most = Integer.parseInt(a[2]), totems = Integer.parseInt(a[3]), lag = Integer.parseInt(a[4]);
+        var tactics = new java.util.LinkedHashMap<String, Tactic>();
+        tactics.put("before", Tactic.BEFORE);
+        tactics.put("comes back", Tactic.AGAIN);
+        tactics.put("closes in", Tactic.CLOSES);
+        tactics.put("fights", Tactic.FIGHTS);
+        tactics.put("fights, comes back", Tactic.BOTH);
+        for (Place place : Place.values()) for (Who who : Who.values()) if (a[1].equals("all") || java.util.List.of(a[1].split(",")).contains(who.name())) for (int many = 1; many <= most; many++) for (Gear gear : new Gear[]{Gear.NETHERITE, Gear.PLAIN}) for (var t : tactics.entrySet()) if (a.length < 6 || java.util.List.of(a[5].split(";")).contains(t.getKey())) {
+            Sum s = many(new Fight(who, many, gear, totems, lag, place, t.getValue()), runs);
+            System.out.printf(Locale.ROOT, "%-8s %d %-15s %s %-19s through %3d flew %3d for good %3d dead %d fell %d totems %d outs %.1f apples %.1f %.0fs hits %.1f missed %.1f killed %.1f %s%n", place, many, who, gear == Gear.PLAIN ? "plain" : "prot4", t.getKey(),
+                s.through, s.flew, s.gone, s.deaths, s.fell, s.pops, s.outs / (double) runs, s.apples / (double) runs, s.ticks / 20.0 / runs, s.struck / (double) runs, s.missed / (double) runs, s.killed / (double) runs, s.why);
+        }
     }
 }

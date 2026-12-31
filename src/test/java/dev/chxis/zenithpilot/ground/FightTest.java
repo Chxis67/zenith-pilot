@@ -1,0 +1,63 @@
+package dev.chxis.zenithpilot.ground;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class FightTest {
+    private final Flat flat = new Flat();
+    private final World w = new World(flat, new Random(1));
+    private final List<Integer> hits = new ArrayList<>();
+
+    private static Fight.Foe foe(double x, double z) { return new Fight.Foe(5, Fight.Type.HARD, x, 64, z, 0.7, 2.4); }
+
+    private void fight(int ticks, Fight.Foe f) {
+        w.struck = i -> hits.add(w.tick);
+        w.stand(0.5, 64, 0.5);
+        Fight fight = new Fight();
+        for (int i = 0; i < ticks; i++) if (fight.wants(w, List.of(f))) w.run(fight.tick(w, List.of(f), List.of()));
+        else w.run(Act.still(w));
+    }
+
+    @Test void waitsForTheFullForce() {
+        fight(100, foe(0.5, 3));
+        assertTrue(hits.size() >= 6, "" + hits);
+        for (int i = 1; i < hits.size(); i++) assertTrue(hits.get(i) - hits.get(i - 1) >= 13, "" + hits);
+    }
+
+    @Test void doesNotReachFurtherThanTheGameAllows() {
+        fight(60, foe(0.5, 0.5 + 0.35 + 3.05));
+        assertEquals(List.of(), hits);
+    }
+
+    @Test void doesNotHitThroughABlock() {
+        for (int x = -3; x <= 3; x++) for (int y = 64; y < 67; y++) flat.set(x, y, 2, Kind.BLOCK);
+        fight(60, foe(0.5, 3.4));
+        assertEquals(List.of(), hits);
+    }
+
+    /** One that can't get to it would keep it from its work forever. */
+    @Test void goesOnWorkingWhenItCantHitThem() {
+        w.stand(0.5, 64, 0.5);
+        Fight fight = new Fight();
+        int fights = 0;
+        for (int i = 0; i < 1000; i++) {
+            boolean f = fight.wants(w, List.of(foe(0.5, 7)));
+            if (f) fights++;
+            w.run(f ? fight.tick(w, List.of(foe(0.5, 7)), List.of()) : Act.still(w));
+        }
+        assertTrue(fights > 300 && fights < 700, fights + " of 1000 ticks");
+    }
+
+    @Test void doesNotFightWithLavaBehindIt() {
+        for (int x = -9; x <= 9; x++) for (int z = -9; z < -1; z++) flat.set(x, 63, z, Kind.LAVA);
+        for (int x = -9; x <= 9; x++) for (int z = 2; z < 9; z++) flat.set(x, 63, z, Kind.LAVA);
+        w.stand(0.5, 64, 0.5);
+        assertFalse(Fight.able(w, List.of(foe(0.5, 3))), "pushed into the lava");
+        assertTrue(Fight.able(w, List.of(foe(3, 0.5))), "pushed along the land");
+    }
+}

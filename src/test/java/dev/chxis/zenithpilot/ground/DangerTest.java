@@ -34,6 +34,22 @@ class DangerTest {
         }
     }
 
+    /** What it did before was to log out for good because of one enderman, in every single fight. */
+    @Test void winsAgainstWhatComesInTheNether() {
+        for (var place : Ambush.Place.values()) for (var who : new Ambush.Who[]{Ambush.Who.ENDERMAN, Ambush.Who.WITHER_SKELETON, Ambush.Who.HOGLIN, Ambush.Who.ZOMBIE}) for (var gear : new Ambush.Gear[]{Ambush.Gear.NETHERITE, Ambush.Gear.PLAIN}) {
+            var s = Ambush.many(new Ambush.Fight(who, 1, gear, 4, 2, place, Ambush.Tactic.FIGHTS), RUNS / 3);
+            assertTrue(s.through + s.flew >= 0.95 * s.runs && s.deaths + s.fell + s.pops == 0, place + " " + who + " " + gear + ": " + s);
+        }
+    }
+
+    /** With several on it at once it may have to leave, but nothing worse. */
+    @Test void isNotPushedOffThePlatform() {
+        for (var who : new Ambush.Who[]{Ambush.Who.ENDERMAN, Ambush.Who.WITHER_SKELETON, Ambush.Who.HOGLIN}) for (int many = 2; many <= 4; many++) {
+            var s = Ambush.many(new Ambush.Fight(who, many, Ambush.Gear.NETHERITE, 4, 2, Ambush.Place.PLATFORM, Ambush.Tactic.FIGHTS), RUNS / 3);
+            assertEquals(0, s.deaths + s.fell + s.pops, many + " " + who + ": " + s);
+        }
+    }
+
     /** A bridge of nether bricks, 5 wide and flat, high over the lava, and land beside it that is just as high. */
     private static final class Bridge extends Flat {
         final boolean land;

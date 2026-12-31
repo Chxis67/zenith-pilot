@@ -4,6 +4,8 @@ import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
 import com.zenith.Proxy;
 import com.zenith.cache.data.entity.EntityStandard;
+import com.zenith.cache.data.entity.Entity;
+import com.zenith.cache.data.entity.EntityLiving;
 import com.zenith.cache.data.entity.PotionEffect;
 import com.zenith.feature.player.ClickTarget;
 import com.zenith.feature.player.Input;
@@ -27,6 +29,7 @@ import dev.chxis.zenithpilot.ground.Cell;
 import dev.chxis.zenithpilot.ground.Danger;
 import dev.chxis.zenithpilot.ground.Descent;
 import dev.chxis.zenithpilot.ground.DigUp;
+import dev.chxis.zenithpilot.ground.Fight;
 import dev.chxis.zenithpilot.ground.Foot;
 import dev.chxis.zenithpilot.ground.Frame;
 import dev.chxis.zenithpilot.ground.Game;
@@ -45,6 +48,8 @@ import org.geysermc.mcprotocollib.protocol.data.game.entity.Effect;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.MetadataTypes;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.object.Direction;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.player.Hand;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.player.InteractAction;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.EquipmentSlot;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.type.EntityType;
 import org.geysermc.mcprotocollib.protocol.data.game.item.ItemStack;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.ClientboundLoginPacket;
@@ -52,6 +57,7 @@ import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.Clientbound
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.entity.player.ClientboundBlockChangedAckPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.entity.player.ClientboundSetHealthPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.level.ClientboundSetTimePacket;
+import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundInteractPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundSwingPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundUseItemOnPacket;
 
@@ -77,13 +83,13 @@ public final class GroundWork extends Module implements Game {
     private static final int STAND_STILL = 10, DRESS_TRIES = 3, WINGS_EVERY = 10;
     /** Blocks. No step or jump goes down as far. */
     private static final double OFF_THE_EDGE = 3.2;
-    private static final int NEAR = 16;
+    private static final int NEAR = 16, SEES = 24, FOE_NEAR = 4;
     private static final int SPOILED_MAX = 3, OUTS_MAX = 3, FALLEN = 8, PORTAL_WAIT = 600;
     /** Whoever comes out of a portal, or logs in inside one, may have to leave it before it carries them. */
     private static final int CARRIED = 140;
     private static final float FULL = 19.5f;
     private static final int FULL_WAIT = 600;
-    private static final int REACH_BACK = 5, FAR_FRAME = 16;
+    private static final int REACH_BACK = 5;
     private static final int STRANGER = 64;
     private static final int FAR_WITHOUT = 10_000;
     /** Turns a little now and then, so that the server doesn't kick it for doing nothing. */
@@ -94,10 +100,14 @@ public final class GroundWork extends Module implements Game {
 
     private static final Set<EntityType> ARCHERS = EnumSet.of(EntityType.SKELETON, EntityType.STRAY, EntityType.BOGGED, EntityType.PILLAGER, EntityType.WITCH, EntityType.BLAZE, EntityType.GHAST,
         EntityType.BREEZE, EntityType.SHULKER, EntityType.PHANTOM, EntityType.WITHER, EntityType.DROWNED, EntityType.WARDEN, EntityType.ILLUSIONER, EntityType.EVOKER);
-    /** Zombified piglins and endermen leave whoever leaves them alone. */
+    /** Zombified piglins and endermen leave whoever leaves them alone. See {@link #monster}. */
     private static final Set<EntityType> MONSTERS = EnumSet.of(EntityType.CAVE_SPIDER, EntityType.SPIDER, EntityType.ENDERMITE, EntityType.HOGLIN, EntityType.HUSK, EntityType.MAGMA_CUBE,
         EntityType.PIGLIN, EntityType.PIGLIN_BRUTE, EntityType.RAVAGER, EntityType.SILVERFISH, EntityType.SLIME, EntityType.VEX, EntityType.VINDICATOR, EntityType.WITHER_SKELETON,
         EntityType.ZOGLIN, EntityType.ZOMBIE, EntityType.ZOMBIE_VILLAGER, EntityType.CREAKING);
+
+    /** They do nothing to whoever leaves them alone, but a hit makes them angry, some of them all at once. */
+    private static final Set<EntityType> CALM = EnumSet.of(EntityType.PLAYER, EntityType.ZOMBIFIED_PIGLIN, EntityType.ENDERMAN, EntityType.PIGLIN, EntityType.HOGLIN, EntityType.IRON_GOLEM, EntityType.WOLF,
+        EntityType.BEE, EntityType.POLAR_BEAR, EntityType.PANDA, EntityType.LLAMA, EntityType.TRADER_LLAMA);
 
     /** The last three are only for a trip. */
     enum What { STAND, PORTAL, OUT, BACK, UP }
@@ -124,6 +134,7 @@ public final class GroundWork extends Module implements Game {
     private final Gson gson = new Gson();
     private final WorldBlocks blocks = new WorldBlocks();
     private final Eat eat = new Eat();
+    private final Fight fight = new Fight();
     private final SiteSearch search = new SiteSearch();
 
     private volatile Order order;
@@ -298,6 +309,7 @@ public final class GroundWork extends Module implements Game {
         search.restart();
         blocks.forget();
         eat.reset();
+        fight.reset();
         sinceJoin = working = waitInPortal = waitFull = 0;
         sinceHurt = 1000;
         lastHealth = -1;
@@ -434,13 +446,26 @@ public final class GroundWork extends Module implements Game {
         if ((healthKnown || BOT.isTouchingLava()) && getOut()) return true;
         if (stranger()) return true;
         boolean ground = !airborne && BOT.isOnGround(), calm = builder == null || builder.calm();
-        var next = Foot.next(new Foot.Now(body(), Eat.carried(), monsters(), order.what == What.STAND && !order.trip ? -1 : working, ready, order.trip && fly.tripWork().back(),
-            ground || BOT.isTouchingLava(), calm, harmed(), eat.eating(), nether(), config.logOutHealth, sinceApple, fireTicks(), fly.shaken(), eat.failed(), healthKnown, floorY - y() > OFF_THE_EDGE, sinceHurt, sinceTotem));
+        var body = body();
+        List<Fight.Foe> foes = foes();
+        // Not with the last totems, and not when it should leave after each one.
+        boolean able = healthKnown && (eat.heals() || body.health() + body.extra() >= Fight.FIT) && Bag.count(Bag::totem) > Math.max(1, fly.totemLimit()) && Fight.able(this, foes);
+        boolean fights = able && !eat.heals() && fight.wants(this, foes);
+        var next = Foot.next(new Foot.Now(body, Eat.carried(), monsters(able), order.what == What.STAND && !order.trip ? -1 : working, ready, order.trip && fly.tripWork().back(),
+            ground || BOT.isTouchingLava(), calm, harmed(), eat.eating(), nether(), config.logOutHealth, sinceApple, fireTicks(), fly.shaken(), eat.failed(), healthKnown, floorY - y() > OFF_THE_EDGE, sinceHurt, sinceTotem,
+            fights, fights && Fight.settled(this, foes), fights && Fight.hard(this, foes)));
         if (next.what() == Foot.What.LEAVE) {
             if (next.mob() && order.trip) fly.tripWork().fled();
             return leave(next.why(), next.minutes());
         }
         if (next.what() == Foot.What.WAIT) return still("Waiting for the world");
+        if (next.what() == Foot.What.FIGHT) {
+            eat.reset();
+            builder = null; // it may be pushed anywhere
+            input(fight.tick(this, foes, calm()), false);
+            fly.doing("Fighting off " + (foes.size() == 1 ? "a monster" : foes.size() + " monsters"));
+            return true;
+        }
         if (next.what() == Foot.What.MEAL) {
             if (meal(next.meal())) return true;
             if (next.heals()) return still("Healing after a totem");
@@ -648,7 +673,7 @@ public final class GroundWork extends Module implements Game {
         if (!World.getCurrentDimension().name().equals(order.dimension)) return finished(Work.DONE, "It went through the portal and stands on the other side.");
         if (builder == null) {
             Cell feet = Cell.at(x(), y() + 0.01, z());
-            if (order.frame != null && order.frame.cell(2, 0).distance(feet) > FAR_FRAME) order.frame = null; // the server went back in time
+            if (order.frame != null && order.frame.left(this, feet)) order.frame = null; // the server went back in time, or something pushed it far away
             if (order.frame == null) {
                 if (order.through) order.frame = Frame.burning(this, feet, REACH_BACK);
                 if (order.frame == null) order.frame = Frame.near(this, feet, Frame.REACH);
@@ -742,13 +767,74 @@ public final class GroundWork extends Module implements Game {
 
     private boolean stranger() { return fly.strangerOut(Math.max(STRANGER, config.strangerBlocks)); }
 
-    private Danger.Seen monsters() {
+    /** What came for it. For endermen, piglins and hoglins the server tells whether they are after someone. */
+    private static boolean angry(EntityLiving e) {
+        Byte flags = e.getMetadataValue(15, MetadataTypes.BYTE, Byte.class);
+        return flags != null && (flags & 4) != 0;
+    }
+
+    /** Those it can hit back at. */
+    private static Fight.Type type(EntityLiving e) {
+        return switch (e.getEntityType()) {
+            case ENDERMAN -> angry(e) ? Fight.Type.ENDERMAN : null;
+            case HOGLIN -> angry(e) && !e.isBaby() ? Fight.Type.HARD : null;
+            case PIGLIN -> {
+                var hand = e.getEquipment().get(EquipmentSlot.MAIN_HAND);
+                yield angry(e) && !e.isBaby() && (hand == null || hand.getId() != ItemRegistry.CROSSBOW.id()) ? Fight.Type.HARD : null;
+            }
+            case WITHER_SKELETON -> Fight.Type.HARD;
+            case ZOMBIE, HUSK, ZOMBIE_VILLAGER, SPIDER, CAVE_SPIDER, SILVERFISH, ENDERMITE -> Fight.Type.USUAL;
+            case SKELETON, STRAY, BOGGED, BLAZE -> Fight.Type.ARCHER;
+            default -> null;
+        };
+    }
+
+    /** Where the server has it, a moment before it is seen there. */
+    private static Fight.Foe foe(EntityLiving e, Fight.Type type) {
+        var size = e.dimensions();
+        return new Fight.Foe(e.getEntityId(), type, e.lerpTargetX(), e.lerpTargetY(), e.lerpTargetZ(), size.getX(), size.getY());
+    }
+
+    private List<Fight.Foe> foes() {
+        var all = new ArrayList<Fight.Foe>();
+        for (var e : CACHE.getEntityCache().getEntities().values()) {
+            if (!(e instanceof EntityLiving l) || !l.isAlive()) continue;
+            var type = type(l);
+            if (type == null) continue;
+            double d = Math.hypot(Math.hypot(e.getX() - x(), e.getZ() - z()), e.getY() - y());
+            // Behind a block, a near one is there again in a moment.
+            if (d < FOE_NEAR || d < SEES && visible(e.getX(), e.getY() + 1.4, e.getZ())) all.add(foe(l, type));
+        }
+        return all;
+    }
+
+    /** Those no hit may touch. */
+    private List<Fight.Foe> calm() {
+        var all = new ArrayList<Fight.Foe>();
+        for (var e : CACHE.getEntityCache().getEntities().values())
+            if (e instanceof EntityLiving l && e != CACHE.getPlayerCache().getThePlayer() && CALM.contains(e.getEntityType()) && type(l) == null) all.add(foe(l, null));
+        return all;
+    }
+
+    @Override public void hit(int id) {
+        Bag.send(new ServerboundInteractPacket(id, InteractAction.ATTACK, false));
+        Bag.send(new ServerboundSwingPacket(Hand.MAIN_HAND));
+    }
+
+    /** Endermen and zombified piglins only when they are after someone. */
+    private static boolean monster(Entity e) {
+        var t = e.getEntityType();
+        return t == EntityType.CREEPER || ARCHERS.contains(t) || MONSTERS.contains(t) || (t == EntityType.ENDERMAN || t == EntityType.ZOMBIFIED_PIGLIN) && e instanceof EntityLiving l && angry(l);
+    }
+
+    /** @param able it can hit back, so those are no reason to leave */
+    private Danger.Seen monsters(boolean able) {
         double creeper = Double.POSITIVE_INFINITY, archer = creeper, other = creeper;
         for (var e : CACHE.getEntityCache().getEntities().values()) {
             boolean shoots = ARCHERS.contains(e.getEntityType());
-            if (e.getEntityType() != EntityType.CREEPER && !shoots && !MONSTERS.contains(e.getEntityType())) continue;
+            if (!monster(e) || able && !shoots && e instanceof EntityLiving l && type(l) != null) continue;
             double d = Math.hypot(Math.hypot(e.getX() - x(), e.getZ() - z()), e.getY() - y());
-            if (d > 24 || !visible(e.getX(), e.getY() + 1.4, e.getZ())) continue;
+            if (d > SEES || !visible(e.getX(), e.getY() + 1.4, e.getZ())) continue;
             if (e.getEntityType() == EntityType.CREEPER) creeper = Math.min(creeper, d);
             else if (shoots) archer = Math.min(archer, d);
             else other = Math.min(other, d);
@@ -791,10 +877,7 @@ public final class GroundWork extends Module implements Game {
 
     private static List<Site.Thing> mobs() {
         var all = new ArrayList<Site.Thing>();
-        for (var e : CACHE.getEntityCache().getEntities().values()) {
-            var t = e.getEntityType();
-            if (t == EntityType.CREEPER || ARCHERS.contains(t) || MONSTERS.contains(t)) all.add(new Site.Thing(e.getX(), e.getY(), e.getZ()));
-        }
+        for (var e : CACHE.getEntityCache().getEntities().values()) if (monster(e)) all.add(new Site.Thing(e.getX(), e.getY(), e.getZ()));
         return all;
     }
 
@@ -826,6 +909,7 @@ public final class GroundWork extends Module implements Game {
             case OBSIDIAN -> s.getId() == ItemRegistry.OBSIDIAN.id();
             case FILLER -> filler(s);
             case LIGHTER -> s.getId() == ItemRegistry.FLINT_AND_STEEL.id();
+            case SWORD -> name(s).endsWith("_sword") && Bag.left(s) > SOMETHING_LEFT;
             case PICKAXE -> (s.getId() == ItemRegistry.DIAMOND_PICKAXE.id() || s.getId() == ItemRegistry.NETHERITE_PICKAXE.id()) && Bag.left(s) > SOMETHING_LEFT;
         };
     }

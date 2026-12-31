@@ -3,6 +3,7 @@ package dev.chxis.zenithpilot.fly;
 import dev.chxis.zenithpilot.ground.Cell;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.type.EntityType;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundUseItemPacket;
+import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundInteractPacket;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -47,6 +48,46 @@ class DangerTest {
         c.tick(60);
         assertEquals(List.of(5), c.outs, c.doing());
         assertFalse(c.fly.ground().busy(), "it takes off: " + c.doing());
+    }
+
+    private List<Integer> hits() {
+        return c.sent.stream().filter(p -> p instanceof ServerboundInteractPacket).map(p -> ((ServerboundInteractPacket) p).getEntityId()).toList();
+    }
+
+    @Test void hitsBackAtAnAngryEnderman() {
+        c.put(31, "netherite_sword", 1);
+        c.monster(EntityType.ENDERMAN, 5, 8.5, FakeClient.FLOOR, 11, true);
+        c.tick(100);
+        assertEquals(List.of(), c.outs, c.doing());
+        assertTrue(hits().size() >= 3 && hits().size() <= 8, "each with its full force: " + hits());
+        assertTrue(hits().stream().allMatch(i -> i == 5));
+    }
+
+    @Test void leavesTheCalmOnesAlone() {
+        c.put(31, "netherite_sword", 1);
+        c.monster(EntityType.ENDERMAN, 5, 8.5, FakeClient.FLOOR, 11, false);
+        c.monster(EntityType.ZOMBIFIED_PIGLIN, 6, 9.5, FakeClient.FLOOR, 11, false);
+        c.tick(100);
+        assertEquals(List.of(), hits());
+        assertEquals(List.of(), c.outs, c.doing());
+    }
+
+    /** A sword hits what is next to the one it is meant for as well, and that would bring all of them. */
+    @Test void doesNotHitWithACalmOneBeside() {
+        c.put(31, "netherite_sword", 1);
+        c.monster(EntityType.WITHER_SKELETON, 5, 8.5, FakeClient.FLOOR, 11, false);
+        c.monster(EntityType.ZOMBIFIED_PIGLIN, 6, 9.5, FakeClient.FLOOR, 11, false);
+        c.tick(60);
+        assertEquals(List.of(), hits());
+    }
+
+    @Test void leavesInsteadOfFightingWithTheLastTotems() {
+        c.put(31, "netherite_sword", 1);
+        for (int i = 24; i < 27; i++) c.put(i, "totem_of_undying", 0);
+        c.monster(EntityType.ENDERMAN, 5, 8.5, FakeClient.FLOOR, 13, true);
+        c.tick(5);
+        assertEquals(List.of(), hits());
+        assertEquals(List.of(5), c.outs, c.doing());
     }
 
     /** Beside the portal in the nether, looking round. */

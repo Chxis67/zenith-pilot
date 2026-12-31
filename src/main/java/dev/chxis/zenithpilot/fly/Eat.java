@@ -20,6 +20,8 @@ final class Eat {
     private boolean begun;
 
     boolean eating() { return what != Care.Do.NOTHING; }
+    /** An apple is worth finishing, whatever comes. */
+    boolean heals() { return what == Care.Do.APPLE || what == Care.Do.ENCHANTED; }
     /** Meals in a row that didn't work. */
     int failed() { return failed; }
 

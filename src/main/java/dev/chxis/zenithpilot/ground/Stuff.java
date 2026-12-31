@@ -5,7 +5,9 @@ public enum Stuff {
     OBSIDIAN("obsidian"),
     /** Any full block that doesn't fall, for corners and steps, and obsidian no portal needs when there is nothing else. */
     FILLER("blocks to build with"),
-    LIGHTER("flint and steel"), PICKAXE("diamond or netherite pickaxe");
+    LIGHTER("flint and steel"), PICKAXE("diamond or netherite pickaxe"),
+    /** Only for hitting back. */
+    SWORD("sword");
 
     public final String name;
 

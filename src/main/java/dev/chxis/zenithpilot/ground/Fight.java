@@ -1,0 +1,177 @@
+package dev.chxis.zenithpilot.ground;
+
+import java.util.List;
+
+/**
+ * Hits back at monsters that came for it, with a sword, one after the other. Each hit throws them back further than they get
+ * until the next one, so mostly they never reach it. Magma cubes aren't worth it, because they turn into more of them. Not where a hit of theirs could push it into lava or over an edge.
+ */
+public final class Fight {
+    /** From how far it gets ready for them, and whether their hits are hard enough for an apple before. */
+    public enum Type {
+        ENDERMAN(24, true), HARD(10, true), USUAL(10, false),
+        /** They stay away and shoot. */
+        ARCHER(4, false);
+
+        final double from;
+        final boolean hard;
+        Type(double from, boolean hard) {
+            this.from = from;
+            this.hard = hard;
+        }
+    }
+
+    /** @param x,y,z of its feet, @param wide,tall its body */
+    public record Foe(int id, Type type, double x, double y, double z, double wide, double tall) { }
+
+    /** The server allows 3 blocks from the eyes to the body. */
+    private static final double REACH = 2.9;
+    /** Ticks until a hit with a sword has its full force again. Also after taking it in the hand. */
+    private static final int CHARGE = 13;
+    private static final int LINGER = 15;
+    /** Without a chance to hit one for this long it goes on with the work for as long, and then looks again. */
+    private static final int PATIENCE = 100;
+    /** More of them hit it faster than it can throw them back. */
+    private static final int MOST = 3;
+    /** Blocks. Closer than that there is no time for walking to a better place. */
+    private static final double CLOSE = 5;
+    /** Health, with what an apple gives on top, to fight with. Below it leaves them. */
+    public static final float FIT = 12;
+    /** How far a hit pushes it, and how far down it may go from there. */
+    private static final double PUSH = 2.5;
+    private static final int DOWN = 2, STEPS = 4;
+    /** A sword also hits what is this close to the one it is meant for. */
+    private static final double SWEEP = 1.5;
+
+    private int charge, linger, waits;
+
+    /** Whether there is someone to fight now, and nothing against it. */
+    public boolean wants(Game g, List<Foe> foes) {
+        if (near(g, foes) == null) {
+            waits = 0;
+            return linger > 0 && linger-- > 0;
+        }
+        if (waits >= PATIENCE) waits = waits < 2 * PATIENCE ? waits + 1 : 0;
+        return waits < PATIENCE && able(g, foes);
+    }
+
+    /** Whether it could, when they come. */
+    public static boolean able(Game g, List<Foe> foes) {
+        if (g.has(Stuff.SWORD) == 0) return false;
+        int near = 0;
+        for (Foe f : foes) if (away(g, f) < f.type.from) near++;
+        if (near > MOST) return false;
+        Cell feet = Walk.feet(g);
+        double push = push(g, foes);
+        if (safe(g, feet, push)) return true;
+        // On the way to a better place there is only time while they are far off.
+        boolean better = better(g, feet, push) != null;
+        for (Foe f : foes) if (away(g, f) < (better ? CLOSE : f.type.from) && !held(g, g.x(), g.y(), g.z(), g.x() - f.x, g.z() - f.z, push)) return false;
+        return true;
+    }
+
+    /** @param others that it must not hit, such as players and everything that has done nothing yet */
+    public Act tick(Game g, List<Foe> foes, List<Foe> others) {
+        charge = g.hold(Stuff.SWORD) ? charge + 1 : 0;
+        Foe f = near(g, foes);
+        if (f == null) return Act.still(g);
+        linger = LINGER;
+        waits++;
+        double y = Math.clamp(g.eye(), f.y + 0.2 * f.tall, f.y + 0.6 * f.tall); // not into the eyes of an enderman
+        Act look = Act.look((float) Math.toDegrees(Math.atan2(g.x() - f.x, f.z - g.z())), (float) Math.toDegrees(-Math.atan2(y - g.eye(), Math.hypot(f.x - g.x(), f.z - g.z()))));
+        if (charge >= CHARGE && aims(g, f) && !hitsToo(g, f, others)) {
+            g.hit(f.id);
+            charge = waits = 0;
+            return look;
+        }
+        if (away(g, f) < REACH + 1 && charge > CHARGE / 2) return look;
+        Cell feet = Walk.feet(g);
+        double push = push(g, foes);
+        if (!g.onGround() || safe(g, feet, push)) return look;
+        Cell to = better(g, feet, push), step = to == null ? null : Walk.next(g, feet, to);
+        return step == null ? look : Walk.to(g, step, feet);
+    }
+
+    public void reset() { charge = linger = waits = 0; }
+
+    /** Whether it should eat an apple before they are there. */
+    public static boolean hard(Game g, List<Foe> foes) { return foes.stream().anyMatch(f -> f.type.hard && away(g, f) < f.type.from); }
+
+    /** Whether it is where a hit doesn't push it into anything, or there is no such place. */
+    public static boolean settled(Game g, List<Foe> foes) { return safe(g, Walk.feet(g), push(g, foes)) || better(g, Walk.feet(g), push(g, foes)) == null; }
+
+    /** Two of them can hit it one right after the other. */
+    private static double push(Game g, List<Foe> foes) {
+        int near = 0;
+        for (Foe f : foes) if (away(g, f) < f.type.from) near++;
+        return near > 1 ? 2 * PUSH : PUSH;
+    }
+
+    private static Foe near(Game g, List<Foe> foes) {
+        Foe best = null;
+        for (Foe f : foes) if (away(g, f) < f.type.from && (best == null || away(g, f) < away(g, best))) best = f;
+        return best;
+    }
+
+    /** From the eyes to the nearest part of its body. */
+    static double away(Game g, Foe f) {
+        double r = f.wide / 2, dx = Math.max(0, Math.abs(f.x - g.x()) - r), dz = Math.max(0, Math.abs(f.z - g.z()) - r);
+        double dy = Math.max(0, Math.max(f.y - g.eye(), g.eye() - f.y - f.tall));
+        return Math.sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    /** Whether the server sees us look at it, with nothing in between and near enough. */
+    private static boolean aims(Game g, Foe f) {
+        double p = Math.toRadians(g.pitch()), a = Math.toRadians(g.yaw()), r = f.wide / 2;
+        double[] from = {g.x(), g.eye(), g.z()}, d = {-Math.sin(a) * Math.cos(p), -Math.sin(p), Math.cos(a) * Math.cos(p)};
+        double[] low = {f.x - r, f.y, f.z - r}, high = {f.x + r, f.y + f.tall, f.z + r};
+        double in = 0, out = REACH;
+        for (int i = 0; i < 3; i++) {
+            if (Math.abs(d[i]) < 1e-9) {
+                if (from[i] < low[i] || from[i] > high[i]) return false;
+                continue;
+            }
+            double s = (low[i] - from[i]) / d[i], t = (high[i] - from[i]) / d[i];
+            in = Math.max(in, Math.min(s, t));
+            out = Math.min(out, Math.max(s, t));
+        }
+        if (in > out) return false;
+        var block = Reach.looking(g, g.x(), g.eye(), g.z(), g.yaw(), g.pitch());
+        return block == null || Reach.distance(block, g.x(), g.eye(), g.z()) > in;
+    }
+
+    private static boolean hitsToo(Game g, Foe f, List<Foe> others) {
+        for (Foe o : others) {
+            double r = (f.wide + o.wide) / 2 + SWEEP;
+            if (Math.abs(o.x - f.x) < r && Math.abs(o.z - f.z) < r && o.y < f.y + f.tall + SWEEP && o.y + o.tall > f.y - SWEEP) return true;
+        }
+        return false;
+    }
+
+    /** The nearest place where it can be pushed any way, or null. */
+    private static Cell better(Blocks b, Cell feet, double push) {
+        for (Cell c : Walk.around(b, List.of(feet), STEPS)) if (safe(b, c, push)) return c;
+        return null;
+    }
+
+    private static boolean safe(Blocks b, Cell c, double push) {
+        for (int i = 0; i < 8; i++) if (!held(b, c.middleX(), c.y(), c.middleZ(), Math.cos(i * Math.PI / 4), Math.sin(i * Math.PI / 4), push)) return false;
+        return true;
+    }
+
+    /** Whether it stays on good ground when something pushes it that way. */
+    private static boolean held(Blocks b, double x, double y, double z, double dx, double dz, double push) {
+        double d = Math.max(0.01, Math.hypot(dx, dz));
+        for (double s = 0.5; s <= push; s += 0.5) {
+            Cell c = Cell.at(x + dx / d * s, y + 0.01, z + dz / d * s);
+            if (stops(b.at(c)) || stops(b.at(c.up(1)))) return true;
+            Kind k = b.at(c);
+            int down = 0;
+            while (k.free() && down++ < DOWN + 1) k = b.at(c.up(-down));
+            if (!k.firm() && k != Kind.PART) return false;
+        }
+        return true;
+    }
+
+    private static boolean stops(Kind k) { return k.full() || k == Kind.PART; }
+}

@@ -48,6 +48,7 @@ final class World implements Game {
         bag.put(Stuff.FILLER, 32);
         bag.put(Stuff.LIGHTER, 1);
         bag.put(Stuff.PICKAXE, 1);
+        bag.put(Stuff.SWORD, 1);
     }
 
     void stand(double x, double y, double z) {
@@ -101,6 +102,14 @@ final class World implements Game {
         float a = yaw, p = pitch;
         Stuff with = hand;
         send(() -> clicked(spot, put, with, n, px, py, pz, ey, a, p));
+    }
+
+    /** What a hit does when it gets to the server. */
+    java.util.function.IntConsumer struck = id -> { };
+
+    @Override public void hit(int id) {
+        if (hand != Stuff.SWORD) throw new Wrong("hits with " + hand);
+        send(() -> struck.accept(id));
     }
 
     private void guess(Cell c, Kind k, int n) {

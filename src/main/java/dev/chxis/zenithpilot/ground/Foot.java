@@ -2,7 +2,7 @@ package dev.chxis.zenithpilot.ground;
 
 /** What comes first in each tick on the ground: danger, then the world, then eating, and only then the work. */
 public final class Foot {
-    public enum What { LEAVE, WAIT, MEAL, WORK }
+    public enum What { LEAVE, WAIT, MEAL, FIGHT, WORK }
 
     /**
      * @param ready    the world around and the health are known
@@ -15,9 +15,12 @@ public final class Foot {
      * @param known    the health is known
      * @param falling  it fell off something. Leaving doesn't help there
      * @param sinceHurt,sinceTotem ticks
+     * @param fights  monsters are on it that it can hit back at, and it isn't eating an apple
+     * @param settled  it stands where it can fight
+     * @param hard     they hit hard
      */
     public record Now(Care.Body body, Care.Carried carried, Danger.Seen seen, int working, boolean ready, boolean back, boolean stands, boolean calm, boolean harmed, boolean eating, boolean nether,
-                      int outAt, int sinceApple, int fireTicks, boolean shaken, int failed, boolean known, boolean falling, int sinceHurt, int sinceTotem) { }
+                      int outAt, int sinceApple, int fireTicks, boolean shaken, int failed, boolean known, boolean falling, int sinceHurt, int sinceTotem, boolean fights, boolean settled, boolean hard) { }
 
     /**
      * @param minutes to stay away, or 0 for until someone starts it again
@@ -30,7 +33,8 @@ public final class Foot {
     /** Ticks in which the news of a totem comes, with the hit that set it off. */
     private static final int TOTEM_NEWS = 10;
     private static final float FULL = 19.5f;
-    private static final Next WAIT = new Next(What.WAIT, "", 0, false, Care.Do.NOTHING, false), WORK = new Next(What.WORK, "", 0, false, Care.Do.NOTHING, false);
+    private static final Next WAIT = new Next(What.WAIT, "", 0, false, Care.Do.NOTHING, false), WORK = new Next(What.WORK, "", 0, false, Care.Do.NOTHING, false),
+        FIGHT = new Next(What.FIGHT, "", 0, false, Care.Do.NOTHING, false);
 
     private Foot() { }
 
@@ -45,12 +49,16 @@ public final class Foot {
         }
         // The fire of the last login doesn't wait for the world either.
         boolean soon = n.known && n.harmed && n.body.health() <= n.outAt;
-        if (!n.ready && !soon) return WAIT;
+        if (!n.ready && !soon) return n.fights ? FIGHT : WAIT;
+        if (n.fights && !(n.stands && n.calm && n.settled)) return FIGHT;
         if (!n.eating && !(n.stands && (n.calm || soon))) return n.ready ? WORK : WAIT;
         var want = n.nether ? Care.nether(n.body, n.carried, n.outAt, n.sinceApple, n.fireTicks, n.harmed) : Care.choose(n.body, n.carried, n.outAt, n.sinceApple, n.harmed);
         // It goes on after a totem, but its health is still low from that, and the next one is in the hand.
         if (want == Care.Do.OUT && n.shaken) want = n.carried.enchanted() > 0 ? Care.Do.ENCHANTED : n.carried.apples() > 0 ? Care.Do.APPLE : Care.Do.NOTHING;
         if (want == Care.Do.OUT || n.failed >= MEALS_MAX && n.body.hurting() && !n.harmed) return weak(n);
+        // An apple against those that keep hitting it, and otherwise the sword.
+        if (n.fights && !n.eating) want = Care.fighting(n.body, n.carried, want, n.sinceApple, n.hard);
+        if (n.fights && want != Care.Do.APPLE && want != Care.Do.ENCHANTED) return FIGHT;
         if (!n.ready && !n.eating && want == Care.Do.NOTHING) return WAIT;
         return new Next(What.MEAL, "", 0, false, want, n.shaken && n.body.health() < FULL);
     }

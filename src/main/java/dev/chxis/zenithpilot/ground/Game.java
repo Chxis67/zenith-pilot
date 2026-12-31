@@ -21,6 +21,8 @@ public interface Game extends Blocks {
      * @param put where what we hold ends up, or null when it isn't a block
      */
     void click(Reach.Spot spot, Cell put, Kind as);
+    /** Hits a monster with what is in the hand. Must be right for where the server knows us to be and to look. */
+    void hit(int id);
     /** Where to look for hitting something that doesn't fill its block, such as a flower. */
     default double[] middle(Cell c) { return new double[]{c.middleX(), c.y() + 0.5, c.middleZ()}; }
     /** The number of the last thing we did to a block. */

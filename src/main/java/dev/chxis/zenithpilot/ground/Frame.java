@@ -22,6 +22,7 @@ public record Frame(Cell start, boolean alongX) {
     public static final int PIECES = 10;
     /** How far from where it stands a portal may be. */
     public static final int REACH = 4;
+    private static final int FAR = 16;
     /** Nothing that burns this close. */
     private static final int SPARE = 4;
     static final int[][] OBSIDIAN = {{2, 0}, {1, 0}, {0, 1}, {3, 1}, {0, 2}, {3, 2}, {0, 3}, {3, 3}, {1, 4}, {2, 4}};
@@ -44,6 +45,9 @@ public record Frame(Cell start, boolean alongX) {
         for (int[] i : INSIDE) if (b.at(cell(i)) != Kind.PORTAL) return false;
         return true;
     }
+
+    /** Something pushed it so far away that it is better to begin a new one there. */
+    public boolean left(Blocks b, Cell feet) { return cell(2, 0).distance(feet) > (done(b) == 0 && !lit(b) ? REACH + 2 : FAR); }
 
     /** How many of the ten are there. */
     public int done(Blocks b) {
