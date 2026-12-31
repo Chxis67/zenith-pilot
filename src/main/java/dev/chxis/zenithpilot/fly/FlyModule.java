@@ -47,6 +47,7 @@ import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.level.Serve
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.level.ServerboundPlayerInputPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundMovePlayerPosPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundMovePlayerPosRotPacket;
+import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundMovePlayerRotPacket;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -511,6 +512,7 @@ public final class FlyModule extends Module implements Pilot {
         float pitch = Angles.pitch(glider.pitch());
         if (steady.mustSink()) pitch = Angles.pitch(Math.min(SINK_PITCH, BOT.getPitch() + LOOK_STEP));
         if (Math.abs(pitch - BOT.getPitch()) < 0.01f) pitch = BOT.getPitch();
+        yaw = steady.back(yaw, pitch);
 
         boolean calm = status == Glider.Status.FLYING && !glider.needsElytra();
         boolean low = changeElytra();
@@ -834,7 +836,12 @@ public final class FlyModule extends Module implements Pilot {
                     trail.moved(p.getX(), p.getY(), p.getZ(), p.isOnGround());
                     return p;
                 })
+                .outbound(ServerboundMovePlayerRotPacket.class, (p, s) -> {
+                    steady.lookSent(p.getYaw(), p.getPitch());
+                    return p;
+                })
                 .outbound(ServerboundMovePlayerPosRotPacket.class, (p, s) -> {
+                    steady.lookSent(p.getYaw(), p.getPitch());
                     trail.moved(p.getX(), p.getY(), p.getZ(), p.isOnGround());
                     return p;
                 })

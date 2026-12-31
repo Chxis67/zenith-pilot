@@ -80,8 +80,8 @@ final class Steady {
     private boolean stale;
     /** The elytra went back on after that message, so nothing old can still come and the chestplate may go on at once. */
     private boolean heard;
-    /** Whether the last look went a little to the side. */
-    private boolean nudged;
+    /** The last look the server got, or NaN. Zenith doesn't always send where the bot looks, and never knows about ours. */
+    private volatile float sentYaw = Float.NaN, sentPitch = Float.NaN;
     private int sinceLook = LOOK_AGAIN;
     /** The last start came when the server had no glide, so there is no doubt that it counted. */
     private boolean sure = true;
@@ -110,6 +110,11 @@ final class Steady {
     }
 
     void inputSent(boolean jump) { jumpDown = jump; }
+
+    void lookSent(float yaw, float pitch) {
+        sentYaw = yaw;
+        sentPitch = pitch;
+    }
 
     // ---- each tick ----
 
@@ -268,7 +273,6 @@ final class Steady {
         sinceStart++;
         sinceOut++;
         joined++;
-        nudged = false;
         sinceLook = LOOK_AGAIN;
         if (jumpDown) press(false);
         if (plate) pongs.tick();
@@ -317,9 +321,12 @@ final class Steady {
             if (sinceStart < MIN_ROUND || !ended && !messageLost()) return;
         }
         look = must || look && sinceLook >= LOOK_AGAIN;
-        if (look) nudged = !nudged;
-        // Using an item has to say the same direction as the look in that tick, or the one before.
-        yaw = aside(yaw);
+        // Using an item has to say the same direction as the look in that tick, or the last one.
+        if (look) yaw = aside(yaw);
+        else if (!Float.isNaN(sentYaw)) {
+            yaw = sentYaw;
+            pitch = sentPitch;
+        }
         start(!must && !wear && !watch.resting(), yaw, pitch);
         if (tellJump() && look) send(yaw, pitch);
     }
@@ -327,17 +334,26 @@ final class Steady {
     /** Only during a glide. Without one, the server would take the look for floating and start to count, and else it doesn't. */
     void look(float yaw, float pitch) {
         if (plate || !surely()) return;
-        nudged = !nudged;
         send(aside(yaw), pitch);
     }
 
     private void send(float yaw, float pitch) {
         sinceLook = 0;
+        lookSent(yaw, pitch);
         Bag.send(new ServerboundMovePlayerRotPacket(false, false, yaw, pitch));
     }
 
     /** Where it looks. Not exactly where it looked before: the game never sends that, and an anti-cheat knows. */
-    private float aside(float yaw) { return nudged ? Angles.yaw(yaw + NUDGE, yaw) : yaw; }
+    private float aside(float yaw) { return yaw == sentYaw ? Angles.yaw(yaw + NUDGE, yaw) : yaw; }
+
+    /**
+     * The direction for a tick that moves. When the bot doesn't turn, Zenith sends no look, and if the server has another one
+     * from standing still, every use of an item would say something else. So turn a little to the other side for that tick.
+     */
+    float back(float yaw, float pitch) {
+        boolean turns = yaw != BOT.getYaw() || pitch != BOT.getPitch(), right = yaw == sentYaw && pitch == sentPitch;
+        return turns || right || Float.isNaN(sentYaw) ? yaw : Angles.yaw(yaw - NUDGE, yaw);
+    }
 
     private void press(boolean down) {
         jumpDown = down;
