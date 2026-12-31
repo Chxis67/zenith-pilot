@@ -26,7 +26,8 @@ final class Brawl {
             this.tall = tall;
             type = switch (name()) {
                 case "ENDERMAN" -> dev.chxis.zenithpilot.ground.Fight.Type.ENDERMAN;
-                case "WITHER_SKELETON", "HOGLIN" -> dev.chxis.zenithpilot.ground.Fight.Type.HARD;
+                case "WITHER_SKELETON" -> dev.chxis.zenithpilot.ground.Fight.Type.HARD;
+                case "HOGLIN" -> dev.chxis.zenithpilot.ground.Fight.Type.HOGLIN;
                 case "BLAZE", "SKELETON" -> dev.chxis.zenithpilot.ground.Fight.Type.ARCHER;
                 case "ZOMBIE" -> dev.chxis.zenithpilot.ground.Fight.Type.USUAL;
                 case "CREEPER" -> dev.chxis.zenithpilot.ground.Fight.Type.CREEPER;

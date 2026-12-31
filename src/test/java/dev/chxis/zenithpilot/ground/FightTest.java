@@ -56,7 +56,7 @@ class FightTest {
     /** So many that it would use totems, or hardly ever win. */
     @Test void leavesTooMany() {
         w.stand(0.5, 64, 0.5);
-        int[] most = {2, 2, 5, 1, 3};
+        int[] most = {2, 2, 5, 1, 3, 2};
         for (var t : Fight.Type.values()) for (int n = 1; n <= 6; n++) {
             var all = new ArrayList<Fight.Foe>();
             for (int i = 0; i < n; i++) all.add(new Fight.Foe(i, t, 0.5, 64, 3, 0.6, 1.9));
@@ -72,6 +72,22 @@ class FightTest {
         assertTrue(Fight.able(w, List.of(foe(0.5, 3))));
         for (int x = -9; x < 10; x++) for (int z = 2; z < 9; z++) flat.set(x, 63, z, Kind.LAVA);
         assertFalse(Fight.able(w, List.of(foe(0.5, -2))), "but it comes down beside the lava");
+    }
+
+    /** Apples are few. For one wither skeleton or some zombies the numbers are as good without. */
+    @Test void eatsBeforeOnlyWhenItHelps() {
+        w.stand(0.5, 64, 0.5);
+        for (var t : Fight.Type.values()) {
+            var one = new Fight.Foe(5, t, 0.5, 64, 3, 0.7, 2.4);
+            assertEquals(t == Fight.Type.ENDERMAN || t == Fight.Type.HOGLIN, Fight.hard(w, List.of(one)), t.name());
+        }
+        assertTrue(Fight.hard(w, List.of(foe(0.5, 3), foe(3, 0.5))));
+        var c = new Care.Carried(64, 0, 60, 0);
+        for (float health = 20; health > 8; health--) {
+            var b = new Care.Body(health, 0, 20, false, false, false, health < 20, false);
+            assertEquals(health <= 14, Care.fighting(b, c, Care.Do.NOTHING, 1000, false) == Care.Do.ENCHANTED, "at " + health);
+            assertEquals(Care.Do.ENCHANTED, Care.fighting(b, c, Care.Do.NOTHING, 1000, true));
+        }
     }
 
     /** A server that is behind can leave one standing there that no hit does anything to. */

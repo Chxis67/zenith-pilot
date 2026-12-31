@@ -67,9 +67,12 @@ public final class Care {
         return first == Do.NOTHING && fireTicks < RENEW && c.firePotions > 0 ? Do.FIRE_POTION : first;
     }
 
-    /** With monsters on it. One hit is enough for an apple then, or none when they hit hard: what it gives takes the next ones, and later there is no time for it. */
+    /** More than what it leaves at. */
+    private static final float IN_A_FIGHT = 14;
+
+    /** With monsters on it. Against more than one that hits hard an apple comes first: what it gives takes their hits, and later there is no time for it. Otherwise only when it gets low. */
     static Do fighting(Body b, Carried c, Do want, int sinceApple, boolean hard) {
-        return (b.hurting || hard) && b.extra <= 0 && sinceApple >= APPLE_WAIT && c.any() ? c.apple() : want;
+        return (b.health <= IN_A_FIGHT || hard) && b.extra <= 0 && sinceApple >= APPLE_WAIT && c.any() ? c.apple() : want;
     }
 
     /** In lava, leaving is the very last thing: it would come back in there. A totem does more. */
