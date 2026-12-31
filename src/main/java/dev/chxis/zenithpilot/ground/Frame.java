@@ -91,6 +91,21 @@ public record Frame(Cell start, boolean alongX) {
         return best;
     }
 
+    /** One that went out next to someone, with nothing in it, or null. A ghast is enough for that. */
+    public static Frame out(Blocks b, Cell feet, int reach) {
+        Frame best = null;
+        for (int dx = -reach; dx <= reach; dx++) for (int dz = -reach; dz <= reach; dz++) for (int dy = -2; dy <= 2; dy++) for (int along = 0; along < 2; along++) {
+            Cell c = feet.add(dx, dy, dz);
+            if (b.at(c) != Kind.OBSIDIAN) continue;
+            Frame f = new Frame(c.add(along == 0 ? -1 : 0, 0, along == 0 ? 0 : -1), along == 0);
+            if (!f.complete(b)) continue;
+            boolean empty = true;
+            for (int[] i : INSIDE) empty &= b.at(f.cell(i)) == Kind.AIR;
+            if (empty && (best == null || f.cell(2, 1).distance(feet) < best.cell(2, 1).distance(feet))) best = f;
+        }
+        return best;
+    }
+
     /** The nearest place around someone standing there, or null. */
     public static Frame near(Blocks b, Cell feet, int reach) {
         List<Frame> all = new ArrayList<>();

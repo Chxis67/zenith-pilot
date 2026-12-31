@@ -15,6 +15,7 @@ import dev.chxis.zenithpilot.ground.Kind;
 import dev.chxis.zenithpilot.ground.NetherSites;
 import dev.chxis.zenithpilot.ground.Stuff;
 import dev.chxis.zenithpilot.task.Disk;
+import dev.chxis.zenithpilot.trip.Coast;
 import dev.chxis.zenithpilot.trip.Trip;
 import dev.chxis.zenithpilot.trip.Trip.Do;
 import dev.chxis.zenithpilot.trip.Trip.What;
@@ -26,6 +27,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 
 import static com.zenith.Globals.*;
@@ -38,14 +40,20 @@ final class TripWork {
     private static final double GOAL = 36, SAME = 10;
     /** Ticks in all, to get to a place, above it, and at the goal without any. */
     private static final int LONGEST_SEARCH = 4800, GETS_THERE = 600, ABOVE = 160, NOTHING = 300;
-    /** How far from the goal it may land. */
-    private static final int NEAR = 72;
+    /** How far from the goal it may land, and how far it may go around to get to a place. */
+    private static final int NEAR = 72, ASTRAY = 100;
     /** This high it doesn't wait for a better one. */
     private static final int AT_ONCE = 80;
     /** Places it gives up on before low ones will do as well. */
     private static final int CHOOSY = 6;
     /** A jump or a step down is shorter. */
     private static final int JUMP = 30;
+    /** Blocks. Nothing it does on the ground in the nether goes down as far. */
+    private static final double FALLEN = 3.2;
+    /** Nobody may come nearer in the air, also when that is off for the usual flight. */
+    private static final int STRANGER = 64;
+    /** Blocks around where it wants to come out, and ticks between two looks. */
+    private static final int CHART = 1100, CHART_EVERY = 200;
     private static final int TAKE_OFF = 1200, STARTS = 3;
     /** For two portals. */
     private static final int FILLER = 8;
@@ -61,6 +69,12 @@ final class TripWork {
 
     private volatile Trip trip;
     private final Wings wings;
+    /** Land and sea around a place in the overworld, from the disk. */
+    interface Coasts { Coast around(double x, double z, int blocks); }
+    private volatile Coasts coasts = (x, z, blocks) -> Coast.NOTHING;
+    private volatile Coast coast = Coast.NOTHING;
+    private final AtomicBoolean charting = new AtomicBoolean();
+    private int sinceChart = CHART_EVERY;
     private Do now;
     private Work flown = Work.BUSY;
     private Arrival.Verdict verdict;
@@ -70,10 +84,13 @@ final class TripWork {
     private int there, sinceOver, above;
     /** Places it didn't get down to. */
     private final List<Cell> tried = new ArrayList<>();
+    private double landX = Double.NaN, landZ;
     private int looked, searching, up, down, starts;
     private boolean out;
     /** Whether it stands, or null right after another connection. */
     private Boolean stands;
+    /** Where it stood last. */
+    private double floorY = Double.NaN;
 
     TripWork(FlyModule fly, GroundWork ground, Wings wings, Config.Fly config, Path file, Disk disk) {
         this.wings = wings;
@@ -94,6 +111,34 @@ final class TripWork {
         Trip t = trip;
         String text = t == null ? "null" : GSON.toJson(t.saved());
         disk.replace(file, () -> text);
+    }
+
+    void coasts(Coasts from) { coasts = from; }
+
+    /** The disk is slow, so that happens elsewhere. */
+    private void chart() {
+        trip.coast(coast);
+        if (++sinceChart < CHART_EVERY || !charting.compareAndSet(false, true)) return;
+        sinceChart = 0;
+        var exit = trip.exit();
+        EXECUTOR.execute(() -> {
+            try {
+                coast = coasts.around(exit.x(), exit.z(), CHART);
+            } catch (RuntimeException e) {
+                fly.error("The map can't tell where land is", e);
+            } finally {
+                charting.set(false);
+            }
+        });
+    }
+
+    /** What speaks against this mark without making it impossible, or null. */
+    String warn(double x, double z) {
+        return switch (coasts.around(x, z, 100).at(x, z)) {
+            case LAND -> null;
+            case SEA -> "The map shows sea there. It aims for land close by if the map knows any, and otherwise it will probably come out in a cave under the sea. A mark on land is better.";
+            case UNKNOWN -> "The map doesn't know the land there. If it is sea, it will probably come out in a cave under it.";
+        };
     }
 
     // ---- orders ----
@@ -138,6 +183,8 @@ final class TripWork {
         s.z = z;
         s.shortest = config.netherFrom / 3.0;
         s.started = System.currentTimeMillis();
+        coast = Coast.NOTHING;
+        sinceChart = CHART_EVERY;
         onBot(() -> {
             forget();
             ground.cancel();
@@ -204,6 +251,7 @@ final class TripWork {
         flown = Work.BUSY;
         out = false;
         stands = null;
+        floorY = Double.NaN;
         sites.restart();
         chute.stop();
         wings.joined();
@@ -217,8 +265,8 @@ final class TripWork {
         ground.count();
         boolean air = inTheAir(airborne), nether = World.getCurrentDimension().name().contains("nether");
         if (World.getCurrentDimension().name().contains("end")) {
-            end();
-            fly.out("it can't go on with the trip here", 0);
+            // Only a queue is like that, and the trip goes on after it.
+            fly.doing("Waiting, because this isn't a world for the trip");
             return true;
         }
         // Before anything is decided, and also before it logs out. In the flight the wings do that.
@@ -232,6 +280,7 @@ final class TripWork {
             case FLY, LAND -> flown;
             default -> Work.BUSY;
         };
+        chart();
         String why = now != null && (now.what() == What.FLY || now.what() == What.LAND) ? now.what() == What.FLY ? wings.why() : "no good place was found" : ground.why();
         Do next = trip.tick(new Trip.Seen(nether, ground.ready(), air, BOT.getX(), BOT.getZ(), work, why, air ? null : look(nether), obsidian(),
             ground.at(Cell.at(BOT.getX(), BOT.getY() + 0.01, BOT.getZ())) == Kind.PORTAL));
@@ -254,7 +303,7 @@ final class TripWork {
             }
             case FLY -> {
                 // The flight looks after its health itself, and knows when it is worth staying for.
-                if (!BOT.isTouchingLava() && (fly.totemLeave() || fly.strangerOut(config.strangerBlocks))) yield true;
+                if (!BOT.isTouchingLava() && (fly.totemLeave() || stranger())) yield true;
                 flown = wings.tick(next.x(), next.z(), GOAL);
                 yield true;
             }
@@ -280,6 +329,9 @@ final class TripWork {
     private boolean inTheAir(boolean airborne) {
         boolean floor = BOT.isOnGround() && FlyModule.standing();
         up = floor ? 0 : up + 1;
+        if (floor || Double.isNaN(floorY)) floorY = BOT.getY();
+        // Off the edge of a platform. There the elytra is all that helps, and it has to open before it is too late.
+        if (stands != null && stands && !floor && World.getCurrentDimension().name().contains("nether") && !BOT.isTouchingLava() && floorY - BOT.getY() > FALLEN) stands = false;
         if (stands == null) stands = floor || !airborne;
         // At the end of a landing at once, or it would try to get back into the glide.
         else if (!airborne || floor && chute.site() != null) stands = true;
@@ -291,7 +343,12 @@ final class TripWork {
         flown = Work.BUSY;
         searching = there = 0;
         over = null;
-        tried.clear();
+        // It may be the same goal again after it was carried off.
+        if (next.what() == What.LAND && (next.x() != landX || next.z() != landZ)) {
+            tried.clear();
+            landX = next.x();
+            landZ = next.z();
+        }
         chute.stop();
         sites.restart();
         // From flying to landing it stays in the same hands until there is a place.
@@ -317,8 +374,10 @@ final class TripWork {
     /** What is left for frames, when some of it has to stand in for other blocks. */
     private static int obsidian() { return Bag.count(GroundWork.stuff(Stuff.OBSIDIAN)) - Math.max(0, FILLER - Bag.count(GroundWork::filler)); }
 
+    private boolean stranger() { return fly.strangerOut(Math.max(STRANGER, config.strangerBlocks)); }
+
     /** In lava leaving is the last thing, and whoever has it there decides about that. */
-    private boolean unsafe() { return !BOT.isTouchingLava() && (fly.hurt() || fly.strangerOut(config.strangerBlocks)); }
+    private boolean unsafe() { return !BOT.isTouchingLava() && (fly.hurt() || stranger()); }
 
     private Arrival.Verdict look(boolean nether) {
         if (verdict == null || ++looked >= LOOK_EVERY) {
@@ -327,6 +386,14 @@ final class TripWork {
             verdict = Arrival.judge(ground, feet, !nether, ground.seen(), c -> WorldBlocks.built(c.x(), c.y(), c.z()), fly::runway);
         }
         return verdict;
+    }
+
+    /** Nothing in between, a bit above the place. */
+    private boolean clear(double x, double y, double z, Cell to) {
+        double dx = to.x() + 0.5 - x, dy = to.y() + 6 - y, dz = to.z() + 0.5 - z;
+        int steps = (int) Math.ceil(Math.sqrt(dx * dx + dy * dy + dz * dz));
+        for (int i = 1; i <= steps; i++) if (!ground.at(Cell.at(x + dx * i / steps, y + dy * i / steps, z + dz * i / steps)).free()) return false;
+        return true;
     }
 
     private void land(Do to) {
@@ -343,7 +410,7 @@ final class TripWork {
         g.yaw = BOT.getYaw();
         g.pitch = BOT.getPitch();
         boolean was = chute.site() != null;
-        var places = sites.found().stream().filter(c -> !trip.spoiled(c.x(), c.z()) && Math.hypot(c.x() - to.x(), c.z() - to.z()) < NEAR).toList();
+        var places = sites.found().stream().filter(c -> trip.fits(c.x(), c.z()) && Math.hypot(c.x() - to.x(), c.z() - to.z()) < NEAR).toList();
         // It works out the way down without rockets.
         var look = was || Steady.gliding() && !wings.pushed() ? chute.tick(ground, g, places) : null;
         if (look != null) {
@@ -358,13 +425,15 @@ final class TripWork {
         if (++searching > LONGEST_SEARCH) flown = Work.FAILED;
         // Circling keeps to a few blocks, and from there it may not get down anywhere. So it goes from one good place to the next.
         if (over == null) {
-            over = places.stream().filter(c -> (sites.rounds() > 0 || c.y() >= AT_ONCE) && tried.stream().noneMatch(t -> t.distance(c) < SAME)).findFirst().orElse(null);
+            var left = places.stream().filter(c -> (sites.rounds() > 0 || c.y() >= AT_ONCE) && tried.stream().noneMatch(t -> t.distance(c) < SAME)).toList();
+            // What it can see it gets to. The others may be in another cave, with a long way around or none.
+            over = left.stream().filter(c -> clear(x, y, z, c)).findFirst().orElse(sites.rounds() > 0 && !left.isEmpty() ? left.getFirst() : null);
             sinceOver = above = 0;
         }
         Work way = over == null ? wings.tick(to.x(), to.z(), GOAL) : wings.above(over.x() + 0.5, over.y(), over.z() + 0.5);
         if (over == null) {
             if (way == Work.DONE && ++there > NOTHING || way == Work.FAILED) flown = Work.FAILED;
-        } else if (way == Work.DONE && ++above > ABOVE || ++sinceOver > GETS_THERE || way == Work.FAILED) {
+        } else if (way == Work.DONE && ++above > ABOVE || ++sinceOver > GETS_THERE || way == Work.FAILED || Math.hypot(x - to.x(), z - to.z()) > ASTRAY) {
             tried.add(over);
             over = null;
         }

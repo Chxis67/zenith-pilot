@@ -84,7 +84,7 @@ final class NetherWings implements Wings {
         }
         land.settle(fly::counts);
         sinceFired++;
-        if (BOT.isOnGround() && !Bag.usable(Bag.worn())) return dress();
+        if (!Bag.usable(Bag.worn()) && (BOT.isOnGround() || !Bag.elytra(Bag.worn()))) return dress();
         var order = flight.tick(now());
         movedBack = false;
         return carryOut(order);

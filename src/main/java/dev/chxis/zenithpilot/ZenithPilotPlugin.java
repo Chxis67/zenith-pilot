@@ -49,6 +49,7 @@ public class ZenithPilotPlugin implements ZenithProxyPlugin {
 
         var map = new SavedWorldMap(FOLDER, MAP_MEGABYTES, pilot::state,
             () -> parts == null ? null : parts.tasks().plan(PLAN), () -> parts == null ? List.of() : parts.finds().all());
+        pilot.map(map);
         var suggestions = new Suggestions(FOLDER, map.squares());
         try {
             parts = new PilotParts(FOLDER, pilot, map, suggestions, log);
