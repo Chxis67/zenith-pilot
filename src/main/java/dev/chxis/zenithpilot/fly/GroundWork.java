@@ -1098,6 +1098,7 @@ public final class GroundWork extends Module implements Sky {
         fail(how, text.substring(0, 1).toLowerCase(java.util.Locale.ROOT) + (text.endsWith(".") ? text.substring(1, text.length() - 1) : text.substring(1)));
         save();
         if (!order.trip) fly.say(text);
+        else if (how != Work.DONE) fly.info("It didn't work here: {}", text);
         return still(text);
     }
 

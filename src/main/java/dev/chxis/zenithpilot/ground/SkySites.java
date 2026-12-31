@@ -16,7 +16,7 @@ public final class SkySites {
     static final int WIDE = 5, ABOVE = 13;
     /** No lava or fire this close, also not under the free space, and none in the rock above it, where it could begin to run. */
     private static final int LAVA = 9, LAVA_ABOVE = 16, UNDER = 4, STEP = 3, ROOF = 126;
-    private static final int REACH = 150, GRID = 6, LAYER = 5, PER_TICK = 16, MOST = 32;
+    private static final int REACH = 150, GRID = 6, LAYER = 5, PER_TICK = 32, MOST = 32;
     /** So far around it has seen all of it when {@link #complete}, but for land that isn't loaded further away than LOADED. */
     private static final int INNER = 96, LOADED = 64;
     /** Every column, the nearest first. */
@@ -34,6 +34,13 @@ public final class SkySites {
 
     /** @param below free blocks under it, for tries that fail */
     public SkySites(int below) { this.below = below; }
+
+    /** For what it only passes, with the same free space below as where it goes down. */
+    public static SkySites onTheWay(Predicate<Cell> built) {
+        var s = new SkySites(SkyDown.BELOW);
+        s.built(built);
+        return s;
+    }
 
     /** For what somebody has built, or a fortress. Not beside that. */
     void built(Predicate<Cell> facts) { this.facts = facts; }
@@ -101,6 +108,9 @@ public final class SkySites {
     /** The game takes the way out that is nearest to this height, and on land the free places high up are under the sky. */
     private static int cost(Cell c) { return HIGHEST - c.y(); }
     private static final int FURTHER = 4;
+
+    /** The same for a place that isn't one of those it found. */
+    boolean fine(Blocks b, Cell c) { return good(b, c) && !NetherSites.built(facts, c, FORTRESS); }
 
     boolean good(Blocks b, Cell c) {
         // From the edges, where most of them are ruled out.

@@ -161,11 +161,21 @@ public final class SkyDown {
         now.vz = g.vz();
         now.yaw = g.yaw();
         now.pitch = g.pitch();
+        if (chute.site() == null) here(g, now, allowed);
         Lander.Look way = chute.tick(g, now, places);
         Cell to = chute.site();
         // Not from the side: only the way down looks at what is in between.
         if (way != null && g.y() - to.y() < TAKES_OVER && Math.hypot(to.middleX() - g.x(), to.middleZ() - g.z()) < RIGHT_ABOVE) step = new AirStep(to, to.y() - START - NOT_LOWER, CLICKS, pause(), side());
         return way;
+    }
+
+    /** Right where it is, when there is enough room. That needs no way to one of the places. */
+    private void here(Sky g, Glide now, Predicate<Cell> allowed) {
+        Glide end = Chute.stops(now);
+        Cell c = Cell.at(end.x, end.y - START - 2, end.z);
+        if (c.y() > SkySites.HIGHEST) c = c.up(SkySites.HIGHEST - c.y());
+        if (c.y() < SkySites.LOWEST || !allowed.test(c) || bad != null && bad.distance(c) <= SAME || !sites.fine(g, c)) return;
+        chute.brake(g, now, c.up(START));
     }
 
     /** Where it would be slow, above this place or lower in the same column, so that it can glide there from here. */

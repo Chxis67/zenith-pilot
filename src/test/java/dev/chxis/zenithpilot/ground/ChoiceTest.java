@@ -20,8 +20,8 @@ class ChoiceTest {
         assertTrue(good(Mob.OTHER, 25, OPEN));
         assertFalse(good(Mob.ANGRY, 63, WALL), "it comes through walls");
         assertTrue(good(Mob.ANGRY, 65, OPEN));
-        assertFalse(good(Mob.GHAST, 63, OPEN));
-        assertTrue(good(Mob.GHAST, 65, OPEN));
+        assertFalse(good(Mob.GHAST, 79, OPEN), "it may come nearer while the portal is built");
+        assertTrue(good(Mob.GHAST, 81, OPEN));
         assertTrue(good(Mob.GHAST, 30, WALL));
         assertFalse(good(Mob.BLAZE, 47, OPEN));
         assertTrue(good(Mob.BLAZE, 49, OPEN));

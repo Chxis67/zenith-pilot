@@ -154,8 +154,11 @@ final class SkyWork {
         start(nether);
         ground.letGo();
         boolean quiet = quiet();
+        boolean came = coming();
         if (!quiet) down.leave();
+        boolean left = came && !coming();
         Lander.Look look = down.tick(ground, may && Steady.gliding() && (coming() || quiet), allowed);
+        if (came && !coming() && !BOT.isOnGround()) fly.info("Not down there at Y {}: {}", Math.round(ground.y()), left ? "something that shoots came into sight" : down.state() == SkyDown.State.FAILED ? down.why() : "it lost the way down");
         places = down.places();
         if (down.state() != SkyDown.State.FAILED) return look;
         places = SkyDown.PLACES;
