@@ -1,5 +1,6 @@
 package dev.chxis.zenithpilot.fly;
 
+import com.zenith.cache.data.chunk.Chunk;
 import dev.chxis.zenithpilot.task.Disk;
 import dev.chxis.zenithpilot.task.FlightTasks;
 import dev.chxis.zenithpilot.task.Link;
@@ -48,6 +49,20 @@ class HandoverTest {
         c.portal();
         c.tick(60);
         assertTrue(c.fly.inTheNether(), c.doing());
+    }
+
+    /** Zenith cuts off decimals: at -0.5 it looks at the chunk after ours, and moves nothing while that one is missing. */
+    @Test void waitsForTheChunkZenithLooksAt() {
+        c.wearElytra(400);
+        for (int x = -3; x <= 3; x++) CACHE.getChunkCache().getCache().remove(Chunk.chunkPosToLong(x, 0));
+        c.at(8.5, 300, -8.5);
+        c.glide(true);
+        c.tick(3);
+        assertNotEquals(0, FakeClient.get(c.fly, "ticks"));
+        assertFalse((boolean) FakeClient.get(c.fly, "chunkMissing"));
+        c.at(8.5, 300, -0.5);
+        c.tick(3);
+        assertTrue((boolean) FakeClient.get(c.fly, "chunkMissing"));
     }
 
     @Test void ordersWaitForTheBotsThread() {

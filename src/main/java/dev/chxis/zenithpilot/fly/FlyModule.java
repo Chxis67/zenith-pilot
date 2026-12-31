@@ -616,7 +616,7 @@ public final class FlyModule extends Module implements Pilot {
         sinceJoin++;
         countTotems();
         // The bot doesn't move there either.
-        chunkMissing = !World.isChunkLoadedBlockPos((int) Math.floor(BOT.getX()), (int) Math.floor(BOT.getZ()));
+        chunkMissing = !landHere();
         if (chunkMissing) {
             if (!hitWhileWaiting()) waitForChunk(false, false);
             return;
@@ -757,6 +757,14 @@ public final class FlyModule extends Module implements Pilot {
 
     private interface Land { boolean at(int x, int z); }
     private static int chunk(double at) { return (int) Math.floor(at) >> 4; }
+    /**
+     * Whether Zenith moves the account. It cuts off decimals, so with a coordinate below zero it looks at the chunk next to
+     * ours on the last block before that one. Flying along there, we would look up and down for moves that never happen.
+     */
+    private static boolean landHere() {
+        double x = BOT.getX(), z = BOT.getZ();
+        return here(chunk(x), chunk(z)) && here((int) x >> 4, (int) z >> 4);
+    }
     private static boolean here(int x, int z) { return CACHE.getChunkCache().isChunkLoaded(x, z); }
     boolean counts(int x, int z) { return here(x, z) && arrivals.counts(x, z, System.currentTimeMillis()); }
 
