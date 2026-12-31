@@ -990,9 +990,10 @@ public final class GroundWork extends Module implements Sky {
         Bag.send(new ServerboundSwingPacket(Hand.MAIN_HAND));
     }
 
-    /** Endermen and zombified piglins only when they are after someone. */
+    /** Endermen and zombified piglins only when they are after someone, and piglins too while it wears gold. */
     private static boolean monster(Entity e) {
         var t = e.getEntityType();
+        if (t == EntityType.PIGLIN && golden()) return e instanceof EntityLiving l && angry(l);
         return t == EntityType.CREEPER || ARCHERS.contains(t) || MONSTERS.contains(t) || (t == EntityType.ENDERMAN || t == EntityType.ZOMBIFIED_PIGLIN) && e instanceof EntityLiving l && angry(l);
     }
 

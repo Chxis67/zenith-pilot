@@ -103,6 +103,7 @@ class DangerTest {
         c.monster(EntityType.PIGLIN, 5, 8.5, FakeClient.FLOOR, 11, false);
         c.tick(60);
         assertEquals(List.of(), hits());
+        assertEquals(List.of(), c.outs, "and that is no reason to leave: " + c.doing());
         c.monster(EntityType.PIGLIN, 5, 8.5, FakeClient.FLOOR, 11, true);
         c.outs.clear();
         c.joinAgain();
