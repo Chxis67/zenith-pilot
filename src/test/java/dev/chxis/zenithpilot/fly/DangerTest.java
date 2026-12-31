@@ -89,8 +89,10 @@ class DangerTest {
         for (var type : new EntityType[]{EntityType.HOGLIN, EntityType.PIGLIN}) {
             c.sent.clear();
             c.put(31, "netherite_sword", 1);
+            c.monster(type, 5, 8.5, FakeClient.FLOOR, 60, false);
+            c.tick(20); // forgets how long it couldn't hit the one before
             c.monster(type, 5, 8.5, FakeClient.FLOOR, 11, false);
-            c.tick(100);
+            c.tick(90);
             assertEquals(List.of(), c.outs, c.doing());
             // A hoglin is lower than the eyes, and here the head never turns.
             assertTrue(type == EntityType.HOGLIN ? c.doing().endsWith("Fighting off a monster") : hits().size() >= 2, type + " " + hits() + c.doing());

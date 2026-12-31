@@ -17,10 +17,10 @@ public final class Foot {
      * @param sinceHurt,sinceTotem ticks
      * @param fights  monsters are on it that it can hit back at, and it isn't eating an apple
      * @param settled  it stands where it can fight
-     * @param hard     they hit hard
+     * @param hard     how many of them hit hard
      */
     public record Now(Care.Body body, Care.Carried carried, Danger.Seen seen, int working, boolean ready, boolean back, boolean stands, boolean calm, boolean harmed, boolean eating, boolean nether,
-                      int outAt, int sinceApple, int fireTicks, boolean shaken, int failed, boolean known, boolean falling, int sinceHurt, int sinceTotem, boolean fights, boolean settled, boolean hard) { }
+                      int outAt, int sinceApple, int fireTicks, boolean shaken, int failed, boolean known, boolean falling, int sinceHurt, int sinceTotem, boolean fights, boolean settled, int hard) { }
 
     /**
      * @param minutes to stay away, or 0 for until someone starts it again

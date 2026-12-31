@@ -518,7 +518,7 @@ public final class GroundWork extends Module implements Sky {
         boolean fights = able && !eat.heals() && fight.wants(this, foes);
         var next = Foot.next(new Foot.Now(body, Eat.carried(), monsters(able), order.what == What.STAND && !order.trip ? -1 : working, ready, order.trip ? fly.tripWork().back() : order.fled,
             ground || BOT.isTouchingLava(), calm, harmed(), eat.eating(), nether(), config.logOutHealth, sinceApple, fireTicks(), fly.shaken(), eat.failed(), healthKnown, floorY - y() > OFF_THE_EDGE, sinceHurt, sinceTotem,
-            fights, fights && Fight.settled(this, foes), fights && Fight.hard(this, foes)));
+            fights, fights && Fight.settled(this, foes), fights ? Fight.hard(this, foes) : 0));
         if (next.what() == Foot.What.LEAVE) {
             if (next.mob()) fly.info("Not fighting: {}", around(able, foes));
             if (next.mob() && order.trip) fly.tripWork().fled();

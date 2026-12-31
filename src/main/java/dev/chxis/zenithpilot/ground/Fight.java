@@ -9,18 +9,18 @@ import java.util.List;
  */
 public final class Fight {
     /**
-     * From how far it gets ready for them, whether their hits are hard enough for an apple before, and how many there may be
+     * From how far it gets ready for them, for how many hard ones each counts when it is about an apple before, and how many there may be
      * of all kinds together. With more it doesn't win often enough, or uses totems, as measured with Ambush in the tests.
      */
     public enum Type {
-        ENDERMAN(24, true, 2), HARD(18, true, 2), USUAL(10, false, 5), CREEPER(10, false, 1),
+        ENDERMAN(24, 2, 2), HARD(18, 1, 2), USUAL(10, 0, 5), CREEPER(10, 0, 1),
         /** They stay away and shoot. */
-        ARCHER(4, false, 3);
+        ARCHER(4, 0, 3);
 
         final double from;
-        final boolean hard;
+        final int hard;
         final int most;
-        Type(double from, boolean hard, int most) {
+        Type(double from, int hard, int most) {
             this.from = from;
             this.hard = hard;
             this.most = most;
@@ -42,7 +42,7 @@ public final class Fight {
     /** Blocks. Closer than that there is no time for walking to a better place. */
     private static final double CLOSE = 5;
     /** Health, with what an apple gives on top, to fight with. Below it leaves them. */
-    public static final float FIT = 12;
+    public static final float FIT = 8;
     /** How far a hit pushes it, and how far down it may go from there. */
     private static final double PUSH = 2.5;
     private static final int DOWN = 2, STEPS = 4, THROWN = 5;
@@ -101,8 +101,8 @@ public final class Fight {
 
     public void reset() { charge = linger = waits = fought = 0; }
 
-    /** Whether it should eat an apple before they are there. */
-    public static boolean hard(Game g, List<Foe> foes) { return foes.stream().anyMatch(f -> f.type.hard && away(g, f) < f.type.from); }
+    /** How many of them hit hard, for whether an apple comes before they are there. */
+    public static int hard(Game g, List<Foe> foes) { return foes.stream().filter(f -> away(g, f) < f.type.from).mapToInt(f -> f.type.hard).sum(); }
 
     /** Whether it is where a hit doesn't push it into anything, or there is no such place. */
     public static boolean settled(Game g, List<Foe> foes) { return safe(g, feet(g), push(g, foes)) || better(g, feet(g), push(g, foes)) == null; }

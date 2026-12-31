@@ -74,20 +74,31 @@ class FightTest {
         assertFalse(Fight.able(w, List.of(foe(0.5, -2))), "but it comes down beside the lava");
     }
 
-    /** Apples are few. For zombies the numbers are as good without. For the hard ones they aren't, and it has to be eaten before they are there. */
-    @Test void eatsBeforeOnlyWhenItHelps() {
+    @Test void countsThoseThatHitHard() {
         w.stand(0.5, 64, 0.5);
         for (var t : Fight.Type.values()) {
             var one = new Fight.Foe(5, t, 0.5, 64, 3, 0.7, 2.4);
-            assertEquals(t == Fight.Type.ENDERMAN || t == Fight.Type.HARD, Fight.hard(w, List.of(one)), t.name());
+            // One enderman without an apple took it down to 3 health on a real server, and once a totem.
+            assertEquals(t == Fight.Type.ENDERMAN ? 2 : t == Fight.Type.HARD ? 1 : 0, Fight.hard(w, List.of(one)), t.name());
         }
-        assertTrue(Fight.hard(w, List.of(foe(0.5, 17))));
-        var c = new Care.Carried(64, 0, 60, 0);
+        assertEquals(2, Fight.hard(w, List.of(foe(0.5, 17), foe(3, 0.5))));
+        assertEquals(1, Fight.hard(w, List.of(foe(0.5, 30), foe(3, 0.5))), "one is far away");
+    }
+
+    /** There are only enchanted ones, and few of them. One monster at full health gets none. */
+    @Test void keepsTheEnchantedApplesForAnEmergency() {
         for (float health = 20; health > 8; health--) {
-            var b = new Care.Body(health, 0, 20, false, false, false, health < 20, false);
-            assertEquals(health <= 14, Care.fighting(b, c, Care.Do.NOTHING, 1000, false) == Care.Do.ENCHANTED, "at " + health);
-            assertEquals(Care.Do.ENCHANTED, Care.fighting(b, c, Care.Do.NOTHING, 1000, true));
+            assertEquals(health <= 10, eats(health, true, 0, 0) == Care.Do.ENCHANTED, "zombies at " + health);
+            assertEquals(health <= 14, eats(health, false, 1, 0) == Care.Do.ENCHANTED, "before a hard one at " + health);
+            assertEquals(health <= 10, eats(health, true, 1, 0) == Care.Do.ENCHANTED, "in the fight with it at " + health);
+            assertEquals(Care.Do.ENCHANTED, eats(health, true, 2, 0), "two hard ones at " + health);
         }
+        assertEquals(Care.Do.APPLE, eats(20, false, 1, 5), "a normal one may be eaten before");
+        assertEquals(Care.Do.NOTHING, eats(20, false, 0, 5));
+    }
+
+    private static Care.Do eats(float health, boolean hurting, int hard, int apples) {
+        return Care.fighting(new Care.Body(health, 0, 20, false, false, false, hurting, false), new Care.Carried(64, apples, 60, 0), Care.Do.NOTHING, 1000, hard);
     }
 
     /** A server that is behind can leave one standing there that no hit does anything to. */

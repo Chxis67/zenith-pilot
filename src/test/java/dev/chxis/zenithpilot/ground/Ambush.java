@@ -263,7 +263,7 @@ final class Ambush {
         boolean near = mobs.stream().anyMatch(m -> { double d = Math.hypot(Math.hypot(m.x - w.x, m.z - w.z), m.y - w.y); return d < 16 || d < 64 && visible(m); });
         var body = new Care.Body((float) now.health, (float) now.extra, food, now.burning, false, !w.onGround, sinceHurt < HURT_TICKS, proof > 0);
         var next = Foot.next(new Foot.Now(body, new Care.Carried(20, apples, enchanted, 0), seen(), working, sinceJoin >= JOIN_WAIT, flees && sinceJoin < BACK, w.onGround, builder == null || builder.calm(),
-            (now.burning && proof == 0 || wither > 0) && !near, meal != Care.Do.NOTHING, true, OUT_AT, sinceApple, proof, count.shaken(ms), 0, true, false, sinceHurt, sinceTotem, false, false, false));
+            (now.burning && proof == 0 || wither > 0) && !near, meal != Care.Do.NOTHING, true, OUT_AT, sinceApple, proof, count.shaken(ms), 0, true, false, sinceHurt, sinceTotem, false, false, 0));
         switch (next.what()) {
             case LEAVE -> { return leave(next.why(), next.minutes()); }
             case WAIT -> { return Act.still(w); }

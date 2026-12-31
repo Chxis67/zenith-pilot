@@ -67,12 +67,16 @@ public final class Care {
         return first == Do.NOTHING && fireTicks < RENEW && c.firePotions > 0 ? Do.FIRE_POTION : first;
     }
 
-    /** More than what it leaves at. */
-    private static final float IN_A_FIGHT = 14;
-
-    /** With monsters on it. Against those that hit hard an apple comes first: what it gives takes their hits, and later there is no time for it. Otherwise only when it gets low. */
-    static Do fighting(Body b, Carried c, Do want, int sinceApple, boolean hard) {
-        return (b.health <= IN_A_FIGHT || hard) && b.extra <= 0 && sinceApple >= APPLE_WAIT && c.any() ? c.apple() : want;
+    /**
+     * With monsters on it. A normal apple comes before those that hit hard. An enchanted one only before two of them, before one
+     * when it isn't well, or when it gets low.
+     * @param hard how many of those there are
+     */
+    static Do fighting(Body b, Carried c, Do want, int sinceApple, int hard) {
+        if (b.burning && !b.fireproof || b.inLava) return want;
+        boolean low = b.health <= (hard > 0 && !b.hurting ? HURT : BAD);
+        if (b.extra <= 0 && sinceApple >= APPLE_WAIT && c.any() && (low || hard > 1 || hard > 0 && c.apples > 0)) return c.apple();
+        return want == Do.APPLE || want == Do.ENCHANTED ? Do.NOTHING : want;
     }
 
     /** In lava, leaving is the very last thing: it would come back in there. A totem does more. */
