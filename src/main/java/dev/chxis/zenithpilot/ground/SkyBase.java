@@ -20,7 +20,6 @@ public final class SkyBase {
     /** From the middle of the block it leans over the edge. It falls at 0.8, and closer than 0.55 it doesn't see the side. */
     private static final double LEAN = 0.67, LEAST = 0.6, MOST = 0.74, SIDEWAYS = 0.2, STILL = 0.004;
     private static final double SLIDE = 2.2, FALLS = -0.2;
-    private static final int CLOSE = 2;
     private static final int TRIES = 4, NO_ANSWER = 100, AFTER = 20, LONGEST = 400;
 
     private record Piece(Cell cell, Stuff with) { }
@@ -114,11 +113,19 @@ public final class SkyBase {
         return null;
     }
 
-    /** Whether it has left the platform and needs the elytra. In a jump there is always something close below. */
-    public static boolean falls(Sky g) {
+    /** Free blocks below that make it a fall: off a platform, and anywhere else, where it may just go down some steps. */
+    public static final int OFF = 2, DEEP = 6;
+
+    /**
+     * Whether it falls and needs the elytra. In a jump there is always something close below.
+     * @param room {@link #OFF} or {@link #DEEP}
+     */
+    public static boolean falls(Sky g, int room) {
         if (g.onGround() || g.vy() > FALLS) return false;
-        for (int i = 0; i < 4; i++) for (int down = 0; down <= CLOSE; down++)
-            if (g.at(Cell.at(g.x() + (i < 2 ? -0.3 : 0.3), g.y() - down, g.z() + (i % 2 == 0 ? -0.3 : 0.3))).firm()) return false;
+        for (int i = 0; i < 4; i++) for (int down = 0; down <= room; down++) {
+            Kind k = g.at(Cell.at(g.x() + (i < 2 ? -0.3 : 0.3), g.y() - down, g.z() + (i % 2 == 0 ? -0.3 : 0.3)));
+            if (k != Kind.AIR && k != Kind.PLANT && k != Kind.PORTAL && k != Kind.FIRE && k != Kind.LAVA) return false;
+        }
         return true;
     }
 
@@ -200,7 +207,8 @@ public final class SkyBase {
             return sneak(g);
         }
         if (waited < (answered ? AFTER : NO_ANSWER)) return sneak(g);
-        return again(g, "the server didn't accept a block of the platform");
+        // Without an answer it still looks as if the block were there, and nobody may stand on that.
+        return answered ? again(g, "the server didn't accept a block of the platform") : end(g, State.FAILED, "the server doesn't answer");
     }
 
     private Act again(Game g, String text) {

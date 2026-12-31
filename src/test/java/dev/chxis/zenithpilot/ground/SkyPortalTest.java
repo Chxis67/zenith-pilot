@@ -78,6 +78,13 @@ class SkyPortalTest {
         assertTrue(pushed.done >= pushed.tries * 0.8, pushed.toString());
     }
 
+    /** It never walks on a block that the server says nothing about. */
+    @Test void whenTheServerLosesClicks() {
+        SkyTries all = overworld("d", RUNS);
+        assertEquals(0, all.falls + all.hurt, all.toString());
+        assertTrue(all.done >= all.tries * 0.7, all.toString());
+    }
+
     @Test void withoutAnElytraItCatchesItself() {
         SkyTries all = overworld("8", RUNS * 2);
         assertEquals(all.tries, all.done, all.toString());
@@ -93,7 +100,7 @@ class SkyPortalTest {
     }
 
     @Test void inTheNether() {
-        for (String t : new String[]{"0", "1", "5", "9"}) {
+        for (String t : new String[]{"0", "1", "5", "9", "g", "h"}) {
             SkyTries all = new SkyTries();
             String name = SkyTries.TROUBLES.keySet().stream().filter(k -> k.startsWith(t)).findFirst().orElseThrow();
             for (int i = 0; i < RUNS / 3; i++) {
@@ -109,7 +116,7 @@ class SkyPortalTest {
             }
             System.out.println("nether, " + name + ": " + all);
             safe(all);
-            assertEquals(0, all.hurt, all.toString());
+            assertTrue(all.hurt == 0 && all.leastHealth > 4, all.toString());
             if (!t.equals("9")) assertTrue(all.done >= all.tries * 0.95, all.toString());
             else assertEquals(0, all.done);
         }

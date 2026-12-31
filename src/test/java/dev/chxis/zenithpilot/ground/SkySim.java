@@ -30,8 +30,10 @@ final class SkySim implements Sky {
     double refuseAir, refuse;
     /** The server refuses blocks in the air that come sooner than this after the one before, and all of the first ones. */
     int gap, firstRefused;
-    /** Chance that a click in the air is dropped without a word. */
-    double drops;
+    /** Chance that a click in the air is dropped without a word, and one against a block. */
+    double drops, dropsOthers;
+    /** Chance per tick that another ghast comes, 24 to 128 blocks away. */
+    double ghasts;
     /** Chance per tick that the server ends the glide, moves the account back, pushes it, or says nothing for a while. */
     double endsGlide, movesBack, pushes, silent;
     /** The elytra doesn't open any more. */
@@ -196,6 +198,10 @@ final class SkySim implements Sky {
 
     private void clicked(Reach.Spot spot, Cell put, Stuff with, int n) {
         var hit = Reach.looking(truth, sx, sy + eyes(sglide, ssneak), sz, syaw, spitch);
+        if (random.nextDouble() < dropsOthers) {
+            refusals++;
+            return;
+        }
         boolean no = back || random.nextDouble() < refuse, fits = hit != null && hit.on().equals(spot.on()) && hit.side() == spot.side();
         if (no) refusals++;
         // The world may have changed under it only when something went wrong before.
@@ -285,8 +291,136 @@ final class SkySim implements Sky {
         });
     }
 
+    // ---- ghasts and fire, as in the game: they look for someone who is about as high as they are, and shoot every three seconds ----
+
+    static final class Ghast {
+        double x, y, z, vx, vy, vz;
+        int charge;
+        boolean angry;
+    }
+    private record Ball(double x, double y, double z, double fromX, double fromZ, int hits) { }
+    final java.util.List<Ghast> around = new java.util.ArrayList<>();
+    private final java.util.List<Ball> balls = new java.util.ArrayList<>();
+    private final Map<Cell, Integer> burns = new HashMap<>();
+    private int serverTicks;
+    int shots, hits, broken2, ghastsCame;
+    /** Hearts times two. It gets one back every four seconds, and good armour takes three quarters of all damage. */
+    double health = 20, lowestHealth = 20;
+    int lastHurt = -1000;
+    private static final double ARMOUR = 0.25, RANGE = 64;
+
+    boolean sees(double x, double y, double z) {
+        double dx = x - g.x, dy = y - g.y - 1, dz = z - g.z;
+        int n = (int) Math.ceil(Math.sqrt(dx * dx + dy * dy + dz * dz));
+        for (int i = 2; i < n; i++) if (base.at(Cell.at(g.x + dx * i / n, g.y + 1 + dy * i / n, g.z + dz * i / n)).full()) return false;
+        return true;
+    }
+
+    private static double away(Ghast q, double x, double y, double z) { return Math.sqrt((q.x - x) * (q.x - x) + (q.y - y) * (q.y - y) + (q.z - z) * (q.z - z)); }
+    /** Whether a ghast in sight is nearer than this. */
+    boolean ghast(double blocks) { return around.stream().anyMatch(q -> away(q, g.x, g.y, g.z) < blocks && sees(q.x, q.y + 2, q.z)); }
+
+    private void hurt(double raw) {
+        if (raw > 0) lastHurt = tick;
+        health -= raw * ARMOUR;
+        lowestHealth = Math.min(lowestHealth, health);
+        if (health <= 0) damage = 20;
+    }
+
+    private void ghasts() {
+        if (++serverTicks % 80 == 0) health = Math.min(20, health + 1);
+        if (random.nextDouble() < ghasts) for (int i = 0; i < 20; i++) {
+            Ghast q = new Ghast();
+            double a = random.nextDouble(6.283), far = random.nextDouble(24, 110);
+            q.x = sx + Math.cos(a) * far;
+            q.z = sz + Math.sin(a) * far;
+            q.y = random.nextDouble(35, 118);
+            if (base.at(Cell.at(q.x, q.y, q.z)) != Kind.AIR || base.at(Cell.at(q.x, q.y + 4, q.z)) != Kind.AIR) continue;
+            ghastsCame++;
+            around.add(q);
+            break;
+        }
+        // Whoever is too far off or has been there long enough is gone again.
+        around.removeIf(q -> away(q, sx, sy, sz) > 128 || random.nextInt(1600) == 0);
+        for (Ghast q : around) {
+            if (random.nextInt(60) == 0) {
+                q.vx = random.nextDouble(-0.2, 0.2);
+                q.vy = random.nextDouble(-0.15, 0.15);
+                q.vz = random.nextDouble(-0.2, 0.2);
+            }
+            if (base.at(Cell.at(q.x + q.vx * 10, q.y + q.vy * 10 + 2, q.z + q.vz * 10)) == Kind.AIR && q.y + q.vy < 118) {
+                q.x += q.vx;
+                q.y += q.vy;
+                q.z += q.vz;
+            }
+            boolean sees = away(q, sx, sy, sz) < RANGE && sees(q.x, q.y + 2, q.z);
+            if (!q.angry && sees && Math.abs(q.y - sy) <= 4 && random.nextInt(10) == 0) q.angry = true;
+            if (!q.angry || !sees) {
+                q.charge = Math.max(0, q.charge - 1);
+                continue;
+            }
+            if (++q.charge < 20) continue;
+            q.charge = -40;
+            shots++;
+            balls.add(new Ball(sx, sy + 0.9, sz, q.x, q.z, serverTicks + 10 + (int) (away(q, sx, sy, sz) / 1.6)));
+        }
+        for (var i = balls.iterator(); i.hasNext(); ) {
+            Ball b = i.next();
+            if (b.hits > serverTicks) continue;
+            i.remove();
+            explode(b);
+        }
+        burns.entrySet().removeIf(e -> {
+            if (e.getValue() > serverTicks) return false;
+            if (real(e.getKey()) == Kind.FIRE) set(e.getKey(), Kind.AIR);
+            return true;
+        });
+        if (serverTicks % 10 == 0 && real(Cell.at(sx, sy + 0.01, sz)) == Kind.FIRE) hurt(2);
+    }
+
+    private void explode(Ball b) {
+        boolean direct = Math.hypot(Math.hypot(sx - b.x, sz - b.z), sy + 0.9 - b.y) < 1.3, touches = direct;
+        Cell at = Cell.at(b.x, b.y, b.z);
+        for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++) for (int dz = -1; dz <= 1; dz++) touches |= real.getOrDefault(at.add(dx, dy, dz), Kind.AIR) != Kind.AIR;
+        if (!touches) return;
+        hits++;
+        boolean portal = false;
+        for (int dx = -2; dx <= 2; dx++) for (int dy = -2; dy <= 2; dy++) for (int dz = -2; dz <= 2; dz++) {
+            Cell c = at.add(dx, dy, dz);
+            if (Math.sqrt(dx * dx + dy * dy + dz * dz) > 1.8) continue;
+            Kind k = real.getOrDefault(c, Kind.AIR);
+            portal |= k == Kind.PORTAL;
+            if (k == Kind.BLOCK && random.nextDouble() < 0.6) {
+                broken2++;
+                set(c, Kind.AIR);
+            }
+        }
+        if (portal) for (int[] i : Frame.INSIDE) if (real(frame.cell(i)) == Kind.PORTAL) set(frame.cell(i), Kind.AIR);
+        for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++) for (int dz = -1; dz <= 1; dz++) {
+            Cell c = at.add(dx, dy, dz);
+            Kind below = real.getOrDefault(c.up(-1), Kind.AIR);
+            if (real(c) != Kind.AIR || !below.full() || random.nextInt(3) != 0) continue;
+            set(c, Kind.FIRE);
+            // Netherrack burns on and on.
+            burns.put(c, below == Kind.BLOCK ? Integer.MAX_VALUE : serverTicks + random.nextInt(60, 300));
+        }
+        double far = Math.hypot(Math.hypot(sx - b.x, sz - b.z), sy - b.y) / 2, impact = 1 - Math.min(1, far);
+        // The second of two at once only counts for what it does more.
+        hurt(Math.max(direct ? 9 : 0, impact <= 0 ? 0 : 1.5 * ((impact * impact + impact) * 7 + 1)));
+        if (impact <= 0) return;
+        double ox = sx - b.fromX, oz = sz - b.fromZ, d = Math.max(0.1, Math.hypot(ox, oz)), s = impact * 0.8;
+        pushed++;
+        answer(() -> {
+            g.vx += ox / d * s;
+            g.vz += oz / d * s;
+            g.vy = Math.max(g.vy, 0.3);
+            onGround = false;
+        });
+    }
+
     private void serverTick() {
         while (!up.isEmpty() && up.peek().at <= now) up.remove().does.run();
+        if (ghasts > 0) ghasts();
         if (sglide && random.nextDouble() < endsGlide) {
             sglide = false;
             answer(() -> gliding = false);
@@ -451,6 +585,7 @@ final class SkySim implements Sky {
         while (!up.isEmpty()) up.remove().does.run();
         while (!down.isEmpty()) down.remove().does.run();
         back = false;
+        balls.clear();
         gliding = sglide = !broken;
         onGround = sground = false;
         fell = 0;
@@ -461,8 +596,8 @@ final class SkySim implements Sky {
 
     void save() { saved = new Saved(new HashMap<>(real), new EnumMap<>(bag), sx, sy, sz); }
 
-    /** The connection is gone and comes back. What was on its way to the server may or may not get there. */
-    void cut(boolean rollback) {
+    /** The connection is gone and comes back. What was on its way to the server may or may not get there. @param crash only the blocks go back in time */
+    void cut(boolean rollback, boolean crash) {
         cuts++;
         while (!up.isEmpty()) {
             var p = up.remove();
@@ -472,11 +607,16 @@ final class SkySim implements Sky {
         if (rollback && saved != null) {
             real.clear();
             real.putAll(saved.real);
-            bag.putAll(saved.bag);
-            sx = saved.x;
-            sy = saved.y;
-            sz = saved.z;
+            if (!crash) {
+                bag.putAll(saved.bag);
+                sx = saved.x;
+                sy = saved.y;
+                sz = saved.z;
+            }
         }
+        around.clear();
+        balls.clear();
+        health = Math.max(health, 16); // it eats before it goes on
         back = false;
         guess.clear();
         guessed.clear();
@@ -491,7 +631,7 @@ final class SkySim implements Sky {
         gliding = sglide = sneak = ssneak = moving = false;
         fell = 0;
         sinceStart = 0;
-        onGround = under(sx, sy, sz); // Zenith says so always, and the plugin looks at the floor
+        onGround = true; // Zenith says so always, and the plugin looks at the floor
     }
 
     int count(Kind k) { return (int) real.values().stream().filter(v -> v == k).count(); }

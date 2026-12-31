@@ -85,6 +85,18 @@ public final class SkyDown {
         return state == State.FAILED ? null : look;
     }
 
+    /** @param liked where it goes first, when there is such a place */
+    public void prefer(Predicate<Cell> liked) { this.liked = liked; }
+    private Predicate<Cell> liked = c -> false;
+
+    /** Something came up. It looks for another place, as long as it hasn't clicked here. */
+    public void leave() {
+        if (state != State.COMING || trying()) return;
+        step = null;
+        chute.stop();
+        state = State.FLYING;
+    }
+
     private int pause() { return pace << places; }
 
     // ---- where ----
@@ -113,7 +125,9 @@ public final class SkyDown {
     private Lander.Look toSite(Sky g, boolean may, Predicate<Cell> allowed) {
         sites.look(g, g.x(), g.z());
         if (!may && chute.site() == null) return null;
-        List<Cell> places = sites.found().stream().filter(c -> allowed.test(c) && (bad == null || bad.distance(c) > SAME)).map(c -> c.up(START)).toList();
+        List<Cell> places = sites.found().stream().filter(c -> allowed.test(c) && (bad == null || bad.distance(c) > SAME)).toList();
+        if (places.stream().anyMatch(liked)) places = places.stream().filter(liked).toList();
+        places = places.stream().map(c -> c.up(START)).toList();
         Glide now = new Glide();
         now.x = g.x();
         now.y = g.y();
@@ -130,6 +144,6 @@ public final class SkyDown {
     }
 
     /** What it has found so far, best first. */
-    public List<Cell> found() { return sites.found(); }
+    public List<Cell> found() { return sites.found().stream().sorted(java.util.Comparator.comparing(c -> !liked.test(c))).toList(); }
     public int rounds() { return sites.rounds(); }
 }

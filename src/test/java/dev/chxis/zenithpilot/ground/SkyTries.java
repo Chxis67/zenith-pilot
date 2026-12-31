@@ -10,6 +10,9 @@ import java.util.function.Consumer;
 
 /** Many tries of the same kind, and what came out of them. */
 final class SkyTries {
+    /** Each stays for a bit more than a minute, so there is about one within 128 blocks at any time. */
+    static final double GHASTS = 1 / 1600.0;
+
     static final Map<String, Consumer<SkySim>> TROUBLES = new TreeMap<>(Map.ofEntries(
         kind("0 only lag", w -> { }),
         kind("1 the first ones refused", w -> w.firstRefused = w.random.nextInt(1, 7)),
@@ -30,6 +33,13 @@ final class SkyTries {
             w.msUp = w.random.nextInt(200, 601);
             w.msDown = w.random.nextInt(200, 601);
         }),
+        kind("d a line that loses clicks", w -> w.drops = w.dropsOthers = 0.03),
+        kind("g ghasts", w -> w.ghasts = GHASTS),
+        kind("h ghasts, and netherrack for the platform", w -> {
+            w.ghasts = GHASTS;
+            w.bag.put(Stuff.FILLER, 64);
+        }),
+        kind("i five times as many ghasts", w -> w.ghasts = 5 * GHASTS),
         kind("c everything at once, but less of it", w -> {
             w.refuse = w.refuseAir = w.drops = 0.05;
             w.endsGlide = 0.001;
@@ -38,6 +48,8 @@ final class SkyTries {
 
     private static Map.Entry<String, Consumer<SkySim>> kind(String name, Consumer<SkySim> how) { return Map.entry(name, how); }
 
+    int wentOut, flownOn, outs, came, shots, hits, broken;
+    double leastHealth = 20;
     int tries, done, falls, places, clicks, taken, refused, deaths, hurt, nothing, ownWay, wrong, bumps, cuts;
     long ticks, down, bottom, rest;
     double worstDamage, obsidian, lowest = Double.POSITIVE_INFINITY, lostMost;
@@ -69,6 +81,14 @@ final class SkyTries {
         if (trouble.startsWith("c")) run.cut = 0.0005;
         while (w.tick < longest && run.tick()) if (trouble.startsWith("8") && !w.broken && w.y() < 295 && w.random.nextInt(40) == 0) w.breaks();
         tries++;
+        flownOn += run.flownOn;
+        outs += run.outs;
+        wentOut += run.wentOut;
+        came += w.ghastsCame;
+        shots += w.shots;
+        hits += w.hits;
+        broken += w.broken2;
+        leastHealth = Math.min(leastHealth, w.lowestHealth);
         falls += run.falls;
         places += run.places;
         clicks += w.airClicks;
@@ -104,9 +124,9 @@ final class SkyTries {
 
     @Override public String toString() {
         int n = Math.max(1, done);
-        return String.format(java.util.Locale.ROOT, "%d of %d done; %d fell off, %d hurt (%.0f at most), %d dead; in the air %d clicks, %d taken, %d places in vain; height for a refused click %.1f, 99%% %.1f; %.0f s (down %.0f, platform %.0f, portal %.0f), 99%% %.0f s; obsidian %s, 99%% %s, most %s; on nothing %d, own way %d, misclicks %d %s, bumps %d, cuts %d; lowest %.0f; %s",
+        return String.format(java.util.Locale.ROOT, "%d of %d done; %d fell off, %d hurt (%.0f at most), %d dead; in the air %d clicks, %d taken, %d places in vain; height for a refused click %.1f, 99%% %.1f; %.0f s (down %.0f, platform %.0f, portal %.0f), 99%% %.0f s; obsidian %s, 99%% %s, most %s; on nothing %d, own way %d, misclicks %d %s, bumps %d, cuts %d; lowest %.0f; %s%s",
             done, tries, falls, hurt, worstDamage, deaths, clicks, taken, places, lost.isEmpty() ? 0.0 : at(lost, 0.5), lost.isEmpty() ? 0.0 : at(lost, 0.99), (down + bottom + rest) / 20.0 / n, down / 20.0 / n, bottom / 20.0 / n, rest / 20.0 / n,
-            times.isEmpty() ? 0.0 : at(times, 0.99) / 20.0, at(used, 0.5), at(used, 0.99), at(used, 1), nothing, ownWay, wrong, firstWrong, bumps, cuts, lowest, why);
+            times.isEmpty() ? 0.0 : at(times, 0.99) / 20.0, at(used, 0.5), at(used, 0.99), at(used, 1), nothing, ownWay, wrong, firstWrong, bumps, cuts, lowest, why, came == 0 ? "" : String.format(java.util.Locale.ROOT, "; %d ghasts, %d shots, %d hits, %d blocks broken, flew on %d times, logged out %d times, the portal went out %d times, least health %.0f", came, shots, hits, broken, flownOn, outs, wentOut, leastHealth));
     }
 
     public static void main(String[] a) {
