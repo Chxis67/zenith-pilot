@@ -583,7 +583,8 @@ public final class FlyModule extends Module implements Pilot {
         totemUsed = false;
         ground.forget();
         trip.forget();
-        sinceJoin = groundTicks = missingTicks = alone = 0;
+        sinceJoin = groundTicks = missingTicks = alone = still = 0;
+        stood = false;
         waitsWith = 0;
         blocksPerSecond = 0;
         lastX = BOT.getX();
@@ -626,7 +627,10 @@ public final class FlyModule extends Module implements Pilot {
         alone = 0;
         waitsWith = 0;
         // After a teleport Zenith takes us to be on the ground, also in the air.
-        groundTicks = BOT.isOnGround() && standing() ? groundTicks + 1 : 0;
+        // And while the server moves back each start of a glide, it only does so on every other tick. Then the height tells.
+        boolean level = BOT.getY() == lastY;
+        lastY = BOT.getY();
+        groundTicks = (BOT.isOnGround() || level) && standing() ? groundTicks + 1 : 0;
         boolean airborne = groundTicks < 3 && !BOT.isTouchingWater() && !BOT.isTouchingLava();
         inAir = airborne;
         steady.early(airborne);
@@ -638,7 +642,9 @@ public final class FlyModule extends Module implements Pilot {
         if (danger(airborne) || stranded(airborne)) return;
         if (airborne && flying && !mayMoveOn()) return;
         missingTicks = 0;
-        if (!airborne) {
+        // Without an order a hop or a step down is no flight: AntiAFK walks about, and a glide right above the ground is moved back.
+        stood = !airborne || stood && !flying && floorBelow();
+        if (!airborne || stood && !ordered && !afterTrip) {
             boolean landed = flying;
             steady.tick(false, config.restartTicks, false, false, 0, 0, BOT.getYaw(), BOT.getPitch());
             stop();
@@ -651,8 +657,43 @@ public final class FlyModule extends Module implements Pilot {
             }
             return;
         }
+        if (stuck()) return;
         fly();
     }
+
+    /** Whether it was on the ground last, and hasn't left it for good. */
+    private boolean stood;
+    private double lastY, stuckX, stuckY, stuckZ;
+    private int still;
+    /** Ticks and blocks. Even at the slow top of a climb it gets further than that. */
+    private static final int STUCK = 100, GETS_ON = 2;
+
+    /** Whoever flies gets somewhere. If not, the server refuses each start, and going on with that could end in a kick. */
+    private boolean stuck() {
+        double x = BOT.getX(), y = BOT.getY(), z = BOT.getZ();
+        if (!flying || Math.abs(x - stuckX) + Math.abs(y - stuckY) + Math.abs(z - stuckZ) > GETS_ON) {
+            stuckX = x;
+            stuckY = y;
+            stuckZ = z;
+            still = 0;
+        }
+        if (++still < STUCK) return false;
+        still = 0;
+        dangerOut("it couldn't get away from where it is, and the server moved it back each time");
+        return true;
+    }
+
+    /** Whether there is something to stand on close below. Lava and water are not. */
+    private static boolean floorBelow() {
+        for (int i = 0; i < 4; i++) for (int d = 0; d <= HOP; d++) {
+            int state = World.getBlockStateId((int) Math.floor(BOT.getX() + (i < 2 ? -0.3 : 0.3)), (int) Math.floor(BOT.getY()) - d, (int) Math.floor(BOT.getZ() + (i % 2 == 0 ? -0.3 : 0.3)));
+            if (World.isFluid(state)) break;
+            if (solid(state)) return true;
+        }
+        return false;
+    }
+    /** A fall that doesn't hurt. */
+    private static final int HOP = 3;
 
     /** Ticks without the chunk it is in, and the most health it had in that time. */
     private int alone;

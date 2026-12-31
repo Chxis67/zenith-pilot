@@ -17,6 +17,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 
+import static com.zenith.Globals.BOT;
 import static com.zenith.Globals.CACHE;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -101,6 +102,59 @@ class HandoverTest {
         assertEquals(384, c.fly.tripWork().rockets());
         c.leg(Trip.Leg.OUT);
         assertEquals(0, c.fly.tripWork().rockets(), "through, so nothing is left to do with them");
+    }
+
+    private boolean flies() { return (boolean) FakeClient.get(c.fly, "flying"); }
+
+    @Test void aHopIsNoFlight() {
+        c.wearElytra(400);
+        c.at(8.5, FakeClient.FLOOR + 1.2, 8.5);
+        c.tick(5);
+        assertFalse(flies(), "AntiAFK walks about");
+        c.at(8.5, FakeClient.FLOOR + 30, 8.5);
+        c.tick(1);
+        assertTrue(flies(), "it fell off an edge");
+        c.at(8.5, FakeClient.FLOOR + 1.2, 8.5);
+        c.tick(1);
+        assertTrue(flies(), "and goes on until it stands");
+        c.joinAgain();
+        c.at(8.5, FakeClient.FLOOR + 1.2, 8.5);
+        c.tick(1);
+        assertTrue(flies(), "a login in the air");
+    }
+
+    @Test void aHopOverLavaIsOne() {
+        c.wearElytra(400);
+        for (int x = 6; x <= 11; x++) for (int z = 6; z <= 11; z++) c.block(x, FakeClient.FLOOR - 1, z, "lava");
+        c.at(8.5, FakeClient.FLOOR + 1.2, 8.5);
+        c.tick(1);
+        assertTrue(flies());
+    }
+
+    /** Each start is moved back, and then Zenith says "on the ground" on every other tick only. */
+    @Test void movedBackOnTheGroundIsLanded() {
+        c.wearElytra(400);
+        c.at(8.5, 300, 8.5);
+        c.tick(1);
+        assertTrue(flies());
+        c.at(8.5, FakeClient.FLOOR, 8.5);
+        for (int i = 0; i < 6; i++) {
+            FakeClient.set(BOT, "onGround", i % 2 == 0);
+            c.tick(1);
+        }
+        assertFalse(flies());
+    }
+
+    @Test void leavesWhenItGetsNowhereInTheAir() {
+        c.wearElytra(400);
+        c.at(8.5, 400, 8.5);
+        c.glide(true);
+        c.tick(50);
+        c.at(8.5, 397, 8.5);
+        c.tick(99);
+        assertTrue(c.outs.isEmpty());
+        c.tick(2);
+        assertEquals(List.of(0), c.outs);
     }
 
     @Test void ordersWaitForTheBotsThread() {
