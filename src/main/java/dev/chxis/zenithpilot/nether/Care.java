@@ -44,7 +44,7 @@ final class Care {
         lastExtra = extra;
         if (now.popped()) {
             pops++;
-            if (ticks - poppedAt < POPS_APART) leaving = "Two totems went off within two minutes";
+            if (ticks - poppedAt < POPS_APART) leaving = "Two totems went off within two minutes. Something there is very dangerous. Look where it is before you start it again";
             poppedAt = ticks;
             judged = false;
             recover();
@@ -54,7 +54,7 @@ final class Care {
         // The inventory comes a moment after the news.
         if (!judged && ticks - poppedAt >= POP_KNOWN + now.pingTicks()) {
             judged = true;
-            if (leaving == null && now.bag().totems() < totemLimit) leaving = "A totem went off, and only " + now.bag().totems() + " are left";
+            if (leaving == null && now.bag().totems() < totemLimit) leaving = "A totem went off, and only " + now.bag().totems() + " are left. It stays out below " + totemLimit + ". Give it more totems, or set a lower limit, and start it again";
         }
         if (now.inLava()) {
             if (lavaAt < ticks - 1 && ticks - lavaAt < BACK_IN) sinksUntil = ticks + BACK_IN;

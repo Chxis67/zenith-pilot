@@ -169,6 +169,8 @@ class NetherFlightTest {
 
     private static final Bag NO_TOTEM = new Bag(64, 16, 8, 0, 0, false), NOTHING = new Bag(0, 0, 0, 0, 0, false);
 
+    private static void assertStarts(String what, String text) { assertTrue(text != null && text.startsWith(what), text); }
+
     private NetherFlight another() {
         return new NetherFlight(land, 8, 900, 20, new Router() {
             @Override public void ask(RouteSearch.Want want) { }
@@ -358,7 +360,7 @@ class NetherFlightTest {
         assertEquals(Kind.FLY, flight.tick(now(false, true, new Body(3, 0, 20, 5, 0, true), BAG, false)).kind(), "still burning");
         // Only when there is nothing else left at all.
         for (int i = 0; i < 70; i++) assertEquals(Kind.FLY, flight.tick(now(true, true, body(3), NOTHING, false)).kind());
-        assertEquals("Only 2 health left, and it is in lava", flight.tick(now(true, true, body(2), NOTHING, false)).why());
+        assertStarts("Only 2 health left, and it is in lava. It has nothing", flight.tick(now(true, true, body(2), NOTHING, false)).why());
     }
 
     /** What it eats when nothing hurts it. */
@@ -390,7 +392,7 @@ class NetherFlightTest {
     }
 
     @Test void leavesAfterATotemOnlyWithTooFewLeft() {
-        assertEquals("A totem went off, and only 1 are left", popped(2, 1).why());
+        assertStarts("A totem went off, and only 1 are left. It stays out below 2.", popped(2, 1).why());
     }
 
     @Test void goesOnAfterATotemWithEnoughLeft() {
@@ -399,7 +401,7 @@ class NetherFlightTest {
         flight.tick(now(true));
         assertNotEquals("Getting well again", flight.doing());
         // A second one so soon means that something is clearly wrong here.
-        assertEquals("Two totems went off within two minutes", flight.tick(now(false, true, body(1), BAG, true)).why());
+        assertStarts("Two totems went off within two minutes. ", flight.tick(now(false, true, body(1), BAG, true)).why());
     }
 
     @Test void canLeaveAfterTheFirstTotemWhateverIsLeft() {

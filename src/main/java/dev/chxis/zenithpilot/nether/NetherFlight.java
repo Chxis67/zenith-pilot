@@ -82,6 +82,12 @@ public final class NetherFlight {
     private static final int LAVA_FALLS = 10, LAVA_LATE = 20;
     /** In lava: how often to look for the way out, how long the first rocket may hold up the apple, and how far to climb after. */
     private static final int UP_EVERY = 10, ROCKET_FIRST = 6, CLIMB = 14, CLIMB_MOST = 100, FAST_ENOUGH = 5, STUCK = 30, MOVES = 3, JOINED = 3;
+    /** What the user can do when it stays out for good. */
+    private static final String ADVICE_FIRE = ". It has nothing with it against fire. When it joins, go up out of the lava at once and eat, or drink fire resistance",
+        ADVICE_HURT = ". Something there keeps hurting it. Join by hand, fly away from it, and give it golden apples and totems before you start it again",
+        ADVICE_LOW = ". Land it by hand, or give it more rockets or another elytra, and start it again",
+        ADVICE_WAIT = ". That is the server or the connection. Start it again later",
+        ADVICE_FALL = ". Check that it wears an elytra that isn't broken, then join by hand and open it";
     private static final long NO_CHUNK = Long.MIN_VALUE;
     private static final double SEE_MARGIN = 0.4;
 
@@ -200,11 +206,11 @@ public final class NetherFlight {
         String wrong = care.out(now);
         if (wrong != null) return out(wrong, false);
         wrong = care.away(now);
-        if (wrong != null) return now.inLava || now.body.burning() ? care.canStopFire(now) ? again(wrong) : out(wrong, false) : again(wrong);
+        if (wrong != null) return (now.inLava || now.body.burning()) && !care.canStopFire(now) ? out(wrong + ADVICE_FIRE, false) : again(wrong, ADVICE_HURT);
         reserves(now);
-        if (landSince > 0 && !now.inLava && ticks - landSince > LAND_WAIT) return out(mustLand + ", and nobody lands it", false);
+        if (landSince > 0 && !now.inLava && ticks - landSince > LAND_WAIT) return out(mustLand + ", and nothing landed it" + ADVICE_LOW, false);
         if (now.movedBack) movedBack();
-        if (backs.size() >= BACKS_MANY && !now.inLava) return again("The server moved it back " + BACKS_MANY + " times in a minute");
+        if (backs.size() >= BACKS_MANY && !now.inLava) return again("The server moved it back " + BACKS_MANY + " times in a minute", ADVICE_WAIT);
         if (!land.ready(now.x, now.z)) return hold(now);
         held = 0;
         land.we(now.x, now.y, now.z, (now.pingTicks + LAVA_LATE) / LAVA_FALLS + 1);
@@ -219,8 +225,8 @@ public final class NetherFlight {
         wrong = progress(now);
         if (wrong != null) return out(wrong, false);
         if (now.gliding || now.onGround || now.inLava || fellFrom < now.y) fellFrom = now.y;
-        if (deadlyFall(now)) return again("It fell and couldn't open the elytra again");
-        if (waitedInAll > WAIT_MOST) return again("The land ahead doesn't load");
+        if (deadlyFall(now)) return again("It fell and couldn't open the elytra again", ADVICE_FALL);
+        if (waitedInAll > WAIT_MOST) return again("The land ahead doesn't load", ADVICE_WAIT);
         return fly(now);
     }
 
@@ -257,15 +263,15 @@ public final class NetherFlight {
         return new Order(Kind.LOG_OUT, 0, 0, false, false, Use.NOTHING, false, false, why, comeBack);
     }
 
-    private Order again(String why) {
+    private Order again(String why, String advice) {
         cameBackAt = nearest;
-        return ++comeBacks > COME_BACKS ? out(why + ", also after joining again", false) : out(why, true);
+        return ++comeBacks > COME_BACKS ? out(why + ", also after joining again " + COME_BACKS + " times" + advice, false) : out(why, true);
     }
 
     private Order hold(Now now) {
         doing = "Waiting for the world to load";
         jumped = false;
-        if (++held > WAIT_MOST) return again("The land here doesn't load");
+        if (++held > WAIT_MOST) return again("The land here doesn't load", ADVICE_WAIT);
         return new Order(Kind.HOLD, (float) glide.yaw(), 0, false, false, care.eat(now, false), care.totem(now), swap(now), null, false);
     }
 
