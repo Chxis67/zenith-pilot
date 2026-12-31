@@ -40,13 +40,13 @@ public record NetherTrip(double blocks, double seconds, double overworldSeconds,
     /** Enchanted apples or fire potions that are kept for lava. */
     private static final int EMERGENCY = 2;
     /**
-     * For each nether block, on a local server that had to make the land first: 33 rockets for 1000 blocks while it flew on, and
-     * 21 more and 90 to 120 seconds while it circled and waited for land. All about waiting is in these two numbers.
+     * For each nether block. 40 whole trips on a local server that had to make the land first, 39 of them about 12,000 blocks,
+     * used 2 to 77 rockets with both take-offs, and every fifth more than 54. One of 84,000 blocks used 187. This asks for
+     * 1.5 times what that fifth used, and for twice as many on the long one, as there was only one.
      */
-    private static final double WAITING_ROCKETS = 25 / 1000.0, WAITING = 0.12;
-    private static final double ROCKETS = 35 / 1000.0 + WAITING_ROCKETS;
-    /** Spare ones, and two take-offs. */
-    private static final int ROCKETS_KEPT = 64 + 20;
+    private static final double ROCKETS = 35 / 1000.0, WAITING = 0.12;
+    /** Two take-offs, and as many spare ones. */
+    private static final int ROCKETS_KEPT = 40;
     /** For each nether block. */
     private static final double SECONDS = 1 / 20.0 + WAITING;
     private static final double OVERWORLD_SPEED = 30, PORTALS = 8 * 60;
@@ -67,14 +67,14 @@ public record NetherTrip(double blocks, double seconds, double overworldSeconds,
     public static NetherTrip of(double fromX, double fromZ, double toX, double toZ, List<Item> items, int totems) { return of(fromX, fromZ, toX, toZ, items, totems, false); }
 
     /** Rockets for so many overworld blocks, before the first portal. */
-    public static int rockets(double blocks) { return (int) Math.ceil(blocks / SCALE * ROCKETS) + ROCKETS_KEPT; }
+    public static int rockets(double blocks) { return (int) Math.ceil(blocks / SCALE * ROCKETS - 1e-9) + ROCKETS_KEPT; }
 
     /** What is missing right before it goes into the nether, or null. */
     public static String missingAtPortal(double fromX, double fromZ, double toX, double toZ, List<Item> items, int totems) { return of(fromX, fromZ, toX, toZ, items, totems, true).missing(); }
 
     /** Whether it is enough for so many nether blocks back to a portal, and for another one there. */
     public static boolean back(double nether, List<Item> items) {
-        return count(items, NetherTrip::rocket) >= nether * ROCKETS + ROCKETS_KEPT - 64 && items.stream().mapToDouble(NetherTrip::life).sum() >= (nether * SECONDS + LANDINGS) * DETOURS
+        return count(items, NetherTrip::rocket) >= nether * ROCKETS + 20 && items.stream().mapToDouble(NetherTrip::life).sum() >= (nether * SECONDS + LANDINGS) * DETOURS
             && count(items, named("obsidian")) >= 10 && count(items, named("flint_and_steel")) > 0;
     }
 

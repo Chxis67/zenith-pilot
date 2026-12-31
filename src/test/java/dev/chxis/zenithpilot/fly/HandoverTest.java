@@ -97,9 +97,9 @@ class HandoverTest {
     @Test void theTripComesBeforeAQuickClimb() {
         trip();
         c.wearElytra(400);
-        // 40,000 blocks take 384.
-        assertFalse(climbs(200, 448));
-        assertEquals(384, c.fly.tripWork().rockets());
+        // 40,000 blocks take 215.
+        assertFalse(climbs(200, 331));
+        assertEquals(215, c.fly.tripWork().rockets());
         c.leg(Trip.Leg.OUT);
         assertEquals(0, c.fly.tripWork().rockets(), "through, so nothing is left to do with them");
     }

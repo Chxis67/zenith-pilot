@@ -130,7 +130,7 @@ class PilotCommandTest {
         does("pilot summary 7", "every day at 07:00");
         assertTrue(run("pilot today").title().contains("Since"));
         does("pilot summary off", "No more daily summary");
-        does("pilot nether 80800 -1600", "80,000 blocks", "Rockets: needs 684, has 0", "Obsidian: needs 30", "only counts");
+        does("pilot nether 80800 -1600", "80,000 blocks", "Rockets: needs 390, has 0", "Obsidian: needs 30", "only counts");
         does("pilot goto 80800 -1600 nether", "can't fly in the nether");
         does("pilot goto 80800 -1600 nether circle", "can't fly in the nether");
         does("pilot totems 3", "at least 3 are left", "needs 4");
