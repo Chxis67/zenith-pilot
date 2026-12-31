@@ -13,7 +13,7 @@ public final class Fight {
      * of all kinds together. With more it doesn't win often enough, or uses totems, as measured with Ambush in the tests.
      */
     public enum Type {
-        ENDERMAN(24, 2, 2), HARD(18, 1, 2), USUAL(10, 0, 5), CREEPER(10, 0, 1),
+        ENDERMAN(24, 2, 1), HARD(18, 1, 2), USUAL(10, 0, 5), CREEPER(10, 0, 1),
         /** They stay away and shoot. */
         ARCHER(4, 0, 3);
 

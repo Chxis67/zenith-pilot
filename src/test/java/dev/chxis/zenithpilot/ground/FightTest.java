@@ -56,7 +56,7 @@ class FightTest {
     /** So many that it would use totems, or hardly ever win. */
     @Test void leavesTooMany() {
         w.stand(0.5, 64, 0.5);
-        int[] most = {2, 2, 5, 1, 3};
+        int[] most = {1, 2, 5, 1, 3};
         for (var t : Fight.Type.values()) for (int n = 1; n <= 6; n++) {
             var all = new ArrayList<Fight.Foe>();
             for (int i = 0; i < n; i++) all.add(new Fight.Foe(i, t, 0.5, 64, 3, 0.6, 1.9));
