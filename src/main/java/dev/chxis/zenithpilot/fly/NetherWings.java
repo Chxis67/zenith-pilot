@@ -42,6 +42,8 @@ final class NetherWings implements Wings {
     private double goalX, goalZ, floor;
     private boolean movedBack;
     private boolean quiet;
+    /** Ticks since anything came from the server. */
+    private volatile int silent;
     private int lastSlot = -1, sinceDressed, sinceFired = 1000;
     private String why = "";
 
@@ -54,6 +56,9 @@ final class NetherWings implements Wings {
         Chunk c = CACHE.getChunkCache().get(x, z);
         if (c != null) kinds.came(land, x, z, c.getSections());
     }
+
+    /** Something came from the server, whatever it is. */
+    void heard() { silent = 0; }
 
     void left(int x, int z) { if (fed) land.left(x, z); }
 
@@ -93,6 +98,7 @@ final class NetherWings implements Wings {
         sinceFired++;
         if (!Bag.usable(Bag.worn()) && (BOT.isOnGround() || !Bag.elytra(Bag.worn()))) return dress();
         flight.quiet(quiet);
+        flight.silent(silent++);
         var order = flight.tick(now());
         movedBack = false;
         return carryOut(order);
@@ -140,10 +146,17 @@ final class NetherWings implements Wings {
             if (slot >= 0) {
                 Bag.use(slot, yaw, pitch);
                 sinceFired = 0;
-            }
+            } else flight.notUsed();
+        }
+        // After a login and after each move-back Zenith takes us to be on the ground for a tick. A jump would be a real one then,
+        // in the middle of the air, and doesn't open the elytra.
+        boolean jump = o.jump();
+        if (jump && BOT.isOnGround() && !FlyModule.standing() && !BOT.isTouchingLava()) {
+            jump = false;
+            flight.notJumped();
         }
         if (hold) fly.freeze();
-        else fly.wing(yaw, pitch, o.jump(), use);
+        else fly.wing(yaw, pitch, jump, use);
         return flight.arrived() ? Work.DONE : Work.BUSY;
     }
 

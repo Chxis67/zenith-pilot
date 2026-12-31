@@ -65,8 +65,10 @@ class NetherFlightTest {
     @Test void livesThroughAServerThatStopsAndPutsItFarBack() {
         double farthest = 0;
         int backs = 0;
-        for (long seed = 1; seed <= 6; seed++) {
+        // Knowing of the silence it stops, and is hardly ever put back. So also without.
+        for (long seed = 1; seed <= 8; seed++) {
             var stops = NetherSim.faults("2b2t");
+            stops.tellsSilence = seed > 6;
             stops.stall = 1 / 300.0;
             stops.farBack = true;
             stops.loseGlide = 0.5;
@@ -98,6 +100,33 @@ class NetherFlightTest {
             assertEquals(0, g.touches);
             assertTrue(g.hungTicks < 200, g.hungTicks + " ticks in one place");
             assertTrue(g.mostAMinute < 35, g.mostAMinute + " rockets in a minute");
+        }
+    }
+
+    /** Three move-backs in ten seconds make it go slowly, which is staying in one place. In a corridor that was for ever. */
+    @Test void movedBackInACorridorItStillGetsOut() {
+        // In the last one it is pressed against the wall, where the search once found nothing to begin from.
+        for (long seed : new long[]{75, 81, 104, 85}) {
+            var g = new FakeGame(corridors(3, true), NetherSim.faults("normal"), seed, new RouteSearch(), 61.5, 81, 24.5, 128, 700, 30);
+            g.faults.moveBack = 0.01;
+            assertFalse(NetherSim.fly(g), "took too long");
+            assertTrue(g.flight.arrived(), g.end);
+        }
+    }
+
+    /** Everything it did in the meantime would come to pass at once when the server goes on. */
+    @Test void doesNothingWhileTheServerIsSilent() {
+        for (int seconds : new int[]{2, 8, 20}) for (boolean open : new boolean[]{true, false}) {
+            var g = open ? new FakeGame(caves(1), NetherSim.faults("normal"), seconds, new RouteSearch(), 128.5, 66, 24.5, 128, 1230, 30)
+                : new FakeGame(corridors(3, true), NetherSim.faults("normal"), seconds, new RouteSearch(), 61.5, 81, 24.5, 128, 700, 30);
+            g.faults.stall = 0.01;
+            g.faults.stallFor = seconds * 20;
+            assertFalse(NetherSim.fly(g), "took too long");
+            assertTrue(g.flight.arrived(), g.end);
+            assertTrue(g.stalls > 2, "only " + g.stalls);
+            assertTrue(g.mostAtOnce <= 1, g.mostAtOnce + " rockets at once after " + seconds + " s");
+            assertTrue(g.swapsAtOnce <= 1);
+            assertEquals(0, g.touches);
         }
     }
 
@@ -281,6 +310,25 @@ class NetherFlightTest {
         // With a totem it doesn't leave at all.
         var other = another();
         for (int i = 0; i < 200; i++) assertNotEquals(Kind.LOG_OUT, other.tick(now(false, true, body(i < 20 ? 20 : 2), BAG, false)).kind());
+    }
+
+    /** An effect takes a health a second: it eats at 12, an ordinary one when there is one, and stays although no totem is left. */
+    @Test void eatsSoonerWhenItGoesOn() {
+        for (int apples = 0; apples <= 5; apples += 5) {
+            air();
+            var f = another();
+            Use ate = Use.NOTHING;
+            double at = 0;
+            for (int i = 0; i < 200 && ate == Use.NOTHING; i++) {
+                double health = i < 20 ? 20 : 14 - (i - 20) / 20;
+                var order = f.tick(now(false, true, body(health), new Bag(0, apples, 64, 0, 0, false), false));
+                assertEquals(Kind.FLY, order.kind());
+                ate = order.use();
+                at = health;
+            }
+            assertEquals(apples > 0 ? Use.GOLDEN_APPLE : Use.ENCHANTED_APPLE, ate);
+            assertEquals(12, at, 1);
+        }
     }
 
     @Test void waitsForTheNewsOfATotem() {

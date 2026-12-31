@@ -70,7 +70,7 @@ public final class HuntSim {
                 pool.submit(() -> {
                     RouteSearch search = new RouteSearch();
                     for (long seed = from + part; seed < from + flights; seed += threads) try {
-                        FakeGame g = NetherSim.game(land, "2b2t", seed, search, 700, 4000);
+                        FakeGame g = NetherSim.game(land, System.getProperty("faults", "2b2t"), seed, search, 700, 4000);
                         if (g == null) continue;
                         g.faults.fireball = 0;
                         g.faults.ghasts = Integer.parseInt(a[5]);

@@ -29,6 +29,10 @@ final class FakeGame {
         double fireball, elytraBreaks, kick;
         /** Everything from the server stops for up to 5 seconds and then comes at once, or all rockets fail for up to 3. */
         double stall, dudsInARow;
+        /** Ticks each stop lasts, or 0 for 20 to 100. */
+        int stallFor;
+        /** Whether the bot knows how long nothing came. */
+        boolean tellsSilence = !Boolean.getBoolean("noSilent");
         /** After such a stop the server gets all our steps at once, takes that for too fast and puts us back to 17 blocks after the first. */
         boolean farBack;
         /** Chance to be moved back for each time it stands still in the air away from missing land, and for each change of elytra to fail. */
@@ -36,7 +40,7 @@ final class FakeGame {
         boolean startFalling;
         /** Real ghasts and withers: one in a square of so many blocks where there is room for it, or 0. And whether the bot is told of what they shoot. */
         int ghasts, withers;
-        boolean seesBalls = true, seesHunters = !Boolean.getBoolean("noFoes");
+        boolean seesBalls = true;
         /** Whether lava runs, how many flights go through land where it ran long ago, and in bundles of how many ticks we hear of it. */
         boolean flow = Boolean.parseBoolean(System.getProperty("flow", "true"));
         double oldLand = 0.25;
@@ -93,7 +97,7 @@ final class FakeGame {
     private final Map<Long, Hunter> hunters = new HashMap<>();
     int skullAt = -1, witherUntil, hunterShots, hunterHits, skullHits, met;
     /** Hits by what it was doing, and how long it did that. */
-    final Map<String, Integer> hitWhile = new java.util.TreeMap<>(), did = new java.util.TreeMap<>();
+    final Map<String, Integer> hitWhile = new java.util.TreeMap<>(), did = new java.util.TreeMap<>(), usedWhile = new HashMap<>();
     private record Known(NetherFlight.Body body, NetherFlight.Bag bag) { }
     private final ArrayDeque<Known> known = new ArrayDeque<>();
     private Known heard;
@@ -108,7 +112,10 @@ final class FakeGame {
     private int noChunksUntil, stalledUntil, dudsUntil;
     /** Our steps while the server stood still. */
     private final List<double[]> unheard = new ArrayList<>();
-    int farBacks;
+    int farBacks, stalls, mostAtOnce, swapsAtOnce, swaps;
+    private int heardAt, burst, swapsThen;
+    boolean atHand = true;
+    private boolean synced;
     double farthest;
     private boolean stopping;
     /** Chunks the server has sent, and the tick from which it counts them as loaded, or MAX while they are on their way. */
@@ -181,6 +188,7 @@ final class FakeGame {
             @Override public boolean busy() { return busy; }
         });
         flight.mayStop(!Boolean.getBoolean("neverStop"));
+        flight.standsStill = !Boolean.getBoolean("circles");
         flight.keepTotems(Integer.getInteger("keep", NetherFlight.TOTEMS_KEPT));
         if (faults.poorly) {
             health = 11 + r.nextInt(10);
@@ -267,6 +275,7 @@ final class FakeGame {
         // How far it fell is saved by the server.
         vx = vy = vz = 0;
         gliding = burning = jumpHeld = onGround = false;
+        synced = true;
         burningUntil = 0;
     }
 
@@ -274,7 +283,17 @@ final class FakeGame {
     boolean tick() {
         t++;
         runLava();
+        // Even when nothing happens the server says what time it is every second.
+        if (t >= stalledUntil && (t % 20 == 0 || !events.isEmpty() && events.peek().tick <= t)) heardAt = t;
+        if (t == stalledUntil) {
+            burst = usedRockets;
+            swapsThen = swaps;
+        }
         while (t >= stalledUntil && !events.isEmpty() && events.peek().tick <= t) events.poll().what.run();
+        if (t == stalledUntil && t > 0) {
+            mostAtOnce = Math.max(mostAtOnce, usedRockets - burst);
+            swapsAtOnce = Math.max(swapsAtOnce, swaps - swapsThen);
+        }
         serve(false);
         land.settle((cx, cz) -> sent.getOrDefault(key(cx, cz), Integer.MAX_VALUE) <= t);
         trouble();
@@ -287,11 +306,7 @@ final class FakeGame {
         if (faults.seesBalls) for (Ball b : balls) if (b.age > oneWay()) seen.add(new NetherFlight.Fireball(b.x, b.y, b.z, b.vx, b.vy, b.vz));
         asked = 0;
         long began = System.nanoTime();
-        if (faults.seesHunters) {
-            List<NetherFlight.Foe> foes = new ArrayList<>();
-            for (Hunter h : hunters.values()) if (h.y > 0 && Math.hypot(h.x - x, h.z - z) < 128) foes.add(new NetherFlight.Foe(h.x, h.y, h.z, h.wither));
-            flight.foes(foes);
-        }
+        if (faults.tellsSilence) flight.silent(t - heardAt);
         var order = flight.tick(new NetherFlight.Now(x, y, z, vx, vy, vz, onGround, inLava, gliding, burning, heard.body, heard.bag, rockets, wear, spares, ping, movedBack, popped, seen));
         long took = System.nanoTime() - began;
         nanos += took -= asked;
@@ -306,7 +321,7 @@ final class FakeGame {
         if (order.kind() != NetherFlight.Kind.LOG_OUT && !flight.wayOut() && !onGround) noWayOut++;
         if (flight.waiting()) waits++;
         if (keepLog) {
-            log.add(String.format("t%d %.2f %.2f %.2f v %.2f %.2f %.2f %s%s%s%s hp %.0f | %s %.0f %.0f%s%s%s %s way %d out %s", t, x, y, z, vx, vy, vz, gliding ? "G" : "-", burning ? "R" : "-", onGround ? "g" : "-", inLava ? "L" : "-", health + extra,
+            log.add(String.format("t%d %.2f %.2f %.2f v %.2f %.2f %.2f %s%s%s%s hp %.0f wear %d of %d ping %d | %s %.0f %.0f%s%s%s %s way %d out %s", t, x, y, z, vx, vy, vz, gliding ? "G" : "-", burning ? "R" : "-", onGround ? "g" : "-", inLava ? "L" : "-", health + extra, wear, spares, ping,
                 order.kind(), order.yaw(), order.pitch(), order.jump() ? " jump" : "", order.rocket() ? " rocket" : "", (order.swap() ? " swap" : "") + (order.totem() ? " totem" : "") + (order.use() != NetherFlight.Use.NOTHING ? " " + order.use() : ""), flight.doing(), flight.way().length, flight.wayOut() + " " + flight.hangs()));
             if (log.size() > 80) log.poll();
         }
@@ -327,17 +342,21 @@ final class FakeGame {
             return true;
         }
         if (order.swap() && spares > 0 && random.nextDouble() >= faults.swapFails) later(1 + late(), () -> {
+            swaps++;
             // A good one that was worn goes back to the others.
             if (wear < 300) spares--;
             wear = 432;
         });
+        order = byHand(order);
         use(order.rocket() ? NetherFlight.Use.NOTHING : order.use());
         if (order.totem() && totems > 0) later(1 + late(), () -> totemInHand = totems > 0);
         if (order.kind() == NetherFlight.Kind.HOLD) {
             holds++;
             if (order.rocket() && gliding) fire(order.yaw());
             jumpHeld = false;
-            boolean stop = land.readyAround(x + vx, z + vz, 1);
+            // Next to missing land the server says nothing about it, as seen on 2b2t in the overworld.
+            boolean stop = true;
+            for (int i = 0; i < 9 && stop; i++) stop = land.ready(x + (i % 3 - 1) * 16, z + (i / 3 - 1) * 16);
             if (stop && !stopping) {
                 stops++;
                 if (random.nextDouble() < faults.stopRefused) later(ping + late(), () -> back(true));
@@ -352,8 +371,11 @@ final class FakeGame {
         while (past.size() > ping + 4) past.poll();
         if (order.kind() == NetherFlight.Kind.HOLD) around();
         hangs();
-        fireballs();
-        life();
+        // A server that hangs moves nothing else either.
+        if (t >= stalledUntil) {
+            fireballs();
+            life();
+        }
         if (dead) return false;
         if (Math.abs(x - stillX) + Math.abs(y - stillY) + Math.abs(z - stillZ) > 8) {
             stillX = x;
@@ -461,7 +483,8 @@ final class FakeGame {
 
     private void trouble() {
         if (t > stalledUntil && random.nextDouble() < faults.stall) {
-            stalledUntil = t + 20 + random.nextInt(80);
+            stalledUntil = t + (faults.stallFor > 0 ? faults.stallFor : 20 + random.nextInt(80));
+            stalls++;
             unheard.clear();
         }
         if (faults.farBack && t < stalledUntil) unheard.add(new double[]{x, y, z, vx, vy, vz});
@@ -483,9 +506,9 @@ final class FakeGame {
             hurt(8, "a skull");
             witherUntil = t + 800;
         }
-        if (faults.ghasts > 0) hunters(false, faults.ghasts);
-        if (faults.withers > 0) hunters(true, faults.withers);
-        if (faults.ghasts + faults.withers > 0) did.merge(flight.doing(), 1, Integer::sum);
+        if (faults.ghasts > 0 && t >= stalledUntil) hunters(false, faults.ghasts);
+        if (faults.withers > 0 && t >= stalledUntil) hunters(true, faults.withers);
+        did.merge(flight.doing(), 1, Integer::sum);
         if (faults.blow > 0 && random.nextDouble() < faults.blow) hurt(8 + random.nextInt(28), "a blow");
         if (gliding && t % 20 == 0 && random.nextDouble() < 0.3) {
             wornOff++;
@@ -531,7 +554,7 @@ final class FakeGame {
         vy = p[4] * keep;
         vz = p[5] * keep;
         fallen = 0;
-        movedBack = true;
+        movedBack = synced = true;
         onGround = false;
         if (random.nextDouble() >= faults.loseGlide) return;
         gliding = false;
@@ -539,7 +562,27 @@ final class FakeGame {
         if (random.nextDouble() < faults.lateGlideOff) later(2 + random.nextInt(ping + 2), () -> gliding = false);
     }
 
+    /** What NetherWings does with it: rockets have to be fetched from the bag first, and that only works with no key down. */
+    private NetherFlight.Order byHand(NetherFlight.Order o) {
+        boolean jump = o.jump(), rocket = o.rocket(), eats = !rocket && o.use() != NetherFlight.Use.NOTHING;
+        if (!atHand) {
+            boolean lets = inLava && !eats;
+            if (rocket) flight.notUsed();
+            rocket = false;
+            if ((lets || !jump) && !eats && !jumpHeld) atHand = true;
+            if (lets) jump = false;
+        }
+        // Zenith takes us to be on the ground for a tick then.
+        if (jump && synced && !inLava) {
+            jump = false;
+            flight.notJumped();
+        }
+        if (o.kind() == NetherFlight.Kind.FLY) synced = false;
+        return new NetherFlight.Order(o.kind(), o.yaw(), o.pitch(), jump, rocket, o.kind() == NetherFlight.Kind.HOLD ? NetherFlight.Use.NOTHING : o.use(), o.totem(), o.swap(), o.why(), o.comeBack());
+    }
+
     private void fire(double yaw) {
+        usedWhile.merge(flight.doing(), 1, Integer::sum);
         double past = ((yaw % 90) + 90) % 90;
         boolean lost = random.nextDouble() < faults.dud || t < dudsUntil;
         boolean early = random.nextDouble() < faults.burst || past > 64 && past < 84 && Math.sqrt(vx * vx + vy * vy + vz * vz) > 1 && random.nextInt(3) > 0;
@@ -547,7 +590,7 @@ final class FakeGame {
         later(ping + late(), () -> {
             if (lost) return;
             rockets--;
-            usedRockets++;
+            if (++usedRockets % 64 == 0) atHand = false;
             burningUntil = Math.max(burningUntil, t + burns);
         });
     }

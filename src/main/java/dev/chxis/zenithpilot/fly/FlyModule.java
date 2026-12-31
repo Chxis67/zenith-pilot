@@ -53,6 +53,7 @@ import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.level.Clien
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.level.ClientboundForgetLevelChunkPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.level.ClientboundLevelChunkWithLightPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.level.ClientboundSectionBlocksUpdatePacket;
+import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.level.ClientboundSetTimePacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.inventory.ServerboundContainerClosePacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.level.ServerboundAcceptTeleportationPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.level.ServerboundPlayerInputPacket;
@@ -1092,6 +1093,7 @@ public final class FlyModule extends Module implements Pilot {
                 .inbound(ClientboundLevelChunkWithLightPacket.class, (p, s) -> {
                     arrivals.came(p.getX(), p.getZ(), System.currentTimeMillis());
                     if (config.recordMoveBacks) recorder.chunk(p.getX(), p.getZ());
+                    wings.heard();
                     s.executeInEventLoop(() -> wings.came(p.getX(), p.getZ()));
                     return p;
                 })
@@ -1101,31 +1103,41 @@ public final class FlyModule extends Module implements Pilot {
                     return p;
                 })
                 .inbound(ClientboundBlockUpdatePacket.class, (p, s) -> {
+                    wings.heard();
                     s.executeInEventLoop(() -> wings.changed(p.getEntry().getX(), p.getEntry().getY(), p.getEntry().getZ()));
                     return p;
                 })
                 .inbound(ClientboundSectionBlocksUpdatePacket.class, (p, s) -> {
+                    wings.heard();
                     s.executeInEventLoop(() -> { for (var e : p.getEntries()) wings.changed(e.getX(), e.getY(), e.getZ()); });
                     return p;
                 })
                 .inbound(ClientboundRespawnPacket.class, (p, s) -> {
                     arrivals.forget();
+                    wings.heard();
                     s.executeInEventLoop(wings::joined);
                     return p;
                 })
                 .inbound(ClientboundPingPacket.class, (p, s) -> {
+                    wings.heard();
                     arrivals.ping(p.getId());
                     if (config.recordMoveBacks) recorder.ping();
                     pongs.ping(p.getId(), s);
                     return p;
                 })
+                .inbound(ClientboundSetTimePacket.class, (p, s) -> {
+                    wings.heard();
+                    return p;
+                })
                 .inbound(ClientboundSetEntityDataPacket.class, (p, s) -> {
+                    wings.heard();
                     if (p.getEntityId() != CACHE.getPlayerCache().getEntityId() || !endsGlide(p)) return p;
                     pongs.glideEnded();
                     if (config.recordMoveBacks) recorder.glideEnded();
                     return p;
                 })
                 .inbound(ClientboundSetEntityMotionPacket.class, (p, s) -> {
+                    wings.heard();
                     if (p.getEntityId() != CACHE.getPlayerCache().getEntityId()) return p;
                     steady.pushed();
                     if (config.recordMoveBacks) recorder.push(p.getMotionX(), p.getMotionY(), p.getMotionZ());
@@ -1136,6 +1148,7 @@ public final class FlyModule extends Module implements Pilot {
                     return p;
                 })
                 .inbound(ClientboundPlayerPositionPacket.class, (p, s) -> {
+                    wings.heard();
                     pongs.teleport(s);
                     s.executeInEventLoop(() -> pulled(p));
                     return p;
