@@ -243,6 +243,20 @@ class NetherFlightTest {
         }
     }
 
+    @Test void saysThatItHangsOverLava() {
+        var sea = Terrain.made(16, 80, (x, y, z) -> y < 5 || y > 110 || x < 40 || x > 216 ? Terrain.SOLID : y < 32 ? Terrain.LAVA : Terrain.AIR);
+        var g = new FakeGame(sea, NetherSim.faults("normal"), 1, new RouteSearch(), 128.5, 60, 24.5, 128, 1230, 30);
+        while (g.t < 200) assertTrue(g.tick());
+        g.faults.refuseStays = 1;
+        g.refuseStarts();
+        g.refuses = 1000;
+        g.back(new double[]{g.x, 60, g.z, 0, 0, 0});
+        g.gliding = false;
+        assertFalse(NetherSim.fly(g));
+        assertEquals(0, g.lavaTicks);
+        assertTrue(g.end.contains("LOW OVER LAVA"), g.end);
+    }
+
     @Test void goesAroundLandThatNeverComes() {
         for (long seed = 1; seed <= 3; seed++) {
             var holes = NetherSim.faults("normal");

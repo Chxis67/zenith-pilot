@@ -107,6 +107,7 @@ public final class NetherFlight {
         ADVICE_LOW = ". Land it by hand, or give it more rockets or another elytra, and start it again",
         ADVICE_STUCK = ". Fly it out into the open by hand, and start it again",
         ADVICE_WAIT = ". That is the server or the connection. Start it again later",
+        ADVICE_LAVA = ". IT HANGS IN THE AIR LOW OVER LAVA and falls as soon as anybody joins. Whoever does has to open the elytra at once and fly up with a rocket, and best has fire resistance ready",
         ADVICE_FALL = ". Check that it wears an elytra that isn't broken, then join by hand and open it";
     private static final long NO_CHUNK = Long.MIN_VALUE;
     private static final double SEE_MARGIN = 0.4;
@@ -306,7 +307,7 @@ public final class NetherFlight {
         if (wrong != null) return out(wrong, false);
         starts(now);
         if (glidesFor > now.pingTicks + GLIDE_SURE || now.onGround || now.inLava || fellFrom < now.y) fellFrom = now.y;
-        if (sinks(now)) return again("The server doesn't let it glide", ADVICE_WAIT);
+        if (sinks(now)) return again("The server doesn't let it glide", ADVICE_LAVA);
         if (deadlyFall(now)) return again("It fell and couldn't open the elytra again", ADVICE_FALL);
         if (waitedInAll > WAIT_MOST) return again("The land ahead doesn't load", ADVICE_WAIT);
         return fly(now);
