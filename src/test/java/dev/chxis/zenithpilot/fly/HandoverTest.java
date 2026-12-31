@@ -145,16 +145,57 @@ class HandoverTest {
         assertFalse(flies());
     }
 
-    @Test void leavesWhenItGetsNowhereInTheAir() {
+    private void movedBack(int times) {
+        for (int i = 0; i < times; i++) {
+            FakeClient.set(c.fly, "movedBack", (int) FakeClient.get(c.fly, "movedBack") + 1);
+            c.tick(2);
+        }
+    }
+
+    @Test void leavesWhenItIsMovedBackAgainAndAgain() {
         c.wearElytra(400);
         c.at(8.5, 400, 8.5);
         c.glide(true);
-        c.tick(50);
-        c.at(8.5, 397, 8.5);
-        c.tick(99);
+        movedBack(Nowhere.MOST - 1);
         assertTrue(c.outs.isEmpty());
-        c.tick(2);
-        assertEquals(List.of(0), c.outs);
+        movedBack(1);
+        assertEquals(List.of(2), c.outs, "comes back first");
+        c.joinAgain();
+        c.at(12, 400, 8.5);
+        movedBack(Nowhere.MOST);
+        assertEquals(List.of(2, 0), c.outs, "and stays out when that was no use");
+    }
+
+    private void waits(int ticks) {
+        c.tick(ticks);
+        assertTrue(c.outs.isEmpty(), c.doing());
+        assertTrue(c.doing().toLowerCase().contains("wait"), c.doing());
+    }
+
+    /** 10 and 30 seconds. */
+    @Test void waitingForLandIsNoReasonToLeave() {
+        c.wearElytra(400);
+        c.at(8.5, 400, 8.5);
+        c.glide(true);
+        c.tick(5);
+        assertTrue(flies());
+        for (int x = -4; x <= 4; x++) for (int z = -4; z <= 4; z++) if (x != 0 || z != 0) CACHE.getChunkCache().getCache().remove(Chunk.chunkPosToLong(x, z));
+        c.at(15.9, 400, 8.5);
+        waits(200);
+        waits(600);
+        CACHE.getChunkCache().getCache().clear();
+        waits(600); // not even its own chunk
+    }
+
+    @Test void waitingForLandInTheNetherIsNone() {
+        across();
+        c.leg(Trip.Leg.FLY);
+        c.wearElytra(400);
+        c.at(15.9, 90, 8.5);
+        c.glide(true);
+        for (int x = -4; x <= 4; x++) for (int z = -4; z <= 4; z++) if (x != 0 || z != 0) CACHE.getChunkCache().getCache().remove(Chunk.chunkPosToLong(x, z));
+        waits(200);
+        waits(600);
     }
 
     @Test void ordersWaitForTheBotsThread() {
