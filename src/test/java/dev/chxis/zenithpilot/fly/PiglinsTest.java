@@ -271,7 +271,8 @@ class PiglinsTest {
     @Test void staysWithLittleHealthWhenNoneIsNear() {
         cave();
         c.leg(Trip.Leg.IN);
-        c.health = 6;
+        c.health = 6; // the login tells that, it isn't a hit
+        CACHE.getPlayerCache().getThePlayer().setHealth(6f);
         c.joinAgain();
         c.monster(EntityType.HOGLIN, 5, 60.5, FLOOR, 8.5, false);
         c.tick(60);
