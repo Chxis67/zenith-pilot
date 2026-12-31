@@ -799,7 +799,7 @@ public final class GroundWork extends Module implements Sky {
             fly.info("Closing the portal in against {} monsters with {} blocks", from.size(), next.walls().size());
         }
         if (walls == null) return false;
-        boolean inside = CACHE.getEntityCache().getEntities().values().stream().anyMatch(e -> fierce(e) && Math.abs(e.getY() - nook.front().y()) < 3 && nook.in(this, Cell.at(e.getX(), nook.front().y(), e.getZ())));
+        boolean inside = CACHE.getEntityCache().getEntities().values().stream().anyMatch(e -> fierce(e) && Math.abs(e.getY() - nook.front().y()) < 3 && nook.in(this, Cell.at(e.getX(), e.getY() + 0.5, e.getZ())));
         // With one of them in there it has to fight.
         if (inside || !walls.done() && (++sinceNook > NOOK_LONGEST || !nook.in(this, Walk.at(this, x(), y(), z())))) {
             fly.info("Not closed in after {} blocks: {}", walls.blocks(), inside ? "one of them is in there" : sinceNook > NOOK_LONGEST ? "it took too long" : "it isn't in there any more");
@@ -1413,9 +1413,11 @@ public final class GroundWork extends Module implements Sky {
 
     boolean visible(double x, double y, double z) { return visible(x(), eye(), z(), x, y, z); }
 
+    /** Fewer look through between two blocks that touch at a corner. */
+    private static final int LOOKS_PER_BLOCK = 10;
     private boolean visible(double fromX, double fromY, double fromZ, double x, double y, double z) {
         double dx = x - fromX, dy = y - fromY, dz = z - fromZ;
-        int steps = (int) Math.ceil(2 * Math.sqrt(dx * dx + dy * dy + dz * dz));
+        int steps = (int) Math.ceil(LOOKS_PER_BLOCK * Math.sqrt(dx * dx + dy * dy + dz * dz));
         for (int i = 1; i < steps; i++) if (blocks.at(Cell.at(fromX + dx * i / steps, fromY + dy * i / steps, fromZ + dz * i / steps)).full()) return false;
         return true;
     }

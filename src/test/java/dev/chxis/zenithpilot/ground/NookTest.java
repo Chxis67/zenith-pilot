@@ -100,6 +100,23 @@ class NookTest {
         }
     }
 
+    /** Under the floor nobody sees it, and who stands on top of that isn't in there. */
+    @Test void goesDownUnderTheCave() {
+        Cave w = new Cave(2, 10);
+        Nook n = Nook.of(w, FEET, List.of(new Cell(5, 0, 0)));
+        w.close(n);
+        int out = n.front().z();
+        var way = List.of(n.front(), new Cell(0, 0, 2 * out), new Cell(0, -1, 3 * out), new Cell(1, -2, 3 * out), new Cell(2, -3, 3 * out), new Cell(2, -3, 2 * out), new Cell(2, -3, out));
+        Nook more = n.along(w, way);
+        assertNotNull(more);
+        assertEquals(n.walls().size() + 2, more.walls().size(), "on the way down they would see it at the height of the feet");
+        w.close(more);
+        for (int i = 1; i < way.size(); i++) for (Cell c : Hollow.cells(way.get(i - 1), way.get(i))) w.put.put(c, Kind.AIR);
+        assertNull(seen(w, way, 1.79));
+        assertFalse(more.in(w, new Cell(2, 0, 2 * out)));
+        assertTrue(more.in(w, new Cell(2, -3, 2 * out)));
+    }
+
     @Test void doesNotGoFarThroughTheOpen() {
         Cave w = new Cave(9, 10);
         Nook n = Nook.of(w, FEET, List.of(new Cell(5, 0, 0)));
