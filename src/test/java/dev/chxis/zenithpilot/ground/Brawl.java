@@ -235,7 +235,7 @@ final class Brawl {
                 if (other == null) return leave("no level place any more", 0);
                 w.frame = other;
             }
-            builder = new Builder(w.frame, true, 6);
+            builder = new Builder(w.frame, true, 6, 2);
         }
         if (builder.lights() && now.health < 19.5 && ++waits < 600) return Act.still(w);
         Act a = builder.tick(w, true);

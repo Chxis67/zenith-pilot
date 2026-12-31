@@ -35,6 +35,7 @@ import dev.chxis.zenithpilot.ground.Ascent;
 import dev.chxis.zenithpilot.ground.Cell;
 import dev.chxis.zenithpilot.ground.Lander;
 import dev.chxis.zenithpilot.ground.Totems;
+import dev.chxis.zenithpilot.trip.Coast;
 import dev.chxis.zenithpilot.task.Disk;
 import dev.chxis.zenithpilot.task.ZenithLink;
 import dev.chxis.zenithpilot.world.SavedWorldMap;
@@ -53,6 +54,7 @@ import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.level.Clien
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.level.ClientboundForgetLevelChunkPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.level.ClientboundLevelChunkWithLightPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.level.ClientboundSectionBlocksUpdatePacket;
+import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.level.ClientboundSetTimePacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.inventory.ServerboundContainerClosePacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.level.ServerboundAcceptTeleportationPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.level.ServerboundPlayerInputPacket;
@@ -168,7 +170,7 @@ public final class FlyModule extends Module implements Pilot {
     private float heading;
     /** Taken away for a moment, so that Zenith doesn't move the account. */
     private Chunk hidden;
-    private int missingTicks, waited, forLand, climbingTo, looks, sinceJoin, sinceChange, sinceFetch, noWayUp, groundTicks, ticks;
+    private int missingTicks, waited, forLand, climbingTo, looks, sinceJoin, sinceChange, sinceFetch, noWayUp, groundTicks, bare, ticks;
     private double blocksPerSecond, lastX, lastZ, movedX, movedY, movedZ;
 
     /** @param records where move backs are written to */
@@ -345,7 +347,12 @@ public final class FlyModule extends Module implements Pilot {
     @Override public String refuseTrip(double x, double z) { return trip.refuse(x, z); }
     @Override public String warnTrip(double x, double z) { return trip.warn(x, z); }
     /** The map of this account, to see where land is. */
-    public void map(SavedWorldMap map) { trip.coasts(map::coast); }
+    public void map(SavedWorldMap map) {
+        trip.coasts(new TripWork.Coasts() {
+            @Override public Coast around(double x, double z, int blocks) { return map.coast(x, z, blocks); }
+            @Override public double seen(double x, double z, double toX, double toZ) { return map.seen("the_nether", x, z, toX, toZ); }
+        });
+    }
     @Override public void beginTrip(double x, double z) { trip.begin(x, z); }
     @Override public Answer stopTrip() { return trip.stop(); }
     @Override public String trip() { return trip.part(); }
@@ -386,6 +393,7 @@ public final class FlyModule extends Module implements Pilot {
     /** One tick of the flight through the nether, which looks after everything itself. */
     void wing(float yaw, float pitch, boolean jump, boolean use) {
         missingTicks = 0;
+        steady.moved();
         flying = true;
         ticks++;
         measure();
@@ -401,6 +409,9 @@ public final class FlyModule extends Module implements Pilot {
         if (++missingTicks == WAIT_TO_LOOK) steady.look(BOT.getYaw(), BOT.getPitch());
         hide();
     }
+
+    /** Whether standing still any longer comes with a look, and none after that. */
+    boolean looksSoon() { return missingTicks < WAIT_TO_LOOK; }
 
     boolean mayClick() { return steady.mayClick(); }
     boolean pushed() { return glider.pushed(); }
@@ -819,13 +830,15 @@ public final class FlyModule extends Module implements Pilot {
             checked = true;
         }
         if (!good(Bag.worn())) {
-            if (groundTicks % SETTLED == 0) {
+            // Not right away: AntiAFK may have been walking until now, and the server refuses a click with a key still down.
+            if (++bare % SETTLED == 0) {
                 int slot = Bag.fetch(this::good);
                 if (slot >= 0) Bag.changeWorn(slot);
             }
             stayPut();
             return;
         }
+        bare = 0;
         float turn = wrap(launchYaw - BOT.getYaw()), tilt = Runway.PITCH - BOT.getPitch();
         float yaw = Angles.yaw(BOT.getYaw() + Math.clamp(turn, -LOOK_STEP, LOOK_STEP), BOT.getYaw());
         float pitch = BOT.getPitch() + Math.clamp(tilt, -LOOK_STEP, LOOK_STEP);
@@ -1095,6 +1108,7 @@ public final class FlyModule extends Module implements Pilot {
                 .inbound(ClientboundLevelChunkWithLightPacket.class, (p, s) -> {
                     arrivals.came(p.getX(), p.getZ(), System.currentTimeMillis());
                     if (config.recordMoveBacks) recorder.chunk(p.getX(), p.getZ());
+                    wings.heard();
                     s.executeInEventLoop(() -> wings.came(p.getX(), p.getZ()));
                     return p;
                 })
@@ -1104,31 +1118,41 @@ public final class FlyModule extends Module implements Pilot {
                     return p;
                 })
                 .inbound(ClientboundBlockUpdatePacket.class, (p, s) -> {
+                    wings.heard();
                     s.executeInEventLoop(() -> wings.changed(p.getEntry().getX(), p.getEntry().getY(), p.getEntry().getZ()));
                     return p;
                 })
                 .inbound(ClientboundSectionBlocksUpdatePacket.class, (p, s) -> {
+                    wings.heard();
                     s.executeInEventLoop(() -> { for (var e : p.getEntries()) wings.changed(e.getX(), e.getY(), e.getZ()); });
                     return p;
                 })
                 .inbound(ClientboundRespawnPacket.class, (p, s) -> {
                     arrivals.forget();
+                    wings.heard();
                     s.executeInEventLoop(wings::joined);
                     return p;
                 })
                 .inbound(ClientboundPingPacket.class, (p, s) -> {
+                    wings.heard();
                     arrivals.ping(p.getId());
                     if (config.recordMoveBacks) recorder.ping();
                     pongs.ping(p.getId(), s);
                     return p;
                 })
+                .inbound(ClientboundSetTimePacket.class, (p, s) -> {
+                    wings.heard();
+                    return p;
+                })
                 .inbound(ClientboundSetEntityDataPacket.class, (p, s) -> {
+                    wings.heard();
                     if (p.getEntityId() != CACHE.getPlayerCache().getEntityId() || !endsGlide(p)) return p;
                     pongs.glideEnded();
                     if (config.recordMoveBacks) recorder.glideEnded();
                     return p;
                 })
                 .inbound(ClientboundSetEntityMotionPacket.class, (p, s) -> {
+                    wings.heard();
                     if (p.getEntityId() != CACHE.getPlayerCache().getEntityId()) return p;
                     steady.pushed();
                     if (config.recordMoveBacks) recorder.push(p.getMotionX(), p.getMotionY(), p.getMotionZ());
@@ -1139,6 +1163,7 @@ public final class FlyModule extends Module implements Pilot {
                     return p;
                 })
                 .inbound(ClientboundPlayerPositionPacket.class, (p, s) -> {
+                    wings.heard();
                     pongs.teleport(s);
                     s.executeInEventLoop(() -> pulled(p));
                     return p;

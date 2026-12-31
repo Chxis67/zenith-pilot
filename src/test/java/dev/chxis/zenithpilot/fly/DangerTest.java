@@ -27,7 +27,7 @@ class DangerTest {
         c = new FakeClient(folder);
         c.pack();
         c.tick(60);
-        c.fly.beginTrip(100_000, 0);
+        c.fly.beginTrip(40_000, 0);
         c.settle();
         c.tick(50);
     }

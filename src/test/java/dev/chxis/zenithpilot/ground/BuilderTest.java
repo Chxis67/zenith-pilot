@@ -9,6 +9,8 @@ import static org.junit.jupiter.api.Assertions.*;
 class BuilderTest {
     private static final int RUNS = 2000 * Integer.getInteger("many", 1);
 
+    private static final int[] QUICK = {2, 1, 2, 3, 0};
+
     private static final class Result {
         int ticks, cuts;
         Builder.State state;
@@ -19,6 +21,8 @@ class BuilderTest {
         Random r = new Random(seed);
         Flat f = new Flat();
         World w = new World(f, r);
+        w.quick = QUICK[(int) (seed / 4 % QUICK.length)];
+        w.noAir = seed % 40 >= 32;
         // Bumps and plants around, so that not every place fits.
         for (int i = 0; i < r.nextInt(12); i++) f.set(r.nextInt(-7, 8), 64, r.nextInt(-7, 8), r.nextInt(4) == 0 ? Kind.GROUND : Kind.PLANT);
         w.stand(r.nextDouble(-2, 2), 65, r.nextDouble(-2, 2));
@@ -31,12 +35,12 @@ class BuilderTest {
         Result res = new Result();
         w.frame = Frame.near(w, Walk.feet(w), 4);
         if (w.frame == null) return null;
-        Builder b = new Builder(w.frame, inside, 6);
+        Builder b = new Builder(w.frame, inside, 6, w.quick);
         for (; res.ticks < longest && b.state() == Builder.State.WORKING; res.ticks++) {
             if (w.random.nextInt(600) == 0) w.save();
             if (cut > 0 && w.random.nextDouble() < cut) {
                 w.cut(w.random.nextInt(3) == 0);
-                b = new Builder(w.frame, inside, 6);
+                b = new Builder(w.frame, inside, 6, w.quick);
                 res.cuts++;
             }
             w.run(b.tick(w, w.alive()));
@@ -67,7 +71,7 @@ class BuilderTest {
         w.seen.put(new Cell(0, 64, 0), Kind.OBSIDIAN);
         w.stand(1.5072, 64, 1.4953);
         w.frame = new Frame(new Cell(-2, 64, 0), true);
-        Builder b = new Builder(w.frame, true, 6);
+        Builder b = new Builder(w.frame, true, 6, 0);
         for (int i = 0; i < 5000 && b.state() == Builder.State.WORKING; i++) w.run(b.tick(w, w.alive()));
         assertEquals(Builder.State.DONE, b.state(), b.why());
     }
@@ -78,15 +82,16 @@ class BuilderTest {
             Random r = new Random(seed);
             World w = new World(new Flat(), r);
             w.stand(0.5, 64, 0.5);
+            int quick = seed % 3;
             w.frame = Frame.near(w, Walk.feet(w), 4);
-            Builder b = new Builder(w.frame, seed % 2 == 0, 6);
-            int at = r.nextInt(60, 260);
+            Builder b = new Builder(w.frame, seed % 2 == 0, 6, quick);
+            int at = quick > 0 ? r.nextInt(8, 40) : r.nextInt(60, 260);
             for (int i = 0; i < 6000 && b.state() == Builder.State.WORKING; i++) {
                 if (i == at) {
                     Cell top = w.frame.cell(r.nextInt(Frame.WIDE), Frame.HIGH);
                     while (top.y() > 64 && !w.real(top.up(-1)).full()) top = top.up(-1);
                     if (w.real(top) == Kind.AIR) w.stand(top.middleX(), top.y(), top.middleZ());
-                    b = new Builder(w.frame, seed % 2 == 0, 6);
+                    b = new Builder(w.frame, seed % 2 == 0, 6, quick);
                 }
                 w.run(b.tick(w, w.alive()));
             }
@@ -94,15 +99,20 @@ class BuilderTest {
         }
     }
 
+    private static boolean inTheWay(Frame f, int x, int z) {
+        for (int c = 0; c < Frame.WIDE; c++) if (f.cell(c, 0).distance(new Cell(x, 64, z)) < 1.5) return true;
+        return false;
+    }
+
     /** What it could only just reach from the middle, it never got to click from beside that. */
     @Test void reachesEverythingFromBesideTheMiddle() {
-        for (int x = -6; x <= 6; x++) for (int z = -6; z <= 6; z++) for (double off : new double[]{-0.094, 0.094}) {
-            if (Math.abs(z) < 2 && x > -4 && x < 3) continue; // in the way of the frame
+        for (int x = -6; x <= 6; x++) for (int z = -6; z <= 6; z++) for (double off : new double[]{-0.094, 0.094}) for (int quick = 0; quick < 3; quick += 2) {
             World w = new World(new Flat(), new Random(1));
             w.frame = Frame.near(w, new Cell(0, 64, 0), 4);
+            if (inTheWay(w.frame, x, z)) continue;
             w.set(w.frame.cell(2, 0), Kind.OBSIDIAN);
             w.stand(x + 0.5 + off, 64, z + 0.5);
-            Builder b = new Builder(w.frame, false, 6);
+            Builder b = new Builder(w.frame, false, 6, quick);
             for (int i = 0; i < 6000 && b.state() == Builder.State.WORKING; i++) w.run(b.tick(w, w.alive()));
             assertEquals(Builder.State.DONE, b.state(), x + " " + z + " " + off + ": " + b.why() + map(w));
         }
@@ -110,14 +120,14 @@ class BuilderTest {
 
     /** Between those two limits it said that the rest can't be reached. */
     @Test void comesBackToEveryFrameThatItKeeps() {
-        for (int x = -18; x <= 18; x++) for (int z = -18; z <= 18; z++) {
+        for (int x = -18; x <= 18; x++) for (int z = -18; z <= 18; z++) for (int quick = 0; quick < 3; quick += 2) {
             World w = new World(new Flat(), new Random(1));
             w.frame = Frame.near(w, new Cell(0, 64, 0), 4);
             w.set(w.frame.cell(1, 0), Kind.OBSIDIAN);
             w.stand(x + 0.5, 64, z + 0.5);
             for (int i = 0; i < 40; i++) w.run(Act.look(0, 0));
-            if (Math.abs(z) < 2 && x > -4 && x < 3 || w.frame.left(w, Walk.feet(w))) continue;
-            Builder b = new Builder(w.frame, false, 6);
+            if (inTheWay(w.frame, x, z) || w.frame.left(w, Walk.feet(w))) continue;
+            Builder b = new Builder(w.frame, false, 6, quick);
             for (int i = 0; i < 6000 && b.state() == Builder.State.WORKING; i++) w.run(b.tick(w, w.alive()));
             assertEquals(Builder.State.DONE, b.state(), x + " " + z + ": " + b.why());
         }
@@ -136,6 +146,59 @@ class BuilderTest {
             assertEquals(15, w.clicks);
             assertEquals(!inside, w.frame.off(Walk.feet(w)) != 0);
             System.out.println("portal, inside " + inside + ": " + r.ticks + " ticks");
+        }
+    }
+
+    /** From one place in front of it, three of ten into the air, and not one block more than needed. */
+    @Test void buildsItAllFromOnePlace() {
+        for (int quick = 1; quick <= 4; quick++) for (int delay = 0; delay <= 4; delay += 2) for (boolean inside : new boolean[]{false, true}) {
+            World w = new World(new Flat(), new Random(5));
+            w.quick = quick;
+            w.delay = delay;
+            w.stand(0.5, 64, 0.5);
+            Result r = build(w, inside, 0, 5000);
+            assertEquals(Builder.State.DONE, r.state, r.why);
+            assertTrue(w.frame.lit(w));
+            assertEquals(20, w.bag.get(Stuff.OBSIDIAN));
+            assertEquals(32, w.bag.get(Stuff.FILLER));
+            assertEquals(11, w.clicks);
+            assertEquals(3, w.inAir);
+            assertEquals(0, w.dug);
+            assertEquals(!inside, w.frame.off(Walk.feet(w)) != 0);
+            assertTrue(r.ticks < 120, "took " + r.ticks);
+            System.out.println("all from one place, " + quick + " ticks each, answers after up to " + 2 * delay + ", inside " + inside + ": " + r.ticks + " ticks");
+        }
+    }
+
+    /** Where nothing may be put into the air it soon goes back to corners and steps. */
+    @Test void goesTheOldWayWithoutAir() {
+        for (int i = 0; i < 200; i++) {
+            World w = new World(new Flat(), new Random(i));
+            w.quick = 2;
+            w.noAir = true;
+            w.delay = i % 5;
+            w.stand(0.5, 64, 0.5);
+            Result r = build(w, i % 2 == 0, 0, 5000);
+            assertEquals(Builder.State.DONE, r.state, r.why);
+            assertTrue(w.inAir <= 2, "tried " + w.inAir + " in the air");
+            assertEquals(20, w.bag.get(Stuff.OBSIDIAN));
+        }
+    }
+
+    /** The old way finishes whatever is there of the ten when it takes over. */
+    @Test void finishesAnyBeginning() {
+        for (int have = 0; have < 1024; have++) for (int way = 0; way < 4; way++) {
+            World w = new World(new Flat(), new Random(have));
+            w.quick = way > 1 ? 2 : 0;
+            w.stand(0.5, 64, 0.5);
+            w.frame = Frame.near(w, Walk.feet(w), 4);
+            for (int k = 0; k < 10; k++) if ((have >> k & 1) != 0) {
+                w.real.put(w.frame.cell(Frame.OBSIDIAN[k]), Kind.OBSIDIAN);
+                w.seen.put(w.frame.cell(Frame.OBSIDIAN[k]), Kind.OBSIDIAN);
+            }
+            Builder b = new Builder(w.frame, way % 2 == 0, 6, w.quick);
+            for (int t = 0; t < 4000 && b.state() == Builder.State.WORKING; t++) w.run(b.tick(w, true));
+            assertEquals(Builder.State.DONE, b.state(), "with " + Integer.toBinaryString(have) + " way " + way + ": " + b.why() + map(w));
         }
     }
 
@@ -218,19 +281,21 @@ class BuilderTest {
 
     /** One run is cut at every single tick in turn. */
     @Test void goesOnAfterACutAtAnyTick() {
-        for (int at = 0; at < 700; at++) for (int way = 0; way < 4; way++) {
+        for (int at = 0; at < 700; at++) for (int way = 0; way < 8; way++) {
+            if (way > 3 && at > 250) continue;
             World w = new World(new Flat(), new Random(at * 4L + way));
+            w.quick = way > 3 ? 2 : 0;
             w.stand(0.5, 64, 0.5);
             w.delay = 4;
             w.frame = Frame.near(w, Walk.feet(w), 4);
             boolean inside = way % 2 == 0;
-            Builder b = new Builder(w.frame, inside, 6);
+            Builder b = new Builder(w.frame, inside, 6, w.quick);
             for (int t = 0; b.state() == Builder.State.WORKING; t++) {
                 assertTrue(t < 5000, "cut at " + at);
                 if (t == Math.max(0, at - 60)) w.save();
                 if (t == at) {
-                    w.cut(way > 1);
-                    b = new Builder(w.frame, inside, 6);
+                    w.cut(way % 4 > 1);
+                    b = new Builder(w.frame, inside, 6, w.quick);
                 }
                 w.run(b.tick(w, true));
             }

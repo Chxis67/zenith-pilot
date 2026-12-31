@@ -187,7 +187,7 @@ public final class Fight {
             Kind k = b.at(c);
             int down = 0;
             while (k.free() && down++ < DOWN + 1) k = b.at(c.up(-down));
-            if (!k.firm() && k != Kind.PART) return false;
+            if (!k.floor() && k != Kind.PART) return false;
         }
         return true;
     }

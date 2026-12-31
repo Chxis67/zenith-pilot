@@ -121,6 +121,12 @@ public record Frame(Cell start, boolean alongX) {
         return all.toString();
     }
 
+    private double front(Cell feet) {
+        double d = Double.POSITIVE_INFINITY;
+        for (int off = -1; off <= 1; off += 2) for (int column = 1; column <= 2; column++) d = Math.min(d, before(column, 0, off).distance(feet));
+        return d;
+    }
+
     /** The nearest place around someone standing there, or null. */
     public static Frame near(Blocks b, Cell feet, int reach) {
         List<Frame> all = new ArrayList<>();
@@ -129,7 +135,8 @@ public record Frame(Cell start, boolean alongX) {
                 Cell stand = feet.add(dx, dy, dz);
                 all.add(new Frame(stand.add(along == 0 ? -2 : 0, 0, along == 0 ? 0 : -2), along == 0));
             }
-        all.sort(Comparator.comparingDouble(f -> f.cell(2, 0).distance(feet)));
+        // Best right behind the portal to be, because it is built from there.
+        all.sort(Comparator.comparingDouble(f -> f.front(feet)));
         for (Frame f : all) if (f.wrong(b) == null && Walk.next(b, feet, f.cell(2, 0)) != null) return f;
         return null;
     }

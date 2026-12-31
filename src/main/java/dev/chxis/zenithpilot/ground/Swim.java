@@ -28,7 +28,7 @@ public final class Swim {
     }
 
     private static Cell find(Game g) {
-        Cell feet = Cell.at(g.x(), g.y() + 0.01, g.z()), best = null;
+        Cell feet = Walk.at(g, g.x(), g.y(), g.z()), best = null;
         double least = Double.POSITIVE_INFINITY;
         for (int dx = -FAR; dx <= FAR; dx++) for (int dz = -FAR; dz <= FAR; dz++) {
             double d = Math.hypot(dx, dz);

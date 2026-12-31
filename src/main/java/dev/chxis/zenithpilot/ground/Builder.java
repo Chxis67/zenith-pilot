@@ -24,6 +24,10 @@ public final class Builder {
     private final Frame frame;
     private final Plan plan;
     private final int pace;
+    /** Null when it goes step by step. */
+    private Burst burst;
+    private int lightPace;
+    private int age, firstBlock = -1, lit = -1;
 
     private PortalPlan.Job job;
     /** The number of the click that is waited for, or -1. */
@@ -38,22 +42,30 @@ public final class Builder {
     /**
      * @param inside whether it stands in the portal at the end and gets carried through
      * @param pace   ticks from one step to the next, at least
+     * @param quick  ticks from one block to the next when it builds it all from one place, or 0 for going step by step
      */
-    public Builder(Frame frame, boolean inside, int pace) {
+    public Builder(Frame frame, boolean inside, int pace, int quick) {
         this.frame = frame;
-        plan = (g, feet) -> PortalPlan.next(g, frame, feet, inside);
-        this.pace = pace;
+        plan = (g, feet) -> PortalPlan.next(g, frame, feet, inside, burst != null);
+        this.pace = lightPace = pace;
+        if (quick <= 0) return;
+        burst = new Burst(frame, quick);
+        lightPace = Math.min(pace, quick);
     }
 
     public Builder(DigUp up, int pace) {
         frame = null;
         plan = up;
-        this.pace = pace;
+        this.pace = lightPace = pace;
     }
 
     public State state() { return state; }
     public String why() { return why; }
-    public boolean waiting() { return waiting >= 0; }
+    public boolean waiting() { return waiting >= 0 || burst != null && burst.waiting(); }
+    /** Ticks from its first block to the fire, or -1. */
+    public int took() { return lit < 0 ? -1 : lit - firstBlock; }
+    /** Whether it still builds from one place. */
+    public boolean quick() { return burst != null; }
     /** Nothing is half done, so there is time to eat. */
     public boolean calm() { return waiting < 0 && jumped < 0 && (job == null || job.what() == PortalPlan.What.WALK); }
 
@@ -62,7 +74,7 @@ public final class Builder {
 
     /** Something else needed the hands. It looks again at what to do. */
     public void again() {
-        if (waiting < 0 && jumped < 0) job = null;
+        if (!waiting() && jumped < 0) job = null;
     }
 
     /** What the portal still needs that isn't there, or null. */
@@ -81,6 +93,8 @@ public final class Builder {
      */
     public Act tick(Game g, boolean alive) {
         since++;
+        age++;
+        if (lit < 0 && frame != null && firstBlock >= 0 && frame.lit(g)) lit = age;
         if (state != State.WORKING) return Act.still(g);
         if (waiting >= 0) return await(g, alive);
         if (jumped >= 0) return jump(g);
@@ -110,6 +124,7 @@ public final class Builder {
             case STUCK -> end(g, State.FAILED, job.why());
             case WALK -> walk(g);
             case DIG -> dig(g);
+            case ALL -> all(g, alive);
             case PUT, LIGHT -> click(g);
             case STEP, TOP -> ready(g);
         };
@@ -148,15 +163,35 @@ public final class Builder {
         return Math.hypot(g.vx(), g.vz()) > 0.005 ? Act.still(g) : null;
     }
 
+    private Act all(Game g, boolean alive) {
+        if (!burst.waiting()) {
+            if (!Walk.feet(g).equals(job.cell())) { // pushed away
+                job = null;
+                return Act.still(g);
+            }
+            Act settle = settle(g);
+            if (settle != null) return settle;
+        }
+        Act act = burst.tick(g, alive);
+        if (firstBlock < 0 && burst.clicks() > 0) firstBlock = age;
+        if (burst.state() == Burst.State.WORKING) return act;
+        // Taking away what grows there may be next, so it can be needed again.
+        if (burst.state() == Burst.State.FAILED) burst = null;
+        else burst = burst.again();
+        job = null;
+        since = 0;
+        return act;
+    }
+
     private Act click(Game g) {
         if (job.with() != null && g.has(job.with()) == 0) return end(g, State.FAILED, "it has no " + job.with().name + " left");
         Act settle = settle(g);
         if (settle != null) return settle;
-        // The plan looks from the very middle of the block. Next to that a corner can be in the way of the same point.
-        var better = job.what() == PortalPlan.What.PUT ? Reach.put(g, g.x(), g.eye(), g.z(), job.cell()) : null;
-        var spot = better != null ? better : job.spot();
+        // A little beside the middle another point may be the one that can be seen.
+        var here = job.what() == PortalPlan.What.PUT ? Reach.put(g, g.x(), g.eye(), g.z(), job.cell()) : null;
+        var spot = here != null ? here : job.spot();
         Act look = aim(g, spot, g.eye());
-        if (!g.hold(job.with()) || since < pace || ticks < 3) return look; // so that lights() is seen before
+        if (!g.hold(job.with()) || since < (job.what() == PortalPlan.What.LIGHT ? lightPace : pace) || ticks < 3) return look; // so that lights() is seen before
         if (sees(g, spot)) {
             put(g);
             return look;
@@ -182,6 +217,7 @@ public final class Builder {
         waiting = g.sequence();
         waited = since = 0;
         clicked = true;
+        if (firstBlock < 0) firstBlock = age;
     }
 
     private Act dig(Game g) {
@@ -228,7 +264,7 @@ public final class Builder {
 
     private Act jumpLook(Game g) {
         if (job.what() == PortalPlan.What.STEP) return Act.look(g.yaw(), 90);
-        return aim(g, job.spot(), Walk.feet(g).y() + PortalPlan.JUMP + PortalPlan.EYES);
+        return aim(g, job.spot(), PortalPlan.eyes(g, Walk.feet(g)) + PortalPlan.JUMP);
     }
 
     /** In the air, up to where it stands again. */

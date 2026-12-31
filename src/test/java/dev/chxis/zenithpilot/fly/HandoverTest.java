@@ -6,6 +6,7 @@ import dev.chxis.zenithpilot.task.Link;
 import dev.chxis.zenithpilot.trip.Trip;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.MetadataTypes;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.type.ByteEntityMetadata;
+import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.inventory.ServerboundContainerClickPacket;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -33,8 +34,8 @@ class HandoverTest {
 
     /** On the ground, on the way to the first portal. */
     private void trip() {
-        assertNull(c.fly.refuseTrip(100_000, 0));
-        c.fly.beginTrip(100_000, 0);
+        assertNull(c.fly.refuseTrip(40_000, 0));
+        c.fly.beginTrip(40_000, 0);
         c.settle();
         c.tick(5);
         assertEquals("to the first portal", c.fly.trip());
@@ -58,7 +59,7 @@ class HandoverTest {
         assertNull(c.fly.trip());
         // The task and the trip are two orders, one right after the other.
         c.fly.takeOff();
-        c.fly.beginTrip(100_000, 0);
+        c.fly.beginTrip(40_000, 0);
         c.settle();
         while (!c.waiting.isEmpty()) c.waiting.remove().run();
         assertNotNull(c.fly.trip());
@@ -303,6 +304,22 @@ class HandoverTest {
             c.joinAgain();
         }
         assertEquals(List.of(5, 5, 5, 0), c.outs);
+    }
+
+    /** AntiAFK may have been walking until then, and the server refuses clicks with a key down. */
+    @Test void standsStillBeforeItPutsTheElytraOn() {
+        for (int before = 0; before < 25; before++) {
+            c.put(6, "netherite_chestplate", 1);
+            c.tick(before);
+            c.sent.clear();
+            c.fly.takeOff();
+            c.settle();
+            int t = 0;
+            while (c.sent.stream().noneMatch(ServerboundContainerClickPacket.class::isInstance) && t++ < 100) c.tick(1);
+            assertTrue(t > 2 && t < 100, before + " ticks before, put on after " + t);
+            c.end();
+            start();
+        }
     }
 
     @Test void countsAgainBeforeItGoesIn() {

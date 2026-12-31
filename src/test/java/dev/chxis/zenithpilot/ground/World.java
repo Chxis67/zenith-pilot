@@ -27,6 +27,9 @@ final class World implements Game {
     private final Blocks base;
     int delay, tick, clicks, refused;
     double refuse, silent;
+    /** Ticks from one block of a portal to the next, or 0 for the way with corners and steps, and whether an anti-cheat takes no blocks in the air. */
+    int quick, inAir;
+    boolean noAir;
     /** Others change blocks here too, so a click may meet something else than what it was meant for. */
     boolean disturbed;
     private int silence;
@@ -83,7 +86,12 @@ final class World implements Game {
     /** Obsidian that is left over when this portal and those after it are done. */
     private int spare() { return Math.max(0, bag.get(Stuff.OBSIDIAN) - (frame == null ? Frame.PIECES : Frame.PIECES - frame.done(this)) - later * Frame.PIECES); }
     int later;
-    @Override public double[] middle(Cell c) { return new double[]{c.middleX(), c.y() + (at(c) == Kind.PLANT ? 0.06 : 0.5), c.middleZ()}; }
+    @Override public double[] middle(Cell c) {
+        if (at(c) != Kind.PLANT) return new double[]{c.middleX(), c.y() + 0.5, c.middleZ()};
+        // As flat as snow, or a flower beside the middle.
+        int kind = Math.floorMod(c.x() * 31 + c.z() * 17, 9);
+        return kind == 0 ? new double[]{c.middleX(), c.y() + 0.06, c.middleZ()} : new double[]{c.middleX() + (kind % 3 - 1) * 0.25, c.y() + 0.2, c.middleZ() + (kind / 3 - 1) * 0.25};
+    }
     @Override public int sequence() { return sequence; }
     @Override public boolean answered(int sequence) { return answered >= sequence; }
 
@@ -129,6 +137,14 @@ final class World implements Game {
 
     // ---- the server's side ----
 
+    /** Whoever stands in a portal sees through it. */
+    private static Blocks through(Blocks b) {
+        return new Blocks() {
+            @Override public Kind at(int x, int y, int z) { return b.at(x, y, z) == Kind.PORTAL ? Kind.AIR : b.at(x, y, z); }
+            @Override public int top(int x, int z) { return b.top(x, z); }
+        };
+    }
+
     private void clicked(Reach.Spot spot, Cell put, Stuff with, int n, double px, double py, double pz, double ey, float a, float p) {
         Blocks world = new Blocks() {
             @Override public Kind at(int x, int y, int z) { return real(new Cell(x, y, z)); }
@@ -144,11 +160,27 @@ final class World implements Game {
             reply(n);
             return;
         }
-        var hit = Reach.looking(world, px, ey, pz, a, p);
+        var hit = Reach.looking(real(Cell.at(px, py + 0.01, pz)) == Kind.PORTAL ? through(world) : world, px, ey, pz, a, p);
         boolean refuses = random.nextDouble() < refuse;
         // The world may have changed under us only when an earlier click was refused.
         boolean fits = hit != null && hit.on().equals(spot.on()) && hit.side() == spot.side();
         if (disturbed && put != null && (real(put) != Kind.AIR && real(put) != Kind.PLANT || Reach.overlaps(put, px, py, pz))) fits = false;
+        // On an empty place it ends up in that place itself. So does what was meant to go beside a block that never came.
+        boolean air = put != null && real(spot.on()).free();
+        if (air && !put.equals(spot.on()) && refused == 0 && !disturbed) throw new Wrong("clicked on nothing: " + spot);
+        if (air) {
+            double[] to = {spot.x() - px, spot.y() - ey, spot.z() - pz};
+            double off = Math.abs(Math.toDegrees(-Math.atan2(to[1], Math.hypot(to[0], to[2]))) - p) + Math.abs(Math.IEEEremainder(Math.toDegrees(Math.atan2(-to[0], to[2])) - a, 360));
+            if (off > 0.7 && refused == 0) throw new Wrong("looks past " + spot + " by " + off);
+            var first = Reach.ray(through(world), px, ey, pz, to[0], to[1], to[2]);
+            if (first != null && refused == 0 && Reach.distance(first, px, ey, pz) < Reach.distance(spot, px, ey, pz)) throw new Wrong("something is before " + spot);
+            boolean seen = spot.side() == Side.SOUTH && pz > spot.on().z() + 1 || spot.side() == Side.NORTH && pz < spot.on().z() || spot.side() == Side.EAST && px > spot.on().x() + 1 || spot.side() == Side.WEST && px < spot.on().x();
+            if (!seen && put.equals(spot.on()) && refused == 0) throw new Wrong("clicks the far side of " + spot);
+            inAir++;
+            if (noAir) refuses = true;
+            put = spot.on();
+            fits = true;
+        }
         if (!fits && refused == 0 && !disturbed) throw new Wrong("clicked " + spot + " but looks at " + hit);
         if (Reach.distance(spot, px, ey, pz) > 4.5) throw new Wrong("too far: " + spot);
         if (refuses) refused++;
@@ -158,7 +190,7 @@ final class World implements Game {
                 light(spot.on().to(spot.side()));
             } else {
                 if (with != Stuff.OBSIDIAN && with != Stuff.FILLER && with != Stuff.HARD) throw new Wrong("puts " + with);
-                if (!put.equals(spot.on().to(spot.side()))) throw new Wrong("would end up elsewhere: " + put);
+                if (!air && !put.equals(spot.on().to(spot.side()))) throw new Wrong("would end up elsewhere: " + put);
                 if (real(put) != Kind.AIR && real(put) != Kind.PLANT) throw new Wrong("not free: " + put);
                 if (Reach.overlaps(put, px, py, pz)) throw new Wrong("in its own way: " + put + " from " + px + " " + py + " " + pz);
                 bag.merge(with, -1, Integer::sum);
@@ -268,12 +300,12 @@ final class World implements Game {
     boolean alive() { return silence == 0; }
 
     private void dig(Cell c) {
-        var hit = Reach.looking(this, x, eye(), z, yaw, pitch);
+        var hit = Reach.looking(through(this), x, eye(), z, yaw, pitch);
         if (hit == null || !hit.on().equals(c)) throw new Wrong("digs " + c + " but looks at " + hit);
         // As flat as snow.
         double[] m = middle(c);
         double off = Math.toDegrees(-Math.atan2(m[1] - eye(), Math.hypot(m[0] - x, m[2] - z))) - pitch;
-        if (at(c) == Kind.PLANT && Math.abs(off) > 1) throw new Wrong("looks over " + c + " by " + off);
+        if ((at(c) == Kind.PLANT || at(c) == Kind.SCRAP) && Math.abs(off) > 1) throw new Wrong("looks over " + c + " by " + off);
         if (!c.equals(digging)) digTicks = 0;
         digging = c;
         if (at(c) == Kind.AIR || ++digTicks < (at(c) == Kind.OBSIDIAN ? 190 : 8)) return;
@@ -295,12 +327,29 @@ final class World implements Game {
         });
     }
 
-    private boolean solid(Cell c) { return at(c).full() || at(c) == Kind.PART; }
+    /** How high it is, from the bottom of its place. */
+    private double high(Cell c) {
+        Kind k = at(c);
+        return k == Kind.LOW ? 0.875 : k.full() || k == Kind.PART || k == Kind.SCRAP ? 1 : 0;
+    }
 
     private boolean free(double x, double y, double z) {
         for (int cx = (int) Math.floor(x - 0.3); cx <= (int) Math.ceil(x + 0.3) - 1; cx++) for (int cz = (int) Math.floor(z - 0.3); cz <= (int) Math.ceil(z + 0.3) - 1; cz++)
-            for (int cy = (int) Math.floor(y); cy <= (int) Math.ceil(y + 1.8) - 1; cy++) if (solid(new Cell(cx, cy, cz))) return false;
+            for (int cy = (int) Math.floor(y); cy <= (int) Math.ceil(y + 1.8) - 1; cy++) {
+                double h = high(new Cell(cx, cy, cz));
+                if (h > 0 && y < cy + h) return false;
+            }
         return true;
+    }
+
+    /** Up onto something a little higher without a jump. */
+    private boolean step(double nx, double nz) {
+        if (!onGround) return false;
+        for (double up = 0.125; up <= 0.6; up += 0.125) if (free(x, y + up, z) && free(nx, y + up, nz)) {
+            y += up;
+            return true;
+        }
+        return false;
     }
 
     /** Close to the game's own movement, in small steps so that nothing is passed through. */
@@ -320,7 +369,8 @@ final class World implements Game {
             if (free(x, y + dy / 8, z)) y += dy / 8;
             else {
                 if (dy < 0) {
-                    y = Math.floor(y + 1e-6);
+                    double down = Math.floor(y + 1e-6), low = Math.floor(y + 1e-6 - 0.875) + 0.875;
+                    y = low > down && !free(x, low - 0.01, z) ? low : down;
                     onGround = true;
                 }
                 vy = 0;
@@ -332,8 +382,8 @@ final class World implements Game {
             fell = 0;
         } else fell = Math.max(0, fell - dy);
         for (int i = 0; i < 8; i++) {
-            if (free(x + vx / 8, y, z)) x += vx / 8; else vx = 0;
-            if (free(x, y, z + vz / 8)) z += vz / 8; else vz = 0;
+            if (free(x + vx / 8, y, z) || step(x + vx / 8, z)) x += vx / 8; else vx = 0;
+            if (free(x, y, z + vz / 8) || step(x, z + vz / 8)) z += vz / 8; else vz = 0;
         }
         vy = (vy - 0.08) * 0.98;
         double drag = was ? 0.546 : 0.91;
@@ -347,10 +397,9 @@ final class World implements Game {
 
     /** The connection is gone and comes back. What was on its way to the server may or may not get there. */
     void cut(boolean rollback) {
-        while (!toServer.isEmpty()) {
-            var r = toServer.remove();
-            if (random.nextBoolean()) r.run();
-        }
+        // Everything up to some point does, and nothing after it.
+        for (int n = random.nextInt(toServer.size() + 1); n > 0; n--) toServer.remove().run();
+        toServer.clear();
         toServerAt.clear();
         toClient.clear();
         toClientAt.clear();

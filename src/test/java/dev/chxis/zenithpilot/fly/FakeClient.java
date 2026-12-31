@@ -20,6 +20,8 @@ import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.type.ByteEn
 import org.geysermc.mcprotocollib.protocol.data.game.entity.player.GameMode;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.type.EntityType;
 import org.geysermc.mcprotocollib.protocol.data.game.item.ItemStack;
+import org.geysermc.mcprotocollib.protocol.data.game.item.component.DataComponentTypes;
+import org.geysermc.mcprotocollib.protocol.data.game.item.component.DataComponents;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -103,6 +105,13 @@ final class FakeClient {
         CACHE.getPlayerCache().setInventorySlot(0, count == 0 ? null : new ItemStack(ItemRegistry.REGISTRY.get(item).id(), count), slot);
     }
 
+    /** An elytra on its back that can take so much. */
+    void wearElytra(int left) {
+        var parts = new DataComponents(new java.util.HashMap<>());
+        parts.put(DataComponentTypes.DAMAGE, 432 - left);
+        CACHE.getPlayerCache().setInventorySlot(0, new ItemStack(ItemRegistry.ELYTRA.id(), 1, parts), 6);
+    }
+
     /** Everything a trip needs, and more. */
     void pack() {
         put(6, "elytra", 1);
@@ -151,6 +160,7 @@ final class FakeClient {
 
     void tick(int times) {
         for (int i = 0; i < times; i++) {
+            ((NetherWings) get(fly, "wings")).heard();
             call("tick");
             call("look");
             CACHE.getPlayerCache().getThePlayer().setHealth(health);

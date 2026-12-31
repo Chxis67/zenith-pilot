@@ -60,6 +60,27 @@ class RouteSearchTest {
         assertFalse(way.cut());
     }
 
+    /** A room of rock around the goal, with or without a hole, in land that goes on where nobody has been. */
+    @Test void seesThatAGoalIsClosedIn() {
+        for (boolean hole : new boolean[]{false, true}) {
+            var t = Terrain.made(16, 16, (x, y, z) -> y < 32 || y > 100 || Math.max(Math.abs(x - 128), Math.abs(z - 160)) / 4 == 10 && !(hole && z > 170 && Math.abs(x - 128) < 8) ? Terrain.SOLID : Terrain.AIR);
+            var way = find(seen(t, 1, 15), 128, 40, 128, 160, List.of());
+            assertEquals(!hole, way.closed());
+        }
+        // What isn't known yet may lead there.
+        var t = Terrain.made(16, 16, (x, y, z) -> y < 32 || y > 100 || z / 8 == 15 ? Terrain.SOLID : Terrain.AIR);
+        assertFalse(find(seen(t, 1, 15), 128, 40, 128, 160, List.of()).closed());
+    }
+
+    @Test void doesntStrayFartherThanAsked() {
+        var land = seen(hall(100, 60), 0, 8);
+        var want = new RouteSearch.Want(land, new double[][]{{20, 66, 100, 0}}, 20, 60, 10, List.of(), 0, Land.HEIGHT, 50);
+        for (double[] p : search.find(want).points()) assertTrue(Math.hypot(p[0] - 20, p[2] - 60) < 60);
+        // Farther off only what isn't known is left, and there it doesn't go.
+        var none = new RouteSearch.Want(land, new double[][]{{20, 66, 100, 0}}, 20, 60, 10, List.of(), 200, 300, 50);
+        assertEquals(0, search.find(none).points().length);
+    }
+
     @Test void staysAwayFromAPlaceItGotStuck() {
         var land = seen(Terrain.made(8, 16, (x, y, z) -> y < 32 || y > 100 ? Terrain.SOLID : Terrain.AIR), -2, 18);
         var way = find(land, 64, 20, 64, 230, List.of(new double[]{64, 66, 120, 0}));

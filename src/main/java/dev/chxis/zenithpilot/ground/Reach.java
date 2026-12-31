@@ -35,6 +35,16 @@ public final class Reach {
         return best;
     }
 
+    /** The middle of an empty place with nothing beside it, clicked on the side of the portal that looks at us. Null when something is in between. */
+    static Spot air(Blocks b, double ex, double ey, double ez, Cell c, boolean alongX) {
+        Side s = alongX ? ez > c.middleZ() ? Side.SOUTH : Side.NORTH : ex > c.middleX() ? Side.EAST : Side.WEST;
+        Spot spot = new Spot(c, s, c.middleX(), c.y() + 0.5, c.middleZ());
+        double d = distance(spot, ex, ey, ez);
+        if (d > FAR || Math.abs(alongX ? ez - c.middleZ() : ex - c.middleX()) < 0.55) return null;
+        Spot hit = ray(b, ex, ey, ez, spot.x - ex, spot.y - ey, spot.z - ez);
+        return hit != null && distance(hit, ex, ey, ez) < d ? null : spot;
+    }
+
     /** Any point of this block that can be seen, or null. */
     static Spot any(Blocks b, double ex, double ey, double ez, Cell on) {
         Spot best = null;

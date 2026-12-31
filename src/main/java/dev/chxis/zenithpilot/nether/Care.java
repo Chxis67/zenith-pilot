@@ -3,6 +3,8 @@ package dev.chxis.zenithpilot.nether;
 import dev.chxis.zenithpilot.nether.NetherFlight.Now;
 import dev.chxis.zenithpilot.nether.NetherFlight.Use;
 
+import java.util.Arrays;
+
 /**
  * Keeps the bot fed and alive: what to eat and when, the next totem, and whether it is bad enough to leave. Ordinary food
  * keeps it at full health, a golden apple helps when that is too slow, and what makes it fireproof is only for lava, or for
@@ -11,7 +13,11 @@ import dev.chxis.zenithpilot.nether.NetherFlight.Use;
 final class Care {
     /** Ticks eating takes, and how long to wait for the news of it on top of the ping before trying again. */
     static final int EATS = 32, EATS_SURELY = 35, EAT_LATE = 20;
-    private static final int FULL = 20, FOOD_KEPT = 18, HURT = 3, HURT_MUCH = 8, LOW = 10, BADLY = 8, LAST = 4, STILL_HURT = 60;
+    private static final int FULL = 20, FOOD_KEPT = 18, HURT = 3, HURT_MUCH = 8, LOW = 10, BADLY = 8, LAST = 4, LAST_MEAL = 2, STILL_HURT = 60;
+    /** So many times hurt within so many ticks is an effect like that of a wither, which goes on. Then it doesn't wait until it is that bad. */
+    private static final int DROPS = 3, DROPS_WITHIN = 100, BADLY_SOON = 12;
+    /** After so many such meals within two minutes eating doesn't solve it. */
+    private static final int SAVES = 4, SAVES_WITHIN = 2400;
     /** Fireproof for less than this isn't worth counting on, and eaten less than this much is worth stopping for. */
     private static final int SOON_OVER = 60, HARDLY_BEGUN = 16;
     /** Below this food heals a health only every 4 seconds. */
@@ -21,7 +27,9 @@ final class Care {
     private final int totemLimit;
     private Use eating = Use.NOTHING;
     private int since, had, ticks, totemAsked = -99, poppedAt = -9999, hurtAt = -999, recoverSince, betterAt, lavaAt = -999, sinksUntil, inHandAt = -999, burntAt = -999;
-    private double lastHealth, lastExtra;
+    private double lastHealth, lastExtra, lost;
+    private final int[] drops = new int[DROPS], saves = new int[SAVES];
+    private int dropped, saved;
     private boolean judged = true, gaveUp;
     /** Why it is going to log out as soon as it is out of danger, or null. */
     String leaving;
@@ -31,14 +39,21 @@ final class Care {
     boolean urgent;
     int pops;
 
-    Care(int totemLimit) { this.totemLimit = totemLimit; }
+    Care(int totemLimit) {
+        this.totemLimit = totemLimit;
+        Arrays.fill(saves, -SAVES_WITHIN - 1);
+    }
 
     /** Once per tick, before anything else. */
     void look(Now now) {
         ticks++;
         double health = now.body().health(), extra = now.body().extra();
         // Health that is low from before, as after a login, isn't something that hurts us now. Neither is what an apple put on top when its time is over.
-        if (health < lastHealth - 0.01 || extra > 0 && extra < lastExtra - 0.01) hurtAt = ticks;
+        if (health < lastHealth - 0.01 || extra > 0 && extra < lastExtra - 0.01) {
+            hurtAt = ticks;
+            drops[dropped++ % DROPS] = ticks;
+            lost = lastHealth + lastExtra - health - extra;
+        }
         if (health > lastHealth + 0.01) betterAt = ticks;
         if (now.bag().totemInHand()) inHandAt = ticks;
         lastHealth = health;
@@ -93,6 +108,9 @@ final class Care {
         var body = now.body();
         double health = body.health() + body.extra();
         if (ticks - hurtAt > STILL_HURT || now.bag().totems() > 0) return null;
+        // An effect lasts over a logout, and here is something against it. After a hard hit it is better to be gone.
+        boolean apples = now.bag().enchanted() + now.bag().apples() > 0;
+        if (apples && (seeps() ? health > LAST_MEAL : goesOn() && health > LAST && ticks - saves[saved % SAVES] > SAVES_WITHIN)) return null;
         String left = "Only " + (int) Math.ceil(body.health()) + " health left";
         // In lava and on fire that is the very last thing to do: whoever joins again is still in it.
         if (now.inLava() || body.burning()) return health <= LAST && body.fireproof() == 0 ? left + (now.inLava() ? ", and it is in lava" : ", and it is burning") : null;
@@ -102,6 +120,10 @@ final class Care {
 
     /** Something just hit us, and it wasn't fire. Then it gets away before it stops to eat. */
     boolean flees() { return ticks - hurtAt < GET_AWAY && ticks - burntAt > STILL_HURT; }
+
+    boolean hurt() { return ticks == hurtAt; }
+    /** Whether something hit us just now, and it wasn't an effect or fire. */
+    boolean hit() { return hurt() && !seeps() && ticks - burntAt > STILL_HURT; }
 
     /** Whether it is worth coming back into the fire. */
     boolean canStopFire(Now now) { return now.bag().potions() > 0 || now.bag().enchanted() > 0 || now.bag().apples() > 0; }
@@ -114,7 +136,7 @@ final class Care {
     void rejoined() {
         lastHealth = lastExtra = 0;
         hurtAt = lavaAt = burntAt = inHandAt = -999;
-        sinksUntil = 0;
+        sinksUntil = dropped = 0;
         gaveUp = urgent = false;
         eating = Use.NOTHING;
     }
@@ -145,6 +167,7 @@ final class Care {
         }
         Use use = wanted(now);
         if (use == Use.NOTHING || !urgent && !good) return Use.NOTHING;
+        if (urgent) saves[saved++ % SAVES] = ticks;
         eating = use;
         since = 0;
         had = has(now, use);
@@ -156,8 +179,17 @@ final class Care {
     /** Whether what it eats must be done by now, even if we haven't heard of it. */
     boolean done() { return eating == Use.NOTHING || since >= EATS_SURELY; }
 
+    /** Whether something takes a little again and again, as an effect does. */
+    private boolean goesOn() { return dropped >= DROPS && ticks - drops[dropped % DROPS] < DROPS_WITHIN && ticks - burntAt > STILL_HURT; }
+
+    /** What an effect takes: one health at a time, where a hit takes more. It is still there after a login, only eating helps. */
+    private boolean seeps() { return lost < 1.1 && ticks - burntAt > STILL_HURT; }
+
+    /** Whether it would eat now if it could. */
+    boolean wants(Now now) { return wanted(now) != Use.NOTHING; }
+
     private boolean badly(Now now) {
-        return now.body().health() + now.body().extra() <= BADLY && (now.inLava() || now.body().burning() || ticks - hurtAt < STILL_HURT);
+        return now.body().health() + now.body().extra() <= (goesOn() ? BADLY_SOON : BADLY) && (now.inLava() || now.body().burning() || ticks - hurtAt < STILL_HURT);
     }
 
     private Use wanted(Now now) {
@@ -167,8 +199,10 @@ final class Care {
         urgent = (now.inLava() || sinks()) && !proof || badly(now) && (!proof || !fire);
         if (urgent) {
             if (fire && bag.potions() > 0) return Use.FIRE_POTION;
+            // Not that bad yet, so an ordinary one will do.
+            boolean bad = fire || sinks() || body.health() + body.extra() <= BADLY;
+            if (bag.apples() > 0 && (!bad || bag.enchanted() == 0)) return Use.GOLDEN_APPLE;
             if (bag.enchanted() > 0) return Use.ENCHANTED_APPLE;
-            if (bag.apples() > 0) return Use.GOLDEN_APPLE;
         }
         // Out first, then well again.
         if (now.inLava()) return Use.NOTHING;

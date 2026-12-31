@@ -27,23 +27,23 @@ class NetherTripTest {
     }
 
     @Test void enoughForTheTripAndWhatIsMissing() {
-        NetherTrip t = NetherTrip.of(0, 0, 80_000, 0, all(334));
+        NetherTrip t = NetherTrip.of(0, 0, 80_000, 0, all(684));
         assertTrue(t.enough(), t.toString());
-        assertEquals(334, need(t, "Rockets").need());
+        assertEquals(684, need(t, "Rockets").need());
         assertEquals(80_000, t.reach(), 1);
         assertTrue(t.seconds() < t.overworldSeconds());
-        t = NetherTrip.of(0, 0, 80_000, 0, kit(333));
+        t = NetherTrip.of(0, 0, 80_000, 0, kit(683));
         assertFalse(t.enough());
         assertEquals(1, need(t, "Rockets").missing());
         assertEquals(2, need(t, "Totems").missing(), "one goes off, and two have to be left");
-        assertEquals(5, need(NetherTrip.of(0, 0, 80_000, 0, kit(333), 5), "Totems").need());
+        assertEquals(5, need(NetherTrip.of(0, 0, 80_000, 0, kit(683), 5), "Totems").need());
         assertEquals(8, need(t, "Golden apples").missing());
-        assertFalse(NetherTrip.of(0, 0, 10_000, 0, all(334)).worth());
+        assertFalse(NetherTrip.of(0, 0, 10_000, 0, all(684)).worth());
     }
 
     /** What it says it can reach has to agree with what it asks for. */
     @Test void reachFitsTheNeeds() {
-        for (int rockets : new int[]{0, 64, 100, 334, 1000, 2000, 4000}) {
+        for (int rockets : new int[]{0, 64, 100, 684, 1000, 2000, 4000}) {
             double reach = NetherTrip.of(0, 0, 1, 0, all(rockets)).reach();
             if (reach > 100) assertTrue(NetherTrip.of(0, 0, reach - 50, 0, all(rockets)).enough(), rockets + " rockets, " + reach);
             assertFalse(NetherTrip.of(0, 0, reach + 400, 0, all(rockets)).enough(), rockets + " rockets, " + reach);
@@ -86,7 +86,7 @@ class NetherTripTest {
     }
 
     @Test void ordinaryFoodIsNeededToo() {
-        var bag = all(334);
+        var bag = all(684);
         bag.removeIf(i -> i.name().equals("cooked_beef"));
         assertEquals("16 x food", NetherTrip.of(0, 0, 80_000, 0, bag).missing(), "apples are for emergencies");
         bag.add(some("rotten_flesh", 64));
@@ -97,7 +97,7 @@ class NetherTripTest {
 
     /** Whoever had just enough at the start has enough after the first portal, but not after much more than that. */
     @Test void atTheFirstPortalLessIsEnough() {
-        var bag = List.of(elytra(420, 3), elytra(415, 3), some("firework_rocket", 320), some("obsidian", 20), some("netherrack", 8), new Item(16, "flint_and_steel", 1, 63, 64), new Item(17, "netherite_pickaxe", 1, 1900, 2031),
+        var bag = List.of(elytra(420, 3), elytra(415, 3), some("firework_rocket", 670), some("obsidian", 20), some("netherrack", 8), new Item(16, "flint_and_steel", 1, 63, 64), new Item(17, "netherite_pickaxe", 1, 1900, 2031),
             some("totem_of_undying", 3), some("enchanted_golden_apple", 8), some("cooked_beef", 9));
         assertNotNull(NetherTrip.of(0, 0, 80_000, 0, bag).missing());
         assertNull(NetherTrip.missingAtPortal(0, 0, 80_000, 0, bag, 3));

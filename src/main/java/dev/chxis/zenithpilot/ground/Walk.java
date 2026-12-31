@@ -20,7 +20,7 @@ public final class Walk {
     private Walk() { }
 
     static boolean standable(Blocks b, Cell c) {
-        return b.at(c.up(-1)).firm() && open(b, c) && open(b, c.up(1));
+        return b.at(c.up(-1)).floor() && open(b, c) && open(b, c.up(1));
     }
 
     /** Not through a portal. */
@@ -122,7 +122,7 @@ public final class Walk {
 
     /** One tick on the way out of lava, fire or water, to the nearest place that is best away from it, or null when there is none. */
     public static Act out(Game g) {
-        Cell feet = Cell.at(g.x(), g.y() + 0.01, g.z()), best = null;
+        Cell feet = at(g, g.x(), g.y(), g.z()), best = null;
         double least = Double.POSITIVE_INFINITY;
         for (int dx = -OUT; dx <= OUT; dx++) for (int dz = -OUT; dz <= OUT; dz++) for (int dy = -1; dy <= 1; dy++) {
             Cell c = feet.add(dx, dy, dz);
@@ -169,22 +169,33 @@ public final class Walk {
     private static boolean inLine(Game g, Cell c, Cell feet) { return (c.x() == feet.x() ? Math.abs(c.middleX() - g.x()) : Math.abs(c.middleZ() - g.z())) < MIDDLE; }
 
     private static boolean narrow(Blocks b, Cell c) {
-        for (Side s : Side.FLAT) if (!b.at(c.to(s).up(-1)).firm()) return true;
+        for (Side s : Side.FLAT) if (!b.at(c.to(s).up(-1)).floor()) return true;
         return false;
     }
 
-    static boolean stands(Game g) { return g.y() - Math.floor(g.y() + 0.01) < 0.01 && g.at(feet(g).up(-1)).firm(); }
+    /** The block in which someone's feet are who stands there. On soul sand that is the one above it, although they are a bit lower. */
+    public static Cell at(Blocks b, double x, double y, double z) {
+        Cell c = Cell.at(x, y + 0.01, z);
+        return b.at(c) == Kind.LOW ? c.up(1) : c;
+    }
+
+    static boolean stands(Game g) {
+        Kind on = g.at(feet(g).up(-1));
+        return on == Kind.LOW || on.firm() && g.y() - Math.floor(g.y() + 0.01) < 0.01;
+    }
 
     /** The block it stands in. On an edge, the one that holds it. */
     static Cell feet(Game g) {
-        Cell c = Cell.at(g.x(), g.y() + 0.01, g.z());
-        if (g.at(c.up(-1)).firm() || !g.onGround()) return c;
+        Cell c = at(g, g.x(), g.y(), g.z());
+        // Higher than that it still stands on the edge of soul sand beside it.
+        if (g.at(c.up(-1)).floor() && g.y() - c.y() < 0.5 || !g.onGround()) return c;
         Cell best = c;
         double nearest = 1; // a bit more than an edge holds, because it only falls in the next tick
         for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
             Cell n = c.add(dx, 0, dz);
+            if (g.at(n) == Kind.LOW) n = n.up(1);
             double d = Math.max(Math.abs(n.middleX() - g.x()), Math.abs(n.middleZ() - g.z()));
-            if (d < nearest && g.at(n.up(-1)).firm()) {
+            if (d < nearest && g.at(n.up(-1)).floor() && g.y() - n.y() < 0.5) {
                 nearest = d;
                 best = n;
             }

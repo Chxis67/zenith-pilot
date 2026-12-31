@@ -73,11 +73,35 @@ public final class NetherSim {
                 f.startFalling = true;
                 f.routeTicks = 8;
             }
-            // As the one before, but now and then something hits hard.
+            // Land nobody was at, which a slow server has to make first.
+            case "newland" -> {
+                f = faults("2b2t");
+                f.viewTo = 10;
+                f.chunksFrom = Double.parseDouble(System.getProperty("land", "6"));
+                f.chunksTo = Double.parseDouble(System.getProperty("land", "20"));
+            }
+            // As on 2b2t, but now and then something hits hard.
             case "blows" -> {
                 f = faults("2b2t");
                 f.blow = 1 / 4000.0;
                 f.poorly = true;
+            }
+            // Everything that has gone wrong lately at once: hangs of 2 to 20 s, move-backs, fireballs and a skull on top of land
+            // that comes slowly.
+            case "rough" -> {
+                f = faults("newland");
+                f.stall = 1 / 2400.0;
+                f.longStalls = true;
+                f.moveBack = 1 / 400.0;
+                f.fireball = 1 / 600.0;
+                f.skull = true;
+                f.farBack = true;
+            }
+            // Rockets that fail in a row and move-backs all the time, for how much room there has to be below.
+            case "duds" -> {
+                f = faults("all");
+                f.dudsInARow = 1 / 200.0;
+                f.moveBack = 0.006;
             }
             case "slow" -> {
                 f.chunksFrom = 10;
@@ -100,6 +124,16 @@ public final class NetherSim {
 
     /** A start in the open and a goal some way off, or null when this seed gives none. */
     static FakeGame game(Terrain land, String faults, long seed, RouteSearch search, double shortest, double longest) {
+        FakeGame g = begin(land, faults, seed, search, shortest, longest);
+        if (g != null && g.faults.skull) g.skullAt = 100 + (int) (seed * 7919 % 3000);
+        if (g != null && Boolean.getBoolean("noTotems")) {
+            g.totems = 0;
+            g.totemInHand = false;
+        }
+        return g;
+    }
+
+    private static FakeGame begin(Terrain land, String faults, long seed, RouteSearch search, double shortest, double longest) {
         Random r = new Random(seed * 7919);
         if (NARROW) return narrow(land, faults, seed, search, shortest, longest, r);
         int wide = land.width * 16, along = land.length * 16;
@@ -170,6 +204,9 @@ public final class NetherSim {
 
     private static final class Sum {
         long wide, wideRockets, hung, hungRockets, waited, waitRockets;
+        final long[] lowOver = new long[3];
+        long flips;
+        int atStart, mostTurns;
         int longestWide, wides, longestHang, hangs, mostAMinute;
         final List<Integer> aMinute = new ArrayList<>();
         double net, flown, damage, least = 20, seconds;
@@ -177,7 +214,7 @@ public final class NetherSim {
         long ticks, nanos, worst, searches, searchNanos, worstSearch;
         final double[] in = new double[Terrain.BIOMES.length];
         final int[] touchesIn = new int[Terrain.BIOMES.length];
-        final Map<String, Integer> why = new TreeMap<>(), after = new TreeMap<>();
+        final Map<String, Integer> why = new TreeMap<>(), after = new TreeMap<>(), did = new TreeMap<>(), usedWhile = new TreeMap<>();
         final List<Integer> search = new ArrayList<>(), tick = new ArrayList<>();
 
         synchronized void add(FakeGame g, double net, boolean late) {
@@ -199,6 +236,10 @@ public final class NetherSim {
             ran += g.ranTouches;
             lavaTicks += g.lavaTicks;
             rockets += g.usedRockets;
+            for (int i = 0; i < 3; i++) lowOver[i] += g.lowOver[i];
+            flips += g.flips;
+            mostTurns = Math.max(mostTurns, g.mostTurns);
+            if (g.lavaAtStart) atStart++;
             worn += g.wornOff;
             backs += g.backs;
             own += g.ownBacks;
@@ -237,6 +278,8 @@ public final class NetherSim {
             searches += g.searches;
             searchNanos += g.searchNanos;
             worstSearch = Math.max(worstSearch, g.worstSearch);
+            g.did.forEach((k, v) -> did.merge(k.replaceAll("[0-9]+", "#"), v, Integer::sum));
+            g.usedWhile.forEach((k, v) -> usedWhile.merge(k.replaceAll("[0-9]+", "#"), v, Integer::sum));
             for (int i = 0; i < in.length; i++) {
                 in[i] += g.flownIn[i];
                 touchesIn[i] += g.touchesIn[i];
@@ -246,6 +289,10 @@ public final class NetherSim {
         }
 
         synchronized void add(Sum o) {
+            for (int i = 0; i < 3; i++) lowOver[i] += o.lowOver[i];
+            flips += o.flips;
+            atStart += o.atStart;
+            mostTurns = Math.max(mostTurns, o.mostTurns);
             wide += o.wide; wideRockets += o.wideRockets; longestWide = Math.max(longestWide, o.longestWide); wides += o.wides; hung += o.hung; hungRockets += o.hungRockets; waited += o.waited; waitRockets += o.waitRockets; longestHang = Math.max(longestHang, o.longestHang); hangs += o.hangs; mostAMinute = Math.max(mostAMinute, o.mostAMinute); aMinute.addAll(o.aMinute);
             pages = Math.max(pages, o.pages); net += o.net; flown += o.flown; damage += o.damage; least = Math.min(least, o.least); flights += o.flights; arrived += o.arrived; dead += o.dead; gaveUp += o.gaveUp; late += o.late; still += o.still;
             touches += o.touches; soft += o.soft; landings += o.landings; lava += o.lava; ran += o.ran; lavaTicks += o.lavaTicks; rockets += o.rockets; worn += o.worn; backs += o.backs; own += o.own; holds += o.holds; stops += o.stops; waits += o.waits;
@@ -255,6 +302,8 @@ public final class NetherSim {
                 in[i] += o.in[i];
                 touchesIn[i] += o.touchesIn[i];
             }
+            o.did.forEach((k, v) -> did.merge(k, v, Integer::sum));
+            o.usedWhile.forEach((k, v) -> usedWhile.merge(k, v, Integer::sum));
             o.why.forEach((k, v) -> why.merge(k, v, Integer::sum));
             if (search.size() < 400_000) search.addAll(o.search);
             if (tick.size() < 400_000) tick.addAll(o.tick);
@@ -276,9 +325,13 @@ public final class NetherSim {
             Collections.sort(aMinute);
             System.out.printf("   within 10 blocks: on its way %.0f s in %d flights, the longest %.0f s, %d rockets | waiting %.0f s, %d rockets | most rockets in a minute: middle %d, 95%% %d, most %d%n", hung / 20.0, hangs, longestHang / 20.0, hungRockets, waited / 20.0, waitRockets, aMinute.get(aMinute.size() / 2), aMinute.get((int) (aMinute.size() * 0.95)), mostAMinute);
             System.out.printf("   within 40 blocks for over 30 s, whatever for: %.0f s in %d flights, the longest %.0f s, %d rockets%n", wide / 20.0, wides, longestWide / 20.0, wideRockets);
+            System.out.printf("   over the lava sea: %.2f s within 3 blocks, %.2f within 6, %.2f within 10 per 1000 blocks | lava at the start %d | turned around in %.2f%% of ticks, at most %d turns a second%n", lowOver[0] / 20.0 / km, lowOver[1] / 20.0 / km, lowOver[2] / 20.0 / km, atStart, 100.0 * flips / ticks, mostTurns);
             StringBuilder s = new StringBuilder("   km in");
             for (int i = 0; i < in.length; i++) if (in[i] > 0) s.append(String.format(" %s %.0f (%d touches)", Terrain.BIOMES[i], in[i] / 1000, touchesIn[i]));
             System.out.println(s);
+            System.out.printf("   per 1000 blocks nearer to the goal: %.1f rockets, %.0f s |", rockets / net * 1000, ticks / 20.0 / net * 1000);
+            did.forEach((k, v) -> { if (v > ticks / 200) System.out.printf(" %s %.0f%% with %.1f rockets a minute,", k, 100.0 * v / ticks, usedWhile.getOrDefault(k, 0) * 1200.0 / v); });
+            System.out.println();
             if (!why.isEmpty()) System.out.println("   ended: " + why);
         }
     }

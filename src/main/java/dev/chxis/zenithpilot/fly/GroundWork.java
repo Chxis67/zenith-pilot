@@ -44,6 +44,7 @@ import dev.chxis.zenithpilot.ground.StepOut;
 import dev.chxis.zenithpilot.ground.Stuff;
 import dev.chxis.zenithpilot.ground.Swim;
 import dev.chxis.zenithpilot.ground.Walk;
+import dev.chxis.zenithpilot.ground.WayOut;
 import dev.chxis.zenithpilot.task.Disk;
 import dev.chxis.zenithpilot.trip.Trip.Work;
 import org.geysermc.mcprotocollib.protocol.data.ProtocolState;
@@ -114,8 +115,8 @@ public final class GroundWork extends Module implements Sky {
     private static final Set<EntityType> CALM = EnumSet.of(EntityType.PLAYER, EntityType.ZOMBIFIED_PIGLIN, EntityType.ENDERMAN, EntityType.PIGLIN, EntityType.HOGLIN, EntityType.IRON_GOLEM, EntityType.WOLF,
         EntityType.BEE, EntityType.POLAR_BEAR, EntityType.PANDA, EntityType.LLAMA, EntityType.TRADER_LLAMA);
 
-    /** The last three are only for a trip. */
-    enum What { STAND, PORTAL, OUT, BACK, UP }
+    /** The last four are only for a trip. */
+    enum What { STAND, PORTAL, OUT, BACK, OPEN, UP }
 
     /** Kept in a file, so that it goes on after a disconnect or a restart. What has been done is seen from the world. */
     private static final class Order {
@@ -156,6 +157,7 @@ public final class GroundWork extends Module implements Sky {
     /** Whether a ghast was in sight since it began here. */
     private boolean watched;
     private StepOut stepOut;
+    private WayOut wayOut;
     /** The height it began to dig at. */
     private double from;
     private Swim swim = new Swim();
@@ -246,6 +248,9 @@ public final class GroundWork extends Module implements Sky {
     /** Out of the portal for a moment, and back through it. */
     void back(Cell aside) { job(What.BACK, aside, "Going back through the portal"); }
 
+    /** A place to step out to, beside the portal it stands in. */
+    void open() { job(What.OPEN, null, "Making a way out of the portal"); }
+
     /** Up through the rock, from a place beside the portal. */
     void digUp(Cell aside) { job(What.UP, aside, "Stepping out of the portal"); }
 
@@ -280,6 +285,7 @@ public final class GroundWork extends Module implements Sky {
         winged = false;
         work = Work.BUSY;
         why = "";
+        wayOut = null;
         order = next;
         save();
     }
@@ -294,7 +300,7 @@ public final class GroundWork extends Module implements Sky {
         save();
     }
 
-    boolean inPortal() { return at(Cell.at(BOT.getX(), BOT.getY() + 0.01, BOT.getZ())) == Kind.PORTAL; }
+    boolean inPortal() { return at(Walk.at(this, BOT.getX(), BOT.getY(), BOT.getZ())) == Kind.PORTAL; }
 
     /** What a portal needs and isn't there. The same as {@link Builder#missing}, with everything new. */
     private String needs() {
@@ -372,7 +378,7 @@ public final class GroundWork extends Module implements Sky {
             stepOut = null;
             sky.forget();
         }
-        if (order.landed && order.what == What.PORTAL && order.frame == null && BOT.isOnGround()) order.frame = sky.frame(Cell.at(x(), y() + 0.01, z()));
+        if (order.landed && order.what == What.PORTAL && order.frame == null && BOT.isOnGround()) order.frame = sky.frame(Walk.at(this, x(), y(), z()));
         // Up there it keeps the elytra on.
         if (sky.hangs(order.frame)) winged = true;
         if (order.landed) return foot(airborne);
@@ -531,7 +537,7 @@ public final class GroundWork extends Module implements Sky {
             if (meal(next.meal())) return true;
             if (next.heals()) return still("Healing after a totem");
             if (!ready) return still("Waiting for the world");
-            if (World.getCurrentDimension().name().contains("overworld") && order.what != What.OUT && !winged && dress()) return still("Putting the chestplate on");
+            if (World.getCurrentDimension().name().contains("overworld") && order.what != What.OUT && !winged && !leaving() && dress()) return still("Putting the chestplate on");
         }
         if (order.fled && ready && !fly.leaving()) {
             order.fled = false;
@@ -548,6 +554,7 @@ public final class GroundWork extends Module implements Sky {
         if (!order.trip) return standing();
         if (order.what == What.OUT) return outside(order.text) || done();
         if (order.what == What.BACK) return outside(order.text) || again();
+        if (order.what == What.OPEN) return opening();
         if (order.what == What.UP) return builder == null && outside(order.text) || up();
         return still(order.text != null ? order.text : "On the ground. It takes off when you start or resume it");
     }
@@ -555,7 +562,7 @@ public final class GroundWork extends Module implements Sky {
     private boolean held() {
         if (builder != null) builder.again();
         if (stepOut == null && inPortal()) {
-            Cell out = Arrival.aside(this, Cell.at(x(), y() + 0.01, z()));
+            Cell out = Arrival.aside(this, Walk.at(this, x(), y(), z()));
             if (out != null) stepOut = new StepOut(out);
         }
         return stepOut != null && !stepOut.done() ? outside("Stepping out of the portal to wait") : still("Paused, waiting on the ground");
@@ -576,7 +583,7 @@ public final class GroundWork extends Module implements Sky {
             order.what = What.STAND;
             save();
         } else if (order.what == What.OUT) return true;
-        if (work != Work.FAILED && !nether() && inPortal() && (order.at = Arrival.aside(this, Cell.at(x(), y() + 0.01, z()))) != null) {
+        if (work != Work.FAILED && !nether() && inPortal() && (order.at = Arrival.aside(this, Walk.at(this, x(), y(), z()))) != null) {
             order.what = What.OUT;
             stepOut = null;
             work = Work.BUSY;
@@ -606,7 +613,7 @@ public final class GroundWork extends Module implements Sky {
     }
 
     private boolean again() {
-        Cell feet = Cell.at(x(), y() + 0.01, z());
+        Cell feet = Walk.at(this, x(), y(), z());
         order.frame = Frame.burning(this, feet, REACH_BACK);
         if (order.frame == null) order.frame = Frame.out(this, feet, REACH_BACK); // and lights it again
         order.what = What.PORTAL;
@@ -614,6 +621,18 @@ public final class GroundWork extends Module implements Sky {
         builder = null;
         save();
         return order.frame == null ? finished(Work.FAILED, "The portal behind it is gone") : portal();
+    }
+
+    private boolean opening() {
+        working++;
+        if (wayOut == null) wayOut = new WayOut(config.groundPace);
+        input(wayOut.tick(this), false);
+        fly.doing(order.text);
+        return switch (wayOut.state()) {
+            case WORKING -> true;
+            case FAILED -> finished(Work.FAILED, wayOut.why());
+            case DONE -> finished(Work.DONE, "There is a way out of the portal.");
+        };
     }
 
     private boolean up() {
@@ -712,6 +731,9 @@ public final class GroundWork extends Module implements Sky {
             && Math.hypot(Math.hypot(e.getX() - x(), e.getZ() - z()), e.getY() - y()) < CLOSE);
     }
 
+    /** It is gone through the portal in a few seconds, and needs the elytra there. Changing twice would take longer than building. */
+    private boolean leaving() { return order.what == What.PORTAL && order.through && config.portalPace > 0 && (builder == null || builder.quick()); }
+
     /** The chestplate, once it stands still. */
     private boolean dress() {
         var v = BOT.getVelocity();
@@ -764,7 +786,7 @@ public final class GroundWork extends Module implements Sky {
         }
         if (!World.getCurrentDimension().name().equals(order.dimension)) return finished(Work.DONE, "It went through the portal and stands on the other side.");
         if (builder == null) {
-            Cell feet = Cell.at(x(), y() + 0.01, z());
+            Cell feet = Walk.at(this, x(), y(), z());
             if (order.frame != null && order.frame.left(this, feet)) order.frame = null; // the server went back in time, or something pushed it far away
             if (order.frame == null) {
                 if (order.through) order.frame = Frame.burning(this, feet, REACH_BACK);
@@ -786,7 +808,7 @@ public final class GroundWork extends Module implements Sky {
                 input(act, false);
                 return true;
             }
-            builder = new Builder(order.frame, order.through, config.groundPace);
+            builder = new Builder(order.frame, order.through, config.groundPace, sky.hangs(order.frame) ? 0 : config.portalPace);
         }
         String shot = order.frame.lit(this) ? null : shot();
         if (shot != null) return finished(Work.FAILED, shot);
@@ -800,11 +822,15 @@ public final class GroundWork extends Module implements Sky {
         }
         if (order.through && later > 0 && builder.lights() && sky.hangs(order.frame) && !sky.enough(later)) return finished(Work.NEVER, "There aren't enough blocks left for the way out.");
         // Before it lights it, and before it walks into one that burns already.
-        boolean inside = at(Cell.at(x(), y() + 0.01, z())) == Kind.PORTAL;
+        boolean inside = at(Walk.at(this, x(), y(), z())) == Kind.PORTAL;
         if (order.through && (builder.lights() || !inside && builder.calm() && BOT.isOnGround() && order.frame.lit(this)) && precaution()) return true;
         if (order.through && inside && !fly.good(Bag.worn()) && wings()) return still("Putting the elytra on in the portal");
         fly.doing("Building a portal, " + order.frame.done(this) + " of 10 obsidian");
+        int before = builder.took();
+        boolean quick = builder.quick();
         input(builder.tick(this, silent < ALIVE), false);
+        if (quick && !builder.quick()) fly.info("No blocks in the air here, so it builds the portal with corners and steps");
+        if (before < 0 && builder.took() >= 0) fly.info("The portal burns {} ticks after its first block", builder.took());
         return switch (builder.state()) {
             case WORKING -> true;
             case FAILED -> {
@@ -822,7 +848,7 @@ public final class GroundWork extends Module implements Sky {
                 }
                 fly.doing("Waiting in the portal");
                 if (++waitInPortal % CARRIED == 0) {
-                    order.at = Arrival.aside(this, Cell.at(x(), y() + 0.01, z()));
+                    order.at = Arrival.aside(this, Walk.at(this, x(), y(), z()));
                     if (order.at != null) stepOut = new StepOut(order.at);
                 }
                 yield waitInPortal > PORTAL_WAIT ? finished(Work.FAILED, "The portal didn't take it to the other side.") : true;
@@ -852,7 +878,7 @@ public final class GroundWork extends Module implements Sky {
     }
 
     /** Whether it has come back into a portal that it closed in. */
-    boolean shut() { return config.coverPortals && nether() && Cover.shut(this, Cell.at(x(), y() + 0.01, z())); }
+    boolean shut() { return config.coverPortals && nether() && Cover.shut(this, Walk.at(this, x(), y(), z())); }
 
     /** Once it burns, it is in the other world four seconds later, and that may be next to lava. */
     private boolean precaution() {

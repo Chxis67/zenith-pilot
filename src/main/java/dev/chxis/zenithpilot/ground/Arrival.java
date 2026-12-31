@@ -77,7 +77,8 @@ public final class Arrival {
     private static boolean hurts(Blocks b, Cell c, int reach) {
         for (int dx = -reach; dx <= reach; dx++) for (int dz = -reach; dz <= reach; dz++) for (int dy = -1; dy <= reach + 1; dy++) {
             Kind k = b.at(c.add(dx, dy, dz));
-            if (k == Kind.LAVA || k == Kind.FIRE || k == Kind.HARM && Math.abs(dx) + Math.abs(dz) < 2) return true;
+            // Magma beside it only hurts whoever steps on it.
+            if (k == Kind.LAVA || k == Kind.FIRE || k == Kind.HARM && dy >= 0 && Math.abs(dx) + Math.abs(dz) < 2) return true;
         }
         return false;
     }

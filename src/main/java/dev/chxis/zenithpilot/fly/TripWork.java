@@ -32,7 +32,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static com.zenith.Globals.*;
 
@@ -40,6 +43,8 @@ import static com.zenith.Globals.*;
 final class TripWork {
     /** Looking around costs something, and little changes in a few ticks. */
     private static final int LOOK_EVERY = 5;
+    /** With less of the way on the map than this it tells. */
+    private static final double SEEN = 0.8;
     /** How near the wings have to get to the goal, and how near two places are the same. */
     private static final double GOAL = 36, SAME = 10;
     /** Ticks in all, to get to a place, above it, and at the goal without any. */
@@ -92,7 +97,11 @@ final class TripWork {
     private volatile Trip trip;
     private final Wings wings;
     /** Land and sea around a place in the overworld, from the disk. */
-    interface Coasts { Coast around(double x, double z, int blocks); }
+    interface Coasts {
+        Coast around(double x, double z, int blocks);
+        /** How much of a way through the nether was ever seen, 0 to 1. */
+        default double seen(double x, double z, double toX, double toZ) { return 0; }
+    }
     private volatile Coasts coasts = (x, z, blocks) -> Coast.NOTHING;
     private volatile Coast coast = Coast.NOTHING;
     private final AtomicBoolean charting = new AtomicBoolean();
@@ -164,7 +173,10 @@ final class TripWork {
             case SEA -> "The map shows sea there. It aims for land close by if the map knows any, and otherwise it will probably come out in a cave under the sea. A mark on land is better.";
             case UNKNOWN -> "The map doesn't know the land there. If it is sea, it will probably come out in a cave under it.";
         };
-        return road == null ? sea : sea == null ? road : sea + " " + road;
+        String fresh = coasts.seen(BOT.getX() / Trip.SCALE, BOT.getZ() / Trip.SCALE, x / Trip.SCALE, z / Trip.SCALE) >= SEEN ? null
+            : "The map doesn't know the way there through the nether. That land has probably never been loaded, so it takes longer and more rockets. The numbers count with that.";
+        String all = Stream.of(sea, road, fresh).filter(Objects::nonNull).collect(Collectors.joining(" "));
+        return all.isEmpty() ? null : all;
     }
 
     private Roads roads() { return new Roads(config.highwayBlocks, config.spawnBlocks); }
@@ -375,16 +387,18 @@ final class TripWork {
             return false;
         }
         Work work = now == null ? Work.BUSY : switch (now.what()) {
-            case PORTAL, STEP_OUT, BACK, DIG_UP -> ground.work();
+            case PORTAL, STEP_OUT, BACK, OPEN, DIG_UP -> ground.work();
             case FLY, LAND, SETTLE -> flown;
             default -> Work.BUSY;
         };
+        // It doesn't look the same after that.
+        if (now != null && now.what() == What.OPEN && work == Work.DONE) verdict = null;
         chart();
         trip.roads(roads());
         boolean fled = trip.saved().fled;
         back |= fled;
         String why = now != null && flies(now) ? now.what() == What.FLY ? wings.why() : "no good place was found" : ground.why();
-        Cell feet = Cell.at(BOT.getX(), BOT.getY() + 0.01, BOT.getZ());
+        Cell feet = Walk.at(ground, BOT.getX(), BOT.getY(), BOT.getZ());
         Do next = trip.tick(new Trip.Seen(nether, ground.ready(), air, BOT.getX(), BOT.getZ(), work, why, air ? null : look(nether), obsidian(),
             ground.at(feet) == Kind.PORTAL, nether ? low(air) : null, fled && Frame.burning(ground, feet, REACH_BACK) != null));
         String news = trip.news();
@@ -394,7 +408,7 @@ final class TripWork {
         now = next;
         fly.doing(next.text());
         return switch (next.what()) {
-            case WAIT, PORTAL, STEP_OUT, BACK, DIG_UP -> ground.tick(airborne);
+            case WAIT, PORTAL, STEP_OUT, BACK, OPEN, DIG_UP -> ground.tick(airborne);
             case ONWARD -> {
                 if (air) down = starts = 0;
                 else if (++down > TAKE_OFF) {
@@ -473,6 +487,7 @@ final class TripWork {
             case PORTAL -> ground.build(trip.saved().leg == Trip.Leg.GOING ? 1 : 0);
             case STEP_OUT -> ground.stepOut(next.at());
             case BACK -> ground.back(next.at());
+            case OPEN -> ground.open();
             case DIG_UP -> ground.digUp(next.at());
             case ONWARD -> {
                 ground.cancel();
@@ -549,7 +564,7 @@ final class TripWork {
         if (ground.shut()) return null; // it digs itself out first
         if (verdict == null || ++looked >= LOOK_EVERY) {
             looked = 0;
-            Cell feet = Cell.at(BOT.getX(), BOT.getY() + 0.01, BOT.getZ());
+            Cell feet = Walk.at(ground, BOT.getX(), BOT.getY(), BOT.getZ());
             verdict = Arrival.judge(ground, feet, !nether, back() ? List.of() : ground.seen(), c -> WorldBlocks.built(c.x(), c.y(), c.z()), fly::runway);
         }
         return verdict;
