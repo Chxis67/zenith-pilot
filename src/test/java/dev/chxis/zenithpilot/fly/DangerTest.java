@@ -194,14 +194,17 @@ class DangerTest {
         assertEquals(3, c.outs.size(), "but for low health it still does");
     }
 
-    /** The server tells the health a moment after the way through a portal. */
+    /** The server tells the health and the ground around a moment after the way through a portal. */
     @Test void waitsForItsHealthBeforeItLeaves() {
         c.put(31, "netherite_sword", 1);
+        c.joinAgain();
         c.know(false);
+        CACHE.getChunkCache().getCache().clear();
         c.monster(EntityType.SPIDER, 5, 8.5, FakeClient.FLOOR, 13, false);
         c.tick(5);
         assertEquals(List.of(), c.outs, c.doing());
         assertEquals(List.of(), hits());
+        c.world(false);
         c.know(true);
         c.tick(60);
         assertEquals(List.of(), c.outs, c.doing());

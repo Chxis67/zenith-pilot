@@ -83,7 +83,7 @@ import static com.zenith.Globals.*;
  */
 public final class GroundWork extends Module implements Sky {
     private static final int INPUT_PRIORITY = 100_000;
-    private static final int JOIN_WAIT = 40, HEALTH_WAIT = 100, SOON = 20, HURT_TICKS = 60, ALIVE = 60;
+    private static final int JOIN_WAIT = 40, HEALTH_WAIT = 100, HURT_TICKS = 60, ALIVE = 60;
     private static final int GET_OUT = 200;
     private static final int STAND_STILL = 10, DRESS_TRIES = 3, WINGS_EVERY = 10;
     /** Blocks. No step or jump goes down as far. */
@@ -518,10 +518,13 @@ public final class GroundWork extends Module implements Sky {
         boolean ground = !airborne && BOT.isOnGround(), calm = builder == null || builder.calm();
         var body = body();
         List<Fight.Foe> foes = foes();
-        // Not with the last totems, and not when it should leave after each one. Right after a portal the server hasn't told the health yet.
+        // Not with the last totems, and not when it should leave after each one.
         var stay = stay();
+        // Right after a portal or a login neither the health nor the ground around is known.
+        boolean early = sinceJoin < JOIN_WAIT && !body.hurting();
         boolean pressed = stay == Danger.Stay.LAST;
-        boolean able = config.fightMonsters && (healthKnown ? eat.heals() || body.health() + body.extra() >= Fight.FIT : healthWait < SOON) && Bag.count(Bag::totem) > Math.max(1, fly.totemLimit()) && Fight.able(this, foes, pressed);
+        boolean able = config.fightMonsters && (healthKnown ? eat.heals() || body.health() + body.extra() >= Fight.FIT : early) && Bag.count(Bag::totem) > Math.max(1, fly.totemLimit())
+            && (early ? Fight.few(this, foes, pressed) : Fight.able(this, foes, pressed));
         // Into the portal beside it takes less time than a fight.
         boolean fights = able && healthKnown && !eat.heals() && (stay != Danger.Stay.PORTAL || body.hurting()) && fight.wants(this, foes, pressed);
         var next = Foot.next(new Foot.Now(body, Eat.carried(), monsters(able), order.what == What.STAND && !order.trip ? -1 : working, ready, stay,
@@ -1241,7 +1244,8 @@ public final class GroundWork extends Module implements Sky {
                     return p;
                 })
                 .inbound(ClientboundSetHealthPacket.class, (p, s) -> {
-                    healthKnown = true;
+                    // One after the other with the way through a portal, or that would forget it again.
+                    s.executeInEventLoop(() -> healthKnown = true);
                     if (p.getHealth() <= 0) s.executeInEventLoop(fly.tripWork()::died);
                     return p;
                 })

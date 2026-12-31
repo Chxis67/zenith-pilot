@@ -66,10 +66,7 @@ public final class Fight {
     public static boolean able(Game g, List<Foe> foes) { return able(g, foes, false); }
     /** @param pressed leaving isn't a way out any more, so it takes on any number */
     public static boolean able(Game g, List<Foe> foes, boolean pressed) {
-        if (g.has(Stuff.SWORD) == 0) return false;
-        int near = 0;
-        for (Foe f : foes) if (away(g, f) < f.type.from) near++;
-        for (Foe f : foes) if (!pressed && near > f.type.most && away(g, f) < f.type.from) return false;
+        if (!few(g, foes, pressed)) return false;
         Cell feet = feet(g);
         double push = push(g, foes);
         if (safe(g, feet, push)) return true;
@@ -109,6 +106,15 @@ public final class Fight {
 
     /** Whether it is where a hit doesn't push it into anything, or there is no such place. */
     public static boolean settled(Game g, List<Foe> foes) { return safe(g, feet(g), push(g, foes)) || better(g, feet(g), push(g, foes)) == null; }
+
+    /** Whether it has a sword, and they aren't too many for that. */
+    public static boolean few(Game g, List<Foe> foes, boolean pressed) {
+        if (g.has(Stuff.SWORD) == 0) return false;
+        int near = 0;
+        for (Foe f : foes) if (away(g, f) < f.type.from) near++;
+        for (Foe f : foes) if (!pressed && near > f.type.most && away(g, f) < f.type.from) return false;
+        return true;
+    }
 
     /** Where it stands, or comes down when a hit has thrown it up. A hoglin throws it so high that every side would look like an edge. */
     private static Cell feet(Game g) {
