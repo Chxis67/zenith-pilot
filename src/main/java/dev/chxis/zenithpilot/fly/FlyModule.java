@@ -921,7 +921,7 @@ public final class FlyModule extends Module implements Pilot {
         int flown = steady.flownWith();
         watch.tick(steady.plate(), flown < 0 ? -1 : Bag.left(Bag.item(flown)));
         restNews();
-        if (!meal.eating()) glider.fire(gliding && !steady.plate(), steady.mayClick(), yaw, pitch);
+        if (!meal.eating()) glider.fire(gliding && !steady.plate() && free(yaw, pitch), steady.mayClick(), yaw, pitch);
 
         INPUTS.submit(InputRequest.builder().owner(this).priority(INPUT_PRIORITY).yaw(yaw).pitch(pitch)
             .input(Input.builder().rightClick(eat).hand(meal.hand())
@@ -1036,7 +1036,9 @@ public final class FlyModule extends Module implements Pilot {
     /** Up to where no blocks can be, and from there as always. */
     private void launch(int lower) {
         if (config.ground && Bag.count(Bag::rocket) > 0) {
-            if (!Ascent.highEnough(BOT.getY() - launchFrom, BOT.getVelocity().getY(), glider.used() - rocketsBefore, glider.pushed())) return;
+            // The way up it chose is free all the way to where no blocks can be. In any other direction there may be a mountain.
+            boolean quick = quick() && config.climbRocketsTo > launchFrom + Ascent.ROOM && glider.used() - rocketsBefore < CLIMB_ROCKETS;
+            if (quick ? BOT.getY() < Math.min(lower, config.climbRocketsTo) : !Ascent.highEnough(BOT.getY() - launchFrom, BOT.getVelocity().getY(), glider.used() - rocketsBefore, glider.pushed())) return;
             launching = false;
             glider.launch(false);
             climbingTo = Integer.MIN_VALUE;
@@ -1060,7 +1062,7 @@ public final class FlyModule extends Module implements Pilot {
     private void climb(int lower) {
         int rockets = Bag.count(Bag::rocket), to = config.ground ? Math.min(lower, config.climbRocketsTo) : lower;
         if (climbingTo != lower) {
-            if (config.climbWithRockets && BOT.getY() < to - CLIMB_FROM && rockets > keep()) {
+            if (BOT.getY() < to - CLIMB_FROM && quick()) {
                 glider.rocketClimb(true);
                 climbFrom = glider.used();
             }
@@ -1070,6 +1072,20 @@ public final class FlyModule extends Module implements Pilot {
         boolean wasted = config.ground && glider.used() - climbFrom >= CLIMB_ROCKETS;
         if (glider.rocketClimbing() && (rockets <= config.keepRockets || BOT.getY() >= to || wasted)) glider.rocketClimb(false);
     }
+
+    private boolean quick() { return config.climbWithRockets && Bag.count(Bag::rocket) > keep(); }
+
+    /**
+     * The server pushes at once the way we look, a whole ping before we see it, and a wall that close costs up to 12 health
+     * though we never touch it.
+     */
+    private static boolean free(float yaw, float pitch) {
+        double flat = Math.cos(Math.toRadians(pitch)), dx = -Math.sin(Math.toRadians(yaw)) * flat, dy = -Math.sin(Math.toRadians(pitch)), dz = Math.cos(Math.toRadians(yaw)) * flat;
+        for (double d = 0.5; d <= AHEAD_FREE; d += 0.5) for (int i = 0; i < 8; i++)
+            if (wall((int) Math.floor(BOT.getX() + dx * d + (i % 2 == 0 ? -0.35 : 0.35)), (int) Math.floor(BOT.getY() + dy * d + (i < 4 ? 0.1 : 0.6)), (int) Math.floor(BOT.getZ() + dz * d + (i / 2 % 2 == 0 ? -0.35 : 0.35)))) return false;
+        return true;
+    }
+    private static final int AHEAD_FREE = 4;
 
     /** Rockets a climb has to leave. With work on the ground it can do without them, so only when there are clearly more than the rest needs. */
     private int keep() { return config.ground ? config.keepRockets + trip.rockets() + PLENTY : config.keepRockets; }
