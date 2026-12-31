@@ -643,6 +643,8 @@ public final class Trip {
     private static final int TUNNELS = 3;
     /** Blocks from beside the portal that it finds back into it from by itself. */
     private static final int CLOSE_TO_IT = 6;
+    /** Further it doesn't look for a way on foot. */
+    private static final int WALKS = 60;
     /** Digging and going back didn't help, so only flying is left. */
     private boolean given;
     /** Ticks for the answer. Whoever measures waits for the land around by itself, so this is longer, and only for when none comes. */
@@ -889,10 +891,10 @@ public final class Trip {
                 saved.gates++;
                 save.run();
             }
-            if (goesHome() && saved.door != null && saved.gates < TRIES) return new Do(What.GATE, saved.door, saved.door.middleX(), saved.door.middleZ(), "Going back into the portal it came in through");
-            return new Do(What.LAND, null, goal().x, goal().z, goesHome() ? "Landing at the portal it came in through" : "Looking for a place for the second portal");
+            if (goesHome() && saved.door != null && saved.gates < TRIES) return new Do(What.GATE, saved.door, saved.door.middleX(), saved.door.middleZ(), "Going back into the portal it came in through, try " + (saved.gates + 1));
+            return new Do(What.LAND, null, goal().x, goal().z, goesHome() ? "Landing at the portal it came in through, try " + (saved.failed + 1) : "Looking for a place for the second portal");
         }
-        if (goesHome() && saved.gate != null && !did(What.PORTAL)) {
+        if (goesHome() && saved.gate != null && !did(What.PORTAL) && goal().away(s.x(), s.z()) < WALKS) {
             if (did(What.RETURN) && work == Work.BUSY) return last;
             boolean far = Math.hypot(saved.gate.middleX() - s.x(), saved.gate.middleZ() - s.z()) > CLOSE_TO_IT;
             if (far && !did(What.RETURN)) return s.ready() ? new Do(What.RETURN, saved.gate, 0, 0, "Walking to the portal it came in through") : plain(What.WAIT, "Waiting for the world");
@@ -1030,7 +1032,7 @@ public final class Trip {
     private static final int WRONG = 40;
     private boolean spoiled(double x, double z, int drift) {
         int apart = above(x, z) == Coast.Is.LAND ? CLOSE : APART;
-        return tight.test(x, z) && !links(x, z) || !links(x, z) && saved.wrong.stream().anyMatch(p -> p.away(x, z) < WRONG - drift) || saved.spoiledNether.stream().anyMatch(p -> p.away(x, z) < apart - drift) || apart != CLOSE && !links(x, z) && saved.seas.stream().anyMatch(p -> p.away(x, z) < SEA - drift);
+        return tight.test(x, z) && !links(x, z) || !links(x, z) && saved.wrong.stream().anyMatch(p -> p.away(x, z) < WRONG - drift) || !(goesHome() && links(x, z)) && saved.spoiledNether.stream().anyMatch(p -> p.away(x, z) < apart - drift) || apart != CLOSE && !links(x, z) && saved.seas.stream().anyMatch(p -> p.away(x, z) < SEA - drift);
     }
 
     /** Whether it was too narrow to fly there. */
@@ -1069,7 +1071,6 @@ public final class Trip {
         // Then only the portal that burns already leads out, so it tries that again.
         if (saved.home && !another(s)) {
             saved.goal = null;
-            saved.failed++;
             return;
         }
         next(s);
