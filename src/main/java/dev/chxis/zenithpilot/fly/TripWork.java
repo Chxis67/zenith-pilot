@@ -16,6 +16,7 @@ import dev.chxis.zenithpilot.ground.Glide;
 import dev.chxis.zenithpilot.ground.Hollow;
 import dev.chxis.zenithpilot.ground.Kind;
 import dev.chxis.zenithpilot.ground.NetherSites;
+import dev.chxis.zenithpilot.ground.Nook;
 import dev.chxis.zenithpilot.ground.SkyBase;
 import dev.chxis.zenithpilot.ground.SkyDown;
 import dev.chxis.zenithpilot.ground.SkySites;
@@ -210,11 +211,18 @@ final class TripWork {
     // ---- orders ----
 
     boolean busy() { return trip != null; }
+    boolean portalInTheAirNext() { return trip != null && trip.saved().leg == Trip.Leg.GOING && ground.sky().wanted(); }
 
     /** On the other side, where nothing else can fly. */
     boolean deep() {
         Trip t = trip;
         return t != null && (t.saved().leg == Trip.Leg.IN || t.saved().leg == Trip.Leg.FLY || t.saved().leg == Trip.Leg.LAST);
+    }
+
+    /** What the rest of the trip through the nether still needs. */
+    int rockets() {
+        Trip t = trip;
+        return t == null || t.saved().leg != Trip.Leg.GOING ? 0 : NetherTrip.rockets(Math.hypot(t.saved().x - BOT.getX(), t.saved().z - BOT.getZ()));
     }
 
     /** Counted again right before it goes into the nether, because the way there took some of it. @return what is missing, or null */
@@ -339,6 +347,9 @@ final class TripWork {
         return returns = t != null && t.leaves(BOT.getX(), BOT.getZ(), mob);
     }
 
+    /** Whether it left the flight a moment ago, and joined again by itself. */
+    boolean cameBack() { return trip != null && trip.saved().flightOuts > 0; }
+
     /** The same for the flight in the nether. */
     boolean leavesFlight() {
         Trip t = trip;
@@ -387,7 +398,7 @@ final class TripWork {
         stands = null;
         noHollow();
         floorY = Double.NaN;
-        back = rises = sinks = false;
+        back = rises = sinks = tunnelled = false;
         sites.restart();
         chute.stop();
         wings.joined();
@@ -560,7 +571,10 @@ final class TripWork {
             case BACK -> ground.back(next.at());
             case OPEN -> ground.open();
             case DIG_UP -> ground.digUp(next.at());
-            case TUNNEL -> ground.tunnel(hollow.way());
+            case TUNNEL -> {
+                tunnelled = true;
+                ground.tunnel(hollow.way());
+            }
             case RETURN -> ground.comeBack(next.at());
             case ONWARD -> {
                 ground.cancel();
@@ -627,10 +641,19 @@ final class TripWork {
             // On the edge of the block that got it out of the lava, too.
             if (ground.at(feet) != Kind.PORTAL) feet = Walk.feet(ground);
             // In a cave the rest of the rock arrives later than the block it stands on, and until then there seems to be nothing above.
-            verdict = !nether && !loaded(feet) ? new Arrival.Verdict(Arrival.How.UNKNOWN, null, "the world isn't loaded") : Arrival.judge(ground, feet, !nether, back() ? List.of() : ground.seen(), c -> WorldBlocks.built(c.x(), c.y(), c.z()), fly::runway);
+            verdict = !nether && !loaded(feet) ? new Arrival.Verdict(Arrival.How.UNKNOWN, null, "the world isn't loaded") : Arrival.judge(ground, feet, !nether, back() && !arrives() ? List.of() : ground.seen(), c -> WorldBlocks.built(c.x(), c.y(), c.z()), fly::runway);
+            if (arrives() && verdict.how() == Arrival.How.GOOD && hollow != null && hollow.narrow() && ground.sharesCave(feet)) {
+                // It would fly round among them. A tunnel leads away from there, and otherwise only the portal does.
+                if (hollow.way() != null && !tunnelled) trip.trapped();
+                else verdict = new Arrival.Verdict(Arrival.How.COMPANY, Arrival.aside(ground, feet), "monsters are in the cave that it would fly through");
+            }
         }
         return verdict;
     }
+
+    boolean arrives() { return trip.saved().leg == Trip.Leg.IN; }
+    /** It has tried that already since it came out here. */
+    private boolean tunnelled;
 
     // ---- narrow places ----
 
@@ -643,7 +666,8 @@ final class TripWork {
     /** Ticks that it waits for the land around, which can take 10 s and more, and between two looks. What is missing then counts as rock. */
     private int hollowFor;
     private static final int WAIT_FOR_LAND = 400, LOOK_NEW = 20;
-    private static final Hollow.Facts FACTS = new Hollow.Facts() {
+    private final Hollow.Facts facts = new Hollow.Facts() {
+        @Override public double seen(Cell from, Cell to) { return ground.closed() && Nook.open(LAND, from, to) ? 20 : 0; }
         @Override public boolean built(Cell c) { return WorldBlocks.built(c.x(), c.y(), c.z()); }
         @Override public boolean slow(Cell c) { return WorldBlocks.slow(c.x(), c.y(), c.z()); }
     };
@@ -656,6 +680,7 @@ final class TripWork {
             if (looking != null && looking.isDone()) {
                 hollow = looking.join();
                 looking = null;
+                verdict = null;
                 if (hollow != null) {
                     if (watch == null) {
                         watch = new Hollow.Watch(feet);
@@ -665,11 +690,11 @@ final class TripWork {
                     fly.info("Came out at Y {}: {}. So {}", feet.y(), hollow, did);
                 }
             }
-            if (in && hollow == null && looking == null && ground.ready() && hollowFor++ % LOOK_NEW == 0) {
+            if (in && hollow == null && looking == null && ground.ready() && !ground.closes() && hollowFor++ % LOOK_NEW == 0) {
                 int digs = ground.digs();
                 boolean late = hollowFor > WAIT_FOR_LAND, stuck = trip.saved().trapped || trip.saved().digging;
                 // That takes longer than a tick.
-                looking = CompletableFuture.supplyAsync(() -> Hollow.look(LAND, FACTS, feet, digs, late, stuck), EXECUTOR).exceptionally(e -> {
+                looking = CompletableFuture.supplyAsync(() -> Hollow.look(LAND, facts, feet, digs, late, stuck), EXECUTOR).exceptionally(e -> {
                     fly.error("It can't measure the place it came out at", e);
                     return null;
                 });
@@ -788,7 +813,7 @@ final class TripWork {
         for (Cell c : passed.found()) if (c.y() >= SkySites.GOOD && behind.stream().noneMatch(b -> b.distance(c) < BEEN)) behind.add(c);
         behind.removeIf(c -> Math.hypot(c.x() - to.x(), c.z() - to.z()) > PASSES);
     }
-    private final SkySites passed = SkySites.onTheWay(FACTS::built);
+    private final SkySites passed = SkySites.onTheWay(c -> WorldBlocks.built(c.x(), c.y(), c.z()));
     private final List<Cell> behind = new ArrayList<>();
     /** Blocks before the goal from which it remembers that, and how far back it goes. A bit far off is better than on the ground among monsters. */
     private static final int PASSES = 500, BACK = 250;

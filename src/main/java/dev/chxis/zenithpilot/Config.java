@@ -30,6 +30,11 @@ public class Config {
         public int strangerMinutes = 10;
         /** Takes the orders to land and to work on the ground, and takes off with few rockets. */
         public boolean ground = false;
+        /**
+         * With that on, rockets take it up to this height when it has 100 more than it needs. The first glide goes down about 80
+         * from there, and stays above 300. 0 leaves all of it to gliding, which gains 12 blocks each time and takes minutes.
+         */
+        public int climbRocketsTo = 380;
         /** Ticks from one block to the next on the ground, at least. */
         public int groundPace = 6;
         /** Hits back at monsters on the ground with a sword. Without it, it logs out when they come close. */

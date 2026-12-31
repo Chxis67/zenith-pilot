@@ -66,6 +66,9 @@ public record NetherTrip(double blocks, double seconds, double overworldSeconds,
     /** @param totems one more than it has to have left after the first one goes off */
     public static NetherTrip of(double fromX, double fromZ, double toX, double toZ, List<Item> items, int totems) { return of(fromX, fromZ, toX, toZ, items, totems, false); }
 
+    /** Rockets for so many overworld blocks, before the first portal. */
+    public static int rockets(double blocks) { return (int) Math.ceil(blocks / SCALE * ROCKETS) + ROCKETS_KEPT; }
+
     /** What is missing right before it goes into the nether, or null. */
     public static String missingAtPortal(double fromX, double fromZ, double toX, double toZ, List<Item> items, int totems) { return of(fromX, fromZ, toX, toZ, items, totems, true).missing(); }
 
@@ -82,7 +85,7 @@ public record NetherTrip(double blocks, double seconds, double overworldSeconds,
         // In elytras that are new and have Unbreaking III, because that is what people count in.
         double wings = items.stream().mapToDouble(NetherTrip::life).sum() / ELYTRA;
         var needs = new ArrayList<Need>();
-        needs.add(need("Rockets", (int) Math.ceil(nether * ROCKETS) + (built ? ROCKETS_KEPT - 20 : ROCKETS_KEPT), items, NetherTrip::rocket));
+        needs.add(need("Rockets", rockets(blocks) - (built ? 20 : 0), items, NetherTrip::rocket));
         boolean last = built && wings * ELYTRA >= (nether * SECONDS + LANDINGS) * DETOURS; // a bit worn by then, so not whole ones
         needs.add(new Need("Elytras, counted as new ones", elytras(nether), last ? elytras(nether) : (int) (wings + 1e-9), boxed(items, NetherTrip::good)));
         needs.add(new Need("Good elytras, with a spare", 2, count(items, NetherTrip::good), boxed(items, NetherTrip::good)));

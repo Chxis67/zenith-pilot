@@ -1,5 +1,6 @@
 package dev.chxis.zenithpilot.fly;
 
+import com.zenith.cache.data.chunk.Chunk;
 import dev.chxis.zenithpilot.task.Disk;
 import dev.chxis.zenithpilot.task.FlightTasks;
 import dev.chxis.zenithpilot.task.Link;
@@ -16,6 +17,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 
+import static com.zenith.Globals.BOT;
 import static com.zenith.Globals.CACHE;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -48,6 +50,180 @@ class HandoverTest {
         c.portal();
         c.tick(60);
         assertTrue(c.fly.inTheNether(), c.doing());
+    }
+
+    /** Zenith cuts off decimals: at -0.5 it looks at the chunk after ours, and moves nothing while that one is missing. */
+    @Test void waitsForTheChunkZenithLooksAt() {
+        c.wearElytra(400);
+        for (int x = -3; x <= 3; x++) CACHE.getChunkCache().getCache().remove(Chunk.chunkPosToLong(x, 0));
+        c.at(8.5, 300, -8.5);
+        c.glide(true);
+        c.tick(3);
+        assertNotEquals(0, FakeClient.get(c.fly, "ticks"));
+        assertFalse((boolean) FakeClient.get(c.fly, "chunkMissing"));
+        c.at(8.5, 300, -0.5);
+        c.tick(3);
+        assertTrue((boolean) FakeClient.get(c.fly, "chunkMissing"));
+    }
+
+    /** In the air over the overworld, with so many rockets. */
+    private boolean climbs(double y, int rockets) {
+        for (int i = 36; i < 45; i++) c.put(i, "firework_rocket", 0); // it may have fetched some
+        for (int i = 13; i < 20; i++) c.put(i, "firework_rocket", Math.clamp(rockets - 64L * (i - 13), 0, 64));
+        c.call("stop");
+        c.at(8.5, y, 8.5);
+        c.glide(true);
+        c.tick(2);
+        return ((Glider) FakeClient.get(c.fly, "glider")).rocketClimbing();
+    }
+
+    @Test void climbsWithRocketsOnlyWhenThereArePlenty() {
+        c.wearElytra(400);
+        assertTrue(climbs(200, 300));
+        assertFalse(climbs(200, 116), "16 to keep and 100 on top");
+        assertTrue(climbs(200, 117));
+        c.at(8.5, 380, 8.5);
+        c.tick(1);
+        assertFalse(((Glider) FakeClient.get(c.fly, "glider")).rocketClimbing(), "high enough");
+        assertFalse(climbs(360, 300), "not worth it");
+        c.config.climbRocketsTo = 0;
+        assertFalse(climbs(200, 300));
+        c.config.climbRocketsTo = 380;
+        c.config.ground = false;
+        assertTrue(climbs(200, 17), "the way it was without work on the ground");
+        assertTrue(climbs(400, 300), "all the way there");
+    }
+
+    @Test void theTripComesBeforeAQuickClimb() {
+        trip();
+        c.wearElytra(400);
+        // 40,000 blocks take 384.
+        assertFalse(climbs(200, 448));
+        assertEquals(384, c.fly.tripWork().rockets());
+        c.leg(Trip.Leg.OUT);
+        assertEquals(0, c.fly.tripWork().rockets(), "through, so nothing is left to do with them");
+    }
+
+    private boolean flies() { return (boolean) FakeClient.get(c.fly, "flying"); }
+
+    @Test void aHopIsNoFlight() {
+        c.wearElytra(400);
+        c.at(8.5, FakeClient.FLOOR + 1.2, 8.5);
+        c.tick(5);
+        assertFalse(flies(), "AntiAFK walks about");
+        c.at(8.5, FakeClient.FLOOR + 30, 8.5);
+        c.tick(1);
+        assertTrue(flies(), "it fell off an edge");
+        c.at(8.5, FakeClient.FLOOR + 1.2, 8.5);
+        c.tick(1);
+        assertTrue(flies(), "and goes on until it stands");
+        c.joinAgain();
+        c.at(8.5, FakeClient.FLOOR + 1.2, 8.5);
+        c.tick(1);
+        assertTrue(flies(), "a login in the air");
+    }
+
+    @Test void aHopOverLavaIsOne() {
+        c.wearElytra(400);
+        for (int x = 6; x <= 11; x++) for (int z = 6; z <= 11; z++) c.block(x, FakeClient.FLOOR - 1, z, "lava");
+        c.at(8.5, FakeClient.FLOOR + 1.2, 8.5);
+        c.tick(1);
+        assertTrue(flies());
+    }
+
+    /** Each start is moved back, and then Zenith says "on the ground" on every other tick only. */
+    @Test void movedBackOnTheGroundIsLanded() {
+        c.wearElytra(400);
+        c.at(8.5, 300, 8.5);
+        c.tick(1);
+        assertTrue(flies());
+        c.at(8.5, FakeClient.FLOOR, 8.5);
+        for (int i = 0; i < 6; i++) {
+            FakeClient.set(BOT, "onGround", i % 2 == 0);
+            c.tick(1);
+        }
+        assertFalse(flies());
+    }
+
+    private void movedBack(int times) {
+        for (int i = 0; i < times; i++) {
+            FakeClient.set(c.fly, "movedBack", (int) FakeClient.get(c.fly, "movedBack") + 1);
+            c.tick(2);
+        }
+    }
+
+    @Test void leavesWhenItIsMovedBackAgainAndAgain() {
+        c.wearElytra(400);
+        c.at(8.5, 400, 8.5);
+        c.glide(true);
+        movedBack(Nowhere.MOST - 1);
+        assertTrue(c.outs.isEmpty());
+        movedBack(1);
+        assertEquals(List.of(2), c.outs, "comes back first");
+        c.joinAgain();
+        c.at(12, 400, 8.5);
+        movedBack(Nowhere.MOST);
+        assertEquals(List.of(2, 0), c.outs, "and stays out when that was no use");
+    }
+
+    @Test void theQueueMayMoveItBack() {
+        c.wearElytra(400);
+        c.at(8.5, 400, 8.5);
+        c.glide(true);
+        c.queue(true);
+        movedBack(3 * Nowhere.MOST);
+        assertTrue(c.outs.isEmpty());
+        c.queue(false);
+        movedBack(Nowhere.MOST - 1);
+        assertTrue(c.outs.isEmpty(), "what came in the queue doesn't count after it");
+        movedBack(1);
+        assertEquals(List.of(2), c.outs);
+    }
+
+    @Test void whatHangsInOnePlaceStandsThere() {
+        c.wearElytra(400);
+        c.at(8.5, 400, 8.5);
+        c.glide(true);
+        c.tick(1190);
+        assertTrue(flies());
+        c.tick(50);
+        assertFalse(flies());
+        assertTrue(c.outs.isEmpty());
+        c.at(8.5, 398, 8.5);
+        c.tick(2);
+        assertTrue(flies(), "it falls again");
+    }
+
+    private void waits(int ticks) {
+        c.tick(ticks);
+        assertTrue(c.outs.isEmpty(), c.doing());
+        assertTrue(c.doing().toLowerCase().contains("wait"), c.doing());
+    }
+
+    /** 10 and 30 seconds. */
+    @Test void waitingForLandIsNoReasonToLeave() {
+        c.wearElytra(400);
+        c.at(8.5, 400, 8.5);
+        c.glide(true);
+        c.tick(5);
+        assertTrue(flies());
+        for (int x = -4; x <= 4; x++) for (int z = -4; z <= 4; z++) if (x != 0 || z != 0) CACHE.getChunkCache().getCache().remove(Chunk.chunkPosToLong(x, z));
+        c.at(15.9, 400, 8.5);
+        waits(200);
+        waits(600);
+        CACHE.getChunkCache().getCache().clear();
+        waits(600); // not even its own chunk
+    }
+
+    @Test void waitingForLandInTheNetherIsNone() {
+        across();
+        c.leg(Trip.Leg.FLY);
+        c.wearElytra(400);
+        c.at(15.9, 90, 8.5);
+        c.glide(true);
+        for (int x = -4; x <= 4; x++) for (int z = -4; z <= 4; z++) if (x != 0 || z != 0) CACHE.getChunkCache().getCache().remove(Chunk.chunkPosToLong(x, z));
+        waits(200);
+        waits(600);
     }
 
     @Test void ordersWaitForTheBotsThread() {

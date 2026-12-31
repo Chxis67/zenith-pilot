@@ -16,7 +16,11 @@ public final class Fight {
         /** One hit of a piglin's sword takes 8 health through diamond without a chestplate. */
         ENDERMAN(24, 2, 1), PIGLIN(18, 2, 2), HARD(18, 1, 2), USUAL(10, 0, 5), CREEPER(10, 0, 1),
         /** They stay away and shoot. */
-        ARCHER(4, 0, 3);
+        ARCHER(4, 0, 3),
+        /** A piglin with a crossbow stays away and shoots, so it only hits back when that one is beside it. Two are too many. */
+        CROSSBOW(16, 1, 1),
+        /** One hit takes 14 health with the elytra on. */
+        BRUTE(16, 3, 0);
 
         final double from;
         final int hard;
@@ -26,6 +30,8 @@ public final class Fight {
             this.hard = hard;
             this.most = most;
         }
+        /** From how far it turns to them. */
+        double fights() { return this == CROSSBOW ? ARCHER.from : from; }
     }
 
     /** How many it takes on: as many as it wins against, or also some creepers where it can't fly off and the way back takes longer than they do, or any number when leaving didn't help. */
@@ -200,7 +206,7 @@ public final class Fight {
 
     private static Foe near(Game g, List<Foe> foes) {
         Foe best = null;
-        for (Foe f : foes) if (away(g, f) < f.type.from && (best == null || away(g, f) < away(g, best))) best = f;
+        for (Foe f : foes) if (away(g, f) < f.type.fights() && (best == null || away(g, f) < away(g, best))) best = f;
         return best;
     }
 

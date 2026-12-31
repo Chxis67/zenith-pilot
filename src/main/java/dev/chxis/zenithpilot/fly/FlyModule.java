@@ -35,12 +35,14 @@ import dev.chxis.zenithpilot.ground.Ascent;
 import dev.chxis.zenithpilot.ground.Cell;
 import dev.chxis.zenithpilot.ground.Kind;
 import dev.chxis.zenithpilot.ground.Lander;
+import dev.chxis.zenithpilot.ground.Mauled;
 import dev.chxis.zenithpilot.ground.Totems;
 import dev.chxis.zenithpilot.trip.Coast;
 import dev.chxis.zenithpilot.task.Disk;
 import dev.chxis.zenithpilot.task.ZenithLink;
 import dev.chxis.zenithpilot.world.SavedWorldMap;
 import org.geysermc.mcprotocollib.protocol.data.ProtocolState;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.MetadataTypes;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.player.GameMode;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.player.Hand;
 import org.geysermc.mcprotocollib.protocol.data.game.item.ItemStack;
@@ -83,6 +85,8 @@ public final class FlyModule extends Module implements Pilot {
     private static final int INVENTORY_PRIORITY = 12_500;
     /** Pitch40 goes this far below the height it pulls up at. */
     private static final int DIP = 4;
+    /** With work on the ground: rockets that count as plenty on top of what is needed, and the most for one climb. */
+    private static final int PLENTY = 100, CLIMB_ROCKETS = 16;
     /** Rockets are used to get up when this far below. */
     private static final int CLIMB_FROM = 30;
     /** Degrees per tick while circling, which makes a circle about 200 blocks wide. */
@@ -163,7 +167,7 @@ public final class FlyModule extends Module implements Pilot {
     private boolean launching;
     private float launchYaw;
     private double launchFrom;
-    private int rocketsBefore;
+    private int rocketsBefore, climbFrom;
     private volatile int tries;
 
     private boolean flying, chunkMissing;
@@ -582,6 +586,8 @@ public final class FlyModule extends Module implements Pilot {
         ground.forget();
         trip.forget();
         sinceJoin = groundTicks = missingTicks = alone = 0;
+        stood = false;
+        nowhere.forget();
         waitsWith = 0;
         blocksPerSecond = 0;
         lastX = BOT.getX();
@@ -603,6 +609,7 @@ public final class FlyModule extends Module implements Pilot {
     }
 
     private void tick() {
+        if (getsNowhere()) return;
         if (!canAct()) {
             if (CACHE.getPlayerCache().getTeleportQueue().isEmpty()) inAir = false;
             stop();
@@ -615,8 +622,9 @@ public final class FlyModule extends Module implements Pilot {
         }
         sinceJoin++;
         countTotems();
+        if (mauled()) return;
         // The bot doesn't move there either.
-        chunkMissing = !World.isChunkLoadedBlockPos((int) Math.floor(BOT.getX()), (int) Math.floor(BOT.getZ()));
+        chunkMissing = !landHere();
         if (chunkMissing) {
             if (!hitWhileWaiting()) waitForChunk(false, false);
             return;
@@ -624,7 +632,10 @@ public final class FlyModule extends Module implements Pilot {
         alone = 0;
         waitsWith = 0;
         // After a teleport Zenith takes us to be on the ground, also in the air.
-        groundTicks = BOT.isOnGround() && standing() ? groundTicks + 1 : 0;
+        // And while the server moves back each start of a glide, it only does so on every other tick. Then the height tells.
+        boolean level = BOT.getY() == lastY;
+        lastY = BOT.getY();
+        groundTicks = (BOT.isOnGround() || level) && standing() ? groundTicks + 1 : 0;
         boolean airborne = groundTicks < 3 && !BOT.isTouchingWater() && !BOT.isTouchingLava();
         inAir = airborne;
         steady.early(airborne);
@@ -636,11 +647,14 @@ public final class FlyModule extends Module implements Pilot {
         if (danger(airborne) || stranded(airborne)) return;
         if (airborne && flying && !mayMoveOn()) return;
         missingTicks = 0;
-        if (!airborne) {
+        // Without an order a hop or a step down is no flight: AntiAFK walks about, and a glide right above the ground is moved back.
+        stood = !airborne || stood && !flying && floorBelow();
+        if (!airborne || stood && !ordered && !afterTrip || hangs()) {
             boolean landed = flying;
             steady.tick(false, config.restartTicks, false, false, 0, 0, BOT.getYaw(), BOT.getPitch());
             stop();
             launching = false;
+            if (!airborne) hung = 0;
             ordered |= afterTrip; // the connection can go in between
             if (ordered) fromGround();
             else {
@@ -651,6 +665,83 @@ public final class FlyModule extends Module implements Pilot {
         }
         fly();
     }
+
+    private final Mauled mauled = new Mauled();
+    /** Ticks after a login in which it looks whether that is still there. The server tells what is around a moment later. */
+    private static final int STILL_THERE = 40;
+    private static final int MAULED_MINUTES = 5;
+
+    /** Something hits it in the air of the nether, and it doesn't get away from that. */
+    private boolean mauled() {
+        if (!Steady.gliding() || !inNether() || !trip.busy() || leaving() || !ground.knowsHealth()) {
+            mauled.reset();
+            return false;
+        }
+        var me = CACHE.getPlayerCache().getThePlayer();
+        Float extra = me.getMetadataValue(15, MetadataTypes.FLOAT, Float.class);
+        var who = ground.hitter();
+        boolean stays = mauled.tick(me.getHealth() + (extra == null ? 0 : extra), who != null);
+        if (who == null) return false;
+        // Nothing moves there while nobody is near. So by itself it only looks once more.
+        if (sinceJoin < STILL_THERE && trip.cameBack()) dangerOut("a " + GroundWork.name(who) + " is still there where it had to leave");
+        else if (stays) out("a " + GroundWork.name(who) + " hit it in the air and it didn't get away from there", trip.leavesFlight() ? MAULED_MINUTES : 0);
+        return leaving();
+    }
+
+    /** Whether it was on the ground last, and hasn't left it for good. */
+    private boolean stood;
+    private double lastY;
+    private final Nowhere nowhere = new Nowhere();
+    /** Counted on the network thread. */
+    private volatile int movedBack;
+    private int movedBackSeen;
+
+    /** Joining again often helps. When it doesn't, it stays out. */
+    private boolean getsNowhere() {
+        int all = movedBack;
+        // Leaving the queue would cost its place there.
+        boolean back = all != movedBackSeen && !Proxy.getInstance().isInQueue();
+        movedBackSeen = all;
+        double x = BOT.getX(), y = BOT.getY(), z = BOT.getZ();
+        if (!nowhere.tick(back, x, y, z) || leaving()) return false;
+        // A trip in the nether has its own limit for coming back into the air there.
+        boolean stay = nowhere.again(x, y, z, System.currentTimeMillis()) || inNether() && !trip.leavesFlight();
+        out("the server moved it back " + Nowhere.MOST + " times in the same place", stay ? 0 : NOWHERE_MINUTES);
+        return true;
+    }
+    private static final int NOWHERE_MINUTES = 2;
+
+    private double hungX, hungY, hungZ;
+    private int hung;
+    private static final int HANGS = 1200;
+
+    /** A minute of flying in one place. Whatever it hangs on, it stands there until it moves. Waits don't come this far. */
+    private boolean hangs() {
+        double x = BOT.getX(), y = BOT.getY(), z = BOT.getZ();
+        if (Math.abs(x - hungX) + Math.abs(y - hungY) + Math.abs(z - hungZ) > 0.5) {
+            hungX = x;
+            hungY = y;
+            hungZ = z;
+            hung = 0;
+        }
+        if (++hung == HANGS) {
+            ordered = false;
+            afterTrip(false);
+        }
+        return hung >= HANGS;
+    }
+
+    /** Whether there is something to stand on close below. Lava and water are not. */
+    private static boolean floorBelow() {
+        for (int i = 0; i < 4; i++) for (int d = 0; d <= HOP; d++) {
+            int state = World.getBlockStateId((int) Math.floor(BOT.getX() + (i < 2 ? -0.3 : 0.3)), (int) Math.floor(BOT.getY()) - d, (int) Math.floor(BOT.getZ() + (i % 2 == 0 ? -0.3 : 0.3)));
+            if (World.isFluid(state)) break;
+            if (solid(state)) return true;
+        }
+        return false;
+    }
+    /** A fall that doesn't hurt. */
+    private static final int HOP = 3;
 
     /** Ticks without the chunk it is in, and the most health it had in that time. */
     private int alone;
@@ -757,6 +848,14 @@ public final class FlyModule extends Module implements Pilot {
 
     private interface Land { boolean at(int x, int z); }
     private static int chunk(double at) { return (int) Math.floor(at) >> 4; }
+    /**
+     * Whether Zenith moves the account. It cuts off decimals, so with a coordinate below zero it looks at the chunk next to
+     * ours on the last block before that one. Flying along there, we would look up and down for moves that never happen.
+     */
+    private static boolean landHere() {
+        double x = BOT.getX(), z = BOT.getZ();
+        return here(chunk(x), chunk(z)) && here((int) x >> 4, (int) z >> 4);
+    }
     private static boolean here(int x, int z) { return CACHE.getChunkCache().isChunkLoaded(x, z); }
     boolean counts(int x, int z) { return here(x, z) && arrivals.counts(x, z, System.currentTimeMillis()); }
 
@@ -847,7 +946,7 @@ public final class FlyModule extends Module implements Pilot {
         int flown = steady.flownWith();
         watch.tick(steady.plate(), flown < 0 ? -1 : Bag.left(Bag.item(flown)));
         restNews();
-        if (!meal.eating()) glider.fire(gliding && !steady.plate(), steady.mayClick(), yaw, pitch);
+        if (!meal.eating()) glider.fire(gliding && !steady.plate() && free(yaw, pitch), steady.mayClick(), yaw, pitch);
 
         INPUTS.submit(InputRequest.builder().owner(this).priority(INPUT_PRIORITY).yaw(yaw).pitch(pitch)
             .input(Input.builder().rightClick(eat).hand(meal.hand())
@@ -962,10 +1061,13 @@ public final class FlyModule extends Module implements Pilot {
     /** Up to where no blocks can be, and from there as always. */
     private void launch(int lower) {
         if (config.ground && Bag.count(Bag::rocket) > 0) {
-            if (!Ascent.highEnough(BOT.getY() - launchFrom, BOT.getVelocity().getY(), glider.used() - rocketsBefore, glider.pushed())) return;
+            // The way up it chose is free all the way to where no blocks can be. In any other direction there may be a mountain.
+            boolean quick = quick() && rocketsTo() > launchFrom + Ascent.ROOM && glider.used() - rocketsBefore < CLIMB_ROCKETS;
+            if (quick ? BOT.getY() < Math.min(lower, rocketsTo()) : !Ascent.highEnough(BOT.getY() - launchFrom, BOT.getVelocity().getY(), glider.used() - rocketsBefore, glider.pushed())) return;
             launching = false;
             glider.launch(false);
-            climbingTo = lower; // Pitch40 climbs on by itself
+            climbingTo = Integer.MIN_VALUE;
+            climb(lower);
             return;
         }
         if (BOT.getY() < Math.min(lower, World.getCurrentDimension().buildHeight()) && Bag.count(Bag::rocket) > 0) return;
@@ -983,13 +1085,39 @@ public final class FlyModule extends Module implements Pilot {
 
     /** Rockets take us up when a flight starts low or the height is raised. After that it flies without. */
     private void climb(int lower) {
-        int rockets = Bag.count(Bag::rocket);
+        int rockets = Bag.count(Bag::rocket), to = config.ground ? Math.min(lower, rocketsTo()) : lower;
         if (climbingTo != lower) {
-            if (config.climbWithRockets && !config.ground && BOT.getY() < lower - CLIMB_FROM && rockets > config.keepRockets) glider.rocketClimb(true);
+            if (BOT.getY() < to - CLIMB_FROM && quick()) {
+                glider.rocketClimb(true);
+                climbFrom = glider.used();
+            }
             climbingTo = lower;
         }
-        if (glider.rocketClimbing() && (rockets <= config.keepRockets || BOT.getY() >= lower)) glider.rocketClimb(false);
+        // When they don't take it up, gliding has to.
+        boolean wasted = config.ground && glider.used() - climbFrom >= CLIMB_ROCKETS;
+        if (glider.rocketClimbing() && (rockets <= config.keepRockets || BOT.getY() >= to || wasted)) glider.rocketClimb(false);
     }
+
+    /** Not higher than it needs for a portal that comes first, or it only has to come down again. */
+    private int rocketsTo() { return trip.portalInTheAirNext() ? Math.min(FOR_PORTAL, config.climbRocketsTo) : config.climbRocketsTo; }
+    private static final int FOR_PORTAL = 300;
+
+    private boolean quick() { return config.climbWithRockets && Bag.count(Bag::rocket) > keep(); }
+
+    /**
+     * The server pushes at once the way we look, a whole ping before we see it, and a wall that close costs up to 12 health
+     * though we never touch it.
+     */
+    private static boolean free(float yaw, float pitch) {
+        double flat = Math.cos(Math.toRadians(pitch)), dx = -Math.sin(Math.toRadians(yaw)) * flat, dy = -Math.sin(Math.toRadians(pitch)), dz = Math.cos(Math.toRadians(yaw)) * flat;
+        for (double d = 0.5; d <= AHEAD_FREE; d += 0.5) for (int i = 0; i < 8; i++)
+            if (wall((int) Math.floor(BOT.getX() + dx * d + (i % 2 == 0 ? -0.35 : 0.35)), (int) Math.floor(BOT.getY() + dy * d + (i < 4 ? 0.1 : 0.6)), (int) Math.floor(BOT.getZ() + dz * d + (i / 2 % 2 == 0 ? -0.35 : 0.35)))) return false;
+        return true;
+    }
+    private static final int AHEAD_FREE = 4;
+
+    /** Rockets a climb has to leave. With work on the ground it can do without them, so only when there are clearly more than the rest needs. */
+    private int keep() { return config.ground ? config.keepRockets + trip.rockets() + PLENTY : config.keepRockets; }
 
     private void steer() {
         float turn;
@@ -1265,6 +1393,7 @@ public final class FlyModule extends Module implements Pilot {
                 .outbound(ServerboundAcceptTeleportationPacket.class, (p, s) -> {
                     trail.teleported();
                     steady.teleported();
+                    movedBack++;
                     pongs.teleportAnswered();
                     return p;
                 })

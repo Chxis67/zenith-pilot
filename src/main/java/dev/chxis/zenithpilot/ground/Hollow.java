@@ -52,6 +52,8 @@ public final class Hollow {
         boolean built(Cell c);
         /** Takes much longer to dig than netherrack. */
         boolean slow(Cell c);
+        /** What this step costs more because monsters see it there. */
+        default double seen(Cell from, Cell to) { return 0; }
     }
 
     /**
@@ -264,6 +266,7 @@ public final class Hollow {
                     blocks++;
                     cost += facts.slow(c) ? SLOW : DIG;
                 }
+                cost += facts.seen(o.c, to);
                 int dug = o.dug + (blocks > 0 ? 1 : 0);
                 if (ok && dug <= LONG && o.blocks + blocks <= most) open.add(new Open(to, o, o.cost + cost, dug, o.blocks + blocks));
             }
