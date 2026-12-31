@@ -1,0 +1,132 @@
+package dev.chxis.zenithpilot.ground;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
+/**
+ * The portal it came out of and one step in front of that, closed at eye height, so that nothing that walks sees it and can hit it.
+ * In there it looks round in peace, eats, steps out for going back, and builds itself up out of reach. The step stays open above.
+ */
+public final class Nook {
+    /** Free blocks it takes to stand up there and take off. */
+    private static final int HEAD = 4, HIGHEST = 7;
+    /** Steps through the open that get walls before it opens the cell, so far that it still reaches them. */
+    private static final int OPEN = 3;
+
+    private final Cell front;
+    private final List<Cell> walls;
+    private final int up;
+    /** A way out of there that is closed too. */
+    private final List<Cell> way;
+
+    private Nook(Cell front, List<Cell> walls, int up, List<Cell> way) {
+        this.way = way;
+        this.front = front;
+        this.walls = walls;
+        this.up = up;
+    }
+
+    /** Where it can step out to. */
+    public Cell front() { return front; }
+    public List<Cell> walls() { return walls; }
+
+    /** @param feet where it stands in the portal, @param from where they come from, @return null when there is no place for that */
+    public static Nook of(Blocks b, Cell feet, List<Cell> from) {
+        if (b.at(feet) != Kind.PORTAL) return null;
+        // On the top of the frame, or that is a wall right beside it when a rocket pushes. That is four blocks, and out of reach.
+        int top = 1;
+        while (top < HIGHEST && b.at(feet.up(top)) == Kind.PORTAL) top++;
+        top++;
+        Cell front = null;
+        List<Cell> rock = List.of();
+        int most = -1;
+        for (Side s : Side.FLAT) {
+            Cell c = feet.to(s);
+            if (b.at(c) != Kind.AIR || b.at(c.up(1)) != Kind.AIR || !b.at(c.up(-1)).firm() || !Hollow.safe(b, c) || !Hollow.safe(b, c.up(1))) continue;
+            // With rock close by it takes the steps to that in as well: they stand all round it later, and then a tunnel can't begin.
+            List<Cell> to = rock(b, c, s);
+            int high = free(b, c, top + HEAD) + (to.isEmpty() ? 0 : 100 - to.size());
+            if (high > most) {
+                most = high;
+                front = c;
+                rock = to;
+            }
+        }
+        if (front == null) return null;
+        List<Cell> inside = new ArrayList<>(List.of(feet));
+        for (int i = 0; i < inside.size() && i < 24; i++) for (Side s : Side.FLAT) {
+            Cell c = inside.get(i).to(s);
+            if (b.at(c) == Kind.PORTAL && !inside.contains(c)) inside.add(c);
+        }
+        inside.add(front);
+        for (Cell c : rock) if (!inside.contains(c)) inside.add(c);
+        List<Cell> walls = new ArrayList<>();
+        for (Cell in : inside) for (Side s : Side.FLAT) {
+            Cell c = in.to(s);
+            if (inside.contains(c)) continue;
+            if (!b.at(c.up(1)).full() && !walls.contains(c.up(1))) walls.add(c.up(1));
+            // Who stands lower looks in below that.
+            if (!b.at(c).full() && !b.at(c.up(-1)).floor() && !walls.contains(c)) walls.add(c);
+        }
+        walls.sort(Comparator.comparingDouble(c -> from.stream().mapToDouble(f -> Math.hypot(f.x() - c.x(), f.z() - c.z())).min().orElse(0)));
+        return new Nook(front, List.copyOf(walls), top, rock);
+    }
+
+    /** From there straight on to the first rock, or nothing when that is too far. */
+    private static List<Cell> rock(Blocks b, Cell c, Side s) {
+        List<Cell> all = new ArrayList<>();
+        for (int i = 0; i <= OPEN; i++, c = c.to(s)) {
+            if (Hollow.digs(b, c) && Hollow.digs(b, c.up(1))) return all;
+            if (i == OPEN || b.at(c) != Kind.AIR || b.at(c.up(1)) != Kind.AIR || !b.at(c.up(-1)).firm() || !Hollow.safe(b, c) || !Hollow.safe(b, c.up(1))) return List.of();
+            all.add(c);
+        }
+        return List.of();
+    }
+
+    public boolean closed(Blocks b) { return walls.stream().allMatch(c -> b.at(c).full()); }
+
+    /** The same with walls along the first steps of a tunnel, up to where that is in the rock, or null when it isn't soon enough. */
+    public Nook along(Blocks b, List<Cell> tunnel) {
+        if (!tunnel.getFirst().equals(front)) return null;
+        List<Cell> opens = new ArrayList<>(), all = new ArrayList<>(walls);
+        for (int i = 1; i < tunnel.size(); i++) opens.addAll(Hollow.cells(tunnel.get(i - 1), tunnel.get(i)));
+        for (int i = 0; i < tunnel.size(); i++) {
+            Cell in = tunnel.get(i);
+            // They look in at the height of their own eyes, and at that of ours, also on the way to the next step.
+            var rows = new java.util.TreeSet<>(List.of(front.y() + 1, in.y() + 1, tunnel.get(Math.max(0, i - 1)).y() + 1, tunnel.get(Math.min(tunnel.size() - 1, i + 1)).y() + 1));
+            boolean open = false;
+            for (Side s : Side.FLAT) for (int y : rows) {
+                Cell c = new Cell(in.x() + s.x, y, in.z() + s.z);
+                if (opens.contains(c) || i > 0 && c.x() == front.x() && c.z() == front.z() || b.at(c) == Kind.PORTAL || b.at(c).full()) continue;
+                open = true;
+                if (!all.contains(c)) all.add(c);
+            }
+            // From there on it is closed by itself.
+            if (!open && i > 0 && !way.contains(in)) break;
+            if (open && (i > OPEN || Math.abs(in.y() - front.y()) > 1)) return null;
+        }
+        all.removeAll(opens);
+        return new Nook(front, List.copyOf(all), up, List.copyOf(tunnel));
+    }
+
+    /** Whether that is in there, or in the way out of it. */
+    public boolean in(Blocks b, Cell c) { return b.at(c) == Kind.PORTAL || c.x() == front.x() && c.z() == front.z() || way.stream().anyMatch(w -> w.x() == c.x() && w.z() == c.z()); }
+
+    private static int free(Blocks b, Cell c, int most) {
+        int high = 0;
+        while (high < most && b.at(c.up(high)) == Kind.AIR && Hollow.safe(b, c.up(high))) high++;
+        return high;
+    }
+
+    /** Blocks it can go up there, or 0 when the roof is too low for that to help. */
+    public int up(Blocks b) { return free(b, front, up + HEAD) == up + HEAD ? up : 0; }
+
+    /** Up on the spot. It is over as well when that doesn't go on: then it takes off from where it is. */
+    public Builder pillar(int up, int pace) {
+        return new Builder((g, feet) -> {
+            boolean on = feet.x() == front.x() && feet.z() == front.z() && feet.y() < front.y() + up && g.at(feet.up(2)) == Kind.AIR && g.has(Stuff.FILLER) > 0;
+            return new PortalPlan.Job(on ? PortalPlan.What.STEP : PortalPlan.What.DONE, on ? feet : null, on ? Stuff.FILLER : null, null, null);
+        }, pace);
+    }
+}

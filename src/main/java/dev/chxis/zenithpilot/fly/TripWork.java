@@ -636,7 +636,7 @@ final class TripWork {
         return verdict;
     }
 
-    private boolean arrives() { return trip.saved().leg == Trip.Leg.IN; }
+    boolean arrives() { return trip.saved().leg == Trip.Leg.IN; }
     /** It has tried that already since it came out here. */
     private boolean tunnelled;
 
@@ -651,7 +651,8 @@ final class TripWork {
     /** Ticks that it waits for the land around, and between two looks. */
     private int hollowFor;
     private static final int WAIT_FOR_LAND = 80, LOOK_NEW = 20;
-    private static final Hollow.Facts FACTS = new Hollow.Facts() {
+    private final Hollow.Facts facts = new Hollow.Facts() {
+        @Override public double open() { return ground.closed() ? 20 : 0; }
         @Override public boolean built(Cell c) { return WorldBlocks.built(c.x(), c.y(), c.z()); }
         @Override public boolean slow(Cell c) { return WorldBlocks.slow(c.x(), c.y(), c.z()); }
     };
@@ -674,10 +675,10 @@ final class TripWork {
                     fly.info("Came out at Y {}: {}. So {}", feet.y(), hollow, did);
                 }
             }
-            if (in && hollow == null && looking == null && ground.ready() && hollowFor++ % LOOK_NEW == 0) {
+            if (in && hollow == null && looking == null && ground.ready() && !ground.closes() && hollowFor++ % LOOK_NEW == 0) {
                 boolean digs = ground.digs(), late = hollowFor > WAIT_FOR_LAND;
                 // That takes longer than a tick.
-                looking = CompletableFuture.supplyAsync(() -> Hollow.look(LAND, FACTS, feet, digs, late), EXECUTOR).exceptionally(e -> {
+                looking = CompletableFuture.supplyAsync(() -> Hollow.look(LAND, facts, feet, digs, late), EXECUTOR).exceptionally(e -> {
                     fly.error("It can't measure the place it came out at", e);
                     return null;
                 });

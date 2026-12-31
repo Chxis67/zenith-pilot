@@ -15,7 +15,8 @@ public final class Cover {
     private static final int EYES = 2;
     private static final int TRIES = 2, NO_ANSWER = 60, AFTER = 3, LONGEST = 600;
 
-    private final List<Cell> cells = new ArrayList<>();
+    private final List<Cell> cells;
+    private final Stuff stuff;
     private final Map<Cell, Integer> failed = new HashMap<>();
     private final int most, pace, airPace;
     private int since = 1000, waiting = -1, waited, ticks, refused, put;
@@ -27,11 +28,20 @@ public final class Cover {
      * @param pace    ticks from one block to the next, at least
      * @param airPace the same when nothing is there to click on
      */
-    public Cover(Frame f, int most, int pace, int airPace) {
+    public Cover(Frame f, int most, int pace, int airPace) { this(around(f), Stuff.HARD, most, pace, airPace); }
+
+    public Cover(List<Cell> cells, Stuff stuff, int most, int pace, int airPace) {
+        this.cells = cells;
+        this.stuff = stuff;
         this.most = most;
         this.pace = pace;
         this.airPace = airPace;
-        for (int off = -1; off <= 1; off += 2) for (int column = 2; column >= 1; column--) cells.add(f.before(column, EYES, off));
+    }
+
+    private static List<Cell> around(Frame f) {
+        List<Cell> all = new ArrayList<>();
+        for (int off = -1; off <= 1; off += 2) for (int column = 2; column >= 1; column--) all.add(f.before(column, EYES, off));
+        return all;
     }
 
     /** All that could be closed is closed. It never fails: what stays open only makes it less safe. */
@@ -60,7 +70,7 @@ public final class Cover {
             }
             waiting = -1;
         }
-        if (put >= most || g.has(Stuff.HARD) == 0) return end(g);
+        if (put >= most || g.has(stuff) == 0) return end(g);
         now = null;
         Reach.Spot spot = null;
         for (Cell c : cells) {
@@ -72,7 +82,7 @@ public final class Cover {
         if (now == null) return end(g);
         inAir = spot == null;
         Act look = inAir ? Act.still(g) : Act.look(spot.yaw(g.x(), g.z()), spot.pitch(g.x(), g.eye(), g.z()));
-        if (!g.hold(Stuff.HARD) || since < (inAir ? airPace : pace)) return look;
+        if (!g.hold(stuff) || since < (inAir ? airPace : pace)) return look;
         if (inAir) g.click(new Reach.Spot(now, facing(g, now), now.middleX(), now.y() + 0.5, now.middleZ()), null, Kind.OBSIDIAN);
         else {
             var hit = Reach.looking(g, g.x(), g.eye(), g.z(), g.yaw(), g.pitch());

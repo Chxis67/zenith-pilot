@@ -99,6 +99,30 @@ class PiglinsTest {
         piglin(5, 22.5, FLOOR, 24.5, "golden_sword");
         FakeClient.set(c.fly.tripWork(), "hollow", new Hollow.View(10, -1, false, new Hollow.Way(List.of(new Cell(8, FLOOR, 7), new Cell(8, FLOOR, 6), new Cell(8, FLOOR, 5)), 1, 2), new Cell(8, FLOOR, 7)));
         assertTrue(until(100, () -> FakeClient.get(c.fly.tripWork(), "now") instanceof Trip.Do d && d.what() == Trip.What.TUNNEL), () -> c.doing() + see());
+        // When that doesn't work it has to find back to the portal.
+        assertEquals(new Cell(8, FLOOR, 7), c.saved().beside);
+    }
+
+    /** As soon as they are there, and before it looks round for long. */
+    @Test void closesItselfInAtOnce() {
+        cave();
+        piglin(5, 14.5, FLOOR, 8.5, "golden_sword");
+        assertTrue(until(20, () -> c.doing().contains("Closing")), c.doing());
+    }
+
+    @Test void goesUpBeforeItFliesAwayFromThem() {
+        c.world(true, 4, (x, y, z) -> BlockRegistry.NETHERRACK.minStateId());
+        air(2, 79, 2, 14);
+        c.portal();
+        piglin(5, 14.5, FLOOR, 8.5, "golden_sword");
+        assertTrue(until(20, () -> c.doing().contains("Closing")), c.doing());
+        var nook = (dev.chxis.zenithpilot.ground.Nook) FakeClient.get(c.fly.ground(), "nook");
+        for (Cell w : nook.walls()) c.block(w.x(), w.y(), w.z(), "netherrack");
+        assertTrue(until(400, () -> c.doing().contains("Stepping out")), c.doing());
+        c.at(nook.front().middleX(), FLOOR, nook.front().middleZ());
+        assertTrue(until(400, () -> c.doing().contains("up out of reach") || c.doing().contains("back")), () -> c.doing() + see());
+        assertTrue(c.doing().contains("up out of reach"), () -> c.doing() + see());
+        assertEquals(0, c.outs.size(), c.warning());
     }
 
     /** Behind rock they don't matter. */
@@ -113,7 +137,7 @@ class PiglinsTest {
     @Test void leavesABruteBeforeItIsThere() {
         cave();
         c.monster(EntityType.PIGLIN_BRUTE, 5, 13.5, FLOOR, 10.5, false);
-        c.tick(3);
+        until(400, () -> !c.outs.isEmpty()); // no wall ever gets there
         assertEquals(List.of(0), c.outs, () -> c.warning() + c.doing() + see());
         assertTrue(c.warning().contains("a piglin brute"), c.warning());
     }
@@ -122,7 +146,7 @@ class PiglinsTest {
         cave();
         piglin(5, 13.5, FLOOR, 10.5, "crossbow");
         piglin(6, 12.5, FLOOR, 10.5, "crossbow");
-        c.tick(3);
+        until(400, () -> !c.outs.isEmpty()); // no wall ever gets there
         assertEquals(List.of(0), c.outs, () -> c.warning() + c.doing() + see());
     }
 
@@ -133,7 +157,7 @@ class PiglinsTest {
         c.saved().fled = true;
         c.joinAgain();
         c.monster(EntityType.HOGLIN, 5, 13.5, FLOOR, 10.5, false);
-        assertTrue(until(100, () -> c.doing().contains("Going back")), () -> c.doing() + see());
+        assertTrue(until(400, () -> c.doing().contains("Going back")), () -> c.doing() + see());
         assertEquals(List.of(), c.outs, c.warning());
     }
 

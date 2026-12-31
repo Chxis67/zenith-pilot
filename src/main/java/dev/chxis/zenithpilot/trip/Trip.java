@@ -594,7 +594,7 @@ public final class Trip {
         if (hollow == null) return measures && ++looks <= LOOKS ? plain(What.WAIT, "Looking for the way out in the nether") : null;
         boolean stuck = saved.trapped;
         Cell out = hollow.out() != null ? hollow.out() : v.out();
-        if (!stuck && saved.beside == null) saved.beside = out;
+        if (saved.beside == null && (!stuck || s.inPortal())) saved.beside = out;
         Hollow.Do now = hollow.next(stuck);
         if (now == Hollow.Do.DIG && !dug) {
             dug = true;
