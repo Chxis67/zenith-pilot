@@ -14,16 +14,18 @@ public final class SkyDown {
     public static final int PLACES = 3, CLICKS = 5;
     /** Where it slows down in the overworld: the portal needs six blocks of the 319. Lower than this it lands on the ground instead. */
     private static final int OVERWORLD = 290, LOWEST = 200;
+    /** Too low to begin with it in the overworld. */
+    public static final int LOW = LOWEST + 17;
     /** Free space over the land there. */
     private static final int SPARE = 12, AROUND = 32, STEP = 4;
     private static final double AHEAD = 25, NEXT_START = 4;
     /** Blocks above the wanted height of the block at which it should be slow, and from where on it is over the place for sure. */
-    private static final int START = 5, TAKES_OVER = 4;
-    /** Who circles over a place in the nether has to be this much higher than over one on the ground, or there is no way to glide there. */
-    public static final int OVER = START + 2;
+    private static final int START = 5, TAKES_OVER = 4, RIGHT_ABOVE = 4;
+    /** Who circles over a place in the nether has to be this much higher than over one on the ground. The block goes as far down as it takes for that. */
+    public static final int OVER = START;
     /** Free blocks under a place in the nether, for the clicks that fail. */
-    static final int BELOW = 14, NOT_LOWER = 11;
-    private static final int SAME = 12;
+    static final int BELOW = 10, NOT_LOWER = 7;
+    private static final int SAME = 12, LOOK_EVERY = 4;
 
     private final boolean nether;
     private final int pace;
@@ -117,7 +119,7 @@ public final class SkyDown {
 
     /** In the overworld nothing is up there, so it goes down right ahead. */
     private Lander.Look overLand(Sky g, boolean may, Predicate<Cell> allowed) {
-        if (g.y() < LOWEST + START + SPARE) {
+        if (g.y() < LOW) {
             state = State.FAILED;
             why = "it is too low for a portal in the air";
             return null;
@@ -141,7 +143,10 @@ public final class SkyDown {
         if (!may && chute.site() == null) return null;
         List<Cell> places = sites.found().stream().filter(c -> allowed.test(c) && (bad == null || bad.distance(c) > SAME)).toList();
         if (places.stream().anyMatch(liked)) places = places.stream().filter(liked).toList();
-        places = places.stream().map(c -> c.up(START)).toList();
+        if (chute.site() == null) {
+            if (++ticks % LOOK_EVERY != 0) return null;
+            places = places.stream().map(c -> below(g, c)).filter(java.util.Objects::nonNull).toList();
+        }
         Glide now = new Glide();
         now.x = g.x();
         now.y = g.y();
@@ -153,9 +158,19 @@ public final class SkyDown {
         now.pitch = g.pitch();
         Lander.Look way = chute.tick(g, now, places);
         Cell to = chute.site();
-        if (way != null && g.y() - to.y() < TAKES_OVER) step = new AirStep(to, to.y() - START - NOT_LOWER, CLICKS, pause(), side());
+        // Not from the side: only the way down looks at what is in between.
+        if (way != null && g.y() - to.y() < TAKES_OVER && Math.hypot(to.middleX() - g.x(), to.middleZ() - g.z()) < RIGHT_ABOVE) step = new AirStep(to, to.y() - START - NOT_LOWER, CLICKS, pause(), side());
         return way;
     }
+
+    /** Where it would be slow, above this place or lower in the same column, so that it can glide there from here. */
+    private Cell below(Sky g, Cell c) {
+        int y = Math.min(c.y(), (int) Math.floor(g.y()) - START - 2);
+        if (y < SkySites.LOWEST) return null;
+        Cell lower = c.up(y - c.y());
+        return y == c.y() || sites.good(g, lower) ? lower.up(START) : null;
+    }
+    private int ticks;
 
     /** What it has found so far, best first. */
     public List<Cell> found() { return sites.found().stream().sorted(java.util.Comparator.comparing(c -> !liked.test(c))).toList(); }

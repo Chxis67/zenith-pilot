@@ -11,11 +11,11 @@ import java.util.function.Predicate;
  */
 public final class SkySites {
     /** Of the block it comes down on. */
-    static final int LOWEST = 90, HIGHEST = 110;
+    static final int LOWEST = 80, HIGHEST = 110;
     /** Free space around that: for turning on the spot, for the portal, and below for the tries that fail. */
-    static final int WIDE = 6, ABOVE = 13;
-    /** No lava or fire this close, and none in the rock above it, where it could begin to run. */
-    private static final int LAVA = 9, LAVA_ABOVE = 16, STEP = 3, ROOF = 126;
+    static final int WIDE = 5, ABOVE = 13;
+    /** No lava or fire this close, also not under the free space, and none in the rock above it, where it could begin to run. */
+    private static final int LAVA = 9, LAVA_ABOVE = 16, UNDER = 4, STEP = 3, ROOF = 126;
     private static final int REACH = 54, GRID = 6, LAYER = 5, PER_TICK = 3, MOST = 12, BEST = 100;
 
     /** Blazes come up from one that is this far below. */
@@ -81,7 +81,7 @@ public final class SkySites {
         // From the edges, where most of them are ruled out.
         for (int y = c.y() + ABOVE; y >= c.y() - below; y--) for (int dx = -WIDE; dx <= WIDE; dx++) for (int dz = -WIDE; dz <= WIDE; dz++)
             if (round(dx, dz) && b.at(c.x() + dx, y, c.z() + dz) != Kind.AIR) return false;
-        for (int y = c.y() - 2; y <= c.y() + LAVA_ABOVE; y++) for (int dx = -LAVA; dx <= LAVA; dx += STEP) for (int dz = -LAVA; dz <= LAVA; dz += STEP) {
+        for (int y = c.y() - below - UNDER; y <= c.y() + LAVA_ABOVE; y++) for (int dx = -LAVA; dx <= LAVA; dx += STEP) for (int dz = -LAVA; dz <= LAVA; dz += STEP) {
             Kind k = b.at(c.x() + dx, y, c.z() + dz);
             if (k == Kind.LAVA || k == Kind.FIRE || k == Kind.UNKNOWN) return false;
         }

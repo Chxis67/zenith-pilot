@@ -25,7 +25,9 @@ import static com.zenith.Globals.CACHE;
  */
 final class SkyWork {
     /** Ticks to stay level for between two places, and to look for open space in the nether. */
-    private static final int BETWEEN = 100, SEARCH = 1200;
+    private static final int BETWEEN = 100, SEARCH = 400, LONGEST = 1200;
+    /** How often it climbs back up for it in the overworld, how long that may take, and with how many rockets left. */
+    private static final int CLIMBS = 2, CLIMBING = 1200, TO_CLIMB = 64;
     /** A ghast shoots from this far away when it sees someone, and ticks between two looks. */
     private static final double GHAST = 64;
     private static final int LOOK_EVERY = 5;
@@ -39,6 +41,7 @@ final class SkyWork {
 
     private SkyDown down;
     private SkyBase base;
+    private int climbs, climbing, looking;
     private int places, held, searched, builds, looked, falls;
     private boolean low, quiet = true, falling;
     /** The way of clicking that has worked last, see {@link SkyDown#begin}. */
@@ -80,7 +83,7 @@ final class SkyWork {
         down = null;
         base = null;
         low = falling = false;
-        held = searched = builds = looked = 0;
+        held = searched = builds = looked = climbs = climbing = looking = 0;
     }
 
     // ---- down ----
@@ -141,6 +144,16 @@ final class SkyWork {
      * @return whether it is taken care of. If not, the usual flight goes on.
      */
     boolean overworld(boolean may) {
+        if (ground.y() >= SkyDown.LOW || coming()) climbing = 0;
+        else if (climbing > 0 && --climbing > 0) return false;
+        else if (!low && climbs < CLIMBS && Bag.count(Bag::rocket) > TO_CLIMB) {
+            // There is height to be had, and nothing else speaks against it up there.
+            climbs++;
+            climbing = CLIMBING;
+            fly.info("Too low for a portal in the air, so it climbs first");
+            fly.climbAway();
+            return false;
+        }
         Lander.Look look = tick(false, may && !fly.pushed(), c -> true);
         if (look != null) {
             low = true;
@@ -163,7 +176,11 @@ final class SkyWork {
     /** One tick in the air in the nether. @return how to look, or null when the wings go on */
     Lander.Look nether(boolean may, Predicate<Cell> allowed) {
         Lander.Look look = tick(true, may, allowed);
-        if (look == null && down.found().stream().noneMatch(allowed) && ++searched > SEARCH) places = SkyDown.PLACES;
+        if (look == null && down.found().stream().noneMatch(allowed)) searched++;
+        if (look == null && wanted() && (searched > SEARCH || ++looking > LONGEST)) {
+            places = SkyDown.PLACES;
+            fly.info("No place for a portal in the air here, so it looks for one on the ground");
+        }
         return look;
     }
 
