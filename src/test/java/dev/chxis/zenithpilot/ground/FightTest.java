@@ -55,6 +55,22 @@ class FightTest {
         assertTrue(w.x < -1, "it stands at " + w.x);
     }
 
+    /** Someone comes out in one, and that is where they come first. */
+    @Test void hitsAndStepsAwayFromInsideAPortal() {
+        for (int y = 64; y < 67; y++) {
+            flat.set(0, y, 0, Kind.PORTAL);
+            flat.set(1, y, 0, Kind.PORTAL);
+            flat.set(2, y, 0, Kind.OBSIDIAN);
+            flat.set(-1, y, 0, Kind.OBSIDIAN);
+        }
+        fight(40, creeper(5, 2.9, 1.5));
+        assertFalse(hits.isEmpty(), "past the other half of the portal");
+        hits.clear();
+        fight(40, creeper(5, 3.4, 0.5));
+        assertEquals(List.of(), hits);
+        assertTrue(Math.hypot(w.x - 3.4, w.z - 0.5) > 4, "it stands at " + w.x + " " + w.z);
+    }
+
     @Test void doesNotTurnItsBackOnACreeper() {
         w.stand(0.5, 64, 0.5);
         Fight fight = new Fight();

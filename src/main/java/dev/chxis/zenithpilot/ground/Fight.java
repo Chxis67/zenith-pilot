@@ -114,7 +114,7 @@ public final class Fight {
         Cell feet = feet(g);
         double push = push(g, foes);
         if (!g.onGround() || safe(g, feet, push)) return look;
-        Cell to = better(g, feet, push), step = to == null ? null : Walk.next(g, feet, to);
+        Cell to = better(g, feet, push), step = to == null ? null : step(g, feet, to);
         return step == null ? look : Walk.to(g, step, feet);
     }
 
@@ -130,8 +130,19 @@ public final class Fight {
             far = d;
             best = c;
         }
-        Cell step = best.equals(feet) ? null : Walk.next(g, feet, best);
+        Cell step = best.equals(feet) ? null : step(g, feet, best);
         return step == null ? null : Walk.to(g, step, feet);
+    }
+
+    /** Also out of a portal, where nothing else walks from. */
+    private static Cell step(Game g, Cell feet, Cell to) {
+        if (g.at(feet) != Kind.PORTAL) return Walk.next(g, feet, to);
+        Cell best = null;
+        for (Side s : Side.FLAT) {
+            Cell c = feet.to(s);
+            if (Walk.standable(g, c) && Walk.next(g, c, to) != null && (best == null || c.distance(to) < best.distance(to))) best = c;
+        }
+        return best;
     }
 
     private static double from(List<Foe> foes, Cell c) { return foes.stream().mapToDouble(f -> Math.hypot(f.x - c.middleX(), f.z - c.middleZ())).min().orElse(GONE); }
@@ -219,7 +230,12 @@ public final class Fight {
             out = Math.min(out, Math.max(s, t));
         }
         if (in > out) return false;
-        var block = Reach.looking(g, g.x(), g.eye(), g.z(), yaw, pitch);
+        // A portal isn't in the way of a hit.
+        Blocks solid = new Blocks() {
+            @Override public Kind at(int x, int y, int z) { return g.at(x, y, z) == Kind.PORTAL ? Kind.AIR : g.at(x, y, z); }
+            @Override public int top(int x, int z) { return g.top(x, z); }
+        };
+        var block = Reach.looking(solid, g.x(), g.eye(), g.z(), yaw, pitch);
         return block == null || Reach.distance(block, g.x(), g.eye(), g.z()) > in;
     }
 
