@@ -55,6 +55,8 @@ final class TripWork {
     private static final int STRANGER = 64;
     /** Blocks around where it wants to come out, and ticks between two looks. */
     private static final int CHART = 1100, CHART_EVERY = 200;
+    /** By then it has gone from where the monster was. */
+    private static final int BACK_TICKS = 400;
     private static final int REACH_BACK = 5;
     /** Rockets that are worth trying it with. */
     private static final int OUT_OF_LAVA = 4;
@@ -268,7 +270,7 @@ final class TripWork {
     }
 
     /** It has come back to where a monster was. */
-    boolean back() { return back; }
+    boolean back() { return back && ground.sinceJoin() < BACK_TICKS; }
 
     /** @return whether it comes back by itself */
     boolean leaves() {
@@ -302,7 +304,7 @@ final class TripWork {
 
     /** @return whether this tick is taken care of. If not, the usual flight does. */
     boolean tick(boolean airborne) {
-        if (out) return true; // the connection is about to close
+        if (out || fly.leaving()) return true; // the connection is about to close
         ground.count();
         boolean air = inTheAir(airborne), nether = World.getCurrentDimension().name().contains("nether");
         if (World.getCurrentDimension().name().contains("end")) {
@@ -317,7 +319,7 @@ final class TripWork {
                 air = true;
             }
             rises = sinks = false;
-        } else if (nether && !flies() && !sinks && ground.ready() && (rises || Walk.out(ground) == null && fly.good(Bag.worn()) && Bag.count(Bag::rocket) >= OUT_OF_LAVA)) {
+        } else if (nether && !flies() && !sinks && (rises || ground.ready() && Walk.out(ground) == null && fly.good(Bag.worn()) && Bag.count(Bag::rocket) >= OUT_OF_LAVA)) {
             if (!rises) {
                 ground.cancel();
                 chute.stop();
@@ -462,7 +464,7 @@ final class TripWork {
         if (verdict == null || ++looked >= LOOK_EVERY) {
             looked = 0;
             Cell feet = Cell.at(BOT.getX(), BOT.getY() + 0.01, BOT.getZ());
-            verdict = Arrival.judge(ground, feet, !nether, back ? List.of() : ground.seen(), c -> WorldBlocks.built(c.x(), c.y(), c.z()), fly::runway);
+            verdict = Arrival.judge(ground, feet, !nether, back() ? List.of() : ground.seen(), c -> WorldBlocks.built(c.x(), c.y(), c.z()), fly::runway);
         }
         return verdict;
     }

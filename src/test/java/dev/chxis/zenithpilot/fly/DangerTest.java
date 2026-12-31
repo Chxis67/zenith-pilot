@@ -42,6 +42,7 @@ class DangerTest {
         c.monster(8.5, FakeClient.FLOOR, 14.5);
         c.tick(3);
         assertEquals(List.of(5), c.outs, c.doing());
+        assertTrue(c.fly.ground().busy(), "it takes a moment until the connection is closed");
         c.joinAgain();
         c.tick(60);
         assertEquals(List.of(5), c.outs, c.doing());
@@ -118,6 +119,7 @@ class DangerTest {
         c.tick(60);
         assertTrue(c.doing().contains("nether blocks to go"), "it flies: " + c.doing());
         assertTrue(rocket(), c.doing());
+        assertFalse(c.fly.ground().busy(), "and stays with that");
         assertEquals(List.of(), c.outs);
     }
 

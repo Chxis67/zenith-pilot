@@ -74,8 +74,6 @@ public final class GroundWork extends Module implements Game {
     private static final int INPUT_PRIORITY = 100_000;
     private static final int JOIN_WAIT = 40, HEALTH_WAIT = 100, HURT_TICKS = 60, ALIVE = 60;
     private static final int GET_OUT = 200;
-    /** After a login. By then it has gone from where the monster was. */
-    private static final int BACK_TICKS = 400;
     private static final int STAND_STILL = 10, DRESS_TRIES = 3, WINGS_EVERY = 10;
     /** Blocks. No step or jump goes down as far. */
     private static final double OFF_THE_EDGE = 3.2;
@@ -207,6 +205,8 @@ public final class GroundWork extends Module implements Game {
     Work work() { return work; }
     String why() { return why; }
     boolean ready() { return sinceJoin >= JOIN_WAIT && (healthKnown || healthWait >= HEALTH_WAIT); }
+
+    int sinceJoin() { return sinceJoin; }
 
     /** On its way down to a place. */
     boolean landing() { return descent != null; }
@@ -434,7 +434,7 @@ public final class GroundWork extends Module implements Game {
         if ((healthKnown || BOT.isTouchingLava()) && getOut()) return true;
         if (stranger()) return true;
         boolean ground = !airborne && BOT.isOnGround(), calm = builder == null || builder.calm();
-        var next = Foot.next(new Foot.Now(body(), Eat.carried(), monsters(), order.what == What.STAND && !order.trip ? -1 : working, ready, order.trip && fly.tripWork().back() && sinceJoin < BACK_TICKS,
+        var next = Foot.next(new Foot.Now(body(), Eat.carried(), monsters(), order.what == What.STAND && !order.trip ? -1 : working, ready, order.trip && fly.tripWork().back(),
             ground || BOT.isTouchingLava(), calm, harmed(), eat.eating(), nether(), config.logOutHealth, sinceApple, fireTicks(), fly.shaken(), eat.failed(), healthKnown, floorY - y() > OFF_THE_EDGE, sinceHurt, sinceTotem));
         if (next.what() == Foot.What.LEAVE) {
             if (next.mob() && order.trip) fly.tripWork().fled();
