@@ -16,6 +16,7 @@ import dev.chxis.zenithpilot.ground.Glide;
 import dev.chxis.zenithpilot.ground.Hollow;
 import dev.chxis.zenithpilot.ground.Kind;
 import dev.chxis.zenithpilot.ground.NetherSites;
+import dev.chxis.zenithpilot.ground.Nook;
 import dev.chxis.zenithpilot.ground.SkyBase;
 import dev.chxis.zenithpilot.ground.SkyDown;
 import dev.chxis.zenithpilot.ground.SkySites;
@@ -652,7 +653,7 @@ final class TripWork {
     private int hollowFor;
     private static final int WAIT_FOR_LAND = 80, LOOK_NEW = 20;
     private final Hollow.Facts facts = new Hollow.Facts() {
-        @Override public double open() { return ground.closed() ? 20 : 0; }
+        @Override public double seen(Cell from, Cell to) { return ground.closed() && Nook.open(LAND, from, to) ? 20 : 0; }
         @Override public boolean built(Cell c) { return WorldBlocks.built(c.x(), c.y(), c.z()); }
         @Override public boolean slow(Cell c) { return WorldBlocks.slow(c.x(), c.y(), c.z()); }
     };

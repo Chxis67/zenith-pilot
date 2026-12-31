@@ -73,6 +73,15 @@ public final class Nook {
         return new Nook(front, List.copyOf(walls), top, rock);
     }
 
+    /** Whether something beside that step looks in there. */
+    public static boolean open(Blocks b, Cell from, Cell to) {
+        for (Side s : Side.FLAT) {
+            Cell c = to.to(s);
+            if ((c.x() != from.x() || c.z() != from.z()) && b.at(c) != Kind.PORTAL && !b.at(c.up(1)).full()) return true;
+        }
+        return false;
+    }
+
     /** From there straight on to the first rock, or nothing when that is too far. */
     private static List<Cell> rock(Blocks b, Cell c, Side s) {
         List<Cell> all = new ArrayList<>();
