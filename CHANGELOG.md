@@ -1,0 +1,40 @@
+# Versions
+
+Each version that flew on 2b2t for a longer time has a tag and a release with the finished jar. "Jar" is the start of its sha256.
+How to go back to one of them: [docs/UPDATE-AND-ROLL-BACK.md](docs/UPDATE-AND-ROLL-BACK.md).
+
+## Not out yet: v1.0, the nether
+
+Branches `sky-portal` (joins everything), `monsters`, `climb`. Finds a place, builds a portal in the air or on the ground, flies through
+the nether, comes out near the mark and flies on. It goes on the account when five whole test trips in a row are clean.
+
+## v0.9 (2026-12-31, jar 032a029c95779c79)
+
+- Starts the glide again when the server never confirmed it, so a stop doesn't end in a fall or a worn elytra.
+- Never climbs into land that is too short. That got the account kicked for floating.
+- Test with 32 stops in a row at 120 ms ping: 71 durability lost, v0.8 lost 940.
+
+Known problem: along some lines below coordinate 0 it gains no height while land comes slowly. Fixed on `next-version`, being tested.
+
+## v0.8 (2026-12-30, jar 4a8b34f344bb36ac)
+
+- A Discord ping before elytras, rockets or totems run out.
+- `.pilot today` and a daily summary at 20:00.
+- Looks around less often while standing still, which wears the elytra less.
+
+## v0.7 (2026-12-30, jar a7e459116d841d8c)
+
+- The new trail follower: stays on its own trail at crossings and turns back when it took the wrong one.
+- Suggestions for where to search, on the website and with `.pilot suggest`.
+- The inventory on the website looks like the game's own.
+- Waits for land in climbs instead of wearing the elytra.
+
+## Before that (2026-12-30)
+
+The first flight, the elytra saving, the map website, the import of the Xaero map, the logout when strangers come close, and the first
+fixes for being moved back by the server. No releases; everything is in the history.
+
+## Taken back
+
+`Don't start the glide while Zenith thinks it stands on the ground` flew on 2026-12-31 for less than half an hour. After a teleport in
+the air the glide might never have started again.

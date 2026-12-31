@@ -1,0 +1,33 @@
+# Commands
+
+In Discord and in the game with a dot in front, in the terminal without. All of them only work for the owner.
+
+| Command | What it does |
+|---|---|
+| `.pilot status` | What it does now, and how it is |
+| `.pilot goto <x> <z> [spiral/lanes/circle/straight]` | Flies there, then does what you choose |
+| `.pilot spiral [gap]` | Spiral from here |
+| `.pilot spiral <x> <z> [gap]` | Spiral from another place |
+| `.pilot lanes [gap]` | Lanes from here |
+| `.pilot lanes here <gap> <length> [north/east/south/west]` | Lanes from here, with length and direction |
+| `.pilot lanes <x> <z> [gap] [length] [north/east/south/west]` | Lanes from another place |
+| `.pilot box <x1> <z1> <x2> <z2> [gap]` | Searches the area between two corners |
+| `.pilot estimate <x1> <z1> <x2> <z2> [gap]` | How long that would take |
+| `.pilot trail` | Follows the trail it is on |
+| `.pilot trail <x> <z> <yaw>` | Goes to a trail and follows it that way |
+| `.pilot zigzags <leave/follow>` | What to do with trails that go back and forth |
+| `.pilot gap <chunks/auto>` | The space between two rounds or lanes |
+| `.pilot height <y>` | How high it flies |
+| `.pilot strangers <blocks/off>` | Logs out for a while when someone comes that close |
+| `.pilot pause` and `.pilot resume` | Stops, and goes on with the same task |
+| `.pilot logout` | Leaves the server and stays away |
+| `.pilot start` | Joins again and goes on |
+| `.pilot import` | Takes over a pattern saved by Chxis Tools |
+| `.pilot map [blocks across]` or `.pilot map <x> <z> [blocks across]` | A picture of the map |
+| `.pilot finds [count]` | The newest stashes and bases |
+| `.pilot suggest` | Good places to search |
+| `.pilot nether <x> <z>` | What a trip through the nether would take |
+| `.pilot updates <minutes, 0 is off>` | How often it writes in Discord |
+| `.pilot today` and `.pilot summary <hour/off>` | What the day gave and cost |
+
+Only in the nether version: `.pilot ground on` allows landing and building, and `.pilot goto <x> <z> nether straight` starts a trip.
