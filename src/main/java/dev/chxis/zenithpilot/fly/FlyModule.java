@@ -241,10 +241,17 @@ public final class FlyModule extends Module implements Pilot {
 
     void order() {
         afterTrip = false;
+        refused = null;
         checked = false;
         tries = 0;
         ordered = true;
     }
+
+    /** Why it couldn't take off since the last order, or null, and whether another place wouldn't help. */
+    String refused() { return refused; }
+    boolean lacking() { return lacking; }
+    private String refused;
+    private boolean lacking;
 
     @Override public void startAgain() {
         onBot(() -> {
@@ -828,7 +835,8 @@ public final class FlyModule extends Module implements Pilot {
             String wrong = tries >= TRIES ? "it landed again " + TRIES + " times" : missing();
             if (wrong != null) {
                 ordered = false;
-                tell("Can't take off: " + wrong + "." + (afterTrip ? " It stays there and looks after itself. Try again with: pilot resume" : ""));
+                refused = wrong;
+                if (!trip.busy()) tell("Can't take off: " + wrong + "." + (afterTrip ? " It stays there and looks after itself. Try again with: pilot resume" : ""));
                 if (afterTrip) ground.stand("On the ground after the trip", false);
                 afterTrip = false;
                 return;
@@ -873,6 +881,7 @@ public final class FlyModule extends Module implements Pilot {
         if (elytras < Math.max(1, config.fewestElytras)) wrong.add(elytras == 0 ? "no good elytra" : "only " + elytras + " good elytras");
         if (rockets < needed) wrong.add("only " + rockets + " rockets without stars, and it needs " + needed);
         if (config.saveElytra && Bag.count(Bag::chestplate) == 0 && !Bag.chestplate(Bag.worn())) wrong.add("no chestplate for saving the elytra");
+        lacking = !wrong.isEmpty() && !wrong.getFirst().startsWith("it isn't on");
         if (World.getCurrentDimension().name().contains("nether") && BOT.getY() < 128) wrong.add("it is under the Nether roof");
         else {
             launchYaw = runway();

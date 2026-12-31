@@ -85,6 +85,8 @@ public final class Trip {
         public Spot outAt;
         /** There is no way up out of this cave. */
         public boolean noWayUp;
+        /** What it says at the end. It is over once it is in the air, and not before. */
+        public String ends;
         /** Where it goes in the nether, when that isn't right at the mark. */
         public Spot goal;
         /** Where it came in, and the nearest to the mark it has been since. */
@@ -135,6 +137,8 @@ public final class Trip {
     private static final int OBSIDIAN = 20;
     /** Ticks without getting nearer. A way around that takes longer isn't worth it. */
     private static final int LONGEST_WAY = 2400;
+    /** Less near the goal: this and a bit for each block that is left. */
+    private static final int SHORTEST_WAY = 400, CLOSE_BY = 250;
     private static final int SURE = 40, COMPANY = 200, UNKNOWN = 1200;
 
     private final Saved saved;
@@ -195,7 +199,8 @@ public final class Trip {
     /** Another connection, or the other side of a portal. */
     public void forget() {
         last = null;
-        walks = opened = false;
+        walks = false;
+        stuck = opened = 0;
         bad = unknown = 0;
     }
 
@@ -218,7 +223,12 @@ public final class Trip {
             }
             if (s.nether()) nearest(s);
             if (s.nether() && (spoiled(goal().x, goal().z) || saved.goal == null && sea(goal().x, goal().z))) elsewhere(s);
-            next = next(s, work);
+            next = stuck(s, work);
+            if (next == null) next = saved.ends != null && !s.nether() ? new Do(What.FINISH, null, 0, 0, saved.ends) : next(s, work);
+            if (next.what == What.FINISH && !s.airborne()) {
+                saved.ends = next.text;
+                next = plain(What.ONWARD, "Taking off");
+            }
             // Nothing takes off inside a portal, and it would be carried away while it tries.
             if (s.inPortal() && !s.airborne() && (next.what == What.ONWARD || next.what == What.FLY || next.what == What.FINISH)) {
                 saved.leave = true;
@@ -295,6 +305,8 @@ public final class Trip {
         }
         if (saved.leg == now) return false;
         saved.leave = saved.noWayUp = saved.fled = false;
+        saved.ends = null;
+        stuck = 0;
         saved.outAt = null;
         // Without having wanted it, the portal only carried it over while it was logging in.
         if (saved.back && saved.leg == Leg.GOING) saved.badArrivals++;
@@ -401,6 +413,45 @@ public final class Trip {
         return judge(s, work, "in the overworld");
     }
 
+    /** In the overworld, when it couldn't take off: to a place with room, up, back through the portal, or out. It never just stands there. */
+    private Do stuck(Seen s, Work work) {
+        if (s.airborne() || s.nether()) {
+            stuck = 0;
+            return null;
+        }
+        if (stuck > 0 && (did(What.STEP_OUT) || did(What.DIG_UP) || did(What.BACK))) {
+            if (work == Work.BUSY) return last;
+            if (did(What.BACK)) return stop("it couldn't take off, and it couldn't go back either: " + s.why());
+            if (!failed(work)) return plain(What.ONWARD, "Taking off");
+        } else {
+            if (!did(What.ONWARD) || !failed(work)) return null;
+            wrong = s.why();
+            if (work == Work.NEVER) return grounded();
+        }
+        Verdict v = s.verdict();
+        if ((!s.ready() || v == null || v.how() == How.UNKNOWN) && ++unknown <= UNKNOWN) return last;
+        unknown = 0;
+        Cell at = v == null ? null : v.out();
+        if (stuck < 1 && at != null && v.how() == How.GOOD) {
+            stuck = 1;
+            return new Do(What.STEP_OUT, at, 0, 0, "Walking to where there is room to take off");
+        }
+        if (stuck < 2 && at != null && !v.sea() && !saved.noWayUp) {
+            stuck = 2;
+            saved.noWayUp = true;
+            return new Do(What.DIG_UP, at, 0, 0, "Digging up to where there is room to take off");
+        }
+        // Waiting for obsidian is better here than in the nether.
+        if (at != null && saved.leg == Leg.OUT && saved.badExits + 1 < EXITS && s.obsidian() >= OBSIDIAN / 2) {
+            stuck = 3;
+            return new Do(What.BACK, at, 0, 0, "Going back, because it can't take off there");
+        }
+        return grounded();
+    }
+    private Do grounded() { return stop((saved.ends != null ? saved.ends.substring(0, 1).toLowerCase(java.util.Locale.ROOT) + saved.ends.substring(1) + ", but " : "") + "it can't take off: " + wrong); }
+    private int stuck;
+    private String wrong;
+
     /** The other side of a portal, on the ground. */
     private Do judge(Seen s, Work work, String where) {
         if (did(What.BACK)) {
@@ -430,8 +481,8 @@ public final class Trip {
         if (v.soon() && start(s)) return away(s);
         if (!v.soon() && ++bad < (v.how() == How.COMPANY ? COMPANY : SURE)) return plain(What.WAIT, "Looking round " + where + ", " + v.why());
         bad = 0;
-        if (v.out() == null && !opened) {
-            opened = true;
+        if (v.out() == null && opened < (v.soon() ? 1 : TRIES)) {
+            opened++; // what runs in there can close it again
             return plain(What.OPEN, "Making a way out of the portal " + where + ", because " + v.why());
         }
         // Logging out there means coming back in lava. The wings get it out when it comes, or whoever looks after it on the ground.
@@ -471,7 +522,8 @@ public final class Trip {
     }
 
     private static final String NO_ROOM = "There is no room to take off";
-    private boolean walks, walked, opened;
+    private boolean walks, walked;
+    private int opened;
     private int flooding;
 
     private Do flying(Seen s, Work work) {
@@ -483,8 +535,10 @@ public final class Trip {
                 closest = left;
                 toward = goal();
                 strayed = 0;
-            } else if (++strayed > LONGEST_WAY && work != Work.NEVER) {
+            } else if (++strayed > Math.min(LONGEST_WAY, SHORTEST_WAY + 4 * closest) && work != Work.NEVER) {
                 strayed = 0;
+                // From there it is a minute through the overworld, and more places here cost more than that.
+                if (saved.settled == 0 && saved.nearest != null && saved.nearest.away(mark().x, mark().z) < CLOSE_BY) saved.failed = PLACES;
                 last = new Do(What.FLY, null, 0, 0, "");
                 work = Work.FAILED;
             }
