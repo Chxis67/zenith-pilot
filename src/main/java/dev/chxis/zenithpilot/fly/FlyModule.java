@@ -301,6 +301,7 @@ public final class FlyModule extends Module implements Pilot {
         watch.reset();
         totemUsed = false;
         sinceJoin = groundTicks = missingTicks = 0;
+        stood = false;
         blocksPerSecond = 0;
         lastX = BOT.getX();
         lastZ = BOT.getZ();
@@ -334,7 +335,10 @@ public final class FlyModule extends Module implements Pilot {
             return;
         }
         // After a teleport Zenith takes us to be on the ground, also in the air.
-        groundTicks = BOT.isOnGround() && standing() ? groundTicks + 1 : 0;
+        // And while the server moves back each start of a glide, it only does so on every other tick. Then the height tells.
+        boolean level = BOT.getY() == lastY;
+        lastY = BOT.getY();
+        groundTicks = (BOT.isOnGround() || level) && standing() ? groundTicks + 1 : 0;
         boolean airborne = groundTicks < 3 && !BOT.isTouchingWater() && !BOT.isTouchingLava();
         inAir = airborne;
         steady.early(airborne);
@@ -342,7 +346,11 @@ public final class FlyModule extends Module implements Pilot {
         if (danger(airborne)) return;
         if (airborne && flying && !mayMoveOn()) return;
         missingTicks = 0;
-        if (!airborne) {
+        // A hop or a step down is no flight, also not while it gets ready for one: AntiAFK walks about, and a glide right above
+        // the ground is moved back. And without an order nothing starts below a ceiling: the rocket flies it into that, and
+        // falling costs less, unless it is deep.
+        stood = !airborne || stood && !flying && floorBelow(HOP);
+        if (!airborne || stood && !launching || !flying && !ordered && !openAbove() && floorBelow(DEEP)) {
             boolean landed = flying;
             steady.tick(false, config.restartTicks, false, false, 0, 0, BOT.getYaw(), BOT.getPitch());
             stop();
@@ -356,6 +364,28 @@ public final class FlyModule extends Module implements Pilot {
         }
         fly();
     }
+
+    /** Whether it was on the ground last, and hasn't left it for good. */
+    private boolean stood;
+    private double lastY;
+
+    private static boolean openAbove() {
+        return Runway.openAbove(BOT.getX(), BOT.getY(), BOT.getZ(), World.getCurrentDimension().buildHeight(), (x, y, z) -> solid(World.getBlockStateId(x, y, z)));
+    }
+
+    /** Whether there is something to land on that close below. Lava is not. */
+    private static boolean floorBelow(int blocks) {
+        for (int i = 0; i < 4; i++) for (int d = 0; d <= blocks; d++) {
+            int state = World.getBlockStateId((int) Math.floor(BOT.getX() + (i < 2 ? -0.3 : 0.3)), (int) Math.floor(BOT.getY()) - d, (int) Math.floor(BOT.getZ() + (i % 2 == 0 ? -0.3 : 0.3)));
+            if (World.isFluid(state) && !World.isWater(state)) break;
+            if (solid(state)) return true;
+        }
+        return false;
+    }
+    /** A fall of less than that costs half a heart at most. */
+    private static final int HOP = 4;
+    /** A longer fall costs as much as a ceiling, which is about 14 of the 20 health. */
+    private static final int DEEP = 14;
 
     /**
      * Mostly the server is slow. But it can also have held us back without us knowing, and then it never sends chunks for

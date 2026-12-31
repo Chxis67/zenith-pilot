@@ -30,6 +30,15 @@ final class Runway {
         return Float.NaN;
     }
 
+    /** Whether nothing is right above the player, all the way up. */
+    static boolean openAbove(double x, double y, double z, int highest, Blocks blocks) {
+        int feet = (int) Math.floor(y + 0.01);
+        for (int up = TALL; feet + up < highest; up++)
+            for (int i = 0; i < 4; i++)
+                if (blocks.solid((int) Math.floor(x + (i < 2 ? -CLOSE : CLOSE)), feet + up, (int) Math.floor(z + (i % 2 == 0 ? -CLOSE : CLOSE)))) return false;
+        return true;
+    }
+
     private static boolean clear(double x, double y, double z, float yaw, int highest, Blocks blocks) {
         double dx = -Math.sin(Math.toRadians(yaw)) * AWAY, dz = Math.cos(Math.toRadians(yaw)) * AWAY;
         int feet = (int) Math.floor(y + 0.01);
