@@ -183,6 +183,18 @@ class NetherFlightTest {
         assertEquals(0, g.touches + g.lavaTicks + g.ownBacks);
     }
 
+    /** Looking back every tick keeps it in place with a rocket on, but it went nine times round in a second. */
+    @Test void doesntWhirlRound() {
+        int flips = 0, ticks = 0;
+        for (long seed = 1; seed <= 3; seed++) {
+            var g = fly(caves(seed), "normal", seed);
+            flips += g.flips;
+            ticks += g.t;
+            assertTrue(g.mostTurns <= 4, g.mostTurns + " turns in a second");
+        }
+        assertTrue(flips * 50 < ticks, flips + " of " + ticks);
+    }
+
     /** Skeletons everywhere below. Standing still for the land above one it was shot down to half its health. */
     @Test void doesntStandStillWhereSomethingShoots() {
         for (boolean sees : new boolean[]{true, false}) {

@@ -100,8 +100,9 @@ public final class NetherSim {
             // Rockets that fail in a row and move-backs all the time, for how much room there has to be below.
             case "duds" -> {
                 f = faults("all");
-                f.dudsInARow = 1 / 200.0;
+                f.dudsInARow = 1 / 80.0;
                 f.moveBack = 0.006;
+                f.loseGlide = 0.6;
             }
             case "slow" -> {
                 f.chunksFrom = 10;

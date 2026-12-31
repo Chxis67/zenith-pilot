@@ -275,6 +275,7 @@ public final class NetherFlight {
         }
         ticks++;
         sinceAsked++;
+        steer.lookedAt = steer.yaw;
         glide.set(now.x, now.y, now.z, now.vx, now.vy, now.vz);
         care.look(now);
         if (care.hit() || care.hurt() && cover.inSight(now.x, now.y, now.z)) cover.hit(now, ticks);
