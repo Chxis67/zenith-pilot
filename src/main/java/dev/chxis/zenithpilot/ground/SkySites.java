@@ -3,6 +3,7 @@ package dev.chxis.zenithpilot.ground;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.function.Predicate;
 
 /**
  * Looks for open space in the nether to hang a portal in, a bit at a time while the account circles. It has to be high up:
@@ -17,12 +18,19 @@ public final class SkySites {
     private static final int LAVA = 9, LAVA_ABOVE = 16, STEP = 3, ROOF = 126;
     private static final int REACH = 54, GRID = 6, LAYER = 5, PER_TICK = 3, MOST = 12, BEST = 100;
 
+    /** Blazes come up from one that is this far below. */
+    private static final int FORTRESS = 24;
+
     private final int below;
     private final List<Cell> found = new ArrayList<>();
     private int cx, cz, at = -1, rounds;
 
     /** @param below free blocks under it, for tries that fail */
     public SkySites(int below) { this.below = below; }
+
+    /** For what somebody has built, or a fortress. Not beside that. */
+    void built(Predicate<Cell> facts) { this.facts = facts; }
+    private Predicate<Cell> facts = c -> false;
 
     /** Best first. */
     public List<Cell> found() { return found; }
@@ -60,7 +68,7 @@ public final class SkySites {
             Cell c = new Cell(x, y, z);
             if ((best == null || cost(c) < cost(best)) && good(b, c)) best = c;
         }
-        if (best == null || found.contains(best)) return;
+        if (best == null || found.contains(best) || NetherSites.built(facts, best, FORTRESS)) return;
         found.add(best);
         found.sort(Comparator.comparingInt(SkySites::cost));
         if (found.size() > MOST) found.removeLast();

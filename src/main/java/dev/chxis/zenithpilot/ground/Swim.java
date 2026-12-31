@@ -4,15 +4,26 @@ package dev.chxis.zenithpilot.ground;
 public final class Swim {
     private static final int FAR = 28, UP = 16, AGAIN = 20;
 
+    /** Blocks between two looks. Less than that means something is in the way. */
+    private static final double MOVED = 0.2;
+
     private Cell shore;
     private int since = AGAIN;
+    /** Where it swims while there is no shore in sight, and where it was at the last look. */
+    private float heading = Float.NaN;
+    private double lastX = Double.NaN, lastZ;
 
     public Act tick(Game g) {
         if (++since >= AGAIN || shore != null && !Walk.standable(g, shore)) {
             since = 0;
             shore = find(g);
+            if (Float.isNaN(heading)) heading = g.yaw();
+            else if (Math.hypot(g.x() - lastX, g.z() - lastZ) < MOVED) heading += 90;
+            lastX = g.x();
+            lastZ = g.z();
         }
-        if (shore == null) return new Act(g.yaw(), 0, false, true, false, null);
+        // The seas are wide, and staying in one place never ends.
+        if (shore == null) return new Act(heading, 0, true, true, false, null);
         return new Act((float) Math.toDegrees(Math.atan2(-(shore.middleX() - g.x()), shore.middleZ() - g.z())), 0, true, true, false, null);
     }
 

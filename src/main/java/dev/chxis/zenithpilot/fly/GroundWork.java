@@ -24,10 +24,12 @@ import dev.chxis.zenithpilot.ground.Ascent;
 import dev.chxis.zenithpilot.ground.Builder;
 import dev.chxis.zenithpilot.ground.Care;
 import dev.chxis.zenithpilot.ground.Cell;
+import dev.chxis.zenithpilot.ground.Choice;
 import dev.chxis.zenithpilot.ground.Cover;
 import dev.chxis.zenithpilot.ground.Danger;
 import dev.chxis.zenithpilot.ground.Descent;
 import dev.chxis.zenithpilot.ground.DigUp;
+import dev.chxis.zenithpilot.ground.Foot;
 import dev.chxis.zenithpilot.ground.Frame;
 import dev.chxis.zenithpilot.ground.Kind;
 import dev.chxis.zenithpilot.ground.Reach;
@@ -76,7 +78,10 @@ public final class GroundWork extends Module implements Sky {
     private static final int JOIN_WAIT = 40, HEALTH_WAIT = 100, HURT_TICKS = 60, ALIVE = 60;
     private static final int GET_OUT = 200;
     private static final int STAND_STILL = 10, DRESS_TRIES = 3, WINGS_EVERY = 10;
-    private static final int SPOILED_MAX = 3, OUTS_MAX = 3, MEALS_MAX = 3, FALLEN = 8, PORTAL_WAIT = 600;
+    /** Blocks. No step or jump goes down as far. */
+    private static final double OFF_THE_EDGE = 3.2;
+    private static final int NEAR = 16, CLOSE = 5;
+    private static final int SPOILED_MAX = 3, OUTS_MAX = 3, FALLEN = 8, PORTAL_WAIT = 600;
     /** Whoever comes out of a portal, or logs in inside one, may have to leave it before it carries them. */
     private static final int CARRIED = 140;
     private static final float FULL = 19.5f;
@@ -88,8 +93,6 @@ public final class GroundWork extends Module implements Sky {
     private static final int STIR = 900;
     private static final float FIT = 16;
     private static final double SLOWEST_TPS = 8;
-    /** Blocks from a landing place in the nether to monsters, to a ghast that sees it, and to a wither. */
-    private static final int GUARDED = 24, GHAST = 64, WITHER = 100, FOLLOWS = 40, WITHER_MINUTES = 5;
     private static final int SOMETHING_LEFT = 20, FOR_PORTALS = 200;
 
     private static final Set<EntityType> ARCHERS = EnumSet.of(EntityType.SKELETON, EntityType.STRAY, EntityType.BOGGED, EntityType.PILLAGER, EntityType.WITCH, EntityType.BLAZE, EntityType.GHAST,
@@ -151,7 +154,10 @@ public final class GroundWork extends Module implements Sky {
     /** It has the elytra on for the other side, so the chestplate stays off. */
     private boolean winged;
     private int sinceJoin, sinceHurt = 1000, sinceApple = 1000, working, waitInPortal, stir, getting;
-    private float lastHealth = -1;
+    private float lastHealth = -1, lastExtra;
+    private int sinceTotem = 1000;
+    /** Where it stood last. */
+    private double floorY = Double.NaN;
     private double searched, lastX, lastZ;
     private volatile boolean healthKnown;
     private volatile int healthWait, silent, answered;
@@ -211,6 +217,8 @@ public final class GroundWork extends Module implements Sky {
     /** Off a platform in the air, or it is gone. That goes before every wait. Digging up it may fall into a cave, but not far. */
     boolean falls() { return onFoot() && order.what != What.UP && sky.falls(order.frame); }
     boolean ready() { return sinceJoin >= JOIN_WAIT && (healthKnown || healthWait >= HEALTH_WAIT); }
+
+    int sinceJoin() { return sinceJoin; }
 
     /** On its way down to a place. */
     boolean landing() { return descent != null; }
@@ -311,6 +319,9 @@ public final class GroundWork extends Module implements Sky {
         sinceJoin = working = waitInPortal = waitFull = 0;
         sinceHurt = 1000;
         lastHealth = -1;
+        lastExtra = 0;
+        sinceTotem = 1000;
+        floorY = Double.NaN;
         searched = 0;
         lastX = Double.NaN;
         silent = 0;
@@ -375,10 +386,15 @@ public final class GroundWork extends Module implements Sky {
 
     private void health() {
         healthWait++;
+        sinceTotem = fly.popped() ? 0 : sinceTotem + 1;
+        if (BOT.isOnGround()) floorY = y();
         if (!healthKnown && healthWait < HEALTH_WAIT) return;
         float now = CACHE.getPlayerCache().getThePlayer().getHealth();
-        sinceHurt = lastHealth > 0 && now < lastHealth ? 0 : sinceHurt + 1;
+        // Golden hearts all go at once when their time is over. Otherwise something hit it.
+        float extra = body().extra();
+        sinceHurt = lastHealth > 0 && now < lastHealth || extra > 0 && extra < lastExtra ? 0 : sinceHurt + 1;
         lastHealth = now;
+        lastExtra = extra;
         sinceApple++;
     }
 
@@ -450,18 +466,25 @@ public final class GroundWork extends Module implements Sky {
     private boolean foot(boolean airborne) {
         boolean ready = ready();
         // A totem brings 40 seconds of fire resistance. In lava it gets out with that first, or it would come back in there.
-        if (!BOT.isTouchingLava() && fly.totemOut()) return true;
+        if (!BOT.isTouchingLava() && fly.totemOut()) {
+            // What took it is still there when it comes back.
+            if (order.trip) fly.tripWork().fled();
+            return true;
+        }
         if ((healthKnown || BOT.isTouchingLava()) && getOut()) return true;
-        if (!ready) return still("Waiting for the world");
-        if (stranger() || danger()) return true;
+        if (stranger()) return true;
         boolean ground = !airborne && BOT.isOnGround(), calm = builder == null || builder.calm();
-        if (eat.eating() || (ground || BOT.isTouchingLava()) && calm) {
-            var want = nether() ? Care.nether(body(), Eat.carried(), config.logOutHealth, sinceApple, fireTicks()) : Care.choose(body(), Eat.carried(), config.logOutHealth, sinceApple);
-            // It goes on after a totem, but its health is still low from that, and the next one is in the hand.
-            if (want == Care.Do.OUT && fly.shaken()) want = Eat.carried().enchanted() > 0 ? Care.Do.ENCHANTED : Eat.carried().apples() > 0 ? Care.Do.APPLE : Care.Do.NOTHING;
-            if (want == Care.Do.OUT || eat.failed() >= MEALS_MAX && sinceHurt < HURT_TICKS) return leave("health was " + Math.round(body().health()), 0);
-            if (meal(want)) return true;
-            if (fly.shaken() && body().health() < FULL) return still("Healing after a totem");
+        var next = Foot.next(new Foot.Now(body(), Eat.carried(), monsters(), order.what == What.STAND && !order.trip ? -1 : working, ready, order.trip && fly.tripWork().back(),
+            ground || BOT.isTouchingLava(), calm, harmed(), eat.eating(), nether(), config.logOutHealth, sinceApple, fireTicks(), fly.shaken(), eat.failed(), healthKnown, floorY - y() > OFF_THE_EDGE, sinceHurt, sinceTotem));
+        if (next.what() == Foot.What.LEAVE) {
+            if (next.mob() && order.trip) fly.tripWork().fled();
+            return leave(next.why(), next.minutes());
+        }
+        if (next.what() == Foot.What.WAIT) return still("Waiting for the world");
+        if (next.what() == Foot.What.MEAL) {
+            if (meal(next.meal())) return true;
+            if (next.heals()) return still("Healing after a totem");
+            if (!ready) return still("Waiting for the world");
             if (World.getCurrentDimension().name().contains("overworld") && order.what != What.OUT && !winged && dress()) return still("Putting the chestplate on");
         }
         if (order.what == What.PORTAL) return hold && order.trip ? held() : portal();
@@ -615,6 +638,20 @@ public final class GroundWork extends Module implements Sky {
         Byte flags = me.getMetadataValue(0, MetadataTypes.BYTE, Byte.class);
         return new Care.Body(me.getHealth(), extra == null ? 0 : extra, me.getFood(), flags != null && (flags & 1) != 0, BOT.isTouchingLava(), !BOT.isOnGround(),
             sinceHurt < HURT_TICKS, me.getPotionEffectMap().containsKey(Effect.FIRE_RESISTANCE));
+    }
+
+    /** Fire and effects stay with the account when it logs out. With something near, that is the danger. */
+    private boolean harmed() {
+        var effects = CACHE.getPlayerCache().getThePlayer().getPotionEffectMap();
+        var body = body();
+        return (body.burning() && !body.fireproof() || effects.containsKey(Effect.WITHER) || effects.containsKey(Effect.POISON))
+            && !provoked() && mobs().stream().noneMatch(m -> { double d = Math.hypot(Math.hypot(m.x() - x(), m.z() - z()), m.y() - y()); return d < NEAR || d < Danger.SHOOTS && visible(m.x(), m.y() + 1.4, m.z()); });
+    }
+
+    /** Those who only hit back count when they are close enough for that. */
+    private boolean provoked() {
+        return CACHE.getEntityCache().getEntities().values().stream().anyMatch(e -> (e.getEntityType() == EntityType.ENDERMAN || e.getEntityType() == EntityType.ZOMBIFIED_PIGLIN)
+            && Math.hypot(Math.hypot(e.getX() - x(), e.getZ() - z()), e.getY() - y()) < CLOSE);
     }
 
     /** The chestplate, once it stands still. */
@@ -813,14 +850,14 @@ public final class GroundWork extends Module implements Sky {
 
     private boolean stranger() { return fly.strangerOut(Math.max(STRANGER, config.strangerBlocks)); }
 
-    private boolean danger() {
-        double creeper = Double.POSITIVE_INFINITY, archer = creeper, other = creeper;
+    private Danger.Seen monsters() {
+        double creeper = Double.POSITIVE_INFINITY, archer = creeper, other = creeper, wither = creeper;
         for (var e : CACHE.getEntityCache().getEntities().values()) {
             boolean shoots = ARCHERS.contains(e.getEntityType());
             if (e.getEntityType() == EntityType.WITHER) {
                 double far = Math.hypot(Math.hypot(e.getX() - x(), e.getZ() - z()), e.getY() - y());
                 // It breaks what is in between.
-                if (far < FOLLOWS || far < WITHER && visible(e.getX(), e.getY() + 2, e.getZ())) return leave("a wither is near", WITHER_MINUTES);
+                if (far < Danger.WITHER || visible(e.getX(), e.getY() + 2, e.getZ())) wither = Math.min(wither, far);
             }
             if (e.getEntityType() != EntityType.CREEPER && !shoots && !MONSTERS.contains(e.getEntityType())) continue;
             double d = Math.hypot(Math.hypot(e.getX() - x(), e.getZ() - z()), e.getY() - y());
@@ -831,16 +868,32 @@ public final class GroundWork extends Module implements Sky {
         }
         // Nothing gets up to a platform in the air, also in the dark.
         boolean sky = World.getCurrentDimension().name().contains("overworld") && (config.skyByDay || !this.sky.hangs(order.frame));
-        var out = Danger.check(new Danger.Seen(creeper, archer, other, silent, timeOfDay(), thunder(), sky), order.what == What.STAND && !order.trip ? -1 : working);
-        return out != null && leave(out.why(), out.minutes());
+        return new Danger.Seen(creeper, archer, other, wither, silent, timeOfDay(), thunder(), sky);
     }
 
-    boolean visible(double x, double y, double z) {
-        double dx = x - x(), dy = y - eye(), dz = z - z();
+    boolean visible(double x, double y, double z) { return visible(x(), eye(), z(), x, y, z); }
+
+    private boolean visible(double fromX, double fromY, double fromZ, double x, double y, double z) {
+        double dx = x - fromX, dy = y - fromY, dz = z - fromZ;
         int steps = (int) Math.ceil(2 * Math.sqrt(dx * dx + dy * dy + dz * dz));
-        for (int i = 1; i < steps; i++) if (blocks.at(Cell.at(x() + dx * i / steps, eye() + dy * i / steps, z() + dz * i / steps)).full()) return false;
+        for (int i = 1; i < steps; i++) if (blocks.at(Cell.at(fromX + dx * i / steps, fromY + dy * i / steps, fromZ + dz * i / steps)).full()) return false;
         return true;
     }
+
+    /** For the choice of a place in the nether. */
+    static List<Choice.Near> dangers() {
+        var all = new ArrayList<Choice.Near>();
+        for (var e : CACHE.getEntityCache().getEntities().values()) {
+            var t = e.getEntityType();
+            var what = t == EntityType.WITHER ? Choice.Mob.WITHER : t == EntityType.GHAST ? Choice.Mob.GHAST : t == EntityType.BLAZE ? Choice.Mob.BLAZE
+                : t == EntityType.CREEPER || ARCHERS.contains(t) || MONSTERS.contains(t) ? Choice.Mob.OTHER : null;
+            if (what != null) all.add(new Choice.Near(what, e.getX(), e.getY(), e.getZ()));
+        }
+        return all;
+    }
+
+    /** From its eyes to those of someone who builds there. */
+    boolean sees(Choice.Near m, Cell place) { return visible(place.middleX(), place.y() + 1.6, place.middleZ(), m.x(), m.y() + (m.what() == Choice.Mob.GHAST ? 2.6 : 1.4), m.z()); }
 
     /** With nothing left to do on the ground, or after too many times, someone has to look first. */
     private boolean leave(String why, int minutes) {
@@ -849,16 +902,6 @@ public final class GroundWork extends Module implements Sky {
         save();
         fly.out(why, comesBack ? minutes : 0);
         return true;
-    }
-
-    /** Whether something dangerous is so near to a place that it would be waiting there, or a ghast can see it. */
-    boolean guarded(Cell place) {
-        for (var e : CACHE.getEntityCache().getEntities().values()) {
-            var t = e.getEntityType();
-            double far = Math.hypot(Math.hypot(e.getX() - place.middleX(), e.getZ() - place.middleZ()), e.getY() - place.y());
-            if (t == EntityType.WITHER ? far < WITHER : t == EntityType.GHAST ? far < GHAST && sees(e.getX(), e.getY() + 2.6, e.getZ(), place) : far < GUARDED && (t == EntityType.CREEPER || ARCHERS.contains(t) || MONSTERS.contains(t))) return true;
-        }
-        return false;
     }
 
     /** The nearest wither within that many blocks, or null. */
@@ -872,13 +915,6 @@ public final class GroundWork extends Module implements Sky {
             nearest = new Site.Thing(e.getX(), e.getY(), e.getZ());
         }
         return nearest;
-    }
-
-    private boolean sees(double x, double y, double z, Cell place) {
-        double dx = place.middleX() - x, dy = place.y() + 1.5 - y, dz = place.middleZ() - z;
-        int steps = (int) Math.ceil(2 * Math.sqrt(dx * dx + dy * dy + dz * dz));
-        for (int i = 1; i < steps; i++) if (blocks.at(Cell.at(x + dx * i / steps, y + dy * i / steps, z + dz * i / steps)).full()) return false;
-        return true;
     }
 
     /** The ones that see it. */

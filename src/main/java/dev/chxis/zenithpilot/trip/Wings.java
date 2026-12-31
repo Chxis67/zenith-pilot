@@ -17,6 +17,8 @@ public interface Wings {
     String why();
     /** What has nearly run out for flying, or null. */
     String low();
+    /** Whether lava is going to run near a place, as soon as someone comes near enough that the server moves it. */
+    boolean lavaComes(int x, int y, int z);
     /** Whether a rocket pushes or may do so soon. Nobody can take over before that is done. */
     boolean pushed();
     /** Someone else flies or walks from here on. */

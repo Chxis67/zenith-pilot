@@ -235,6 +235,15 @@ public final class Land {
         return y >= 0 && y < HEIGHT && c != null && is(c.coming, x, y, z);
     }
 
+    /** The same around a place. */
+    public boolean comesNear(int x, int y, int z, int around, int above) {
+        for (int dz = -around; dz <= around; dz++) for (int dx = -around; dx <= around; dx++) {
+            Chunk c = at(x + dx >> 4, z + dz >> 4);
+            if (c != null && c.coming != null) for (int dy = -around; dy <= above; dy++) if (coming(x + dx, y + dy, z + dz)) return true;
+        }
+        return false;
+    }
+
     /** Flying into a chunk the server doesn't count as loaded gets us moved back, so ask this for each new one, once per tick. */
     public void settle(Counts server) {
         followAll();

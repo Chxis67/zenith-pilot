@@ -115,7 +115,7 @@ final class SkyWork {
     private Lander.Look tick(boolean nether, boolean may, Predicate<Cell> allowed) {
         if (down == null) {
             down = new SkyDown(nether, places, config.skyPace);
-            if (nether) down.prefer(SkyWork::forest);
+            if (nether) down.prefer(SkyWork::forest, c -> WorldBlocks.built(c.x(), c.y(), c.z()));
         }
         ground.letGo();
         boolean quiet = quiet();

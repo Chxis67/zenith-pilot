@@ -85,8 +85,14 @@ public final class SkyDown {
         return state == State.FAILED ? null : look;
     }
 
-    /** @param liked where it goes first, when there is such a place */
-    public void prefer(Predicate<Cell> liked) { this.liked = liked; }
+    /**
+     * @param liked where it goes first, when there is such a place
+     * @param built what is of a fortress, a bastion or a base
+     */
+    public void prefer(Predicate<Cell> liked, Predicate<Cell> built) {
+        this.liked = liked;
+        sites.built(built);
+    }
     private Predicate<Cell> liked = c -> false;
 
     /** Something came up. It looks for another place, as long as it hasn't clicked here. */

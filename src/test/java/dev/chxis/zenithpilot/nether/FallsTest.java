@@ -31,6 +31,17 @@ class FallsTest {
         assertFalse(land.lava(15, 70, 40), "it isn't there yet");
     }
 
+    /** That is no place to build at, although nothing is there now. */
+    @Test void isKnownAroundAPlace() {
+        var land = seen(HALL);
+        assertTrue(land.comesNear(19, 40, 40, 4, 10));
+        assertTrue(land.comesNear(15, 40, 44, 4, 10));
+        assertFalse(land.comesNear(24, 40, 40, 4, 10));
+        land.changed(15, 101, 40, true, false, false, false);
+        land.settle((x, z) -> true);
+        assertFalse(land.comesNear(19, 40, 40, 4, 10));
+    }
+
     @Test void takesItBackWhenTheSpringIsClosed() {
         var land = seen(HALL);
         land.changed(15, 101, 40, true, false, false, false);

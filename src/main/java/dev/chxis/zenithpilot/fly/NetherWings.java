@@ -25,6 +25,8 @@ final class NetherWings implements Wings {
     private static final String NO_WAY = "Found no way";
     /** Blocks beside a place on the ground, and above it. */
     private static final double ABOVE = 10, ABOVE_FROM = 4, ABOVE_TO = 24;
+    /** Blocks around a building place where no lava may begin to run, and above it. */
+    private static final int LAVA = 4, LAVA_ABOVE = 10;
     /** Ticks on top of the ping until one shows up. */
     private static final int ROCKET_COMES = 10;
     private static final int BACK_IN = 2, DRESS_EVERY = 10;
@@ -80,6 +82,8 @@ final class NetherWings implements Wings {
         return work;
     }
 
+    @Override public boolean lavaComes(int x, int y, int z) { return land.comesNear(x, y, z, LAVA, LAVA_ABOVE); }
+
     private Work tick(double x, double z, double near, double lowest, double highest) {
         if (!fed) feed();
         if (flight == null || x != goalX || z != goalZ || lowest != floor) {
@@ -134,6 +138,9 @@ final class NetherWings implements Wings {
         if (o.swap()) swap();
         if (o.totem()) totem();
         boolean use = !o.rocket() && eats(o.use());
+        // In lava the jump key is down all the time, so that has to go up for a moment when the rockets are deep in the bag.
+        boolean fetch = BOT.isTouchingLava() && !use && !eat.eating() && !Bag.atHand(Bag::rocket) && Bag.count(Bag::rocket) > 0;
+        if (fetch && fly.mayClick()) Bag.fetchHand(Bag::rocket);
         if (o.rocket()) {
             // Nobody can click in the inventory with a key down.
             int slot = fly.mayClick() && !o.jump() ? Bag.fetchHand(Bag::rocket) : Bag.atHand(Bag::rocket) ? Bag.fetchHand(Bag::rocket) : -1;
@@ -143,7 +150,7 @@ final class NetherWings implements Wings {
             }
         }
         if (hold) fly.freeze();
-        else fly.wing(yaw, pitch, o.jump(), use);
+        else fly.wing(yaw, pitch, o.jump() && !fetch, use);
         return flight.arrived() ? Work.DONE : Work.BUSY;
     }
 

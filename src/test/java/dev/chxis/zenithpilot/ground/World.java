@@ -21,12 +21,14 @@ final class World implements Game {
     /** Put or dug by us, not answered yet: what we take it for, and the number of the click. */
     private final Map<Cell, Kind> guess = new HashMap<>();
     private final Map<Cell, Integer> guessed = new HashMap<>();
-    final Map<Stuff, Integer> bag = new EnumMap<>(Stuff.class);
+    final Map<Stuff, Integer> bag = new EnumMap<>(Map.of(Stuff.HARD, 64));
     private final ArrayDeque<Runnable> toServer = new ArrayDeque<>(), toClient = new ArrayDeque<>();
     private final ArrayDeque<Integer> toServerAt = new ArrayDeque<>(), toClientAt = new ArrayDeque<>();
     private final Blocks base;
     int delay, tick, clicks, refused;
     double refuse, silent;
+    /** Others change blocks here too, so a click may meet something else than what it was meant for. */
+    boolean disturbed;
     private int silence;
     double x, y, z, vx, vy, vz, fell, worstFall;
     float yaw, pitch;
@@ -123,11 +125,22 @@ final class World implements Game {
             @Override public Kind at(int x, int y, int z) { return real(new Cell(x, y, z)); }
             @Override public int top(int x, int z) { return base.top(x, z); }
         };
+        if (put == null && with == Stuff.HARD) {
+            // In the air. The clicked block is the empty cell itself.
+            Cell c = spot.on();
+            if (real(c) == Kind.AIR && !Reach.overlaps(c, px, py, pz)) {
+                bag.merge(with, -1, Integer::sum);
+                set(c, Kind.OBSIDIAN);
+            }
+            reply(n);
+            return;
+        }
         var hit = Reach.looking(world, px, ey, pz, a, p);
         boolean refuses = random.nextDouble() < refuse;
         // The world may have changed under us only when an earlier click was refused.
         boolean fits = hit != null && hit.on().equals(spot.on()) && hit.side() == spot.side();
-        if (!fits && refused == 0) throw new Wrong("clicked " + spot + " but looks at " + hit);
+        if (disturbed && put != null && (real(put) != Kind.AIR && real(put) != Kind.PLANT || Reach.overlaps(put, px, py, pz))) fits = false;
+        if (!fits && refused == 0 && !disturbed) throw new Wrong("clicked " + spot + " but looks at " + hit);
         if (Reach.distance(spot, px, ey, pz) > 4.5) throw new Wrong("too far: " + spot);
         if (refuses) refused++;
         if (fits && !refuses) {
@@ -135,12 +148,12 @@ final class World implements Game {
                 if (with != Stuff.LIGHTER) throw new Wrong("lights with " + with);
                 light(spot.on().to(spot.side()));
             } else {
-                if (with != Stuff.OBSIDIAN && with != Stuff.FILLER) throw new Wrong("puts " + with);
+                if (with != Stuff.OBSIDIAN && with != Stuff.FILLER && with != Stuff.HARD) throw new Wrong("puts " + with);
                 if (!put.equals(spot.on().to(spot.side()))) throw new Wrong("would end up elsewhere: " + put);
                 if (real(put) != Kind.AIR && real(put) != Kind.PLANT) throw new Wrong("not free: " + put);
                 if (Reach.overlaps(put, px, py, pz)) throw new Wrong("in its own way: " + put + " from " + px + " " + py + " " + pz);
                 bag.merge(with, -1, Integer::sum);
-                set(put, with == Stuff.OBSIDIAN ? Kind.OBSIDIAN : Kind.BLOCK);
+                set(put, with != Stuff.FILLER ? Kind.OBSIDIAN : Kind.BLOCK);
             }
         }
         reply(n);
@@ -188,7 +201,7 @@ final class World implements Game {
     private final Map<Cell, Kind> landing = new HashMap<>();
     private void lands(Kind k, Cell c) { landing.put(c, k); }
 
-    private void set(Cell c, Kind k) {
+    void set(Cell c, Kind k) {
         real.put(c, k);
         answer(() -> seen.put(c, k));
     }
@@ -212,6 +225,7 @@ final class World implements Game {
             @Override public int top(int x, int z) { return 0; }
         });
         for (int[] i : Frame.INSIDE) ok &= real(frame.cell(i)) == Kind.AIR;
+        if (!ok && disturbed) return;
         if (!ok) throw new Wrong("lit too early");
         for (int[] i : Frame.INSIDE) set(frame.cell(i), Kind.PORTAL);
     }

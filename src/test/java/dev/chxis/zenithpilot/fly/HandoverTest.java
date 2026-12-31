@@ -242,7 +242,7 @@ class HandoverTest {
     @Test void doesNotComeBackForEverToTheSameMonster() {
         across();
         for (int i = 0; i < 10; i++) {
-            c.monster(12.5, FakeClient.FLOOR, 10.5);
+            c.monster(10.5, FakeClient.FLOOR, 10.5); // too close for doing something else
             c.tick(60);
             assertEquals(i + 1, c.outs.size(), c.doing());
             if (c.outs.getLast() == 0) break;

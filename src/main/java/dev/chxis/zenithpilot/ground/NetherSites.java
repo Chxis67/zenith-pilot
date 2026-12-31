@@ -5,6 +5,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 
 /**
  * Looks for places in the nether to land and build on, a bit at a time while the account circles. The height carries over to
@@ -106,17 +107,22 @@ public final class NetherSites {
 
     private int cost(Cell c) { return costs.getOrDefault(c, Math.max(0, HIGH - c.y()) + FOREST); }
 
-    private boolean built(Cell c) {
+    private boolean built(Cell c) { return built(facts::built, c, BUILT_DOWN); }
+
+    static boolean built(Predicate<Cell> facts, Cell c, int down) {
         int n = 0;
-        for (int dx = -BUILT; dx <= BUILT; dx += 2) for (int dz = -BUILT; dz <= BUILT; dz += 2) for (int dy = -BUILT_DOWN; dy <= BUILT_UP; dy++)
-            if (facts.built(c.add(dx, dy, dz)) && ++n > FEW) return true;
+        for (int dx = -BUILT; dx <= BUILT; dx += 2) for (int dz = -BUILT; dz <= BUILT; dz += 2) for (int dy = -down; dy <= BUILT_UP; dy++)
+            if (facts.test(c.add(dx, dy, dz)) && ++n > FEW) return true;
         return false;
     }
 
     /** Whether it can still land there. */
     public static boolean good(Blocks b, Cell feet, boolean frame) {
+        int built = 0;
         for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
             Kind under = b.at(feet.add(dx, -1, dz));
+            // A whole floor of what doesn't grow there is a fortress, with its monsters, or somebody's.
+            if (under == Kind.BLOCK && ++built == 9) return false;
             if (under != Kind.GROUND && under != Kind.BLOCK) return false;
             for (int up = 0; up < ROOM; up++) if (!b.at(feet.add(dx, up, dz)).free()) return false;
         }

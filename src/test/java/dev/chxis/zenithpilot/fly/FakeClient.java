@@ -42,6 +42,9 @@ final class FakeClient {
     boolean connected = true, online = true;
     /** Reasons are in {@link FlyModule#state()}. 0 is for good. */
     final List<Integer> outs = new ArrayList<>();
+    final List<Packet> sent = new ArrayList<>();
+    /** What the server says after each tick. */
+    float health = 20;
     final Config.Fly config = new Config.Fly();
     final FlyModule fly;
 
@@ -50,7 +53,7 @@ final class FakeClient {
         set(Proxy.getInstance(), "client", new ClientSession("localhost", 1, "0.0.0.0", new MinecraftProtocol("Some_One"), new TcpConnectionManager()) {
             @Override public boolean isConnected() { return connected; }
             @Override public boolean isOnline() { return online; }
-            @Override public void sendAsync(Packet p) { }
+            @Override public void sendAsync(Packet p) { sent.add(p); }
             @Override public void executeInEventLoop(Runnable work) {
                 if (atOnce) work.run();
                 else waiting.add(work);
@@ -58,11 +61,14 @@ final class FakeClient {
         });
         queue(false);
         CACHE.reset(CacheResetType.FULL);
+        set(BOT, "isTouchingLava", false);
+        set(BOT, "startedUsingItem", false);
         fly = new FlyModule(config, folder.resolve("records"));
         fly.onDanger(() -> outs.add(0));
         fly.onStranger(outs::add);
         set(fly.ground(), "healthKnown", true);
         CACHE.getPlayerCache().setGameMode(GameMode.SURVIVAL);
+        CACHE.getPlayerCache().getThePlayer().setUuid(new java.util.UUID(1, 1));
         world(false);
         put(45, "totem_of_undying", 1);
     }
@@ -119,13 +125,23 @@ final class FakeClient {
         BOT.getVelocity().set(on ? 1.5 : 0, 0, 0);
     }
 
-    void monster(double x, double y, double z) {
+    void burn() { CACHE.getPlayerCache().getThePlayer().getMetadata().put(0, new ByteEntityMetadata(0, MetadataTypes.BYTE, (byte) 1)); }
+
+    /** As long as nothing moves it, it stays in there. */
+    void lava() { set(BOT, "isTouchingLava", true); }
+
+    void totem() { set(fly, "netherPop", true); }
+
+    void monster(double x, double y, double z) { monster(EntityType.HOGLIN, x, y, z); }
+
+    void monster(EntityType type, double x, double y, double z) {
         var e = new EntityLiving();
-        e.setEntityId(77).setEntityType(EntityType.HOGLIN).setX(x).setY(y).setZ(z);
+        e.setEntityId(77).setEntityType(type).setX(x).setY(y).setZ(z);
         CACHE.getEntityCache().add(e);
     }
 
-    void leg(Trip.Leg leg) { ((Trip) get(fly.tripWork(), "trip")).saved().leg = leg; }
+    Trip.Saved saved() { return ((Trip) get(fly.tripWork(), "trip")).saved(); }
+    void leg(Trip.Leg leg) { saved().leg = leg; }
 
     void queue(boolean in) { set(Proxy.getInstance(), "inQueue", in); }
 
@@ -133,7 +149,7 @@ final class FakeClient {
         for (int i = 0; i < times; i++) {
             call("tick");
             call("look");
-            CACHE.getPlayerCache().getThePlayer().setHealth(20f);
+            CACHE.getPlayerCache().getThePlayer().setHealth(health);
         }
     }
 

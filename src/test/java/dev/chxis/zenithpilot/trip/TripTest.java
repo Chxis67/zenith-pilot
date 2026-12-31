@@ -142,7 +142,7 @@ class TripTest {
             Verdict v = air || at == null ? air ? null : new Verdict(How.GOOD, new Cell(3, 65, 3), "") : nether ? at.nether : at.here;
             // What is near comes and goes.
             if (v != null && v.how() == How.COMPANY && join % 1000 > 700) v = new Verdict(How.GOOD, new Cell(3, 65, 3), "");
-            Do d = trip.tick(new Seen(nether, ready, air, x, z, work, why, v, obsidian, inPortal, low));
+            Do d = trip.tick(new Seen(nether, ready, air, x, z, work, why, v, obsidian, inPortal, low, false));
             if (!d.equals(doing)) {
                 doing = d;
                 busy = 0;
@@ -368,6 +368,32 @@ class TripTest {
         }
     }
 
+    /** Whatever made it leave is still there. */
+    @Test void doesSomethingElseAfterAMonster() {
+        assertEquals(What.ONWARD, afterAMonster(Leg.GOING, false, new Verdict(How.GOOD, new Cell(0, 64, 0), "")));
+        assertEquals(What.PORTAL, afterAMonster(Leg.GOING, true, new Verdict(How.GOOD, new Cell(0, 64, 0), "")));
+        assertEquals(What.FLY, afterAMonster(Leg.LAST, false, new Verdict(How.GOOD, new Cell(0, 64, 0), "")));
+        assertEquals(What.PORTAL, afterAMonster(Leg.LAST, true, new Verdict(How.GOOD, new Cell(0, 64, 0), "")));
+        assertEquals(What.BACK, afterAMonster(Leg.OUT, true, new Verdict(How.CAVE, new Cell(0, 64, 0), "it came out in a cave")));
+        assertEquals(What.STEP_OUT, afterAMonster(Leg.IN, true, new Verdict(How.GOOD, new Cell(0, 64, 0), "")));
+    }
+
+    private static What afterAMonster(Leg leg, boolean lit, Verdict v) {
+        var saved = new Trip.Saved();
+        saved.x = 80_000;
+        saved.shortest = 100;
+        saved.leg = leg;
+        Trip t = new Trip(saved, () -> { });
+        t.fled();
+        boolean nether = leg == Leg.IN || leg == Leg.LAST;
+        double x = nether ? 10_000 : 0;
+        assertEquals(What.WAIT, t.tick(new Seen(nether, false, false, x, 0, Work.BUSY, null, v, 30, false, null, lit)).what());
+        What first = t.tick(new Seen(nether, true, false, x, 0, Work.BUSY, null, v, 30, false, null, lit)).what();
+        assertFalse(saved.fled);
+        assertEquals(first, t.tick(new Seen(nether, true, false, x, 0, Work.BUSY, null, v, 30, false, null, false)).what(), "and stays with it");
+        return first;
+    }
+
     /** Also across a restart, because every login may be one. */
     @Test void comesBackToOnePlaceOnlyAFewTimes() {
         Fake f = new Fake(new Random(3), 0, 0);
@@ -422,11 +448,11 @@ class TripTest {
     @Test void leavesAtOnceOnTheGround() {
         Fake f = new Fake(new Random(4), 0, 0);
         f.trip.saved().leg = Leg.LAST;
-        var few = new Seen(true, true, false, 12_500, -5000, Work.BUSY, null, null, 30, false, "a totem was used and only 1 is left");
+        var few = new Seen(true, true, false, 12_500, -5000, Work.BUSY, null, null, 30, false, "a totem was used and only 1 is left", false);
         Do d = f.trip.tick(few);
         assertEquals(What.STOP, d.what());
         assertTrue(f.trip.saved().stands);
-        var full = new Seen(true, true, false, 12_500, -5000, Work.BUSY, null, null, 30, false, null);
+        var full = new Seen(true, true, false, 12_500, -5000, Work.BUSY, null, null, 30, false, null, false);
         assertEquals(What.STOP, f.trip.tick(full).what());
         f.trip.again();
         assertEquals(What.PORTAL, f.trip.tick(full).what());
@@ -435,7 +461,7 @@ class TripTest {
     /** In the overworld the usual flight looks after that. */
     @Test void onlyInTheNether() {
         Fake f = new Fake(new Random(5), 0, 0);
-        assertEquals(What.PORTAL, f.trip.tick(new Seen(false, true, true, 0, 0, Work.BUSY, null, null, 30, false, "only 3 rockets left")).what());
+        assertEquals(What.PORTAL, f.trip.tick(new Seen(false, true, true, 0, 0, Work.BUSY, null, null, 30, false, "only 3 rockets left", false)).what());
         assertNull(f.trip.saved().low);
     }
 
@@ -451,6 +477,6 @@ class TripTest {
         f.cut(null);
         assertEquals(What.STOP, f.tick().what(), "also after a restart");
         f.trip.again();
-        assertNotEquals(What.STOP, f.trip.tick(new Seen(true, true, true, f.x, f.z, Work.BUSY, null, null, 30, false, null)).what());
+        assertNotEquals(What.STOP, f.trip.tick(new Seen(true, true, true, f.x, f.z, Work.BUSY, null, null, 30, false, null, false)).what());
     }
 }
