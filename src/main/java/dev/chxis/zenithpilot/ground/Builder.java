@@ -121,7 +121,9 @@ public final class Builder {
         return switch (job.what()) {
             case DONE -> {
                 // After digging it takes off from there, and half a step before the middle there may be something above it.
-                Act settle = frame == null ? settle(g) : null;
+                // Pushed onto the edge of the frame, its feet count as inside while the middle isn't, and then nothing carries it over.
+                boolean edge = frame != null && g.at(Walk.feet(g)) == Kind.PORTAL && g.at(Walk.at(g, g.x(), g.y(), g.z())) != Kind.PORTAL;
+                Act settle = frame == null || edge ? settle(g) : null;
                 yield settle != null ? settle : end(g, State.DONE, "");
             }
             case WAIT -> {

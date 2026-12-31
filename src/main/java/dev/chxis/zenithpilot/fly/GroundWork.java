@@ -267,6 +267,13 @@ public final class GroundWork extends Module implements Sky {
     boolean falls() { return onFoot() && order.what != What.UP && sky.falls(order.frame); }
     /** Whether the server has told it since the last portal or login. */
     boolean knowsHealth() { return healthKnown; }
+    /** On the way down in the nether, where the flight doesn't look after it: something hits it, and the next time could be the last. */
+    boolean dying() {
+        if (!healthKnown || Bag.count(Bag::totem) > 0) return false;
+        var body = body();
+        return body.hurting() && !body.burning() && !BOT.isTouchingLava() && body.health() <= DYING;
+    }
+    private static final int DYING = 10;
     boolean ready() { return sinceJoin >= JOIN_WAIT && (healthKnown || healthWait >= HEALTH_WAIT); }
 
     int sinceJoin() { return sinceJoin; }
@@ -293,8 +300,20 @@ public final class GroundWork extends Module implements Sky {
         lined = false;
     }
 
-    /** Whether it has what it takes to dig a tunnel: a pickaxe that has enough left for the portals after that, and room for what it digs. */
-    boolean digs() { return pickaxe() && Bag.room(GroundWork::filler); }
+    /** On foot back to the portal, from somewhere in the tunnel. */
+    void comeBack(Cell beside) {
+        Cell feet = Walk.feet(this);
+        var way = Hollow.back(this, feet, beside);
+        job(What.TUNNEL, feet, "Going back to the portal");
+        tunnel = way == null ? null : new Tunnel(way, config.groundPace);
+    }
+
+    /** How many blocks of a tunnel it can dig: with all pickaxes, but not what they need for the portals after that, and only with room for what it digs. */
+    int digs() {
+        int left = 0;
+        for (int slot = 9; slot <= Bag.OFFHAND; slot++) if (stuff(Stuff.PICKAXE).test(Bag.item(slot))) left += Bag.left(Bag.item(slot)) - SOMETHING_LEFT;
+        return pickaxe() && Bag.room(GroundWork::filler) ? left - FOR_PORTALS + SOMETHING_LEFT : 0;
+    }
     private static boolean pickaxe() { return Bag.count(s -> stuff(Stuff.PICKAXE).test(s) && Bag.left(s) > FOR_PORTALS) > 0; }
 
     void build(int later) {
@@ -472,7 +491,7 @@ public final class GroundWork extends Module implements Sky {
 
     /** On a block in the air, the frame is the one that belongs to it, and the elytra stays on. */
     private void upThere() {
-        if (order.what == What.PORTAL && order.frame == null && BOT.isOnGround()) order.frame = sky.frame(Walk.at(this, x(), y(), z()));
+        if (order.what == What.PORTAL && order.frame == null && BOT.isOnGround()) order.frame = sky.frame(Walk.feet(this));
         if (sky.hangs(order.frame)) winged = true;
     }
 
@@ -865,8 +884,9 @@ public final class GroundWork extends Module implements Sky {
     private boolean digging() {
         if (tunnel == null) return finished(Work.FAILED, "It doesn't know the way any more");
         working++;
-        if (seen().stream().anyMatch(m -> Math.hypot(Math.hypot(m.x() - x(), m.z() - z()), m.y() - y()) < COMPANY)) return finished(Work.FAILED, "Something dangerous came near while it was digging");
-        if (walls != null && !lined) {
+        // Close to the portal that is the way out. Further off it goes on, and whoever looks after monsters does so here, too.
+        if (tunnel.gone() < REACH_BACK && !tunnel.leadsBack() && seen().stream().anyMatch(m -> Math.hypot(Math.hypot(m.x() - x(), m.z() - z()), m.y() - y()) < COMPANY)) return finished(Work.FAILED, "Something dangerous came near while it was digging");
+        if (walls != null && !lined && !tunnel.leadsBack()) {
             lined = true;
             var next = nook.along(this, wayThere);
             if (next == null) fly.info("From {} through {}", nook.front(), wayThere);
@@ -877,7 +897,7 @@ public final class GroundWork extends Module implements Sky {
             again = 0;
             return still("Closing the first steps in against monsters");
         }
-        fly.doing("Digging to where there is room to fly");
+        fly.doing(tunnel.leadsBack() ? order.text : "Digging to where there is room to fly");
         input(tunnel.tick(this, silent < ALIVE), false);
         return switch (tunnel.state()) {
             case WORKING -> true;
@@ -1198,6 +1218,7 @@ public final class GroundWork extends Module implements Sky {
         fail(how, text.substring(0, 1).toLowerCase(java.util.Locale.ROOT) + (text.endsWith(".") ? text.substring(1, text.length() - 1) : text.substring(1)));
         save();
         if (!order.trip) fly.say(text);
+        else if (how != Work.DONE) fly.info("It didn't work here: {}", text);
         return still(text);
     }
 

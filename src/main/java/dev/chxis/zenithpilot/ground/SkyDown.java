@@ -143,8 +143,10 @@ public final class SkyDown {
     }
 
     private Lander.Look toSite(Sky g, boolean may, Predicate<Cell> allowed) {
-        sites.look(g, g.x(), g.z());
-        if (!may && chute.site() == null) return null;
+        if (Double.isNaN(aroundX)) sites.look(g, g.x(), g.z());
+        else sites.look(g, aroundX, aroundZ);
+        if (!may && chute.site() == null) return spin(g, allowed);
+        spun = 0;
         List<Cell> places = sites.found().stream().filter(c -> allowed.test(c) && (bad == null || bad.distance(c) > SAME)).toList();
         if (places.stream().anyMatch(liked)) places = places.stream().filter(liked).toList();
         if (chute.site() == null) {
@@ -160,11 +162,41 @@ public final class SkyDown {
         now.vz = g.vz();
         now.yaw = g.yaw();
         now.pitch = g.pitch();
+        if (chute.site() == null) here(g, now, allowed);
         Lander.Look way = chute.tick(g, now, places);
         Cell to = chute.site();
         // Not from the side: only the way down looks at what is in between.
         if (way != null && g.y() - to.y() < TAKES_OVER && Math.hypot(to.middleX() - g.x(), to.middleZ() - g.z()) < RIGHT_ABOVE) step = new AirStep(to, to.y() - START - NOT_LOWER, CLICKS, pause(), side());
         return way;
+    }
+
+    /** Right where it is, when there is enough room. That needs no way to one of the places. */
+    private void here(Sky g, Glide now, Predicate<Cell> allowed) {
+        Glide end = Chute.stops(now);
+        Cell c = Cell.at(end.x, end.y - START - 2, end.z);
+        if (c.y() > SkySites.HIGHEST) c = c.up(SkySites.HIGHEST - c.y());
+        if (c.y() < SkySites.LOWEST || !allowed.test(c) || bad != null && bad.distance(c) <= SAME || !sites.fine(g, c)) return;
+        chute.brake(g, now, c.up(START));
+    }
+
+    /** @param now whether only a rocket that still pushes keeps it from braking */
+    public void pushed(boolean now) { pushed = now; }
+    private boolean pushed;
+    private int spun;
+    /** Longer than any rocket. How far it turns in a tick, and how many ticks ahead it looks for room. */
+    private static final int SPINS = 60, ON = 2;
+    private static final float QUARTER = 90;
+
+    /** A rocket pushes the way it looks. A quarter of a turn each tick keeps it on the spot, until the rocket is out and it can brake. */
+    private Lander.Look spin(Sky g, Predicate<Cell> allowed) {
+        if (!pushed || spun >= SPINS) return null;
+        if (spun == 0) {
+            Cell c = Cell.at(g.x() + g.vx() * ON, g.y() - START - 2, g.z() + g.vz() * ON);
+            if (c.y() > SkySites.HIGHEST) c = c.up(SkySites.HIGHEST - c.y());
+            if (c.y() < SkySites.LOWEST || !allowed.test(c) || bad != null && bad.distance(c) <= SAME || !sites.fine(g, c)) return null;
+        }
+        spun++;
+        return new Lander.Look(g.yaw() + QUARTER, 0);
     }
 
     /** Where it would be slow, above this place or lower in the same column, so that it can glide there from here. */
@@ -179,4 +211,14 @@ public final class SkyDown {
     /** What it has found so far, best first. */
     public List<Cell> found() { return sites.found().stream().sorted(java.util.Comparator.comparing(c -> !liked.test(c))).toList(); }
     public int rounds() { return sites.rounds(); }
+    public boolean complete() { return sites.complete(); }
+
+    /** Looks for places around there from now on, and not around itself. */
+    public void around(double x, double z) {
+        aroundX = x;
+        aroundZ = z;
+    }
+    private double aroundX = Double.NaN, aroundZ;
+    /** On the way there, before it may go down anywhere. */
+    public void lookAhead(Blocks b) { sites.look(b, aroundX, aroundZ); }
 }

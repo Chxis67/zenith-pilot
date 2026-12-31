@@ -152,6 +152,13 @@ final class NetherWings implements Wings {
             Glider.pingTicks() + 1, movedBack, fly.popped(), balls.tick());
     }
 
+    @Override public void leave(String why) {
+        if (fly.leaving()) return; // counted once, although some ticks still come
+        // The flight counts too, but with each new goal and each login there may be a new one.
+        if (fly.tripWork().leavesFlight()) fly.out(why, BACK_IN);
+        else fly.out(why + ", also after joining again a few times", 0);
+    }
+
     /** One place for everything it can ask for, so that more can be added. */
     private Work carryOut(NetherFlight.Order o) {
         if (o.kind() == NetherFlight.Kind.LOG_OUT) {
@@ -164,10 +171,7 @@ final class NetherWings implements Wings {
                 stop();
                 return elsewhere ? Work.FAILED : Work.NEVER;
             }
-            if (fly.leaving()) return Work.BUSY; // counted once, although some ticks still come
-            // The flight counts too, but with each new goal and each login there may be a new one.
-            if (fly.tripWork().leavesFlight()) fly.out(why, BACK_IN);
-            else fly.out(why + ", also after joining again a few times", 0);
+            leave(why);
             return Work.BUSY;
         }
         fly.doing(flight.doing() + ", " + Math.round(flight.left(BOT.getX(), BOT.getZ())) + " nether blocks to go");
@@ -272,6 +276,7 @@ final class NetherWings implements Wings {
     @Override public String why() { return why; }
     @Override public boolean tight() { return tight; }
     @Override public String low() { return flight == null ? null : flight.mustLand(); }
+    @Override public void waits() { sinceFired++; }
     @Override public boolean pushed() { return sinceFired < Glider.pingTicks() + ROCKET_COMES || rocketBurns(); }
 
     @Override public void stop() {

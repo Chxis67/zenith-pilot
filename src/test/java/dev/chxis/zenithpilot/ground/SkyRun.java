@@ -13,6 +13,8 @@ final class SkyRun {
     private final Consumer<SkyRun> wings;
 
     SkyDown down;
+    /** Whether it puts the bottom of the portal into the air, too. */
+    boolean quickBase = true;
     SkyBase base;
     Builder builder;
     Frame frame;
@@ -165,7 +167,7 @@ final class SkyRun {
                 wings.accept(this);
                 return;
             }
-            if (base == null) base = new SkyBase(frame, 6, slow);
+            if (base == null) base = new SkyBase(frame, 6, slow, slow || !quickBase ? 0 : 2, down != null && down.side());
             w.run(base.tick(w, w.alive()));
             if (base.state() == SkyBase.State.FAILED) {
                 failed = true;

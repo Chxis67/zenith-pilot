@@ -74,7 +74,7 @@ class TripTest {
         /** How often the way on from the first exit is narrow, how that looks, and how often it couldn't fly out of there. */
         double narrow;
         Hollow.View hollow;
-        int traps, tunnels;
+        int traps, tunnels, returns;
         Pair came;
 
         private Hollow.View view() {
@@ -252,6 +252,15 @@ class TripTest {
                     tunnels++;
                     end(Work.DONE, "");
                 }
+                case RETURN -> {
+                    assertTrue(nether && !air);
+                    assertNotNull(d.at());
+                    // It may have been cut off before it was out.
+                    if (busy > 20) inPortal = false;
+                    returns++;
+                    if (busy < 60) return;
+                    end(r.nextInt(200) == 0 ? Work.FAILED : Work.DONE, "there is no way back");
+                }
                 case OPEN -> {
                     assertTrue(inPortal && !air);
                     Verdict v = nether ? at.nether : at.here;
@@ -355,10 +364,57 @@ class TripTest {
         }
     }
 
+    /** The land around where it came out takes 4 to 10 s. It is shut in, and only the measurement can tell. */
+    @Test void waitsForLandThatArrivesLate() {
+        for (int late = 80; late <= 200; late += 20) {
+            Trip trip = arrives();
+            Do d = null;
+            for (int i = 0; i <= late + 60; i++) {
+                trip.hollow(i < late + 40 ? null : SHUT);
+                d = trip.tick(at(Work.BUSY));
+                if (d.what() != What.WAIT) break;
+            }
+            assertEquals(What.BACK, d.what(), "land after " + late);
+            assertEquals(new Cell(1, 65, 1), d.at());
+        }
+    }
+
+    /** No answer at all, so it steps out. It is too tight to fly there, and then the answer does come. */
+    @Test void goesBackWhenTheAnswerComesAfterItSteppedOut() {
+        Trip trip = arrives();
+        Do d = null;
+        int waited = 0;
+        do {
+            trip.hollow(null);
+            d = trip.tick(at(Work.BUSY));
+        } while (d.what() == What.WAIT && ++waited <= Trip.LOOKS + 100);
+        assertEquals(What.STEP_OUT, d.what());
+        for (int i = 0; i < 3 && d.what() != What.FLY; i++) d = trip.tick(new Seen(true, true, false, 0, 0, Work.DONE, "", new Verdict(How.GOOD, new Cell(3, 65, 3), ""), 40, false, null, false));
+        assertEquals(What.FLY, d.what());
+        assertTrue(trip.tooTight());
+        for (int i = 0; i < 60; i++) {
+            trip.hollow(i < 30 ? null : SHUT);
+            d = trip.tick(new Seen(true, true, false, 0, 0, Work.BUSY, "", new Verdict(How.GOOD, new Cell(3, 65, 3), ""), 40, false, null, false));
+            assertTrue(d.what() == What.WAIT || d.what() == What.BACK, d.toString());
+        }
+        assertEquals(What.BACK, d.what());
+    }
+
+    private static final Hollow.View SHUT = new Hollow.View(3, -1, true, null, new Cell(1, 65, 1));
+    private static Seen at(Work work) { return new Seen(true, true, false, 0, 0, work, "", new Verdict(How.GOOD, new Cell(3, 65, 3), ""), 40, true, null, false); }
+    private static Trip arrives() {
+        var s = new Trip.Saved();
+        s.x = 100_000;
+        s.z = -40_000;
+        s.shortest = 10_000;
+        s.leg = Trip.Leg.GOING;
+        return new Trip(s, () -> { });
+    }
+
     /** Out of narrow places it digs, goes back a few times or flies, and it always gets on. */
     @Test void getsOutOfNarrowPlaces() {
         Map<String, Integer> ends = new TreeMap<>();
-        int traps = 0, tunnels = 0;
+        int traps = 0, tunnels = 0, returns = 0;
         for (int seed = 0; seed < 2000; seed++) {
             Fake f = new Fake(new Random(seed), seed % 2 == 0 ? 0 : 0.2, 0);
             f.narrow = 0.8;
@@ -368,9 +424,10 @@ class TripTest {
             assertTrue(f.trip.saved().hollows <= Hollow.BACKS);
             traps += f.traps;
             tunnels += f.tunnels;
+            returns += f.returns / 60;
             ends.merge(d.what() == What.FINISH ? "finished" : d.text(), 1, Integer::sum);
         }
-        System.out.println("narrow places: " + ends + ", " + traps + " times trapped, " + tunnels + " tunnels");
+        System.out.println("narrow places: " + ends + ", " + traps + " times trapped, " + tunnels + " tunnels, " + returns + " times back on foot");
         assertTrue(ends.get("finished") > 1900);
     }
 

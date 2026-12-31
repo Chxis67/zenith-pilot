@@ -2,6 +2,9 @@ package dev.chxis.zenithpilot.trip;
 
 /** Whoever flies in the nether. */
 public interface Wings {
+        /** Logs out, and comes back by itself as long as that isn't too often. */
+        void leave(String why);
+
     /**
      * One tick, from the air or from solid ground, toward x and z in nether blocks. It moves the account and keeps itself out
      * of trouble. Once there it stays around in the air until someone else goes on.
@@ -17,6 +20,8 @@ public interface Wings {
     String why();
     /** Whether the last flight ended because it is too narrow there to fly. It is on the ground then, or nearly. */
     default boolean tight() { return false; }
+    /** Once per tick while someone else flies who has to know {@link #pushed}. */
+    default void waits() { }
     /** What has nearly run out for flying, or null. */
     String low();
     /** Whether lava is going to run near a place, as soon as someone comes near enough that the server moves it. */

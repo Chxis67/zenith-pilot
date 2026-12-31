@@ -1,6 +1,7 @@
 package dev.chxis.zenithpilot.ground;
 
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 
 /**
@@ -10,7 +11,8 @@ import java.util.List;
  * from above:  h O A h     A is the block it came down on, O the other obsidian
  *              . h h .     h any full block, the outer two only when the frame can't be built into the air
  * </pre>
- * Each block goes on the side of the one it stands on. For that it leans over the edge, always sneaking, and looks back down.
+ * It puts them into the air beside it, without a step. When the server takes one of those not, each goes on the side of the one
+ * it stands on. For that it leans over the edge, always sneaking, and looks back down.
  */
 public final class SkyBase {
     public enum State { WORKING, DONE, FAILED }
@@ -21,30 +23,57 @@ public final class SkyBase {
     private static final double LEAN = 0.67, LEAST = 0.6, MOST = 0.74, SIDEWAYS = 0.2, STILL = 0.004;
     private static final double SLIDE = 2.2, FALLS = -0.2;
     private static final int TRIES = 4, NO_ANSWER = 100, AFTER = 20, LONGEST = 400;
+    /** The block comes a little after the answer to a click into the air. */
+    private static final int LATE = 5;
+    private static final double AIMED = 0.3;
 
     private record Piece(Cell cell, Stuff with) { }
     /** @param on what it stands on and clicks at, on this side */
     private record Job(Piece piece, Cell on, Side side) { }
+    private static final class Click {
+        final Cell cell;
+        final int number;
+        int waited, late;
+
+        Click(Cell cell, int number) {
+            this.cell = cell;
+            this.number = number;
+        }
+    }
 
     private final Frame frame;
-    private final int pace;
+    private final int pace, quick;
+    private final boolean side;
     private final List<Piece> pieces;
+    private final List<Click> open = new ArrayList<>();
+    private boolean refused, leans;
     private Job job;
     private int waiting = -1, waited, since = 1000, ticks, tries;
     private State state = State.WORKING;
     private String why = "";
 
     /** @param corners whether the lower corners are needed, because the frame is built with blocks against each other */
-    public SkyBase(Frame frame, int pace, boolean corners) {
+    public SkyBase(Frame frame, int pace, boolean corners) { this(frame, pace, corners, 0, false); }
+
+    /**
+     * @param quick ticks from one block in the air to the next, or 0 to lean over the edge for each
+     * @param side  which way of clicking into the air the server takes, see {@link AirStep}
+     */
+    public SkyBase(Frame frame, int pace, boolean corners, int quick, boolean side) {
         this.frame = frame;
         this.pace = pace;
+        this.quick = quick;
+        this.side = side;
+        leans = quick <= 0;
         pieces = pieces(frame, corners);
     }
 
     public State state() { return state; }
     public String why() { return why; }
     /** Nothing is half done, so there is time to eat. */
-    public boolean calm() { return waiting < 0; }
+    public boolean calm() { return waiting < 0 && open.isEmpty(); }
+    /** Whether it leans over the edge, because blocks in the air aren't wanted or were refused. */
+    boolean leans() { return leans; }
 
     /** The first ones make it wide, so that a push isn't a fall. */
     private static List<Piece> pieces(Frame f, boolean corners) {
@@ -150,10 +179,14 @@ public final class SkyBase {
      * Once per tick, before the account moves.
      * @param alive whether the server still sends things
      */
-    public Act tick(Game g, boolean alive) {
+    public Act tick(Sky g, boolean alive) {
         since++;
         if (state != State.WORKING) return Act.still(g);
         if (!g.onGround()) return Act.still(g);
+        if (!leans) {
+            Act act = fromHere(g, alive);
+            if (act != null) return act;
+        }
         if (waiting >= 0) return await(g, alive);
         if (job == null) {
             Piece p = missing(g, frame, pieces);
@@ -179,6 +212,56 @@ public final class SkyBase {
         waited = since = 0;
         return look;
     }
+
+    // ---- into the air ----
+
+    /** From where it stands. Nothing counts as there before the server has said so. Null when there is nothing left to do that way. */
+    private Act fromHere(Sky g, boolean alive) {
+        for (Iterator<Click> i = open.iterator(); i.hasNext(); ) {
+            Click c = i.next();
+            if (alive) c.waited++;
+            if (g.at(c.cell).firm()) i.remove();
+            else if (g.answered(c.number) ? ++c.late > LATE : c.waited > NO_ANSWER) {
+                i.remove();
+                refused = true;
+            }
+        }
+        // One no is enough: from here on it is done the way that always works.
+        Piece p = refused ? null : next(g);
+        if (p == null) {
+            if (!open.isEmpty()) return sneak(g);
+            leans = refused || missing(g, frame, pieces) != null;
+            since = leans ? 0 : since;
+            return null;
+        }
+        if (!g.hold(p.with)) return Math.hypot(g.vx(), g.vz()) > STILL ? sneak(g) : Act.still(g);
+        Act look = at(g, p.cell);
+        if (since < quick || Math.abs(look.pitch() - g.pitch()) > AIMED || Math.abs(Math.IEEEremainder(look.yaw() - g.yaw(), 360)) > AIMED) return look;
+        double dx = p.cell.middleX() - g.x(), dz = p.cell.middleZ() - g.z();
+        g.putInAir(p.cell, side ? AirStep.against(dx, dz) : Side.UP, false);
+        open.add(new Click(p.cell, g.sequence()));
+        since = 0;
+        // The look at the next one goes out in the same tick.
+        p = next(g);
+        return p == null ? look : at(g, p.cell);
+    }
+
+    /** The next one that it can put there from here, or null. */
+    private Piece next(Game g) {
+        for (Piece p : pieces) {
+            if (g.at(p.cell) != Kind.AIR || open.stream().anyMatch(c -> c.cell.equals(p.cell))) continue;
+            double far = Math.sqrt(Math.pow(p.cell.middleX() - g.x(), 2) + Math.pow(p.cell.y() + 0.5 - g.eye(), 2) + Math.pow(p.cell.middleZ() - g.z(), 2));
+            return g.has(p.with) == 0 || far > Reach.FAR || Reach.overlaps(p.cell, g.x(), g.y(), g.z()) ? null : p;
+        }
+        return null;
+    }
+
+    private static Act at(Game g, Cell c) {
+        double dx = c.middleX() - g.x(), dz = c.middleZ() - g.z();
+        return new Act((float) Math.toDegrees(Math.atan2(-dx, dz)), (float) Math.toDegrees(Math.atan2(g.eye() - c.y() - 0.5, Math.hypot(dx, dz))), false, false, true, null);
+    }
+
+    // ---- over the edge ----
 
     private Job find(Game g, Piece p) {
         Cell feet = Walk.feet(g);

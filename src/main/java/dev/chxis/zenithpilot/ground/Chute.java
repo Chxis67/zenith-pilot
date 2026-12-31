@@ -61,6 +61,28 @@ public final class Chute {
         return new Lander.Look(yaw, pitch);
     }
 
+    /** Where it would be when it brakes as hard as it can from now on: looking back takes a fifth of the speed each tick. */
+    static Glide stops(Glide now) {
+        Glide g = now.copy();
+        g.yaw = back(now);
+        g.pitch = 0;
+        for (int t = 0; t < BRAKES; t++) g.tick(true);
+        return g;
+    }
+    private static float back(Glide g) { return (float) Math.toDegrees(Math.atan2(g.vx, -g.vz)); }
+    private static final int BRAKES = 10;
+
+    /** Brakes for a place that is right below where it stops then. @return whether that ends well */
+    boolean brake(Blocks b, Glide now, Cell to) {
+        if (site != null || !softly(b, now, to, back(now), 0, BRAKES)) return false;
+        site = to;
+        yaw = back(now);
+        pitch = 0;
+        hold = BRAKES;
+        ticks = lost = 0;
+        return true;
+    }
+
     private boolean plan(Blocks b, Glide now, Cell to) {
         double dx = to.middleX() - now.x, dz = to.middleZ() - now.z;
         if (Math.hypot(dx, dz) > FAR || now.y < to.y() + 1) return false;
