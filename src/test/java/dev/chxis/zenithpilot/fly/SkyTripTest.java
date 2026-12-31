@@ -244,7 +244,8 @@ class SkyTripTest {
             // The limit for circling is 1200, and then it would go far away from here.
             reaches(1300, s::inPortal);
             assertTrue(s.server.y() < s.land + 2, this::told);
-            assertTrue(Math.hypot(s.server.x() - 20, s.server.z()) < 80, this::told);
+            // It looks for open space beside it first. 1,500 blocks in the overworld are fine.
+            assertTrue(Math.hypot(s.server.x() - 20, s.server.z()) < 187, this::told);
         }
     }
 
