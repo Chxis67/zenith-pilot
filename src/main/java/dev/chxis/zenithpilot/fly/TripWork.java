@@ -476,6 +476,7 @@ final class TripWork {
         chart();
         trip.roads(roads());
         trip.tight(wings::bad);
+        if (nether && air) trip.flown(Cell.at(BOT.getX(), BOT.getY(), BOT.getZ()));
         if (config.skyPortal) trip.blocks(Bag.count(GroundWork.stuff(Stuff.OBSIDIAN)), Bag.count(GroundWork::filler));
         if (wings.badPlaces().size() != trip.saved().narrow.size()) {
             trip.saved().narrow = List.copyOf(wings.badPlaces());
@@ -548,6 +549,17 @@ final class TripWork {
                 if (gating++ % LOOK_EVERY == 0) before = Perch.above(ground, next.at());
                 Cell to = before == null ? next.at() : before;
                 double off = Math.hypot(to.middleX() - BOT.getX(), to.middleZ() - BOT.getZ());
+                // First to where its own way came into the open. The gap before that is too narrow to find from far away.
+                Cell by = trail < 0 || trail >= trip.saved().trail.size() ? null : trip.saved().trail.get(trail);
+                if (by != null && gating <= GATE_LONGEST) {
+                    Work way = by.distance(Cell.at(BOT.getX(), BOT.getY(), BOT.getZ())) < AT_TRAIL ? Work.DONE : wings.above(by.middleX(), by.y() - AT_HEIGHT, by.middleZ(), false);
+                    if (way == Work.DONE || way == Work.FAILED) trail = -1;
+                    if (way == Work.NEVER) {
+                        out = true;
+                        fly.out(wings.why(), 0);
+                    }
+                    yield true;
+                }
                 if (!atGate && before != null && off < Math.min(AT_GATE, FROM_LOW + BOT.getY() - next.at().y()) && BOT.getY() > next.at().y() + OVER_GATE) {
                     atGate = true;
                     ground.sky().newGate(next.at(), trip.saved().gate);
@@ -561,7 +573,9 @@ final class TripWork {
                     fly.info("Not down to the portal it came in through: {}", atGate ? ground.sky().noPerch() : "it couldn't get near it");
                     flown = Work.FAILED;
                 } else {
-                    Work way = before == null ? wings.tick(to.middleX(), to.middleZ(), GOAL) : wings.above(to.middleX(), to.y() - UNDER_ROOF, to.middleZ(), off < NO_ROCKET && BOT.getY() > next.at().y() + OVER_GATE);
+                    wings.gaps(gap);
+                    Work way = before == null ? wings.tick(to.middleX(), to.middleZ(), GOAL) : wings.above(to.middleX(), Math.max(next.at().y(), Math.min(to.y() - UNDER_ROOF, next.at().y() + OVER_GATE)) - WINGS_ADD, to.middleZ(), off < NO_ROCKET && BOT.getY() > next.at().y() + OVER_GATE);
+                    wings.gaps(false);
                     if (way == Work.DONE) way = Work.BUSY;
                     if (way == Work.NEVER) {
                         out = true;
@@ -671,6 +685,12 @@ final class TripWork {
                 atGate = false;
                 before = null;
                 gating = 0;
+                var way = trip.saved().trail;
+                trail = 0;
+                while (trail < way.size() && !wings.roomy(way.get(trail))) trail++;
+                gap = trail > 0 && trail < way.size();
+                if (trail == way.size()) trail = -1;
+                fly.info("Back to the first portal, {}", trail < 0 ? "straight" : "by the place where it came into the open: " + trail + " of " + way.size());
             }
             case PERCH -> {
                 ground.cancel();
@@ -691,7 +711,15 @@ final class TripWork {
     private boolean atGate;
     private int gating;
     private Cell before;
-    private static final int AT_GATE = 24, FROM_LOW = 3, OVER_GATE = 4, UNDER_ROOF = 4, GATE_LONGEST = 1200, NOT_THERE = 200;
+    /** The place on its own way back that it flies to, or -1. */
+    private int trail = -1;
+    /** Whether there is a gap between that and the portal. */
+    private boolean gap;
+    /** From the middle of the heights the wings may use there. */
+    private static final int AT_HEIGHT = 14, AT_TRAIL = 10;
+    /** So much higher than what it is told the wings fly at least. */
+    private static final int WINGS_ADD = 4;
+    private static final int AT_GATE = 24, FROM_LOW = 12, OVER_GATE = 4, UNDER_ROOF = 8, GATE_LONGEST = 1200, NOT_THERE = 200;
 
     /** What has nearly run out, or null. When it was landed for that, everything has to be there again. */
     private String low(boolean air) {

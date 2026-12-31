@@ -1,5 +1,7 @@
 package dev.chxis.zenithpilot.trip;
 
+import dev.chxis.zenithpilot.ground.Cell;
+
 import java.util.List;
 
 /** Whoever flies in the nether. */
@@ -36,6 +38,10 @@ public interface Wings {
     String low();
     /** Whether lava is going to run near a place, as soon as someone comes near enough that the server moves it. */
     boolean lavaComes(int x, int y, int z);
+    /** Whether the next places are behind a gap that is too narrow to find from far away. */
+    default void gaps(boolean on) { }
+    /** Whether a place is in open space and not behind a gap that is too narrow to find from far away. */
+    default boolean roomy(Cell c) { return true; }
     /** Whether a rocket pushes or may do so soon. Nobody can take over before that is done. */
     boolean pushed();
     /** Someone else flies or walks from here on. */

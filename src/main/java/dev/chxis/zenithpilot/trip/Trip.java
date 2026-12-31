@@ -130,6 +130,8 @@ public final class Trip {
         public Cell gate, door;
         /** How often it couldn't get there. */
         public int gates;
+        /** Where it flew first from there. Below may be another cave without a way up. */
+        public List<Cell> trail = new ArrayList<>();
         /** Where it was too narrow to fly, as x, y and z. */
         public List<double[]> narrow = new ArrayList<>();
         /** Whether it stands on a block of its own in the air. */
@@ -371,6 +373,7 @@ public final class Trip {
                 saved.leg = Leg.GOING;
                 saved.goal = saved.instead = saved.entered = saved.nearest = null;
                 saved.gate = saved.door = null;
+                saved.trail.clear();
                 saved.gates = 0;
                 saved.settled = 0;
             }
@@ -621,6 +624,16 @@ public final class Trip {
         saved.beside = null;
         save.run();
     }
+    /** Where it is on its way through the nether. */
+    public void flown(Cell here) {
+        if (saved.leg != Leg.FLY || saved.home || saved.gate == null || saved.trail.size() >= TRAIL || !saved.trail.isEmpty() && saved.trail.getLast().distance(here) < TRAIL_STEP) return;
+        saved.trail.add(here);
+        save.run();
+    }
+    private static final int TRAIL = 14, TRAIL_STEP = 8;
+    /** Where it flies to: on the way home to where it can follow its own way back. */
+    private Spot target() { return !goesHome() || saved.trail.isEmpty() || saved.gate == null || saved.door == null || saved.gates >= TRIES ? goal() : new Spot(saved.trail.getLast().middleX(), saved.trail.getLast().middleZ()); }
+
     /** The flight says that it is too narrow to fly. @return whether there is something else that it hasn't tried yet */
     public boolean tooTight(boolean airborne) {
         if (given) return false;
@@ -855,10 +868,10 @@ public final class Trip {
         if (s.airborne()) walked = false;
         // Around something closed the flyer keeps finding land that it hasn't seen, further and further off.
         if (s.airborne()) {
-            double left = goal().away(s.x(), s.z());
-            if (left < closest - STEP || !goal().equals(toward)) {
+            double left = target().away(s.x(), s.z());
+            if (left < closest - STEP || !target().equals(toward)) {
                 closest = left;
-                toward = goal();
+                toward = target();
                 strayed = 0;
             } else if (++strayed > Math.min(LONGEST_WAY, SHORTEST_WAY + 4 * closest) && work != Work.NEVER) {
                 strayed = 0;
@@ -893,12 +906,12 @@ public final class Trip {
                 if (!settle()) return stop("there is no way out of there in the nether");
             } else elsewhere(s);
         }
-        Spot g = goal();
+        Spot g = target();
         if (did(What.FLY) && work == Work.DONE || s.airborne() && g.away(s.x(), s.z()) < LOOK_FROM) {
             leg(Leg.LAST);
             return last(s, Work.BUSY);
         }
-        Spot to = over(s);
+        Spot to = g.equals(goal()) ? over(s) : g;
         return new Do(What.FLY, null, to.x, to.z, "Flying through the nether");
     }
 

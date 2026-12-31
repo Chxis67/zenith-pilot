@@ -256,6 +256,10 @@ public final class NetherFlight {
     /** With fewer totems than this left after one went off, it logs out and stays out. */
     public void keepTotems(int limit) { care = new Care(limit); }
 
+    /** The goal is behind a gap that is too narrow for cells, so it begins with those. */
+    public void gaps() { gaps = true; }
+    private boolean gaps;
+
     /** It is near the goal and circles there until someone else takes over. */
     public boolean arrived() { return arrived; }
     /**
@@ -554,10 +558,10 @@ public final class NetherFlight {
             if (!tight) lookForRoom(now);
         } else if (!router.busy() && sinceAsked >= Math.max(closedSince > 0 ? ROUTE_EVERY : lost || news || shut ? ROUTE_SOON : bending || ahead < LOOK_AHEAD_BELOW || ticks % ROUTE_EVERY == 0 && closed(true) > 0 ? ROUTE_EVERY : ROUTE_CALM, searchTook)) {
             // Hanging where we are, the way may begin on the other side of a wall.
-            int first = narrow > 0 || bending || closedSince > 0 ? Math.max(GAPS, workedKind) : CELLS;
+            int first = gaps || narrow > 0 || bending || closedSince > 0 ? Math.max(GAPS, workedKind) : CELLS;
             kind = (first + failedKinds) % 3;
             double[] from = offWall(now);
-            double[][] starts = kind == CELLS ? starts(now, from) : squeeze.starts(from[0], from[1], from[2], kind == GAPS_FAR, closedSince > 0);
+            double[][] starts = kind == CELLS ? starts(now, from) : squeeze.starts(from[0], from[1], from[2], kind == GAPS_FAR, gaps || closedSince > 0);
             if (starts.length > 0) {
                 sinceAsked = 0;
                 shut = false;

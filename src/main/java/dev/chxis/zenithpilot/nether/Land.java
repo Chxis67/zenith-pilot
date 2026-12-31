@@ -104,6 +104,25 @@ public final class Land {
     static final int ALL = 2, SOON = 1, THERE = 0;
     private int heed = ALL, soon = 3;
 
+    /** Whether a place is in a room so large that a route finds it, and not behind a gap that is narrower than a cell. */
+    public boolean roomy(double x, double y, double z) {
+        var been = new java.util.HashSet<Long>();
+        var next = new ArrayDeque<int[]>();
+        int cx = RouteSearch.cell(x), cy = RouteSearch.cell(y), cz = RouteSearch.cell(z);
+        for (int i = 0; i < 27; i++) next.add(new int[]{cx + i % 3 - 1, cy + i / 9 - 1, cz + i / 3 % 3 - 1});
+        while (!next.isEmpty()) {
+            int[] c = next.remove();
+            if (c[1] < 1 || c[1] > 30) continue;
+            Chunk k = seen(c[0] >> 2, c[2] >> 2);
+            if (k == null) return true;
+            if (((k.free[(c[2] & 3) * 4 + (c[0] & 3)] >>> c[1]) & 1) == 0 || !been.add(key(c[0], c[2]) * 31 + c[1])) continue;
+            if (been.size() > ROOMY) return true;
+            for (int i = 0; i < 6; i++) next.add(new int[]{c[0] + (i == 0 ? 1 : i == 1 ? -1 : 0), c[1] + (i == 2 ? 1 : i == 3 ? -1 : 0), c[2] + (i == 4 ? 1 : i == 5 ? -1 : 0)});
+        }
+        return false;
+    }
+    private static final int ROOMY = 1500;
+
     public interface Counts { boolean counts(int x, int z); }
 
     private static long key(int x, int z) { return (long) x << 32 | z & 0xFFFFFFFFL; }

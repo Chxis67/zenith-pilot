@@ -108,6 +108,9 @@ final class NetherWings implements Wings {
         return work;
     }
 
+    @Override public boolean roomy(Cell c) { return land.roomy(c.x() + 0.5, c.y(), c.z() + 0.5); }
+    @Override public void gaps(boolean on) { gaps = on; }
+    private boolean gaps;
     @Override public boolean lavaComes(int x, int y, int z) { return land.comesNear(x, y, z, LAVA, LAVA_ABOVE); }
 
     private Work tick(double x, double z, double near, double lowest, double highest) {
@@ -116,6 +119,7 @@ final class NetherWings implements Wings {
             stop();
             flight = new NetherFlight(land, traps, goalX = x, goalZ = z, near);
             tight = false;
+            if (gaps) flight.gaps();
             if (System.currentTimeMillis() - cameIn < JUST) flight.justJoined();
             flight.between(floor = lowest, highest);
             // Too few left means landing, and the trip looks after that. After every one means leaving at once.
