@@ -707,7 +707,8 @@ public final class GroundWork extends Module implements Game {
 
     /** With nothing left to do on the ground, or after too many times, someone has to look first. */
     private boolean leave(String why, int minutes) {
-        boolean comesBack = minutes > 0 && (order.trip || order.what != What.STAND) && ++order.outs <= OUTS_MAX;
+        if (fly.leaving()) return true; // counted once, although some ticks still come
+        boolean comesBack = minutes > 0 && (order.trip ? fly.tripWork().leaves() : order.what != What.STAND && ++order.outs <= OUTS_MAX);
         save();
         fly.out(why, comesBack ? minutes : 0);
         return true;

@@ -480,6 +480,9 @@ public final class FlyModule extends Module implements Pilot {
         return totem;
     }
 
+    /** Logged out, and the connection is about to close. */
+    boolean leaving() { return !out.isEmpty(); }
+
     /** @param minutes until it comes back, or 0 for not at all */
     void out(String why, int minutes) {
         if (minutes <= 0) dangerOut(why);

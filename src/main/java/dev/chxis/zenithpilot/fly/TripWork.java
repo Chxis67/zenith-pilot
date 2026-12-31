@@ -200,6 +200,12 @@ final class TripWork {
         save();
     }
 
+    /** @return whether it comes back by itself */
+    boolean leaves() {
+        Trip t = trip;
+        return t != null && t.leaves(BOT.getX(), BOT.getZ());
+    }
+
     /** Someone wants it to go on, and that is also so when it connects again after it stopped: nobody else does that. */
     void again() {
         Trip t = trip;

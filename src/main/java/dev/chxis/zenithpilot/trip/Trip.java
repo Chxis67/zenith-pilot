@@ -71,6 +71,9 @@ public final class Trip {
         /** Whether it has to get out of the portal it stands in before anything else. */
         public boolean leave;
         public int badArrivals, badExits, failed;
+        /** How often in a row it left for a while, and where the last time. */
+        public int outs;
+        public Spot outAt;
         /** There is no way up out of this cave. */
         public boolean noWayUp;
         /** Where it goes in the nether, when that isn't right at the mark. */
@@ -97,7 +100,7 @@ public final class Trip {
     public static final int APART = 48;
     /** It begins to look for ground this far away, and goes back when it is carried off further than that. Every block here is eight out there, and the mark is on land where a place further off may be under the sea. */
     private static final int LOOK_FROM = 48, TOO_FAR = 120;
-    private static final int TRIES = 3, EXITS = 2;
+    private static final int TRIES = 3, EXITS = 2, OUTS = 3;
     /** Places it tries in the nether for the way out. */
     private static final int PLACES = 12, WAYS = 3;
     /** Nether blocks nearer to the mark that make another way out worth it, and between two places it remembers. */
@@ -130,6 +133,16 @@ public final class Trip {
         saved.stopped = why;
         saved.stands = false;
         save.run();
+    }
+
+    /** It wants to leave for a while. @return whether it may come back by itself, which it only does a few times at one place */
+    public boolean leaves(double x, double z) {
+        if (saved.outAt == null || saved.outAt.away(x, z) > APART) saved.outs = 0;
+        saved.outAt = new Spot(x, z);
+        boolean back = ++saved.outs <= OUTS;
+        if (!back) saved.outs = 0; // whoever starts it again wants it to try
+        save.run();
+        return back;
     }
 
     /** Another connection, or the other side of a portal. */
@@ -194,6 +207,7 @@ public final class Trip {
         }
         if (saved.leg == now) return false;
         saved.leave = saved.noWayUp = false;
+        saved.outAt = null;
         // Without having wanted it, the portal only carried it over while it was logging in.
         if (saved.back && saved.leg == Leg.GOING) saved.badArrivals++;
         if (saved.back && saved.leg == Leg.LAST) saved.badExits++;

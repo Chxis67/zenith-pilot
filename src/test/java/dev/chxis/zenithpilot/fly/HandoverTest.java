@@ -237,4 +237,16 @@ class HandoverTest {
         assertNull(c.fly.trip());
         assertEquals(List.of(), c.outs);
     }
+
+    @Test void doesNotComeBackForEverToTheSameMonster() {
+        across();
+        for (int i = 0; i < 10; i++) {
+            c.monster(12.5, FakeClient.FLOOR, 10.5);
+            c.tick(60);
+            assertEquals(i + 1, c.outs.size(), c.doing());
+            if (c.outs.getLast() == 0) break;
+            c.joinAgain();
+        }
+        assertEquals(List.of(5, 5, 5, 0), c.outs);
+    }
 }
