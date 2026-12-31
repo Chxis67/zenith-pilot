@@ -262,7 +262,7 @@ final class SkySim implements Sky {
         return false;
     }
 
-    /** Clicks at a side nobody can see from there, and ones without looking there in that tick. An anti-cheat counts them, and refuses when it has seen too many. */
+    /** Clicks at a side nobody can see from there, and ones without looking there in that tick or right before. An anti-cheat counts them, and refuses when it has seen too many. */
     int unseen, unlooked, unseenMost = Integer.MAX_VALUE;
     private Cell look;
 
@@ -273,7 +273,7 @@ final class SkySim implements Sky {
     }
 
     private void moved(double x, double y, double z, float yaw, float pitch, boolean ground) {
-        if (look != null && !looksAt(look, x, y + eyes(sglide, ssneak), z, yaw, pitch)) unlooked++;
+        if (look != null && !looksAt(look, x, y + eyes(sglide, ssneak), z, yaw, pitch) && !looksAt(look, sx, sy + eyes(sglide, ssneak), sz, syaw, spitch)) unlooked++;
         look = null;
         if (back) return;
         double tall = sglide ? 0.6 : ssneak ? 1.5 : 1.8;

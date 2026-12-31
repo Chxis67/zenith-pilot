@@ -56,8 +56,9 @@ class SkyPortalTest {
         SkyTries all = overworld("0", RUNS * 3);
         assertEquals(all.tries, all.done, all.toString());
         assertEquals(0, all.falls + all.hurt + all.wrong + all.bumps + all.nothing, all.toString());
-        assertEquals(all.tries, all.clicks, "one click in the air each");
-        assertTrue(all.used.stream().allMatch(n -> n == 16), "ten for the frame and six more");
+        assertEquals(all.taken, all.clicks, "nothing is refused");
+        assertTrue(all.clicks <= 8 * all.tries, "one below itself, and those of the frame with nothing beside them");
+        assertTrue(all.used.stream().allMatch(n -> n == 12), "ten for the frame and two to stand on");
     }
 
     @Test void whenTheFirstBlocksAreRefused() {
@@ -156,7 +157,7 @@ class SkyPortalTest {
                 assertTrue(again.done(world) >= f.done(world), "after " + (n + 1) + ": " + again + " for " + f);
             }
             assertEquals(f, SkyBase.at(world, f.cell(2, 1)));
-            assertTrue(SkyBase.ready(world, f));
+            assertTrue(SkyBase.ready(world, f, true));
         }
         assertNull(SkyBase.at(new Flat(), new Cell(0, 64, 0)), "the ground is no portal");
     }

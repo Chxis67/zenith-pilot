@@ -75,7 +75,7 @@ class SkyTripTest {
             assertEquals("", s.server.wrong(), this::told);
             assertEquals(SkyServer.OBSIDIAN - 10, s.server.obsidian());
             assertFalse(s.plate, "the elytra stays on while nothing is below");
-            assertEquals(1, s.server.airClicks(), "one block in the air is enough");
+            assertTrue(s.server.airClicks() <= 8, "one below itself, and those of the frame with nothing beside them: " + s.server.airClicks());
             assertEquals(0, s.server.unseen(), "it looks at what it clicks, or an anti-cheat counts it");
         }
     }
@@ -143,7 +143,8 @@ class SkyTripTest {
             reaches(1500, s::inPortal);
             s.floor = s.server.y();
             staysUp("in the portal", 500, afk == 1);
-            assertTrue(s.inPortal(), this::told);
+            // When nothing happens for long it steps out and in again by itself.
+            reaches(200, s::inPortal);
             // Then it steps out on its own, and stays beside it.
             s.c.fly.stopTrip();
             s.c.settle();

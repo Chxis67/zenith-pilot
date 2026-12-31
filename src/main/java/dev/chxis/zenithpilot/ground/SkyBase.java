@@ -8,14 +8,14 @@ import java.util.List;
  * in front of it, for stepping out and taking off again. Everything else is up to {@link Builder}, as on the ground.
  * <pre>
  * from above:  h O A h     A is the block it came down on, O the other obsidian
- *              . h h .     h any full block
+ *              . h h .     h any full block, the outer two only when the frame can't be built into the air
  * </pre>
  * Each block goes on the side of the one it stands on. For that it leans over the edge, always sneaking, and looks back down.
  */
 public final class SkyBase {
     public enum State { WORKING, DONE, FAILED }
 
-    /** Other blocks than obsidian that one takes: four here, and for the upper corner and the step. */
+    /** Other blocks than obsidian that one takes at most: four here, and for the upper corner and the step. Two when the frame is built from one place. */
     public static final int FILLER = 6;
     /** From the middle of the block it leans over the edge. It falls at 0.8, and closer than 0.55 it doesn't see the side. */
     private static final double LEAN = 0.67, LEAST = 0.6, MOST = 0.74, SIDEWAYS = 0.2, STILL = 0.004;
@@ -34,10 +34,11 @@ public final class SkyBase {
     private State state = State.WORKING;
     private String why = "";
 
-    public SkyBase(Frame frame, int pace) {
+    /** @param corners whether the lower corners are needed, because the frame is built with blocks against each other */
+    public SkyBase(Frame frame, int pace, boolean corners) {
         this.frame = frame;
         this.pace = pace;
-        pieces = pieces(frame);
+        pieces = pieces(frame, corners);
     }
 
     public State state() { return state; }
@@ -46,9 +47,10 @@ public final class SkyBase {
     public boolean calm() { return waiting < 0; }
 
     /** The first ones make it wide, so that a push isn't a fall. */
-    private static List<Piece> pieces(Frame f) {
-        return List.of(new Piece(f.cell(2, 0), Stuff.OBSIDIAN), new Piece(f.before(2, 0, 1), Stuff.FILLER), new Piece(f.cell(1, 0), Stuff.OBSIDIAN), new Piece(f.before(1, 0, 1), Stuff.FILLER),
+    private static List<Piece> pieces(Frame f, boolean corners) {
+        List<Piece> all = List.of(new Piece(f.cell(2, 0), Stuff.OBSIDIAN), new Piece(f.before(2, 0, 1), Stuff.FILLER), new Piece(f.cell(1, 0), Stuff.OBSIDIAN), new Piece(f.before(1, 0, 1), Stuff.FILLER),
             new Piece(f.cell(0, 0), Stuff.FILLER), new Piece(f.cell(3, 0), Stuff.FILLER));
+        return corners ? all : all.subList(0, 4);
     }
 
     // ---- which portal ----
@@ -63,7 +65,7 @@ public final class SkyBase {
             Frame f = with(on.add(along == 0 ? 0 : -p[2], -p[1], along == 0 ? -p[2] : 0), p[0], 0, along == 0);
             if (!hangs(b, f) || b.at(f.cell(2, 0)) != Kind.OBSIDIAN || !fits(b, f)) continue;
             int n = f.done(b);
-            for (Piece q : pieces(f)) if (b.at(q.cell).firm()) n++;
+            for (Piece q : pieces(f, true)) if (b.at(q.cell).firm()) n++;
             if (n <= most) continue;
             most = n;
             best = f;
@@ -83,7 +85,7 @@ public final class SkyBase {
     private static boolean fits(Blocks b, Frame f) {
         List<Cell> ours = new ArrayList<>(), helpers = new ArrayList<>(List.of(f.cell(0, 4), f.cell(2, 1)));
         for (int[] o : Frame.OBSIDIAN) ours.add(f.cell(o));
-        for (Piece p : pieces(f)) if (p.with == Stuff.FILLER) helpers.add(p.cell);
+        for (Piece p : pieces(f, true)) if (p.with == Stuff.FILLER) helpers.add(p.cell);
         for (int column = 1; column <= 2; column++) for (int off = -1; off <= 1; off += 2) helpers.add(f.before(column, 2, off)); // see Cover
         for (int c = -1; c <= Frame.WIDE; c++) for (int r = 0; r <= Frame.HIGH; r++) for (int off = -1; off <= 1; off++) {
             Cell at = f.before(c, r, off);
@@ -94,12 +96,20 @@ public final class SkyBase {
         return true;
     }
 
+    /** With some of the sides there nobody gets to the place of the corners any more, so it goes on from one place for longer: each time adds a block. */
+    public static boolean slowly(Blocks b, Frame f, int tries) { return tries >= (f.done(b) > 2 ? QUICK_MOST : QUICK); }
+    private static final int QUICK = 3, QUICK_MOST = 8, LONGEST_PACE = 64;
+    /** Ticks between two blocks at the next try: longer each time, some servers may not want them so fast. */
+    public static int pace(int first, int tries) { return Math.min(LONGEST_PACE, first << 2 * Math.min(tries, 5)); }
+
     /** Whether all of it is there, or not needed any more. */
-    public static boolean ready(Blocks b, Frame f) { return f.lit(b) || !hangs(b, f) || missing(b, f, pieces(f)) == null; }
+    public static boolean ready(Blocks b, Frame f, boolean corners) { return f.lit(b) || !hangs(b, f) || missing(b, f, pieces(f, corners)) == null; }
 
     private static Piece missing(Blocks b, Frame f, List<Piece> pieces) {
         for (Piece p : pieces) {
             Kind k = b.at(p.cell);
+            // The corners are for the blocks above them.
+            if ((p.cell.equals(f.cell(0, 0)) || p.cell.equals(f.cell(3, 0))) && b.at(p.cell.up(1)) == Kind.OBSIDIAN) continue;
             if (p.with == Stuff.OBSIDIAN ? k != Kind.OBSIDIAN : !k.firm()) return p;
         }
         return null;

@@ -755,7 +755,7 @@ public final class GroundWork extends Module implements Sky {
                 input(act, false);
                 return true;
             }
-            builder = new Builder(order.frame, order.through, config.groundPace, sky.hangs(order.frame) ? 0 : config.portalPace);
+            builder = new Builder(order.frame, order.through, config.groundPace, sky.hangs(order.frame) ? sky.pace() : config.portalPace);
         }
         String shot = order.frame.lit(this) ? null : shot();
         if (shot != null) return finished(Work.FAILED, shot);
@@ -776,7 +776,14 @@ public final class GroundWork extends Module implements Sky {
         int before = builder.took();
         boolean quick = builder.quick();
         input(builder.tick(this, silent < ALIVE), false);
-        if (quick && !builder.quick()) fly.info("No blocks in the air here, so it builds the portal with corners and steps");
+        if (quick && !builder.quick()) {
+            if (sky.hangs(order.frame)) sky.slow(order.frame);
+            if (!sky.hangs(order.frame) || sky.pace() == 0) fly.info("No blocks in the air here, so it builds the portal with corners and steps");
+        }
+        if (quick && !builder.quick() && sky.hangs(order.frame)) {
+            builder = null;
+            return true;
+        }
         if (before < 0 && builder.took() >= 0) fly.info("The portal burns {} ticks after its first block", builder.took());
         return switch (builder.state()) {
             case WORKING -> true;

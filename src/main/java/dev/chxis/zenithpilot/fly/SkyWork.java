@@ -82,7 +82,8 @@ final class SkyWork {
     private void fresh() {
         down = null;
         base = null;
-        low = falling = false;
+        low = falling = slow = false;
+        quick = 0;
         held = searched = builds = looked = climbs = climbing = looking = 0;
     }
 
@@ -208,10 +209,18 @@ final class SkyWork {
         return obsidian >= later * Frame.PIECES && obsidian + Bag.count(GroundWork::filler) >= later * (Frame.PIECES + SkyBase.FILLER);
     }
 
+    /** Ticks from one block of the frame to the next when it is built from one place, or 0. */
+    int pace() { return corners() ? 0 : SkyBase.pace(config.portalPace, quick); }
+    private boolean corners() { return slow || config.portalPace <= 0; }
+    /** The frame didn't work that way. After some more tries it goes with corners and steps. */
+    void slow(Frame f) { slow = SkyBase.slowly(ground, f, ++quick); }
+    private boolean slow;
+    private int quick;
+
     /** One tick of work on the bottom, or null when that is there. */
     Act base(Frame f, boolean alive) {
-        if (base == null && (!hangs(f) || SkyBase.ready(ground, f))) return null;
-        if (base == null) base = new SkyBase(f, config.groundPace);
+        if (base == null && (!hangs(f) || SkyBase.ready(ground, f, corners()))) return null;
+        if (base == null) base = new SkyBase(f, config.groundPace, corners());
         Act act = base.tick(ground, alive);
         if (base.state() == SkyBase.State.DONE) base = null;
         return act;

@@ -95,14 +95,33 @@ final class PortalPlan {
         return stuck("the rest of the portal can't be reached");
     }
 
-    /** The nearest place in front of it that can be walked to, or null. */
+    /**
+     * The nearest place in front of it that can be walked to, or null. On a platform in the air that is one higher than on the
+     * ground. A block of a side can hide the one that is missing below it, and then it can only be seen from the other place.
+     */
     private Cell front() {
         Cell best = null;
-        for (int off = -1; off <= 1; off += 2) for (int column = 2; column >= 1; column--) {
-            Cell c = f.before(column, 0, off);
-            if ((best == null || c.distance(feet) < best.distance(feet)) && Walk.next(b, feet, c) != null) best = c;
+        double least = Double.POSITIVE_INFINITY;
+        for (int row = 0; row <= 1; row++) for (int off = -1; off <= 1; off += 2) for (int column = 2; column >= 1; column--) {
+            Cell c = f.before(column, row, off);
+            if (Walk.next(b, feet, c) == null) continue;
+            double cost = c.distance(feet) + (row == 0 ? 0 : 10 * hidden(c));
+            if (cost >= least) continue;
+            least = cost;
+            best = c;
         }
         return best;
+    }
+
+    /** How many missing blocks can't be put from there. */
+    private int hidden(Cell stand) {
+        int n = 0;
+        double x = x(stand), y = stand.y() + EYES, z = z(stand);
+        for (int[] o : Frame.OBSIDIAN) {
+            Cell c = f.cell(o);
+            if (b.at(c) == Kind.AIR && Reach.put(b, x, y, z, c) == null && Reach.air(b, x, y, z, c, f.alongX()) == null) n++;
+        }
+        return n;
     }
 
     /** A plant between us and the portal, or null. */
@@ -211,7 +230,7 @@ final class PortalPlan {
             if (k != Kind.AIR && k != Kind.PORTAL) return clear(f.cell(i));
         }
         Cell on = f.cell(1, 0);
-        Cell[] front = {f.before(2, 0, 1), f.before(2, 0, -1), f.before(1, 0, 1), f.before(1, 0, -1)};
+        Cell[] front = {f.before(2, 0, 1), f.before(2, 0, -1), f.before(1, 0, 1), f.before(1, 0, -1), f.before(2, 1, 1), f.before(2, 1, -1), f.before(1, 1, 1), f.before(1, 1, -1)};
         // From in front when it is there anyway, and otherwise from where it is carried through.
         boolean there = quick && java.util.Arrays.asList(front).contains(feet);
         Cell[] from = inside && !there ? new Cell[]{low} : front;

@@ -51,7 +51,7 @@ final class SkyTries {
 
     int wentOut, flownOn, outs, came, shots, hits, broken;
     double leastHealth = 20;
-    int tries, done, falls, places, clicks, taken, refused, deaths, hurt, nothing, ownWay, wrong, bumps, cuts, unseen, unlooked;
+    int slowed, tries, done, falls, places, clicks, taken, refused, deaths, hurt, nothing, ownWay, wrong, bumps, cuts, unseen, unlooked;
     long ticks, down, bottom, rest;
     double worstDamage, obsidian, lowest = Double.POSITIVE_INFINITY, lostMost;
     final List<Integer> times = new ArrayList<>(), used = new ArrayList<>();
@@ -82,6 +82,7 @@ final class SkyTries {
         if (trouble.startsWith("c")) run.cut = 0.0005;
         while (w.tick < longest && run.tick()) if (trouble.startsWith("8") && !w.broken && w.y() < 295 && w.random.nextInt(40) == 0) w.breaks();
         tries++;
+        slowed += run.slowed;
         flownOn += run.flownOn;
         outs += run.outs;
         wentOut += run.wentOut;
@@ -127,9 +128,9 @@ final class SkyTries {
 
     @Override public String toString() {
         int n = Math.max(1, done);
-        return String.format(java.util.Locale.ROOT, "%d of %d done; %d fell off, %d hurt (%.0f at most), %d dead; in the air %d clicks, %d taken, %d places in vain; height for a refused click %.1f, 99%% %.1f; %.0f s (down %.0f, platform %.0f, portal %.0f), 99%% %.0f s; obsidian %s, 99%% %s, most %s; on nothing %d, own way %d, misclicks %d %s, at what nobody sees %d, without looking %d, bumps %d, cuts %d; lowest %.0f; %s%s",
+        return String.format(java.util.Locale.ROOT, "%d of %d done; %d fell off, %d hurt (%.0f at most), %d dead; in the air %d clicks, %d taken, %d places in vain; height for a refused click %.1f, 99%% %.1f; %.0f s (down %.0f, platform %.0f, portal %.0f), 99%% %.0f s; obsidian %s, 99%% %s, most %s; on nothing %d, own way %d, misclicks %d %s, at what nobody sees %d, without looking %d, bumps %d, cuts %d; slowly %d; lowest %.0f; %s%s",
             done, tries, falls, hurt, worstDamage, deaths, clicks, taken, places, lost.isEmpty() ? 0.0 : at(lost, 0.5), lost.isEmpty() ? 0.0 : at(lost, 0.99), (down + bottom + rest) / 20.0 / n, down / 20.0 / n, bottom / 20.0 / n, rest / 20.0 / n,
-            times.isEmpty() ? 0.0 : at(times, 0.99) / 20.0, at(used, 0.5), at(used, 0.99), at(used, 1), nothing, ownWay, wrong, firstWrong, unseen, unlooked, bumps, cuts, lowest, why, came == 0 ? "" : String.format(java.util.Locale.ROOT, "; %d ghasts, %d shots, %d hits, %d blocks broken, flew on %d times, logged out %d times, the portal went out %d times, least health %.0f", came, shots, hits, broken, flownOn, outs, wentOut, leastHealth));
+            times.isEmpty() ? 0.0 : at(times, 0.99) / 20.0, at(used, 0.5), at(used, 0.99), at(used, 1), nothing, ownWay, wrong, firstWrong, unseen, unlooked, bumps, cuts, slowed, lowest, why, came == 0 ? "" : String.format(java.util.Locale.ROOT, "; %d ghasts, %d shots, %d hits, %d blocks broken, flew on %d times, logged out %d times, the portal went out %d times, least health %.0f", came, shots, hits, broken, flownOn, outs, wentOut, leastHealth));
     }
 
     public static void main(String[] a) {
