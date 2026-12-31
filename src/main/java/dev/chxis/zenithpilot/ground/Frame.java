@@ -110,6 +110,17 @@ public record Frame(Cell start, boolean alongX) {
         return best;
     }
 
+    /** For the log. */
+    public static String whyNot(Blocks b, Cell feet) {
+        var all = new java.util.TreeMap<String, Integer>();
+        for (int dx = -REACH; dx <= REACH; dx++) for (int dz = -REACH; dz <= REACH; dz++) {
+            Frame f = new Frame(feet.add(dx - 2, 0, dz), true);
+            String why = f.wrong(b);
+            all.merge(why != null ? why : Walk.next(b, feet, f.cell(2, 0)) == null ? "no way there" : "good", 1, Integer::sum);
+        }
+        return all.toString();
+    }
+
     /** The nearest place around someone standing there, or null. */
     public static Frame near(Blocks b, Cell feet, int reach) {
         List<Frame> all = new ArrayList<>();

@@ -94,6 +94,35 @@ class BuilderTest {
         }
     }
 
+    /** What it could only just reach from the middle, it never got to click from beside that. */
+    @Test void reachesEverythingFromBesideTheMiddle() {
+        for (int x = -6; x <= 6; x++) for (int z = -6; z <= 6; z++) for (double off : new double[]{-0.094, 0.094}) {
+            if (Math.abs(z) < 2 && x > -4 && x < 3) continue; // in the way of the frame
+            World w = new World(new Flat(), new Random(1));
+            w.frame = Frame.near(w, new Cell(0, 64, 0), 4);
+            w.set(w.frame.cell(2, 0), Kind.OBSIDIAN);
+            w.stand(x + 0.5 + off, 64, z + 0.5);
+            Builder b = new Builder(w.frame, false, 6);
+            for (int i = 0; i < 6000 && b.state() == Builder.State.WORKING; i++) w.run(b.tick(w, w.alive()));
+            assertEquals(Builder.State.DONE, b.state(), x + " " + z + " " + off + ": " + b.why() + map(w));
+        }
+    }
+
+    /** Between those two limits it said that the rest can't be reached. */
+    @Test void comesBackToEveryFrameThatItKeeps() {
+        for (int x = -18; x <= 18; x++) for (int z = -18; z <= 18; z++) {
+            World w = new World(new Flat(), new Random(1));
+            w.frame = Frame.near(w, new Cell(0, 64, 0), 4);
+            w.set(w.frame.cell(1, 0), Kind.OBSIDIAN);
+            w.stand(x + 0.5, 64, z + 0.5);
+            for (int i = 0; i < 40; i++) w.run(Act.look(0, 0));
+            if (Math.abs(z) < 2 && x > -4 && x < 3 || w.frame.left(w, Walk.feet(w))) continue;
+            Builder b = new Builder(w.frame, false, 6);
+            for (int i = 0; i < 6000 && b.state() == Builder.State.WORKING; i++) w.run(b.tick(w, w.alive()));
+            assertEquals(Builder.State.DONE, b.state(), x + " " + z + ": " + b.why());
+        }
+    }
+
     @Test void buildsOneWithoutTrouble() {
         for (boolean inside : new boolean[]{false, true}) {
             Flat f = new Flat();

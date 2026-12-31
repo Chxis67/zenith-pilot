@@ -4,6 +4,8 @@ package dev.chxis.zenithpilot.ground;
 public final class Reach {
     /** The server allows 4.5 blocks. */
     static final double FAR = 4.4;
+    /** For choosing one. It is looked for from the middle of a block, and it may stand a bit beside that. */
+    private static final double SURE = FAR - Walk.MIDDLE;
     private static final double[] ACROSS = {0.5, 0.3, 0.7, 0.15, 0.85};
     private static final double HALF_WIDE = 0.3, TALL = 1.8;
 
@@ -55,7 +57,7 @@ public final class Reach {
             double u = ACROSS[i], v = ACROSS[j];
             double x = on.x() + (s.x == 0 ? u : s.x > 0 ? 1 : 0), y = on.y() + (s.y == 0 ? s.x == 0 ? v : u : s.y > 0 ? 1 : 0), z = on.z() + (s.z == 0 ? v : s.z > 0 ? 1 : 0);
             Spot spot = new Spot(on, s, x, y, z);
-            if (distance(spot, ex, ey, ez) > FAR) continue;
+            if (distance(spot, ex, ey, ez) > SURE) continue;
             Spot hit = ray(b, ex, ey, ez, x - ex, y - ey, z - ez);
             if (hit != null && hit.on.equals(on) && hit.side == s) return spot;
         }

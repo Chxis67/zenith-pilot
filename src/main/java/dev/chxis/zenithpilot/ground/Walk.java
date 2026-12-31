@@ -10,7 +10,8 @@ import java.util.Set;
 
 /** Short ways on foot: a few blocks over open ground, one up or down at a time. */
 public final class Walk {
-    private static final int FAR = 14, OUT = 4;
+    /** Farther than what a frame is given up for, or it couldn't get back to one that it still has. */
+    private static final int FAR = 20, OUT = 4;
     /** Close enough to the middle of a block for standing on a pillar and for jumping. */
     static final double MIDDLE = 0.12;
     /** How many ticks of the current speed it still slides. */

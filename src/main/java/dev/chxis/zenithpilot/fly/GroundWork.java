@@ -772,6 +772,7 @@ public final class GroundWork extends Module implements Sky {
             if (order.frame == null) {
                 if (order.through) order.frame = Frame.burning(this, feet, REACH_BACK);
                 if (order.frame == null) order.frame = Frame.near(this, feet, Frame.REACH);
+                if (order.frame == null) fly.info("No place: height {}, on ground {}, in {} on {}, right here {}", y() - Math.floor(y()), BOT.isOnGround(), at(feet), at(feet.x(), feet.y() - 1, feet.z()), Frame.whyNot(this, feet));
                 if (order.frame == null) return finished(Work.FAILED, "There is no level place for a portal here.");
                 save();
             }
