@@ -25,7 +25,8 @@ final class Steer {
     /** Rockets used at speed burst on us with headings this far past a multiple of 90, see Glider. */
     private static final double BURST_FROM = 61, BURST_TO = 87, BURST_SPEED = 0.9;
     private static final double[] LAUNCH = {-50, -75, -30};
-    private static final double TOO_FAST = 1.75, BALL_NEAR = 4, TURN_FREE = 40, COST_TURN = 0.04;
+    private static final double TOO_FAST = 1.75, BALL_NEAR = 4, TURN_FREE = 40, COST_TURN = 0.04, COST_LOW = 0.4;
+    private static final int HIGH = 12;
 
     private final Land land;
     private final Glide a = new Glide(), b = new Glide(), slid = new Glide();
@@ -80,6 +81,8 @@ final class Steer {
             double score = free * 1.5 - ballCost;
             if (calm) score -= Math.sqrt((dx - x) * (dx - x) + (dy - y) * (dy - y) + (dz - z) * (dz - z)) * 0.5 + end * 2;
             else score += on * 0.6 - Math.abs(y - dy / far * on) * 0.5 - Math.abs(x * dz - z * dx) / far * 0.3;
+            // Of two ways as good the one with room to fall, for when rockets fail.
+            score -= (HIGH - land.overLava(a.x, a.y, a.z, HIGH)) * COST_LOW;
             if (end > TOO_FAST) score -= (end - TOO_FAST) * 20;
             // Looking back each tick holds us in place with a rocket on, but that is whirling round. A curve does as well.
             score -= Math.max(0, Math.abs(Math.IEEEremainder(look.yaw - lookedAt, 360)) - TURN_FREE) * COST_TURN;

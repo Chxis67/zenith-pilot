@@ -395,6 +395,16 @@ public final class Land {
         return down;
     }
 
+    /** How many blocks above open lava, or most when it is further, there is ground, or it isn't known. */
+    int overLava(double x, double y, double z, int most) {
+        int bx = (int) Math.floor(x), by = (int) Math.floor(y), bz = (int) Math.floor(z);
+        for (int down = 1; down < most; down++) {
+            if (lava(bx, by - down, bz)) return down;
+            if (!swims(bx, by - down, bz)) break;
+        }
+        return most;
+    }
+
     /** Whether the straight line is clear, looked at every block. */
     boolean sees(double ax, double ay, double az, double bx, double by, double bz, double margin) {
         double dx = bx - ax, dy = by - ay, dz = bz - az;

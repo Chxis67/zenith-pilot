@@ -213,6 +213,19 @@ class NetherFlightTest {
         }
     }
 
+    /** Halls over the lava sea with low doors between them. It waited 2 blocks above the lava, and a fireball knocked it in. */
+    @Test void standsStillHighAboveLava() {
+        var halls = Terrain.made(16, 80, (x, y, z) -> y < 5 || y > (z % 96 < 16 ? 44 : 100) || x < 40 || x > 216 ? Terrain.SOLID : y < 32 ? Terrain.LAVA : Terrain.AIR);
+        int low = 0;
+        for (long seed = 1; seed <= 4; seed++) {
+            var g = new FakeGame(halls, NetherSim.faults("newland"), seed, new RouteSearch(), 128.5, 40, 24.5, 128, 1230, 30);
+            assertFalse(NetherSim.fly(g));
+            assertTrue(g.flight.arrived(), g.end);
+            low += g.stoodLow;
+        }
+        assertTrue(low < 150, low + " ticks");
+    }
+
     @Test void goesAroundLandThatNeverComes() {
         for (long seed = 1; seed <= 3; seed++) {
             var holes = NetherSim.faults("normal");
