@@ -1,5 +1,11 @@
 # Update the bot, or go back to an older version
 
+The simple way: log the account out with `.pilot logout`, stop ZenithProxy, put the other jar in `plugins`, start it again, and send `.pilot start`.
+
+The rest of this page is how we do it on our own server while the bot flies. The scripts expect the folders in
+[How it is set up](HOW-IT-IS-SET-UP.md), a user `zenith`, ZenithProxy in a `tmux` session called `zenith`, and `fly.logFlight` on. The account's
+folder is called `acc101` in them, so change that to yours first.
+
 Both work the same way: put a jar on the server and let `scripts/safe-restart.sh` swap it in. The account is away for about half a minute.
 
 1. Get the jar: from a release on GitHub, or build it with `./gradlew build` (it ends up in `build/libs`).
@@ -10,13 +16,13 @@ Both work the same way: put a jar on the server and let `scripts/safe-restart.sh
 
 4. Swap it. The first value is the first 16 characters of `sha256sum /tmp/zp-new.jar`, the second a new name for the backup:
 
-       nohup setsid bash /tmp/safe-restart.sh go <first 16 of the sha256> backup-acc101-<date> > /tmp/restart.out 2>&1 &
+       nohup setsid bash /tmp/safe-restart.sh go <first 16 of the sha256> backup-<date> > /tmp/restart.out 2>&1 &
 
 5. Read `/tmp/restart.out`. It ends with `RESTART OK`, or it says what went wrong.
 
 What the script does:
 
-- It only starts when the account flies normally above Y 300 with at least 18 health and 2 good elytras.
+- It only starts when the account flies normally above Y 300 with at least 18 health, 10 food and 2 good elytras.
 - It backs up the jar, the settings, the task and the finds in `/srv/zenith/<backup name>`.
 - It logs the account out before it stops the program, so nothing can happen to it meanwhile.
 - When the account doesn't fly again, or lost elytras or rockets, it puts the old jar back by itself.

@@ -1,6 +1,8 @@
 # Move-backs: where this stands (2026-12-30, afternoon)
 
-Branch `pullback`, not pushed, with main `22a5805` merged in. Everything builds and all unit tests pass.
+Old working notes, kept because they explain why the flying is the way it is. The changes are in `main` since then; for what came later see
+the [changelog](CHANGELOG.md). The commit names are from our own working copy and differ on GitHub, and the test scripts named here aren't in
+this repository.
 
 - `b06a081` the rule for resting the saving (in main as `b09a355`, on the VM since 04:06)
 - `747dc36` stand still for late chunks, right order of answers around a teleport
@@ -12,8 +14,6 @@ Branch `pullback`, not pushed, with main `22a5805` merged in. Everything builds 
 - `927ed29` careful climbs after silences of 3 seconds, instead of after waits of 1 second
 
 `c9935ec` is on the VM since 14:35, the last three are not.
-
-`b06a081` has the global Git address as author, not the noreply one the repo uses. It is already in main's history.
 
 ## Known for sure
 

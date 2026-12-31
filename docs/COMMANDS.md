@@ -1,6 +1,7 @@
 # Commands
 
-In Discord and in the game with a dot in front, in the terminal without. All of them only work for the owner.
+In Discord and in the game with a dot in front, in the terminal without. All of them only work for the owner of the account.
+Coordinates are blocks, gaps and lengths are chunks. `.p` is short for `.pilot`.
 
 | Command | What it does |
 |---|---|
@@ -22,12 +23,13 @@ In Discord and in the game with a dot in front, in the terminal without. All of 
 | `.pilot pause` and `.pilot resume` | Stops, and goes on with the same task |
 | `.pilot logout` | Leaves the server and stays away |
 | `.pilot start` | Joins again and goes on |
-| `.pilot import` | Takes over a pattern saved by Chxis Tools |
+| `.pilot import` | Takes over a pattern saved by Chxis Tools, a mod that isn't public |
 | `.pilot map [blocks across]` or `.pilot map <x> <z> [blocks across]` | A picture of the map |
 | `.pilot finds [count]` | The newest stashes and bases |
 | `.pilot suggest` | Good places to search |
-| `.pilot nether <x> <z>` | What a trip through the nether would take |
+| `.pilot nether <x> <z>` | What a trip through the nether would take. It only counts |
 | `.pilot updates <minutes, 0 is off>` | How often it writes in Discord |
 | `.pilot today` and `.pilot summary <hour/off>` | What the day gave and cost |
 
-Only in the nether version: `.pilot ground on` allows landing and building, and `.pilot goto <x> <z> nether straight` starts a trip.
+Only on the nether branches, which have only been tried on local servers: `.pilot ground on` allows landing and building, and
+`.pilot goto <x> <z> nether straight` starts a trip.

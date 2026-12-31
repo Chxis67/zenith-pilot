@@ -1,13 +1,13 @@
 # Our bot and Baritone in the nether: full review
 
-_Tested on 31 December 2026 on a local server. Whole trips with fortresses, flown on a second test server the same evening, still found faults of our own in low caves with piglins; those are being fixed for v1.0._
+_Tested on 31 December 2026 on a local server. Whole trips with fortresses, flown on a second test server the same evening, still found faults of our own in low caves with piglins; those are being fixed for v1.0. Our nether flying is on other branches and has not flown on 2b2t. Commit names here are from our own working copy and differ on GitHub._
 
 **In short:** in 46 pairs over the same land, our bot arrived 46 times and Baritone 32 times, with 7 deaths. When both arrive they are about equally fast and use about the same number of rockets. I recommend copying nothing from Baritone's steering. One of its ideas is worth building: remembering land on disk.
 
-All numbers were recounted from the raw flight files. 
+All numbers were recounted from the raw flight files. "The owner" is the player whose Baritone settings were tried too.
 
 ## 1. How it was tested
-- **Server:** Paper 1.21.4 with GrimAC 2.3.75 on this PC, hard, normal mobs, view distance 8 chunks. Every flight got a fresh copy of the same world, so all land was new.
+- **Server:** Paper 1.21.4 with GrimAC 2.3.75 on a home PC, hard, normal mobs, view distance 8 chunks. Every flight got a fresh copy of the same world, so all land was new.
 - **Ours:** the plugin at commit 8a053ee, with only a test command added and the flight code unchanged. It ran without a screen.
 - **Baritone:** 1.5.0 for Minecraft 1.21.11, joining through ViaFabricPlus, at a steady 59 to 60 FPS.
 - **Lag:** about 100 ms ping for both, and one row without lag. Server ticks took 1 to 6 ms.
@@ -17,7 +17,7 @@ All numbers were recounted from the raw flight files.
 
 **Baritone's settings**
 
-| Setting | Careful (46 flights) | The user's own (8 flights) |
+| Setting | Careful (46 flights) | The owner's own (8 flights) |
 |---|---|---|
 | elytraAutoJump | on | off |
 | elytraFireworkSpeed | 1.2 | 1.0 |
@@ -27,7 +27,7 @@ All numbers were recounted from the raw flight files.
 
 **What makes it unfair**
 - *Against Baritone:* it doesn't refill the offhand totem. In all 7 deaths it still had 3 totems in the bag, so an auto-totem mod would have saved some. It also played through a version translator.
-- *Against Baritone:* I let it start by itself. With the user's settings it began in the air instead.
+- *Against Baritone:* I let it start by itself. With the owner's settings it began in the air instead.
 - *For Baritone:* its takeoff was free of other players, and I counted it as arrived before its landing.
 - *Limits for both:* this is not 2b2t's land, anti-cheat or load.
 
@@ -67,14 +67,14 @@ Times and detours only cover flights that arrived, and Baritone's failed ones we
 
 **Move-backs and anti-cheat:** none on ours. Baritone was moved back 18 times, all in late land. GrimAC flagged it 123 times for its way of turning (AimModulo360), twice for Simulation and once for AntiKB.
 
-**The user's own settings (first 8 mixed places):** 5 of 8 arrived, no deaths, 1 totem used, 22 wall hits, 1 lava touch. The careful settings got 6 of 8 there and ours 8 of 8.
+**The owner's own settings (first 8 mixed places):** 5 of 8 arrived, no deaths, 1 totem used, 22 wall hits, 1 lava touch. The careful settings got 6 of 8 there and ours 8 of 8.
 
 **How sure is it?**
 - *Arriving:* very sure. In 14 pairs only ours arrived, in none only Baritone. By chance that would happen about once in 8,000 times. Two of its failures repeat a place, but 12 different places against 0 is still about 1 in 2,000.
 - *Baritone's true rate* in this mix of land is somewhere between 54% and 82%. Ours is probably above 93%, not certainly 100%.
 - *Speed, rockets, durability:* no difference shown, except in late land (only 4 pairs).
 - *Each single kind of land:* too few flights to stand alone.
-- *User's settings against careful:* 5 of 8 against 6 of 8 says nothing.
+- *Owner's settings against careful:* 5 of 8 against 6 of 8 says nothing.
 
 ## 3. Who does what better
 
@@ -90,12 +90,12 @@ Times and detours only cover flights that arrived, and Baritone's failed ones we
 
 **The one weak spot I saw in ours:** in 4 of the 7 narrow starts it bumped a wall once in the first 4 seconds, for 1 to 3 health points. Not dangerous.
 
-## 4. The user's three claims
+## 4. Three claims about Baritone
 
 **"It lands by accident and just stands there": true.**
-- 12 unplanned landings in 8 of 46 flights. In 3 of them it never got away, even with careful settings. With the user's settings it happened in 2 of 8.
+- 12 unplanned landings in 8 of 46 flights. In 3 of them it never got away, even with careful settings. With the owner's settings it happened in 2 of 8.
 - **Why it comes down:** mostly it finds no way on ("Failed to compute next segment"), hits walls, loses speed and falls.
-- **Why it stays:** with elytraAutoJump off (the default, and the user's setting) it only waits for the player to fall. With it on, it can still fail when there is no room above.
+- **Why it stays:** with elytraAutoJump off (the default, and the owner's setting) it only waits for the player to fall. With it on, it can still fail when there is no room above.
 
 **What helps, 28 landings forced by my test:**
 
@@ -155,7 +155,7 @@ The other 7 failures were 3 landings for good (mixed 6, narrow 2, late mixed 25)
 - Its rocket saving: rocket use is already equal.
 - Terrain prediction from the seed: Baritone's own help says it doesn't work for new nether land on 2b2t.
 
-## 6. Not tested, mistakes and corrections
+## 6. Not tested, and flights left out
 
 **Not tested:** 2b2t itself, flights over 3,000 blocks, other players, little gear or no armour, Baritone with auto-totem, and Baritone with a cache of known land. The planned second round was dropped.
 
@@ -163,9 +163,3 @@ The other 7 failures were 3 landings for good (mixed 6, narrow 2, late mixed 25)
 - Our basalt 4: my setup let the bot stand beside a skeleton before the order came, and it logged out. The repeat arrived.
 - Our late mixed 26 and 27: cut off by my own time limit while still getting nearer. I raised the limit and both repeats arrived. Late mixed 26 was also cut once by the pause.
 - All tries before our proxy got a fresh copy for each flight.
-
-**Corrections to my earlier messages**
-- The ping was about 100 ms, not 120.
-- I first wrote that Baritone was quicker. Pair by pair it is a tie.
-- "No damage on our side" was wrong once the narrow starts were flown.
-- Early on I stopped processes by name instead of by id. By their files, nobody else's work was running then.
