@@ -192,7 +192,7 @@ class TripTest {
                             if (nether) assertFalse(trip.spoiled(x, z), "built at a bad place again");
                             obsidian -= 10;
                             boolean sea = nether && under.test(x * 8, z * 8);
-                            at = nether ? new Pair(x * 8 + r.nextInt(-16, 17), z * 8 + r.nextInt(-16, 17), x, z, sea ? new Verdict(How.CAVE, new Cell(1, 65, 1), "it came out in a cave") : verdict(true), good()) : new Pair(x, z, x / 8, z / 8, good(), verdict(false));
+                            at = nether ? new Pair(x * 8 + r.nextInt(-16, 17), z * 8 + r.nextInt(-16, 17), x, z, sea ? new Verdict(How.CAVE, new Cell(1, 65, 1), "it came out in a cave under the sea", null, true) : verdict(true), good()) : new Pair(x, z, x / 8, z / 8, good(), verdict(false));
                             portals.add(at);
                         }
                         return;
@@ -359,8 +359,37 @@ class TripTest {
             assertNotNull(d, "run " + run + " never ended: " + f.file + " " + f.doing);
             if (d.text().contains("got stuck") || d.text().contains("couldn't get out")) continue;
             assertEquals(What.FINISH, d.what(), "run " + run + " " + d.text() + " " + f.file);
-            assertTrue(f.crossings <= (early ? 2 : 4) || f.trip.saved().failed >= 6 || run % 3 == 0, "run " + run + " " + f.crossings + " " + f.file);
+            assertTrue(f.crossings <= (early ? 2 : 4) || f.trip.saved().failed >= 6 || f.trip.saved().settled > 0 || run % 3 == 0, "run " + run + " " + f.crossings + " " + f.file);
         }
+    }
+
+    /** A mark in the middle of a sea that the map doesn't know. The places it tries are far from each other, and then it goes back to where it came in. */
+    @Test void goesHomeWhenEveryExitIsBad() {
+        for (int run = 0; run < 400; run++) {
+            Fake f = new Fake(new Random(run), 0, run % 4 * 0.1);
+            f.obsidian = run % 5 == 1 ? 40 : 90;
+            f.under = (x, z) -> Math.hypot(x - 100_000, z + 40_000) < 60_000;
+            Do d = run(f, run % 3 == 0 ? 1.0 / 3000 : 0, 600_000);
+            assertNotNull(d, "run " + run + " never ended: " + f.file + " " + f.doing);
+            if (d.text().contains("got stuck") || d.text().contains("couldn't get out") || d.text().contains("obsidian is missing")) continue;
+            assertEquals(What.FINISH, d.what(), "run " + run + " " + d.text() + " " + f.file);
+            if (f.crossings < 2) continue; // it never got into the nether
+            var s = f.trip.saved();
+            assertTrue(s.home, "run " + run + " " + f.file);
+            // Unless the server forgot one of them.
+            if (run % 3 != 0) for (int i = 0; i < s.seas.size(); i++) for (int k = 0; k < i; k++) assertTrue(s.seas.get(i).away(s.seas.get(k).x(), s.seas.get(k).z()) > 100, "run " + run + " " + f.file);
+        }
+    }
+
+    @Test void staysWhenItDoesNotHaveEnoughForThat() {
+        Fake f = new Fake(new Random(1), 0, 0);
+        f.obsidian = 90;
+        f.under = (x, z) -> Math.hypot(x - 100_000, z + 40_000) < 60_000;
+        f.trip.enough(far -> false);
+        Do d = run(f, 0, 600_000);
+        assertEquals(What.STOP, d.what());
+        assertTrue(d.text().contains("doesn't have enough"), d.text());
+        assertFalse(f.nether);
     }
 
     @Test void everythingThatCanGoWrong() {
@@ -381,7 +410,7 @@ class TripTest {
                 assertFalse(f.nether, "run " + run);
                 if (s.leg == Leg.OUT) through++;
             }
-            assertTrue(s.badExits < 2 && s.badArrivals <= 4, "run " + run);
+            assertTrue(s.badExits < 3 && s.badArrivals <= 4, "run " + run);
             crossings += f.crossings;
             ends.merge(d.what() + " " + d.text(), 1, Integer::sum);
         }

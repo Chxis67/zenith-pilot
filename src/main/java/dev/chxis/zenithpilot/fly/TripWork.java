@@ -74,6 +74,10 @@ final class TripWork {
     private static final int STRANGER = 64;
     /** Blocks around where it wants to come out, and ticks between two looks. */
     private static final int CHART = 1100, CHART_EVERY = 200;
+    /** After it came out under the sea it looks for land further off. */
+    private static final int WIDE_CHART = 2900;
+    /** From there it walks to a portal that burns. */
+    private static final int BESIDE = 7;
     /** By then it has gone from where the monster was. */
     private static final int BACK_TICKS = 400;
     private static final int REACH_BACK = 5;
@@ -162,9 +166,10 @@ final class TripWork {
         if (++sinceChart < CHART_EVERY || !charting.compareAndSet(false, true)) return;
         sinceChart = 0;
         var exit = trip.exit();
+        int around = trip.saved().seas.isEmpty() ? CHART : WIDE_CHART;
         EXECUTOR.execute(() -> {
             try {
-                coast = coasts.around(exit.x(), exit.z(), CHART);
+                coast = coasts.around(exit.x(), exit.z(), around);
             } catch (RuntimeException e) {
                 fly.error("The map can't tell where land is", e);
             } finally {
@@ -402,6 +407,7 @@ final class TripWork {
         if (now != null && now.what() == What.OPEN && work == Work.DONE) verdict = null;
         chart();
         trip.roads(roads());
+        trip.enough(far -> NetherTrip.back(far, Bag.all()));
         boolean fled = trip.saved().fled;
         back |= fled;
         String why = now != null && flies(now) ? now.what() == What.FLY ? wings.why() : "no good place was found" : ground.why();
@@ -598,9 +604,11 @@ final class TripWork {
         SkyWork sky = ground.sky();
         // On its way to a place that it has found. That may take a while, and is no circling.
         boolean going = !settles && over != null && above == 0;
+        // The portal it came in through is on the ground, and may still burn.
+        boolean home = trip.goesHome(), air = !settles && !home && sky.wanted();
         // Rather a place further from the goal than none.
-        int near = !settles && sky.wanted() && sky.found().stream().noneMatch(c -> suits(c, to) && !tried.contains(c)) ? SKY_NEAR : NEAR;
-        if (!settles && sky.wanted()) {
+        int near = air && sky.found().stream().noneMatch(c -> suits(c, to) && !tried.contains(c)) ? SKY_NEAR : NEAR;
+        if (air) {
             boolean came = sky.coming();
             var look = sky.nether(!wings.pushed(), going, c -> suits(c, to, near) && Choice.may(c, mobs, ground::sees, false) && !wings.lavaComes(c.x(), c.y(), c.z()));
             if (look != null) {
@@ -613,7 +621,7 @@ final class TripWork {
                 return;
             }
         }
-        boolean high = !settles && sky.wanted();
+        boolean high = air && sky.wanted();
         // What it was flying to hangs in the air. The ground near the goal comes before open space somewhere else.
         if (wasHigh && !high) {
             over = null;
@@ -622,7 +630,7 @@ final class TripWork {
         wasHigh = high;
         // Also while it looks for open space, so that the ground around here is known when there is none.
         // Then the lower one, too, before it goes far away from the mark.
-        boolean low = !settles && !high && sky.gaveUp() && there > LOWER;
+        boolean low = !settles && !home && !high && sky.gaveUp() && there > LOWER;
         sites.look(ground, x, z, settles || low || trip.saved().failed >= CHOOSY, !settles);
         int rounds = high ? sky.rounds() : sites.rounds();
         // It looked good from far off. Not in the last blocks, where turning back is worse.
@@ -643,6 +651,11 @@ final class TripWork {
         g.pitch = BOT.getPitch();
         boolean was = chute.site() != null;
         var places = Choice.of((high ? sky.found() : sites.found()).stream().filter(c -> (settles || suits(c, to, near)) && !tried.contains(c) && !wings.lavaComes(c.x(), c.y(), c.z())).toList(), mobs, ground::sees, late);
+        if (home) {
+            var in = trip.saved().entered;
+            var old = places.stream().filter(c -> in.away(c.x(), c.z()) < BESIDE).toList();
+            if (!old.isEmpty() || rounds == 0) places = old;
+        }
         // Running low it takes what there is, but rather not at a highway.
         if (settles) {
             var quiet = places.stream().filter(c -> !roads().near(c.x(), c.z())).toList();

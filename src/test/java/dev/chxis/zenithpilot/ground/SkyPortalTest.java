@@ -179,4 +179,15 @@ class SkyPortalTest {
         open.set(5, 91, 0, Kind.GROUND);
         assertFalse(sites.good(open, c), "no room for the tries that fail");
     }
+
+    @Test void levelGroundIsNoEdgeWhateverItIsMadeOf() {
+        for (Kind k : new Kind[]{Kind.GROUND, Kind.ICE, Kind.LOW}) {
+            Blocks level = new Blocks() {
+                @Override public Kind at(int x, int y, int z) { return y < 62 ? Kind.WATER : y == 62 ? k : Kind.AIR; }
+                @Override public int top(int x, int z) { return 63; }
+            };
+            assertFalse(SkyBase.high(level, 0.5, k == Kind.LOW ? 62.875 : 63, 0.5), k.name());
+        }
+        assertTrue(SkyBase.high(SEA, 0.5, 100, 0.5));
+    }
 }

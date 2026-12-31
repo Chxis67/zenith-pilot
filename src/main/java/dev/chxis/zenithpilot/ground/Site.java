@@ -66,7 +66,7 @@ public final class Site {
             Cell c = surface(b, feet.x() + dx, feet.z() + dz);
             if (c == null) return "not loaded";
             Kind k = b.at(c.up(-1));
-            if (k == Kind.LAVA || k == Kind.WATER || k == Kind.FIRE || k == Kind.HARM) return "water, lava or ice";
+            if (k == Kind.LAVA || k == Kind.WATER || k == Kind.FIRE || k == Kind.HARM || k == Kind.ICE) return "water, lava or ice";
         }
         for (Thing m : mobs) if (Math.hypot(Math.hypot(m.x - feet.x(), m.z - feet.z()), m.y - feet.y()) < MOB) return "a mob";
         return null;

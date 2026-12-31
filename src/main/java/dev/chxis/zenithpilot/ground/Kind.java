@@ -16,10 +16,12 @@ public enum Kind {
     /** Any other full block: leaves, and everything people build with. */
     BLOCK,
     OBSIDIAN, PORTAL, FIRE, LAVA, WATER,
-    /** Hurts, traps or slides, such as cactus, magma, powder snow and ice. */
+    /** Hurts or traps, such as cactus, magma and powder snow. */
     HARM,
     /** Almost a full block, such as soul sand, mud and farmland. It walks on those, but doesn't click on them or build there. */
     LOW,
+    /** Walked on too, and slid on. Nothing is built there, and digging it away can leave water. */
+    ICE,
     /** Not a full block, but nothing anybody misses, and quickly gone: slabs, carpets, fences, walls, vines. */
     SCRAP,
     /** Any other thing that isn't a full block, such as chests, doors and bedrock. */
@@ -28,9 +30,9 @@ public enum Kind {
     /** Can be stood on and clicked on, and stays where it is. */
     public boolean firm() { return this == GROUND || this == SAND || this == BLOCK || this == OBSIDIAN; }
     /** Can be stood on. */
-    public boolean floor() { return firm() || this == LOW; }
+    public boolean floor() { return firm() || this == LOW || this == ICE; }
     /** Fills its whole place. */
-    public boolean full() { return firm() || this == GRAVEL; }
+    public boolean full() { return firm() || this == GRAVEL || this == ICE; }
     /** Someone can stand in it without harm. */
     public boolean free() { return this == AIR || this == PLANT || this == PORTAL; }
 }

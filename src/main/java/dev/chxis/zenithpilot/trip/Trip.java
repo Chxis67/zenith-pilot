@@ -7,6 +7,7 @@ import dev.chxis.zenithpilot.ground.Cell;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.DoublePredicate;
 
 /**
  * A whole way through the nether, as steps. It says what to do next and hears how that went, and knows nothing of the game.
@@ -62,7 +63,7 @@ public final class Trip {
     public record Seen(boolean nether, boolean ready, boolean airborne, double x, double z, Work work, String why, Verdict verdict, int obsidian, boolean inPortal, String low, boolean lit) { }
 
     public record Spot(double x, double z) {
-        double away(double ox, double oz) { return Math.hypot(ox - x, oz - z); }
+        public double away(double ox, double oz) { return Math.hypot(ox - x, oz - z); }
     }
 
     /** What goes into the file. */
@@ -94,6 +95,11 @@ public final class Trip {
         public int settled;
         /** Where it shouldn't build again, for each side in its own blocks. */
         public List<Spot> spoiledHere = new ArrayList<>(), spoiledNether = new ArrayList<>();
+        /** Where in the nether it came out under the sea from, and whether it is coming back from such a place now. */
+        public List<Spot> seas = new ArrayList<>();
+        public boolean sea;
+        /** Every exit near the mark was bad, so it went back to where it came in. */
+        public boolean home;
         /** Where it flies over first so that it doesn't follow a highway, and the goal that was for. */
         public Spot by, byFor;
         /** What had nearly run out in the nether, or null. Then it lands there and waits for more. */
@@ -118,7 +124,9 @@ public final class Trip {
     private static final int CLOSE = 24;
     /** How far from where it wants to come out it looks for land on the map, and how close to each other. */
     private static final int COAST = 120, BETWEEN = 12;
-    private static final int TRIES = 3, EXITS = 2, OUTS = 3;
+    /** A sea is large, so the next place is this far away. Land the map knows may be nearer. */
+    private static final int SEA = 150;
+    private static final int TRIES = 3, EXITS = 3, OUTS = 3;
     /** Places it tries in the nether for the way out. */
     private static final int PLACES = 12, WAYS = 3;
     /** Nether blocks nearer to the mark that make another way out worth it, and between two places it remembers. */
@@ -157,6 +165,7 @@ public final class Trip {
         if (saved.stopped == null) return;
         saved.stopped = null;
         saved.failed = saved.badArrivals = saved.badExits = 0;
+        saved.home = false;
         save.run();
     }
 
@@ -303,7 +312,10 @@ public final class Trip {
         if (fresh) {
             fresh = false;
             spoil(s);
-            if (s.nether()) elsewhere(s);
+            if (s.nether() && saved.sea) saved.seas.add(new Spot(s.x(), s.z()));
+            saved.sea = false;
+            if (s.nether() && !saved.home && (saved.badExits >= EXITS || s.obsidian() < OBSIDIAN)) home(s);
+            else if (s.nether()) elsewhere(s);
             save.run();
         }
         if (s.airborne()) saved.fled = false;
@@ -404,19 +416,41 @@ public final class Trip {
             bad = 0;
             return new Do(What.STEP_OUT, v.out(), 0, 0, "Stepping out of the portal " + where);
         }
-        if (v.how() == How.CAVE && !s.nether() && !saved.noWayUp && bad >= SURE - 1) {
+        // The sea would come in.
+        if (v.how() == How.CAVE && !v.sea() && !s.nether() && !saved.noWayUp && bad >= SURE - 1) {
             bad = 0;
             return new Do(What.DIG_UP, v.out(), 0, 0, "Digging up out of a cave");
         }
         if (++bad < (v.how() == How.COMPANY ? COMPANY : SURE)) return plain(What.WAIT, "Looking round " + where + ", " + v.why());
         bad = 0;
-        if (saved.leg == Leg.OUT && saved.badExits + 1 >= EXITS) return stop("it came out at a bad place " + EXITS + " times, now because " + v.why());
         if (v.out() == null && !opened) {
             opened = true;
             return plain(What.OPEN, "Making a way out of the portal " + where + ", because " + v.why());
         }
         if (v.out() == null) return start(s) ? away(s) : stop(v.why() + " " + where + ", and there is no way back into it");
+        if (saved.leg == Leg.OUT && saved.badExits + 1 >= EXITS) {
+            // The side it came in on is known to be good, so ending here is only the last thing.
+            String bad = "it came out at a bad place " + EXITS + " times, now because " + v.why();
+            if (saved.home) return stop(bad + ". That was near where it came in, too");
+            if (saved.entered == null || !enough.test(saved.entered.away(s.x() / SCALE, s.z() / SCALE))) return stop(bad + ". It doesn't have enough with it to go back to where it came in");
+        }
+        saved.sea = v.sea();
         return new Do(What.BACK, v.out(), 0, 0, "Going back, because " + v.why());
+    }
+
+    /** Whether what it carries is enough for so many nether blocks and the way out there. */
+    public void enough(DoublePredicate enough) { this.enough = enough; }
+    private DoublePredicate enough = far -> true;
+
+    /** The last obsidian is for the side that is known to be good, too. */
+    private void home(Seen s) {
+        boolean often = saved.badExits >= EXITS;
+        saved.home = true;
+        saved.settled = 2;
+        saved.instead = saved.entered;
+        saved.goal = null;
+        saved.failed = saved.badExits = 0;
+        news = "It came out at a bad place " + (often ? EXITS + " times" : "and has obsidian for one more portal") + ", so it goes back to where it came in and flies the rest through the overworld.";
     }
 
     /** Whether it can take off there although the place isn't good. */
@@ -579,7 +613,7 @@ public final class Trip {
     public void roads(Roads r) { roads = r; }
     private Roads roads = Roads.NONE;
     /** Too near to a highway to land and build there. Not when that is where it is meant to go. */
-    private boolean road(double x, double z) { return roads.near(x, z) && !roads.near(mark().x, mark().z); }
+    private boolean road(double x, double z) { return roads.near(x, z) && !roads.near(mark().x, mark().z) && !links(x, z); }
 
     /** Where to fly now on the way to the goal. */
     private Spot over(Seen s) {
@@ -598,30 +632,39 @@ public final class Trip {
     private static final int PASSED = 64;
 
     private Coast.Is above(double x, double z) { return coast.at(x * SCALE, z * SCALE); }
-    private boolean sea(double x, double z) { return above(x, z) == Coast.Is.SEA; }
+    private boolean sea(double x, double z) { return above(x, z) == Coast.Is.SEA && !links(x, z); }
+
+    /** Whether it wants to the very portal it came in through. */
+    public boolean goesHome() { return saved.home && saved.goal == null; }
+
+    /** On the way home: whether a portal there leads to the one it came from. That may hang in the air over the sea. */
+    public boolean links(double x, double z) { return saved.home && saved.entered != null && saved.entered.away(x, z) < LINKS; }
+    /** The server looks 128 blocks around for a portal in the overworld. */
+    private static final int LINKS = 14;
 
     /** Whether it built too near to there in the nether, and it was bad. */
     boolean spoiled(double x, double z) {
         int apart = above(x, z) == Coast.Is.LAND ? CLOSE : APART;
-        return saved.spoiledNether.stream().anyMatch(p -> p.away(x, z) < apart);
+        return saved.spoiledNether.stream().anyMatch(p -> p.away(x, z) < apart) || apart != CLOSE && !links(x, z) && saved.seas.stream().anyMatch(p -> p.away(x, z) < SEA);
     }
 
     /** Whether to build there in the nether. Under the sea only when nothing else worked. */
-    public boolean fits(double x, double z) { return !spoiled(x, z) && (saved.failed >= PLACES / 2 || !sea(x, z) && (!road(x, z) || road(goal().x, goal().z))); }
+    public boolean fits(double x, double z) { return !spoiled(x, z) && (!goesHome() || links(x, z)) && (saved.failed >= PLACES / 2 || !sea(x, z) && (!road(x, z) || road(goal().x, goal().z))); }
 
     /** It was around here for too long, so the next place is out of sight of whatever shoots here. */
-    public void farOff() { apart = FAR_OFF; }
+    public void farOff() { leap = FAR_OFF; }
     /** It begins to look around before it is there. */
     private static final int FAR_OFF = 130 + LOOK_FROM;
     /** How far from here the next place is at least, when more than usual. */
-    private int apart;
+    private int leap;
 
     /** Another place around there, away from here and from all bad ones: known land if there is any, or in rings that get wider. */
     private void elsewhere(Seen s) {
-        int close = Math.max(CLOSE, apart), away = Math.max(APART, apart);
-        apart = 0;
+        int close = Math.max(CLOSE, leap), away = Math.max(APART, leap);
+        leap = 0;
         var land = new ArrayList<Spot>();
-        for (int far = 0; far <= COAST; far += BETWEEN) for (int i = 0, n = Math.max(1, far / 2); i < n; i++) {
+        int wide = saved.seas.isEmpty() ? 1 : 3;
+        for (int far = 0; far <= COAST * wide; far += BETWEEN) for (int i = 0, n = Math.max(1, far / 2); i < n; i++) {
             Spot p = new Spot(around().x + Math.sin(2 * Math.PI * i / n) * far, around().z + Math.cos(2 * Math.PI * i / n) * far);
             if (above(p.x, p.z) == Coast.Is.LAND && !spoiled(p.x, p.z) && !road(p.x, p.z) && p.away(s.x(), s.z()) >= close && land.stream().noneMatch(o -> o.away(p.x, p.z) < CLOSE)) land.add(p);
         }
@@ -633,7 +676,7 @@ public final class Trip {
         for (int i = 0; ; i++) {
             double far = 1.5 * APART * (1 + i / 8), a = Math.PI / 4 * i + saved.failed;
             Spot p = new Spot(around().x + Math.sin(a) * far, around().z + Math.cos(a) * far);
-            if (p.away(s.x(), s.z()) < away || spoiled(p.x, p.z) || i < 24 && (sea(p.x, p.z) || road(p.x, p.z))) continue;
+            if (p.away(s.x(), s.z()) < away || spoiled(p.x, p.z) || i < 24 * wide && (sea(p.x, p.z) || road(p.x, p.z))) continue;
             saved.goal = p;
             return;
         }

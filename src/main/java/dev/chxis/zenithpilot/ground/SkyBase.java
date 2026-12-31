@@ -137,7 +137,8 @@ public final class SkyBase {
         for (int i = 0; i < 8; i++) {
             double a = i * Math.PI / 4;
             boolean deep = true;
-            for (int down = 1; down <= DEEP && deep; down++) deep = !b.at(Cell.at(x + 3.5 * Math.cos(a), y + 0.01 - down, z + 3.5 * Math.sin(a))).firm();
+            // On soul sand the feet are a bit lower than the top of the next block.
+            for (int down = 1; down <= DEEP && deep; down++) deep = !b.at(Cell.at(x + 3.5 * Math.cos(a), y + 0.5 - down, z + 3.5 * Math.sin(a))).floor();
             if (deep) open++;
         }
         return open >= 3;
