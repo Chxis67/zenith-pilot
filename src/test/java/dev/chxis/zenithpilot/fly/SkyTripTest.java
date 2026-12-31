@@ -287,8 +287,8 @@ class SkyTripTest {
         s.c.monster(EntityType.WITHER, 60, 100, 0);
         until(20_000, () -> withWither(60, 100, s::inPortal));
         assertTrue(s.inPortal() || !s.c.outs.isEmpty(), this::told);
-        // Where it gives up it only has to be out of its reach.
-        assertTrue(Math.hypot(s.server.x() - 60, s.server.z()) > (s.inPortal() ? 90 : 50), this::told);
+        // Where it gives up, too: whoever logs in there later comes back to it.
+        assertTrue(Math.hypot(s.server.x() - 60, s.server.z()) > 90, this::told);
         assertTrue(flights <= s.ticks / 100, flights + " times it forgot the way: " + told());
     }
 

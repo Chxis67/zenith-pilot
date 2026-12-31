@@ -377,7 +377,7 @@ public final class Trip {
             spoil(s);
             if (s.nether() && saved.sea) saved.seas.add(new Spot(s.x(), s.z()));
             saved.sea = false;
-            if (s.nether() && !saved.home && (saved.badExits >= EXITS || s.obsidian() < OBSIDIAN)) home(s);
+            if (s.nether() && !saved.home && (saved.badExits >= EXITS || s.obsidian() < OBSIDIAN / 2)) home(s);
             else if (s.nether()) elsewhere(s);
             save.run();
         }
@@ -565,6 +565,7 @@ public final class Trip {
             if (saved.home) return stop(bad + ". That was near where it came in, too");
             if (saved.entered == null || !enough.test(saved.entered.away(s.x() / SCALE, s.z() / SCALE))) return stop(bad + ". It doesn't have enough with it to go back to where it came in");
         }
+        // UNDER THE SEA: digging up through the sea floor goes here, before this. Going back and on to another place is the second answer.
         saved.sea = v.sea();
         // After another landing it stands somewhere else than beside the portal.
         return new Do(What.BACK, saved.trapped && saved.beside != null ? saved.beside : v.out(), 0, 0, "Going back, because " + v.why());
@@ -721,7 +722,7 @@ public final class Trip {
     public void enough(DoublePredicate enough) { this.enough = enough; }
     private DoublePredicate enough = far -> true;
 
-    /** The last obsidian is for the side that is known to be good, too. */
+    /** That portal still stands, so this comes only when it can't build another one further on. */
     private void home(Seen s) {
         boolean often = saved.badExits >= EXITS;
         saved.home = true;
@@ -729,7 +730,7 @@ public final class Trip {
         saved.instead = saved.entered;
         saved.goal = null;
         saved.failed = saved.badExits = 0;
-        news = "It came out at a bad place " + (often ? EXITS + " times" : "and has obsidian for one more portal") + ", so it goes back to where it came in and flies the rest through the overworld.";
+        news = "It came out at a bad place " + (often ? EXITS + " times" : "and has no obsidian for another portal") + ", so it goes back to where it came in and flies the rest through the overworld.";
     }
 
     /** Whether it can take off there although the place isn't good. */
@@ -977,6 +978,23 @@ public final class Trip {
         // The nearest first, and another one after each that didn't work.
         if (!land.isEmpty()) {
             saved.goal = land.get(saved.failed % land.size());
+            return;
+        }
+        // Where it wants to is on land more often than not, so the other side of it is further from the sea.
+        Spot dry = null;
+        double most = 0;
+        for (int i = 0; !saved.seas.isEmpty() && i < 24 * wide; i++) {
+            double far = 1.5 * APART * (1 + i / 8), a = Math.PI / 4 * i;
+            Spot p = new Spot(around().x + Math.sin(a) * far, around().z + Math.cos(a) * far);
+            if (p.away(s.x(), s.z()) < away || spoiled(p.x, p.z) || sea(p.x, p.z) || road(p.x, p.z)) continue;
+            double from = saved.seas.stream().mapToDouble(o -> o.away(p.x, p.z)).min().orElse(0) - far;
+            if (dry == null || from > most + 1) {
+                dry = p;
+                most = from;
+            }
+        }
+        if (dry != null) {
+            saved.goal = dry;
             return;
         }
         for (int i = 0; ; i++) {

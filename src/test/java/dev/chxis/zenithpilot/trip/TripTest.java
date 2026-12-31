@@ -533,6 +533,21 @@ class TripTest {
         }
     }
 
+    /** The mark is on land, and the first portal led under the sea beside it. The next one is on the other side of the mark. */
+    @Test void goesToTheOtherSideOfTheMarkAfterTheSea() {
+        for (int run = 0; run < 200; run++) {
+            Fake f = new Fake(new Random(run), 0, 0);
+            double a = run * 0.7;
+            f.obsidian = 60;
+            f.trip.saved().goal = new Trip.Spot(12_500 + Math.sin(a) * 96, -5_000 + Math.cos(a) * 96);
+            f.under = (x, z) -> (x - 100_000) * Math.sin(a) + (z + 40_000) * Math.cos(a) > 350;
+            Do d = run(f, 0, 400_000);
+            assertNotNull(d, "run " + run + " never ended: " + f.file + " " + f.doing);
+            assertEquals(What.FINISH, d.what(), "run " + run + " " + d.text() + " " + f.file);
+            assertTrue(f.trip.saved().seas.size() <= 1 && !f.trip.saved().home, "run " + run + " " + f.crossings + " " + f.file);
+        }
+    }
+
     /** A mark in the middle of a sea that the map doesn't know. The places it tries are far from each other, and then it goes back to where it came in. */
     @Test void goesHomeWhenEveryExitIsBad() {
         for (int run = 0; run < 400; run++) {
