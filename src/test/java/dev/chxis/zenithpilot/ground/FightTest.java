@@ -47,6 +47,23 @@ class FightTest {
         assertTrue(hits.size() >= 3, "" + hits);
     }
 
+    /** Beside the portal, in line with it, nothing of it can be seen. */
+    @Test void stepsAwayFromACreeperItCannotHit() {
+        for (int z = -1; z <= 1; z++) for (int y = 64; y < 67; y++) flat.set(2, y, z, Kind.OBSIDIAN);
+        fight(40, creeper(5, 3.4, 0.5));
+        assertEquals(List.of(), hits);
+        assertTrue(w.x < -1, "it stands at " + w.x);
+    }
+
+    @Test void doesNotTurnItsBackOnACreeper() {
+        w.stand(0.5, 64, 0.5);
+        Fight fight = new Fight();
+        for (int i = 0; i < 300; i++) {
+            assertTrue(fight.wants(w, List.of(creeper(5, 0.5, 5))), "tick " + i);
+            w.run(fight.tick(w, List.of(creeper(5, 0.5, 5)), List.of()));
+        }
+    }
+
     /** One that can't get to it would keep it from its work forever. */
     @Test void goesOnWorkingWhenItCantHitThem() {
         w.stand(0.5, 64, 0.5);

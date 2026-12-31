@@ -53,15 +53,22 @@ public final class Fight {
     /** A sword also hits what is this close to the one it is meant for. */
     private static final double SWEEP = 1.5;
 
-    private int charge, linger, waits, fought;
+    /** A creeper it can't hit goes off in 30 ticks. Its explosion does nothing from 6 blocks on. */
+    private static final int FUSE = 30, BLOCKED = 4, AWAY = 6;
+    private static final double NEXT_TO = 3.2, GONE = 7.5;
+
+    private int charge, linger, waits, fought, flees, blocked;
 
     /** Whether there is someone to fight now, and nothing against it. */
     public boolean wants(Game g, List<Foe> foes) { return wants(g, foes, Dare.USUAL); }
     public boolean wants(Game g, List<Foe> foes, Dare dare) {
-        if (near(g, foes) == null) {
+        Foe f = near(g, foes);
+        if (f == null) {
             waits = fought = 0;
             return linger > 0 && linger-- > 0;
         }
+        // A creeper isn't left standing beside it.
+        if (f.type == Type.CREEPER && away(g, f) < AWAY) waits = 0;
         if (waits >= PATIENCE) waits = waits < 2 * PATIENCE ? waits + 1 : 0;
         return waits < PATIENCE && fought < LONGEST && able(g, foes, dare);
     }
@@ -90,8 +97,18 @@ public final class Fight {
         Act look = look(g, f);
         if (charge >= CHARGE && aims(g, f, g.yaw(), g.pitch()) && !hitsToo(g, f, others)) {
             g.hit(f.id);
-            charge = waits = 0;
+            charge = waits = blocked = 0;
             return look;
+        }
+        // Such as when it stands behind the side of the portal. It still goes off there.
+        if (f.type == Type.CREEPER && away(g, f) < NEXT_TO && charge >= CHARGE && !aims(g, f, look.yaw(), look.pitch()) && ++blocked > BLOCKED) {
+            blocked = 0;
+            flees = FUSE;
+        }
+        if (flees > 0) {
+            flees--;
+            Act back = g.onGround() ? back(g, foes) : null;
+            if (back != null) return back;
         }
         if (away(g, f) < REACH + 1 && charge > CHARGE / 2) return look;
         Cell feet = feet(g);
@@ -101,7 +118,25 @@ public final class Fight {
         return step == null ? look : Walk.to(g, step, feet);
     }
 
-    public void reset() { charge = linger = waits = fought = 0; }
+    /** Away from the creepers near it, or null when nothing is further. */
+    private static Act back(Game g, List<Foe> foes) {
+        var creepers = foes.stream().filter(f -> f.type == Type.CREEPER && away(g, f) < GONE).toList();
+        if (creepers.isEmpty()) return null;
+        Cell feet = feet(g), best = feet;
+        double far = from(creepers, feet);
+        for (Cell c : Walk.around(g, List.of(feet), AWAY)) {
+            double d = Math.min(GONE, from(creepers, c));
+            if (d <= far + 0.5) continue;
+            far = d;
+            best = c;
+        }
+        Cell step = best.equals(feet) ? null : Walk.next(g, feet, best);
+        return step == null ? null : Walk.to(g, step, feet);
+    }
+
+    private static double from(List<Foe> foes, Cell c) { return foes.stream().mapToDouble(f -> Math.hypot(f.x - c.middleX(), f.z - c.middleZ())).min().orElse(GONE); }
+
+    public void reset() { charge = linger = waits = fought = flees = blocked = 0; }
 
     /** How many of them hit hard, for whether an apple comes before they are there. */
     public static int hard(Game g, List<Foe> foes) { return foes.stream().filter(f -> away(g, f) < f.type.from).mapToInt(f -> f.type.hard).sum(); }
