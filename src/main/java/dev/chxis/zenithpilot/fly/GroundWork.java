@@ -554,6 +554,8 @@ public final class GroundWork extends Module implements Sky {
         return still(order.text);
     }
 
+    private static final String FLOODS = "The portal went out, and what is beside it runs in";
+
     private boolean again() {
         Cell feet = Walk.at(this, x(), y(), z());
         order.frame = Frame.burning(this, feet, REACH_BACK);
@@ -562,6 +564,7 @@ public final class GroundWork extends Module implements Sky {
         stepOut = null;
         builder = null;
         save();
+        if (order.frame != null && order.frame.floods(this)) return finished(Work.FAILED, FLOODS);
         return order.frame == null ? finished(Work.FAILED, "The portal behind it is gone") : portal();
     }
 
@@ -609,7 +612,7 @@ public final class GroundWork extends Module implements Sky {
         }
         if (BOT.isTouchingLava()) return lava();
         Act out = ++getting > GET_OUT ? null : Walk.out(this);
-        if (out == null) return leave("it couldn't get out of water, lava or fire", 0);
+        if (out == null) return leave("it couldn't get out of water, lava or fire. It is still beside it or in it, so be ready to get out at once before you start it or join", 0);
         if (eat.eating()) sinceApple = 1000; // that one was never finished
         eat.reset();
         if (builder != null) builder.again();
@@ -745,6 +748,7 @@ public final class GroundWork extends Module implements Sky {
             }
             builder = new Builder(order.frame, order.through, config.groundPace, sky.hangs(order.frame) ? 0 : config.portalPace);
         }
+        if (order.through && order.frame.floods(this)) return finished(Work.FAILED, FLOODS);
         String shot = order.frame.lit(this) ? null : shot();
         if (shot != null) return finished(Work.FAILED, shot);
         if (config.coverPortals && nether() && order.through && watched && builder.lights() && !order.frame.lit(this)) {

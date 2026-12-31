@@ -128,10 +128,12 @@ final class World implements Game {
 
     // ---- the server's side ----
 
-    /** Whoever stands in a portal sees through it. */
-    private static Blocks through(Blocks b) {
+    private static Blocks through(Blocks b) { return through(b, true); }
+
+    /** Everybody clicks through lava and water, and whoever stands in a portal through that. */
+    private static Blocks through(Blocks b, boolean portal) {
         return new Blocks() {
-            @Override public Kind at(int x, int y, int z) { return b.at(x, y, z) == Kind.PORTAL || b.at(x, y, z) == Kind.LAVA || b.at(x, y, z) == Kind.WATER ? Kind.AIR : b.at(x, y, z); }
+            @Override public Kind at(int x, int y, int z) { return portal && b.at(x, y, z) == Kind.PORTAL || b.at(x, y, z) == Kind.LAVA || b.at(x, y, z) == Kind.WATER ? Kind.AIR : b.at(x, y, z); }
             @Override public int top(int x, int z) { return b.top(x, z); }
         };
     }
@@ -151,7 +153,7 @@ final class World implements Game {
             reply(n);
             return;
         }
-        var hit = Reach.looking(real(Cell.at(px, py + 0.01, pz)) == Kind.PORTAL ? through(world) : world, px, ey, pz, a, p);
+        var hit = Reach.looking(through(world, real(Cell.at(px, py + 0.01, pz)) == Kind.PORTAL), px, ey, pz, a, p);
         boolean refuses = random.nextDouble() < refuse;
         // The world may have changed under us only when an earlier click was refused.
         boolean fits = hit != null && hit.on().equals(spot.on()) && hit.side() == spot.side();
