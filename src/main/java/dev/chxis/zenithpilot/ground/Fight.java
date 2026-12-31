@@ -51,8 +51,8 @@ public final class Fight {
     /** How far a hit pushes it, and how far down it may go from there. */
     private static final double PUSH = 2.5;
     private static final int DOWN = 2, STEPS = 4, THROWN = 5;
-    /** A sword also hits what is this close to the one it is meant for. */
-    private static final double SWEEP = 1.5;
+    /** A sword also hits what is a block away from the one it is meant for and three from us. With lag they are up to two blocks from where we see them, but where it can't jump it hits all the same. */
+    private static final double SWEEP = 3.5, SWEEP_SURELY = 1.5, SWEEP_FROM_US = 5.5;
 
     /** A creeper it can't hit goes off in 30 ticks. Its explosion does nothing from 6 blocks on. */
     private static final int FUSE = 30, BLOCKED = 4, AWAY = 6;
@@ -101,7 +101,7 @@ public final class Fight {
         fought++;
         Act look = look(g, f);
         // A sword only hits those beside it too when it is swung from the ground. So with one of them there it jumps for it.
-        boolean alone = !hitsToo(g, f, others);
+        boolean jumps = safe(g, feet(g), push(g, foes)), alone = !hitsToo(g, f, others, jumps ? SWEEP : SWEEP_SURELY);
         if (charge >= CHARGE && aims(g, f, g.yaw(), g.pitch()) && (alone || up >= IN_AIR)) {
             g.hit(f.id);
             charge = waits = blocked = 0;
@@ -117,7 +117,7 @@ public final class Fight {
             Act back = g.onGround() ? back(g, foes) : null;
             if (back != null) return back;
         }
-        if (!alone && g.onGround() && charge >= CHARGE - IN_AIR && away(g, f) < REACH && safe(g, feet(g), push(g, foes))) return look.withJump();
+        if (!alone && jumps && g.onGround() && charge >= CHARGE - IN_AIR && away(g, f) < REACH) return look.withJump();
         if (away(g, f) < REACH + 1 && charge > CHARGE / 2) return look;
         Cell feet = feet(g);
         double push = push(g, foes);
@@ -247,10 +247,10 @@ public final class Fight {
         return block == null || Reach.distance(block, g.x(), g.eye(), g.z()) > in;
     }
 
-    private static boolean hitsToo(Game g, Foe f, List<Foe> others) {
+    private static boolean hitsToo(Game g, Foe f, List<Foe> others, double sweep) {
         for (Foe o : others) {
-            double r = (f.wide + o.wide) / 2 + SWEEP;
-            if (Math.abs(o.x - f.x) < r && Math.abs(o.z - f.z) < r && o.y < f.y + f.tall + SWEEP && o.y + o.tall > f.y - SWEEP) return true;
+            double r = (f.wide + o.wide) / 2 + sweep;
+            if (Math.abs(o.x - f.x) < r && Math.abs(o.z - f.z) < r && o.y < f.y + f.tall + sweep && o.y + o.tall > f.y - sweep && away(g, o) < SWEEP_FROM_US) return true;
         }
         return false;
     }

@@ -48,12 +48,17 @@ class FightTest {
     }
 
     /** The game's rule: a sword hits the others too only when whoever swings it stands on the ground. It once held back until it was at 4 health. */
-    @Test void hitsFromAJumpWhenACalmOneStandsBesideIt() {
+    @Test void hitsFromAJumpWhenACalmOneStandsBesideIt() { besideIt(1.8, 3); }
+
+    /** With lag that one was closer than it looked, and got angry. */
+    @Test void hitsFromAJumpAlsoWhenItStandsALittleFurtherAway() { besideIt(2.9, 5.1); }
+
+    private void besideIt(double x, double z) {
         w.stand(0.5, 64, 0.5);
         w.struck = i -> { hits.add(w.tick); assertFalse(w.onGround); };
         Fight fight = new Fight();
         var f = foe(0.5, 3);
-        for (int i = 0; i < 200; i++) if (fight.wants(w, List.of(f))) w.run(fight.tick(w, List.of(f), List.of(foe(1.8, 3))));
+        for (int i = 0; i < 200; i++) if (fight.wants(w, List.of(f))) w.run(fight.tick(w, List.of(f), List.of(foe(x, z))));
         else w.run(Act.still(w));
         assertTrue(hits.size() >= 6, "" + hits);
     }
