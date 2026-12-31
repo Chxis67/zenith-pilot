@@ -32,10 +32,21 @@ public class Config {
         public boolean ground = false;
         /** Ticks from one block to the next on the ground, at least. */
         public int groundPace = 6;
+        /** Builds portals in the air, from a block that it puts below itself while it glides. On the ground only when that fails. */
+        public boolean skyPortal = false;
+        /** Ticks from one such block to the next, at least. Twice as long at each further place. */
+        public int skyPace = 10;
+        /** With a ghast near it builds elsewhere in the nether, and with one that comes later it closes the portal in at eye height before it lights it. */
+        public boolean coverPortals = false;
+        /** Only by day and without thunder, as on the ground. Only needed where there are phantoms: no other monster gets up there. */
+        public boolean skyByDay = false;
         /** In the nether it goes on after a totem went off while at least this many are left. -1 leaves after every one. */
         public int netherTotems = 2;
         /** Overworld blocks from which on it takes a trip through the nether. Lower is only for tests. */
         public int netherFrom = 30_000;
+        /** Blocks of the nether to keep between a landing place and a highway, and around spawn. 0 turns it off. */
+        public int highwayBlocks = 300;
+        public int spawnBlocks = 2000;
         /** One line about the flight every second, for finding out what went wrong. */
         public boolean logFlight = false;
         /** Writes the last seconds before each move back to a file, without coordinates. */

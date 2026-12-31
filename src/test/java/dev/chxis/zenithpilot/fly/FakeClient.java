@@ -144,7 +144,8 @@ final class FakeClient {
         CACHE.getEntityCache().add(e);
     }
 
-    void leg(Trip.Leg leg) { ((Trip) get(fly.tripWork(), "trip")).saved().leg = leg; }
+    Trip.Saved saved() { return ((Trip) get(fly.tripWork(), "trip")).saved(); }
+    void leg(Trip.Leg leg) { saved().leg = leg; }
 
     void queue(boolean in) { set(Proxy.getInstance(), "inQueue", in); }
 

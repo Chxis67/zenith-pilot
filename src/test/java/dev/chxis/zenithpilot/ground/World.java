@@ -21,7 +21,7 @@ final class World implements Game {
     /** Put or dug by us, not answered yet: what we take it for, and the number of the click. */
     private final Map<Cell, Kind> guess = new HashMap<>();
     private final Map<Cell, Integer> guessed = new HashMap<>();
-    final Map<Stuff, Integer> bag = new EnumMap<>(Stuff.class);
+    final Map<Stuff, Integer> bag = new EnumMap<>(Map.of(Stuff.HARD, 64));
     private final ArrayDeque<Runnable> toServer = new ArrayDeque<>(), toClient = new ArrayDeque<>();
     private final ArrayDeque<Integer> toServerAt = new ArrayDeque<>(), toClientAt = new ArrayDeque<>();
     private final Blocks base;
@@ -134,6 +134,16 @@ final class World implements Game {
             @Override public Kind at(int x, int y, int z) { return real(new Cell(x, y, z)); }
             @Override public int top(int x, int z) { return base.top(x, z); }
         };
+        if (put == null && with == Stuff.HARD) {
+            // In the air. The clicked block is the empty cell itself.
+            Cell c = spot.on();
+            if (real(c) == Kind.AIR && !Reach.overlaps(c, px, py, pz)) {
+                bag.merge(with, -1, Integer::sum);
+                set(c, Kind.OBSIDIAN);
+            }
+            reply(n);
+            return;
+        }
         var hit = Reach.looking(world, px, ey, pz, a, p);
         boolean refuses = random.nextDouble() < refuse;
         // The world may have changed under us only when an earlier click was refused.
@@ -147,12 +157,12 @@ final class World implements Game {
                 if (with != Stuff.LIGHTER) throw new Wrong("lights with " + with);
                 light(spot.on().to(spot.side()));
             } else {
-                if (with != Stuff.OBSIDIAN && with != Stuff.FILLER) throw new Wrong("puts " + with);
+                if (with != Stuff.OBSIDIAN && with != Stuff.FILLER && with != Stuff.HARD) throw new Wrong("puts " + with);
                 if (!put.equals(spot.on().to(spot.side()))) throw new Wrong("would end up elsewhere: " + put);
                 if (real(put) != Kind.AIR && real(put) != Kind.PLANT) throw new Wrong("not free: " + put);
                 if (Reach.overlaps(put, px, py, pz)) throw new Wrong("in its own way: " + put + " from " + px + " " + py + " " + pz);
                 bag.merge(with, -1, Integer::sum);
-                set(put, with == Stuff.OBSIDIAN ? Kind.OBSIDIAN : Kind.BLOCK);
+                set(put, with != Stuff.FILLER ? Kind.OBSIDIAN : Kind.BLOCK);
             }
         }
         reply(n);

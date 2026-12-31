@@ -34,6 +34,8 @@ public interface Pilot {
     default String trip() { return null; }
     /** Whether a trip has it on the other side. Then it can't follow a course or stop. */
     default boolean inTheNether() { return false; }
+    /** What a trip still has too little of to go on, or null. */
+    default String stillLow() { return null; }
     /** Whether a pause does anything now. After the first portal of a trip it can't wait. */
     default boolean canPause() { return !inTheNether(); }
     /** Whether it takes the orders to land. */

@@ -1,6 +1,7 @@
 package dev.chxis.zenithpilot.fly;
 
 import dev.chxis.zenithpilot.ground.Cell;
+import dev.chxis.zenithpilot.ground.Choice;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.MetadataTypes;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.type.BooleanEntityMetadata;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.type.EntityType;
@@ -175,6 +176,46 @@ class DangerTest {
         assertEquals(1, c.outs.size(), "unless something is there");
     }
 
+    /** They leave others alone, so Danger doesn't know them. */
+    @Test void leavesWhenAnEndermanHitsItWhileItBurns() {
+        for (var type : new EntityType[]{EntityType.ENDERMAN, EntityType.ZOMBIFIED_PIGLIN}) {
+            end();
+            start();
+            c.burn();
+            c.monster(type, 8.5, FakeClient.FLOOR, 18.5);
+            c.health = 7;
+            c.tick(6);
+            assertEquals(List.of(), c.outs, "that one is somewhere else");
+            c.monster(type, 8.5, FakeClient.FLOOR, 10.5);
+            c.tick(2);
+            assertEquals(1, c.outs.size(), c.doing());
+        }
+    }
+
+    @Test void leavesForAWitherAlsoAfterItHasComeBack() {
+        across();
+        c.monster(EntityType.WITHER, 8.5, FakeClient.FLOOR + 5, 80.5);
+        c.tick(2);
+        assertEquals(List.of(5), c.outs, "it sees that one");
+        c.joinAgain();
+        c.monster(EntityType.WITHER, 8.5, FakeClient.FLOOR - 30, 28.5);
+        c.tick(50);
+        assertEquals(List.of(5, 5), c.outs, "it digs through to it: " + c.doing());
+    }
+
+    /** What took it is still there when somebody has put more in the bag. */
+    @Test void doesSomethingElseAfterItRanLowOnTotems() throws InterruptedException {
+        across();
+        for (int i = 23; i < 27; i++) c.put(i, "totem_of_undying", 0);
+        c.totem();
+        c.tick(1);
+        Thread.sleep(700); // what is left is only counted then
+        c.tick(3);
+        assertEquals(List.of(0), c.outs, c.doing());
+        assertTrue(c.saved().fled);
+        assertNotNull(c.saved().low);
+    }
+
     @Test void eatsRightAfterTheLoginWhenItBurns() {
         c.joinAgain();
         c.burn();
@@ -211,31 +252,33 @@ class DangerTest {
         assertFalse(rocket());
     }
 
+    private boolean shot(Cell c) { return !Choice.may(c, GroundWork.dangers(), this.c.fly.ground()::sees, false); }
+
     @Test void doesNotBuildWhereAGhastShoots() {
         c.world(true);
         Cell here = new Cell(8, FakeClient.FLOOR, 8);
-        assertFalse(c.fly.ground().company(here));
+        assertFalse(shot(here));
         c.monster(EntityType.GHAST, 8.5, FakeClient.FLOOR + 20, 58.5);
-        assertTrue(c.fly.ground().company(here));
+        assertTrue(shot(here));
         for (int x = 0; x < 17; x++) for (int y = 64; y < 80; y++) c.block(x, y, 12, "netherrack");
-        assertFalse(c.fly.ground().company(here), "behind a wall");
+        assertFalse(shot(here), "behind a wall");
         c.monster(EntityType.BLAZE, 8.5, FakeClient.FLOOR + 1, -45.5);
-        assertFalse(c.fly.ground().company(here), "too far for a blaze");
+        assertFalse(shot(here), "too far for a blaze");
         c.monster(EntityType.BLAZE, 8.5, FakeClient.FLOOR + 1, -30.5);
-        assertTrue(c.fly.ground().company(here));
+        assertTrue(shot(here));
     }
 
     @Test void choosesAPlaceWithoutMonstersAround() {
         Cell here = new Cell(8, 64, 8);
         c.monster(EntityType.WITHER_SKELETON, 5, 8.5, FakeClient.FLOOR, 36, false);
         c.monster(EntityType.ENDERMAN, 6, 8.5, FakeClient.FLOOR, 36, false);
-        assertFalse(c.fly.ground().company(here), "they don't notice it from there");
+        assertFalse(shot(here), "they don't notice it from there");
         c.monster(EntityType.ENDERMAN, 6, 8.5, FakeClient.FLOOR, 28, false);
-        assertTrue(c.fly.ground().company(here), "one look is enough");
+        assertTrue(shot(here), "one look is enough");
         c.monster(EntityType.ENDERMAN, 6, 8.5, FakeClient.FLOOR, 50, true);
-        assertTrue(c.fly.ground().company(here), "it is after the account already");
+        assertTrue(shot(here), "it is after the account already");
         c.monster(EntityType.ENDERMAN, 6, 8.5, FakeClient.FLOOR, 80, true);
         c.monster(EntityType.WITHER_SKELETON, 5, 8.5, FakeClient.FLOOR, 28, false);
-        assertTrue(c.fly.ground().company(here));
+        assertTrue(shot(here));
     }
 }

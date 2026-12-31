@@ -49,6 +49,48 @@ class NetherFlightTest {
         }
     }
 
+    /** Corridors as in a fortress, 3 by 3 blocks, from a dead end round three corners into the open. */
+    private static Terrain corridors(int wide, boolean out) {
+        return Terrain.made(16, 48, (x, y, z) -> {
+            boolean open = z >= 100 && z < 760 && x > 8 && x < 248 && y > 40 && y < 110;
+            boolean one = in(x, 60, wide) && z >= 20 && z < 60 + wide, two = in(z, 60, wide) && x >= 60 && x < 120 + wide, three = in(x, 120, wide) && z >= 60 && z < (out ? 101 : 90);
+            return open || in(y, 80, 3) && (one || two || three) ? Terrain.AIR : Terrain.SOLID;
+        });
+    }
+
+    private static boolean in(int v, int from, int wide) { return v >= from && v < from + wide; }
+
+    @Test void getsOutOfNarrowCorridors() {
+        for (long seed = 1; seed <= 4; seed++) {
+            var g = new FakeGame(corridors(3, true), NetherSim.faults("normal"), seed, new RouteSearch(), 61.5, 81, 24.5, 128, 700, 30);
+            assertFalse(NetherSim.fly(g), "took too long");
+            assertTrue(g.flight.arrived(), g.end);
+            assertEquals(0, g.touches);
+            assertTrue(g.hungTicks < 200, g.hungTicks + " ticks in one place");
+            assertTrue(g.mostAMinute < 35, g.mostAMinute + " rockets in a minute");
+        }
+    }
+
+    @Test void saysSoWhereItCantGetOut() {
+        for (int wide = 2; wide <= 3; wide++) {
+            // Of two blocks the way is known, but nothing flies round those corners.
+            var g = new FakeGame(corridors(wide, wide == 2), NetherSim.faults("normal"), 1, new RouteSearch(), 61, 81, 24.5, 128, 700, 30);
+            assertFalse(NetherSim.fly(g), "took too long");
+            assertTrue(g.flight.arrived() || g.end.startsWith("Found no way") || g.end.equals("Asks to be landed: It doesn't get away from here"), g.end);
+            assertTrue(g.usedRockets < 40, g.usedRockets + " rockets in " + g.t + " ticks: " + g.end);
+        }
+    }
+
+    @Test void takesTheNextRocketOnlyWhenTheLastIsOver() {
+        // Right above the ground, where it needs one all the time.
+        var land = Terrain.made(16, 16, (x, y, z) -> x > 100 && x < 156 && z > 100 && z < 156 && y > 60 && y < 67 ? Terrain.AIR : Terrain.SOLID);
+        var g = new FakeGame(land, NetherSim.faults("normal"), 1, new RouteSearch(), 128.5, 63, 128.5, 128, 130, 30);
+        for (int i = 0; i < 2400 && g.tick(); i++) { }
+        assertTrue(g.flight.arrived(), g.end);
+        assertTrue(g.t >= 2400, g.end);
+        assertTrue(g.usedRockets < 2400 / 35, g.usedRockets + " rockets");
+    }
+
     @Test void livesThroughEverythingThatGoesWrong() {
         for (long seed = 1; seed <= 4; seed++) {
             var g = fly(caves(seed), "all", seed);
@@ -167,11 +209,126 @@ class NetherFlightTest {
         assertTrue(order.comeBack());
     }
 
-    @Test void logsOutBeforeItDies() {
+    private static final Bag NO_TOTEM = new Bag(64, 16, 8, 0, 0, false), NOTHING = new Bag(0, 0, 0, 0, 0, false);
+
+    private static void assertStarts(String what, String text) { assertTrue(text != null && text.startsWith(what), text); }
+
+    private NetherFlight another() {
+        return new NetherFlight(land, 8, 900, 20, new Router() {
+            @Override public void ask(RouteSearch.Want want) { }
+            @Override public RouteSearch.Route take() { return null; }
+            @Override public boolean busy() { return true; }
+        });
+    }
+
+    @Test void lowHealthAloneIsNoReasonToLeave() {
         air();
-        assertEquals("Only 8 health left", flight.tick(now(true, 7.5, 100, 400, 2, false)).why());
-        // And stays with it.
-        assertEquals(Kind.LOG_OUT, flight.tick(now(true)).kind());
+        for (double health : new double[]{1, 5, 10}) for (Bag bag : new Bag[]{BAG, NO_TOTEM, NOTHING}) {
+            var f = another();
+            boolean ate = false;
+            for (int i = 0; i < 1100; i++) {
+                // A rocket burns now and then, which is when it eats.
+                var order = f.tick(new Now(8, 70, 8, 0, 0, 0.8, false, false, true, i % 60 < 40, new Body(health, 0, 17, 0, 0, false), bag, 100, 400, 2, 4, false, false, List.of()));
+                assertEquals(Kind.FLY, order.kind(), "health " + health + ": " + order.why());
+                ate |= order.use() == Use.GOLDEN_APPLE;
+                assertNotEquals(Use.ENCHANTED_APPLE, order.use());
+            }
+            assertEquals(bag != NOTHING, ate);
+        }
+    }
+
+    @Test void leavesForAWhileWhenHurtWithoutATotem() {
+        air();
+        for (int i = 0; i < 20; i++) flight.tick(now(false, true, body(20), NO_TOTEM, false));
+        var order = flight.tick(now(false, true, body(7.5), NO_TOTEM, false));
+        assertEquals("Only 8 health left, and no totem", order.why());
+        assertTrue(order.comeBack());
+        // The next time it begins with getting well.
+        flight.rejoined();
+        air();
+        for (int i = 0; i < 200; i++) assertNotEquals(Kind.LOG_OUT, flight.tick(now(false, true, body(7.5), NO_TOTEM, false)).kind());
+        assertEquals("Getting well again", flight.doing());
+        // With a totem it doesn't leave at all.
+        var other = another();
+        for (int i = 0; i < 200; i++) assertNotEquals(Kind.LOG_OUT, other.tick(now(false, true, body(i < 20 ? 20 : 2), BAG, false)).kind());
+    }
+
+    @Test void waitsForTheNewsOfATotem() {
+        air();
+        flight.tick(now(false, true, body(20), new Bag(64, 16, 8, 0, 1, true), false));
+        for (int i = 0; i < 5; i++) assertEquals(Kind.FLY, flight.tick(now(false, true, body(1), NO_TOTEM, false)).kind());
+        assertEquals("Only 1 health left, and no totem", flight.tick(now(false, true, body(1), NO_TOTEM, false)).why());
+    }
+
+    @Test void asksToBeLandedWhileItStillCan() {
+        air();
+        for (int i = 0; i < 40; i++) flight.tick(now(true, 20, 25, 400, 0, false));
+        assertNull(flight.mustLand());
+        for (int i = 0; i < 40; i++) assertEquals(Kind.FLY, flight.tick(now(true, 20, 24, 400, 2, false)).kind());
+        assertEquals("Only 24 rockets left", flight.mustLand());
+        for (int i = 0; i < 40; i++) flight.tick(now(true, 20, 100, 99, 1, false));
+        assertNull(flight.mustLand(), "one more to wear");
+        for (int i = 0; i < 40; i++) flight.tick(now(true, 20, 100, 99, 0, false));
+        assertEquals("The last elytra is worn", flight.mustLand());
+        // Nobody comes.
+        NetherFlight.Order order;
+        int waited = 0;
+        do order = flight.tick(now(true, 20, 100, 99, 0, false)); while (order.kind() == Kind.FLY && ++waited < 5000);
+        assertTrue(waited > 1000 && waited < 1300, "waited " + waited);
+        assertFalse(order.comeBack());
+    }
+
+    /** Whoever starts it again after an end finds it as it was, and that must not be the end again. */
+    @Test void noEndIsTheEndAgainRightAfterTheNextLogin() {
+        air();
+        var hurt = now(false, true, body(4), NO_TOTEM, false);
+        Now[][] ends = {
+            {now(true), now(false, true, body(4), NO_TOTEM, false)},
+            {now(false, true, body(20), NO_TOTEM, false), hurt},
+            {now(false, true, body(20), NO_TOTEM, false), now(false, true, new Body(3, 0, 20, 0, 0, true), NO_TOTEM, false)},
+            {now(false, true, body(20), NOTHING, false), now(false, true, new Body(3, 0, 20, 0, 0, true), NOTHING, false)},
+            {now(true, true, body(20), NOTHING, false), now(true, true, body(3), NOTHING, false)},
+            {now(true), now(false, true, body(1), new Bag(64, 16, 8, 0, 1, true), true), now(false, true, body(1), new Bag(64, 16, 8, 0, 1, true), false)},
+            {now(true), now(false, true, body(1), BAG, true), now(false, true, body(1), BAG, true)},
+            {now(true, 1, 0, 400, 2, false)},
+            {now(true, 1, 100, 1, 0, false)},
+            {now(false, 1, 100, 1, 0, false)},
+            {now(true, 20, 100, 400, 2, true)},
+        };
+        for (int e = 0; e < ends.length; e++) for (int again = 0; again < 2; again++) {
+            var f = another();
+            NetherFlight.Order order = null;
+            for (int i = 0; i < 5000 && (order == null || order.kind() != Kind.LOG_OUT); i++) order = f.tick(ends[e][Math.min(i, ends[e].length - 1)]);
+            assertEquals(Kind.LOG_OUT, order.kind(), "end " + e);
+            if (again == 0) f = another();
+            else if (!order.comeBack()) continue;
+            f.rejoined();
+            air();
+            Now last = ends[e][ends[e].length - 1];
+            for (int i = 0; i < 600; i++) {
+                var next = f.tick(new Now(8, 70, 8, 0, 0, 0, false, last.inLava(), i > 2, false, last.body(), last.bag(), last.rockets(), last.wearLeft(), last.spares(), 4, false, false, List.of()));
+                assertNotEquals(Kind.LOG_OUT, next.kind(), "end " + e + " again after " + i + " ticks: " + next.why());
+                assertNotEquals("Waiting for the world to load", f.doing());
+            }
+        }
+    }
+
+    /** Falling with nothing to open: a totem and solid ground are better than leaving over and over. */
+    @Test void fallsOnATotemWhenThereAreNoElytraLeft() {
+        long[] ground = new long[Land.LONGS];
+        for (int i = 0; i < ground.length; i += 2) ground[i] = (1L << 41) - 1;
+        ground(ground);
+        for (boolean totem : new boolean[]{true, false}) {
+            var f = another();
+            double y = 90, vy = 0;
+            NetherFlight.Order order;
+            do {
+                order = f.tick(new Now(8, y, 8, 0, vy, 0, false, false, false, false, body(20), totem ? BAG : NO_TOTEM, 100, 1, 0, 4, false, false, List.of()));
+                y += vy;
+                vy = (vy - 0.08) * 0.98;
+            } while (order.kind() == Kind.FLY && y > 41);
+            assertEquals(totem ? Kind.FLY : Kind.LOG_OUT, order.kind());
+        }
     }
 
     @Test void changesTheElytraInTime() {
@@ -179,7 +336,8 @@ class NetherFlightTest {
         assertFalse(flight.tick(now(true)).swap());
         assertTrue(flight.tick(now(true, 20, 100, 30, 2, false)).swap());
         assertFalse(flight.tick(now(true, 20, 100, 30, 2, false)).swap(), "once is enough until the answer is here");
-        assertEquals("No elytra left", flight.tick(now(true, 20, 100, 1, 0, false)).why());
+        for (int i = 0; i < 40; i++) flight.tick(now(true, 20, 100, 1, 0, false));
+        assertEquals("No elytra left", flight.mustLand());
     }
 
     @Test void changesABrokenElytraAtAnyPing() {
@@ -243,7 +401,8 @@ class NetherFlightTest {
         assertEquals(Kind.FLY, flight.tick(now(true, true, body(3), BAG, false)).kind());
         assertEquals(Kind.FLY, flight.tick(now(false, true, new Body(3, 0, 20, 5, 0, true), BAG, false)).kind(), "still burning");
         // Only when there is nothing else left at all.
-        assertEquals("Only 3 health left, and it is in lava", flight.tick(now(true, true, body(3), new Bag(0, 0, 0, 0, 0, false), false)).why());
+        for (int i = 0; i < 70; i++) assertEquals(Kind.FLY, flight.tick(now(true, true, body(3), NOTHING, false)).kind());
+        assertStarts("Only 2 health left, and it is in lava. It has nothing", flight.tick(now(true, true, body(2), NOTHING, false)).why());
     }
 
     /** What it eats when nothing hurts it. */
@@ -275,7 +434,7 @@ class NetherFlightTest {
     }
 
     @Test void leavesAfterATotemOnlyWithTooFewLeft() {
-        assertEquals("A totem went off, and only 1 are left", popped(2, 1).why());
+        assertStarts("A totem went off, and only 1 are left. It stays out below 2.", popped(2, 1).why());
     }
 
     @Test void goesOnAfterATotemWithEnoughLeft() {
@@ -284,7 +443,7 @@ class NetherFlightTest {
         flight.tick(now(true));
         assertNotEquals("Getting well again", flight.doing());
         // A second one so soon means that something is clearly wrong here.
-        assertEquals("Two totems went off within two minutes", flight.tick(now(false, true, body(1), BAG, true)).why());
+        assertStarts("Two totems went off within two minutes. ", flight.tick(now(false, true, body(1), BAG, true)).why());
     }
 
     @Test void canLeaveAfterTheFirstTotemWhateverIsLeft() {

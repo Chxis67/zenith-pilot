@@ -22,6 +22,10 @@ All of this is off until `.pilot ground on` (`fly.ground`), and nothing of it st
 - `.pilot portal` does the same, then builds a nether portal with 10 obsidian and 4 other blocks, and lights it from outside. `.pilot portal through` also goes through, with full health, a totem in the hand, and a potion of fire resistance if there is one.
 - Any order to fly (`.pilot resume`) ends that and takes off, with about two rockets instead of climbing on them all the way.
 
+With `fly.skyPortal` on (it is off at first, and only the config file has it) it builds portals in the air instead: it slows down until it hangs above one spot, at about Y 290 or at Y 90 to 110 in the nether, puts one block of obsidian below itself, lands on it once the server has confirmed it, and builds from there. That takes 10 obsidian and 6 other full blocks for each portal, or 16 obsidian. After three places in vain it lands on the ground as always. `fly.skyPace` is the least number of ticks between two blocks in the air, and `fly.skyByDay` keeps it to daylight, for servers with phantoms. What to do is decided in `ground/SkyDown`, `AirStep` and `SkyBase`, and `fly/SkyWork.java` carries it out. It hasn't been on a real server yet.
+
+With `fly.coverPortals` on (also off at first) it doesn't begin a portal in the nether with a ghast in sight within 64 blocks, and gives the place up when a fireball comes before the frame is finished. When a ghast has shown itself by then, it puts four blocks that no fireball breaks in front of and behind the finished frame at eye height, from the inside, and lights it after that. If it comes back through that portal it digs itself out. Whatever the setting, it lights a portal again that went out while it waited in it.
+
 On the ground it eats by itself, keeps the totem in the offhand, hits back at monsters with a sword if it carries one, and logs out when others or too many of them or a stranger come close, when it gets dark, when its health is low, or when something keeps hitting it so it can't eat. In water, lava or fire it first gets out. After a disconnect it looks at the world and goes on where it was. The order is in `plugins/config/zenith-pilot/ground.json`. The decisions are in the package `ground`, without any Zenith code, and `fly/GroundWork.java` carries them out. `gradlew test -Pmany=7` tries over 10,000 made-up landings and portals instead of the usual few.
 
 ## The inventory on the website
@@ -41,6 +45,10 @@ Mark a place in the overworld on the website and press "Nether trip", or use `.p
 In the nether it stays at full food, and eats enchanted golden apples only in lava, when something keeps hitting it, or, without normal ones, before a fight with something that hits hard. It fights up to two endermen, wither skeletons, hoglins or piglins, five zombies or spiders, or one creeper at once, with 12 health or more and more totems than the limit, where a hit can't push it into lava or over an edge. It never hits players, or endermen and piglins that aren't angry. Otherwise it logs out for five minutes and then does something else. In lava it eats while it swims to the nearest shore, and logs out there only as the very last thing. After a totem goes off it gets out of the danger, and then goes on if at least two are left, or logs out and stays out. `.pilot totems <number/always>` changes that (`fly.netherTotems`). Two within two minutes, or a stranger near, always end it. Every one is told on Discord.
 
 `.pilot pause` holds a trip until the first portal: it circles, or stands beside the portal. After that it can't wait, and says so. `.pilot nether stop` ends a trip. In the air in the nether it logs out instead, and `.pilot start` goes on with it. The trip is in `plugins/config/zenith-pilot/trip.json`; after every login the world decides where it goes on. The steps are in `trip/Trip.java`, without any Zenith code, and `fly/TripWork.java` carries them out.
+
+## When something runs low
+
+Discord pings you once when 2 good elytras (with the one it wears), 32 rockets or no totem are left, so there is time to bring more before it has to log out.
 
 ## The daily summary
 

@@ -88,6 +88,8 @@ public final class FlyModule extends Module implements Pilot {
     /** Ground ticks before a jump, tries, and how far up a try counts as in the air. */
     private static final int SETTLED = 10, TRIES = 3, OFF_GROUND = 8;
     private static final float LOOK_STEP = 20;
+    /** Straight down is the fastest way out of a climb. */
+    private static final float SINK_PITCH = 85;
     /** About how far up one rocket takes us, on the low side. */
     private static final int BLOCKS_PER_ROCKET = 30;
     private static final int GIVE_UP_WAITING = 2400;
@@ -96,11 +98,6 @@ public final class FlyModule extends Module implements Pilot {
      * without a glide for 80 ticks.
      */
     private static final int WAIT_WITH_PLATE = 20, WAIT_TO_TELL = 10, WAIT_TO_LOOK = 30;
-    /**
-     * After a wait or a silence about the glide this long, how long to be careful in climbs. The server kicks after 80 ticks
-     * of rising without a glide. Being careful costs no durability, only time.
-     */
-    private static final int LONG = 60, CAREFUL_WAIT = 2400, CAREFUL_SILENCE = 200;
     /** The server ends the glide on the tick after the chestplate went on, so this is on the safe side. */
     private static final int TOLD_WITHIN = 4;
     /** Ticks to wait for more land in a climb before the elytra goes on for it. */
@@ -112,8 +109,6 @@ public final class FlyModule extends Module implements Pilot {
     private static final int SEE_AHEAD = 12 * 16;
     /** Where a dive turns into a climb. */
     private static final double PULL_UP_PITCH = 10, STILL_SINKING = -0.2, SINKING_AGAIN = -0.1;
-    /** Without a new chunk for this long, the ones ahead may take long too. */
-    private static final int QUIET_MS = 1000;
     /** Rests longer than this are worth a message. */
     private static final int LONG_REST = 3 * SaverWatch.MINUTE;
     /** Health, items and where we are have to arrive first. */
@@ -168,11 +163,13 @@ public final class FlyModule extends Module implements Pilot {
     private volatile int tries;
 
     private boolean flying, chunkMissing;
+    /** Whether it was in the air when the land was last there, on this connection. */
+    private boolean inAir;
     private float heading;
     /** Taken away for a moment, so that Zenith doesn't move the account. */
     private Chunk hidden;
-    private int missingTicks, waited, forLand, careful, climbingTo, looks, sinceJoin, sinceChange, sinceFetch, noWayUp, groundTicks, ticks;
-    private double blocksPerSecond, lastX, lastZ;
+    private int missingTicks, waited, forLand, climbingTo, looks, sinceJoin, sinceChange, sinceFetch, noWayUp, groundTicks, ticks;
+    private double blocksPerSecond, lastX, lastZ, movedX, movedY, movedZ;
 
     /** @param records where move backs are written to */
     public FlyModule(Config.Fly config, Path records) {
@@ -353,6 +350,7 @@ public final class FlyModule extends Module implements Pilot {
     @Override public Answer stopTrip() { return trip.stop(); }
     @Override public String trip() { return trip.part(); }
     @Override public boolean inTheNether() { return trip.deep(); }
+    @Override public String stillLow() { return trip.stillLow(); }
     @Override public boolean canPause() { return trip.canPause(); }
     @Override public Answer land() { return ground.land(); }
     @Override public Answer portal(boolean through) { return ground.portal(through); }
@@ -379,7 +377,7 @@ public final class FlyModule extends Module implements Pilot {
         ticks++;
         measure();
         changeElytra();
-        float yaw = Angles.yaw(look.yaw(), BOT.getYaw()), pitch = Angles.pitch(look.pitch());
+        float from = BOT.getYaw(), yaw = Angles.yaw(from + wrap(look.yaw() - from), from), pitch = Angles.pitch(look.pitch());
         steady.tick(false, config.restartTicks, true, false, 0, -BOT.getVelocity().getY(), yaw, pitch);
         INPUTS.submit(InputRequest.builder().owner(this).priority(INPUT_PRIORITY).yaw(yaw).pitch(pitch)
             .input(Input.builder().jumping(steady.jump()).clickTarget(ClickTarget.None.INSTANCE).build()).build());
@@ -405,6 +403,7 @@ public final class FlyModule extends Module implements Pilot {
     }
 
     boolean mayClick() { return steady.mayClick(); }
+    boolean pushed() { return glider.pushed(); }
 
     void landed() {
         steady.tick(false, config.restartTicks, false, false, 0, 0, BOT.getYaw(), BOT.getPitch());
@@ -454,8 +453,11 @@ public final class FlyModule extends Module implements Pilot {
 
     /** Whether a totem went off since the last tick. */
     boolean popped() { return popped; }
-    /** With fewer than this left after one went off, it leaves. */
+    /** With fewer than this left after one went off, it doesn't go on. */
     int totemLimit() { return config.netherTotems == Totems.ALWAYS ? Integer.MAX_VALUE : config.netherTotems; }
+    /** That there are fewer now, or null. */
+    String fewTotems() { return totems.few() ? totems.out() : null; }
+    void forgetTotems() { totems.reset(); }
     int fireTicks() { return ground.fireTicks(); }
 
     /** Whether it goes on after a totem went off a moment ago, and its health is still low from that. */
@@ -474,7 +476,8 @@ public final class FlyModule extends Module implements Pilot {
 
     boolean totemLeave() {
         String why = totems.out();
-        if (why == null) return false;
+        // Too few left is no danger by itself. In the air it lands first.
+        if (why == null || totems.few() && trip.landsFirst()) return false;
         totems.reset();
         dangerOut(why);
         return true;
@@ -529,6 +532,8 @@ public final class FlyModule extends Module implements Pilot {
     /** The bot starts from a standstill, but the player who left was moving. */
     private void takeOver() {
         stop();
+        steady.joined();
+        inAir = false;
         var v = trail.speed();
         if (v != null) BOT.getVelocity().set(v.x(), v.y(), v.z());
         safety.reset();
@@ -536,7 +541,7 @@ public final class FlyModule extends Module implements Pilot {
         totemUsed = false;
         ground.forget();
         trip.forget();
-        sinceJoin = groundTicks = missingTicks = careful = 0;
+        sinceJoin = groundTicks = missingTicks = 0;
         blocksPerSecond = 0;
         lastX = BOT.getX();
         lastZ = BOT.getZ();
@@ -557,6 +562,7 @@ public final class FlyModule extends Module implements Pilot {
 
     private void tick() {
         if (!canAct()) {
+            if (CACHE.getPlayerCache().getTeleportQueue().isEmpty()) inAir = false;
             stop();
             if (!CACHE.getPlayerCache().getThePlayer().isAlive()) {
                 ground.cancel(); // it would go on somewhere else, with nothing
@@ -576,9 +582,9 @@ public final class FlyModule extends Module implements Pilot {
         // After a teleport Zenith takes us to be on the ground, also in the air.
         groundTicks = BOT.isOnGround() && standing() ? groundTicks + 1 : 0;
         boolean airborne = groundTicks < 3 && !BOT.isTouchingWater() && !BOT.isTouchingLava();
+        inAir = airborne;
         steady.early(airborne);
-        steady.atEdge(atEdge());
-        if (steady.silence() >= LONG) careful = Math.max(careful, CAREFUL_SILENCE);
+        steady.atEdge(!landAround(0));
         if (trip.busy() ? trip.tick(airborne) : ground.tick(airborne)) return;
         if (danger(airborne) || stranded(airborne)) return;
         if (airborne && flying && !mayMoveOn()) return;
@@ -606,11 +612,11 @@ public final class FlyModule extends Module implements Pilot {
     private void waitForChunk(boolean answer, boolean early) {
         waited++;
         ticks++;
-        if (missingTicks >= LONG && !early) careful = CAREFUL_WAIT;
         // Whoever sank on the last tick doesn't count as floating, however long nothing comes from them.
         boolean sinks = BOT.getVelocity().getY() < STILL_SINKING;
         boolean wear = guest() || !early && !sinks && missingTicks > WAIT_WITH_PLATE;
-        if (flying) steady.hold(answer, wear, early ? config.restartTicks : WAIT_WITH_PLATE, !sinks, BOT.getYaw(), BOT.getPitch());
+        // After a teleport it doesn't fly yet, but the server goes on counting.
+        if (flying || inAir) steady.hold(answer, wear, early ? config.restartTicks : WAIT_WITH_PLATE, !sinks, BOT.getYaw(), BOT.getPitch());
         // The server only looks for a glide when something comes from us. Without one, this would count as floating.
         if (flying && !steady.plate() && missingTicks == WAIT_TO_LOOK) steady.look(BOT.getYaw(), BOT.getPitch());
         if (missingTicks > WAIT_TO_TELL) doing = "Waiting for the world to load";
@@ -666,16 +672,16 @@ public final class FlyModule extends Module implements Pilot {
         hidden = CACHE.getChunkCache().getCache().remove(Chunk.chunkPosToLong((int) BOT.getX() >> 4, (int) BOT.getZ() >> 4));
     }
 
-    private static boolean atEdge() {
-        int x = chunk(BOT.getX()), z = chunk(BOT.getZ());
-        for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) if (!here(x + dx, z + dz)) return true;
-        return false;
-    }
-
     /** Zenith's bot is done with this tick. */
     private void moved() {
         if (hidden != null) CACHE.getChunkCache().getCache().put(Chunk.chunkPosToLong(hidden.getX(), hidden.getZ()), hidden);
         hidden = null;
+        double x = BOT.getX(), y = BOT.getY(), z = BOT.getZ();
+        if (!inAir) steady.notInAir();
+        else steady.moved(x == movedX && y == movedY && z == movedZ ? Double.NaN : y - movedY);
+        movedX = x;
+        movedY = y;
+        movedZ = z;
         if (config.recordMoveBacks && flying) recorder.tick(BOT.getX(), BOT.getY(), BOT.getZ(), BOT.getVelocity(), BOT.getYaw(), BOT.getPitch(), steady.plate(), steady.rounds(), missingTicks, ahead(SEE_AHEAD));
     }
 
@@ -698,9 +704,8 @@ public final class FlyModule extends Module implements Pilot {
     private static boolean climbing(float pitch) { return pitch < PULL_UP_PITCH || BOT.getVelocity().getY() > SINKING_AGAIN; }
 
     /**
-     * A long wait in a climb with the chestplate on ends with a kick for floating, and next to missing land the glide can't
-     * be started again to avoid that. So when no chunks come, or it has just been like that for long, stand still in a climb
-     * before it gets there.
+     * The server kicks who rises for too long without a glide, and next to missing land the glide can't be started again to
+     * avoid that. Land may come all the time and still be too little. So in a climb stand still before it gets there.
      */
     private boolean waitForLand() {
         if (!riskyAhead()) forLand = 0;
@@ -710,15 +715,11 @@ public final class FlyModule extends Module implements Pilot {
 
     /** Whether to have the elytra on in a climb: when that land doesn't come, or while it is on anyway. */
     private boolean riskyClimb(float pitch) {
-        if (careful > 0) careful--;
         return climbing(pitch) && (!steady.plate() || forLand >= WAIT_FOR_LAND) && riskyAhead();
     }
 
-    private boolean riskyAhead() {
-        if (careful == 0 && arrivals.quiet(System.currentTimeMillis()) < QUIET_MS) return false;
-        int near = (int) (3 * 16 + config.restartTicks * BOT.getVelocity().horizontalDistance());
-        return ahead(near, FlyModule::here) < near && !(landAround(0) && landAround(TOLD_WITHIN));
-    }
+    /** Whether the server might not tell us about a glide that starts now. */
+    private static boolean riskyAhead() { return !landAround(0) || !landAround(TOLD_WITHIN); }
 
     /** Whether the land is there that the server needs to tell us about the glide: two chunks each way in Paper. */
     private static boolean landAround(int ticks) {
@@ -763,6 +764,7 @@ public final class FlyModule extends Module implements Pilot {
         steer();
         float yaw = Angles.yaw(BOT.getYaw() + wrap(heading + glider.turned() - BOT.getYaw()), BOT.getYaw());
         float pitch = Angles.pitch(glider.pitch());
+        if (steady.mustSink()) pitch = Angles.pitch(Math.min(SINK_PITCH, BOT.getPitch() + LOOK_STEP));
         if (Math.abs(pitch - BOT.getPitch()) < 0.01f) pitch = BOT.getPitch();
 
         boolean calm = status == Glider.Status.FLYING && !glider.needsElytra();
@@ -1149,6 +1151,7 @@ public final class FlyModule extends Module implements Pilot {
                 })
                 .outbound(ServerboundAcceptTeleportationPacket.class, (p, s) -> {
                     trail.teleported();
+                    steady.teleported();
                     pongs.teleportAnswered();
                     return p;
                 })

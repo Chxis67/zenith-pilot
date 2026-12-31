@@ -25,6 +25,8 @@ final class NetherWings implements Wings {
     private static final String NO_WAY = "Found no way";
     /** Blocks beside a place on the ground, and above it. */
     private static final double ABOVE = 10, ABOVE_FROM = 4, ABOVE_TO = 24;
+    /** Blocks around a building place where no lava may begin to run, and above it. */
+    private static final int LAVA = 4, LAVA_ABOVE = 10;
     /** Ticks on top of the ping until one shows up. */
     private static final int ROCKET_COMES = 10;
     private static final int BACK_IN = 2, DRESS_EVERY = 10;
@@ -41,6 +43,7 @@ final class NetherWings implements Wings {
     private NetherFlight flight;
     private double goalX, goalZ, floor;
     private boolean movedBack;
+    private boolean quiet;
     private int lastSlot = -1, sinceDressed, sinceFired = 1000;
     private String why = "";
 
@@ -72,7 +75,14 @@ final class NetherWings implements Wings {
     // ---- flying ----
 
     @Override public Work tick(double x, double z, double near) { return tick(x, z, near, 0, Land.HEIGHT); }
-    @Override public Work above(double x, double y, double z) { return tick(x, z, ABOVE, y + ABOVE_FROM, y + ABOVE_TO); }
+    @Override public Work above(double x, double y, double z, boolean calm) {
+        quiet = calm;
+        Work work = tick(x, z, ABOVE, y + ABOVE_FROM, y + ABOVE_TO);
+        quiet = false;
+        return work;
+    }
+
+    @Override public boolean lavaComes(int x, int y, int z) { return land.comesNear(x, y, z, LAVA, LAVA_ABOVE); }
 
     private Work tick(double x, double z, double near, double lowest, double highest) {
         if (!fed) feed();
@@ -80,11 +90,13 @@ final class NetherWings implements Wings {
             stop();
             flight = new NetherFlight(land, goalX = x, goalZ = z, near);
             flight.between(floor = lowest, highest);
-            flight.keepTotems(fly.totemLimit());
+            // Too few left means landing, and the trip looks after that. After every one means leaving at once.
+            flight.keepTotems(fly.totemLimit() == Integer.MAX_VALUE ? Integer.MAX_VALUE : 0);
         }
         land.settle(fly::counts);
         sinceFired++;
         if (!Bag.usable(Bag.worn()) && (BOT.isOnGround() || !Bag.elytra(Bag.worn()))) return dress();
+        flight.quiet(quiet);
         var order = flight.tick(now());
         movedBack = false;
         return carryOut(order);
@@ -210,6 +222,7 @@ final class NetherWings implements Wings {
     }
 
     @Override public String why() { return why; }
+    @Override public String low() { return flight == null ? null : flight.mustLand(); }
     @Override public boolean pushed() { return sinceFired < Glider.pingTicks() + ROCKET_COMES || rocketBurns(); }
 
     @Override public void stop() {

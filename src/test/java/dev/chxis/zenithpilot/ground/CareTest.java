@@ -88,6 +88,14 @@ class CareTest {
         var fine = new Danger.Seen(FAR, FAR, FAR, 0, 3000, false, true);
         assertNull(Danger.check(fine, 100));
         assertNotNull(Danger.check(new Danger.Seen(9, FAR, FAR, 0, 3000, false, true), 1));
+        for (boolean back : new boolean[]{false, true}) {
+            var out = Danger.check(new Danger.Seen(FAR, FAR, FAR, 39, 0, 3000, false, false), 1, back);
+            assertEquals("a wither is near", out.why(), "also after it has come back");
+            assertTrue(out.mob() && out.minutes() > 0);
+        }
+        assertNotNull(Danger.check(new Danger.Seen(FAR, FAR, FAR, 60, 0, 3000, false, false), 1), "in sight");
+        assertNull(Danger.check(new Danger.Seen(FAR, FAR, FAR, 60, 0, 3000, false, false), 1, true), "it gets away from that one");
+        assertNotNull(Danger.check(new Danger.Seen(FAR, FAR, FAR, 39, 0, 3000, false, true).monsters(), 0), "before the world is there");
         assertNotNull(Danger.check(new Danger.Seen(FAR, 19, FAR, 0, 3000, false, true), 1));
         assertNotNull(Danger.check(new Danger.Seen(FAR, FAR, FAR, 1300, 3000, false, true), 1));
         assertEquals(0, Danger.check(fine, 13_000).minutes());

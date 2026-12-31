@@ -19,7 +19,7 @@ final class WorldBlocks implements Blocks {
     private static final int KEEP_MS = 5000, MOST_CHUNKS = 700;
     private static final Set<String> GROUND = Set.of("grass_block", "dirt", "coarse_dirt", "rooted_dirt", "podzol", "mycelium", "moss_block", "stone", "granite", "diorite",
         "andesite", "deepslate", "tuff", "calcite", "dripstone_block", "sandstone", "red_sandstone", "terracotta", "white_terracotta", "orange_terracotta", "yellow_terracotta",
-        "brown_terracotta", "red_terracotta", "light_gray_terracotta", "snow_block", "clay", "netherrack", "crimson_nylium", "warped_nylium", "basalt", "blackstone", "end_stone");
+        "brown_terracotta", "red_terracotta", "light_gray_terracotta", "snow_block", "clay", "netherrack", "soul_soil", "crimson_nylium", "warped_nylium", "basalt", "blackstone", "end_stone");
     /** They hurt, trap, slide or blow up, or a click on them does something. */
     private static final Set<String> HARM = Set.of("cactus", "sweet_berry_bush", "magma_block", "powder_snow", "pointed_dripstone", "wither_rose", "cobweb", "campfire", "soul_campfire",
         "ice", "packed_ice", "blue_ice", "frosted_ice", "slime_block", "honey_block", "tnt", "end_portal", "end_gateway", "tripwire", "sculk_shrieker", "sculk_sensor",
@@ -63,6 +63,11 @@ final class WorldBlocks implements Blocks {
         Block b = com.zenith.feature.player.World.getBlock(x, y, z);
         String name = b == null ? "" : b.name();
         return name.contains("brick") || name.contains("polished") || name.endsWith("_planks") || name.endsWith("concrete");
+    }
+
+    static boolean forest(int x, int y, int z) {
+        Block b = com.zenith.feature.player.World.getBlock(x, y, z);
+        return b != null && b.name().endsWith("_nylium");
     }
 
     @Override public Kind at(int x, int y, int z) {
