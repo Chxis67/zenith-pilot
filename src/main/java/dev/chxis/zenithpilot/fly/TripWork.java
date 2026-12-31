@@ -203,7 +203,10 @@ final class TripWork {
         };
         String fresh = coasts.seen(BOT.getX() / Trip.SCALE, BOT.getZ() / Trip.SCALE, x / Trip.SCALE, z / Trip.SCALE) >= SEEN ? null
             : "The map doesn't know the way there through the nether. That land has probably never been loaded, so it takes longer and more rockets. The numbers count with that.";
-        String all = Stream.of(sea, road, fresh).filter(Objects::nonNull).collect(Collectors.joining(" "));
+        int again = Trip.again(Bag.count(GroundWork.stuff(Stuff.OBSIDIAN)), Bag.count(GroundWork::filler));
+        String spare = !config.skyPortal ? null : "If it comes out at a bad place, it only goes back in with blocks for one more portal, " + Trip.ANOTHER + " with at least 10 obsidian among them. "
+            + (again == 0 ? "It doesn't have that, so it would log out there." : "What it has is enough for that " + (again == 1 ? "once." : again + " times."));
+        String all = Stream.of(sea, road, fresh, spare).filter(Objects::nonNull).collect(Collectors.joining(" "));
         return all.isEmpty() ? null : all;
     }
 
@@ -473,7 +476,7 @@ final class TripWork {
         chart();
         trip.roads(roads());
         trip.tight(wings::bad);
-        if (config.skyPortal) trip.another(() -> ground.sky().enough(1));
+        if (config.skyPortal) trip.another(() -> Trip.missing(Bag.count(GroundWork.stuff(Stuff.OBSIDIAN)), Bag.count(GroundWork::filler)));
         if (wings.badPlaces().size() != trip.saved().narrow.size()) {
             trip.saved().narrow = List.copyOf(wings.badPlaces());
             save();

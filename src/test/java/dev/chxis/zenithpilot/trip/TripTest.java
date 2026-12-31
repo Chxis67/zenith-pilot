@@ -615,6 +615,18 @@ class TripTest {
         }
     }
 
+    @Test void saysWhatIsMissing() {
+        assertNull(Trip.missing(16, 0));
+        assertNull(Trip.missing(10, 6));
+        assertEquals("1 obsidian", Trip.missing(9, 6));
+        assertEquals("6 other full blocks, or obsidian instead", Trip.missing(10, 0));
+        assertEquals("6 obsidian and 6 other full blocks, or obsidian instead", Trip.missing(4, 0));
+        assertEquals(3, Trip.again(64, 0));
+        assertEquals(4, Trip.again(64, 64));
+        assertEquals(0, Trip.again(30, 6));
+        assertEquals(1, Trip.again(30, 32));
+    }
+
     /** With nothing left for another portal: never back in from a bad exit, and home only through the portal that burns already. */
     @Test void neverLosesTheLastWayOut() {
         int waits = 0, homes = 0, gates = 0;
@@ -626,7 +638,7 @@ class TripTest {
             Do d = run(f, 0, 600_000);
             assertNotNull(d, "run " + run + " never ended: " + f.file + " " + f.doing);
             if (d.what() == What.STOP && f.obsidian < 10) {
-                if (d.text().contains("no blocks for another portal")) waits++;
+                if (d.text().contains("too little to go back")) waits++;
                 // Building failed there and cost some. Then it still went for the first one.
                 else assertTrue(!f.nether || f.trip.saved().home, "run " + run + " " + d.text() + " " + f.file);
             }
@@ -647,7 +659,7 @@ class TripTest {
             assertNotNull(d, "run " + run + " never ended: " + f.file + " " + f.doing);
             if (d.text().contains("got stuck") || d.text().contains("couldn't get out") || d.text().contains("obsidian is missing")) continue;
             // It never goes in again without blocks for the way out.
-            if (d.text().contains("no blocks for another portal")) {
+            if (d.text().contains("too little to go back")) {
                 assertTrue(f.obsidian < 10 && !f.nether, "run " + run + " " + d.text());
                 continue;
             }

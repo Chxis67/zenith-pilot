@@ -170,7 +170,7 @@ public final class Trip {
     /** Nether blocks nearer to the mark that make another way out worth it, and between two places it remembers. */
     private static final int NEARER = 100, STEP = 16;
     /** What a portal in the air takes, with everything that can go wrong. */
-    private static final int ANOTHER = 16;
+    public static final int ANOTHER = 16;
     /** For one portal in and one out. */
     private static final int OBSIDIAN = 20;
     /** Ticks without getting nearer. A way around that takes longer isn't worth it. */
@@ -594,7 +594,7 @@ public final class Trip {
         if (v.out() == null && v.soon() && ++flooding < COMPANY) return plain(What.WAIT, "Lava is about to run in where it stands");
         if (v.out() == null) return start(s) ? away(s) : stop(v.why() + " " + where + ", and there is no way back into it");
         // Without blocks for one more portal there may be no way out of the nether any more. Only lava is worse.
-        if (saved.leg == Leg.OUT && !v.soon() && !another(s)) return stop("it came out at a bad place, because " + v.why() + ", and it has no blocks for another portal after that. So it doesn't go back into the nether, and waits beside the burning portal in the overworld. Join the account and get it out of there, or put at least " + ANOTHER + " obsidian in its bag, and then start it");
+        if (saved.leg == Leg.OUT && !v.soon() && !another(s)) return stop("it came out at a bad place and has too little to go back into the nether, where it would need another portal. Missing: " + missing(s) + ". It stands beside the portal in the overworld, " + where(v) + ". Put that in its bag and start it, or get it out of there yourself. If the portal has gone out, light it again");
         if (saved.leg == Leg.OUT && saved.badExits + 1 >= EXITS) {
             // The side it came in on is known to be good, so ending here is only the last thing.
             String bad = "it came out at a bad place " + EXITS + " times, now because " + v.why();
@@ -786,10 +786,36 @@ public final class Trip {
         return new Do(What.SETTLE, saved.beside, s.x(), s.z(), "It is too narrow to fly there, so it lands again");
     }
 
-    /** Whether it has the blocks for a whole portal, wherever that stands. */
-    public void another(java.util.function.BooleanSupplier has) { another = has; }
-    private java.util.function.BooleanSupplier another;
-    private boolean another(Seen s) { return another == null ? s.obsidian() >= OBSIDIAN / 2 : another.getAsBoolean(); }
+    /** What is missing for one more whole portal, wherever that stands, or null. */
+    public void another(java.util.function.Supplier<String> missing) { another = missing; }
+    private java.util.function.Supplier<String> another;
+    private String missing(Seen s) { return another != null ? another.get() : s.obsidian() < OBSIDIAN / 2 ? OBSIDIAN / 2 - s.obsidian() + " obsidian" : null; }
+    private boolean another(Seen s) { return missing(s) == null; }
+    /** The same for a bag with so much in it. */
+    public static String missing(int obsidian, int others) {
+        int less = Math.max(0, OBSIDIAN / 2 - obsidian), blocks = ANOTHER - Math.max(obsidian, OBSIDIAN / 2) - others;
+        if (less == 0 && blocks <= 0) return null;
+        return (less > 0 ? less + " obsidian" : "") + (less > 0 && blocks > 0 ? " and " : "") + (blocks > 0 ? blocks + " other full blocks, or obsidian instead" : "");
+    }
+    /** How often it could go back in from a bad place, after the two portals of a trip. */
+    public static int again(int obsidian, int others) {
+        int n = 0;
+        for (int i = 0; ; i++) {
+            if (i >= 2) {
+                if (missing(obsidian, others) != null) return n;
+                n++;
+            }
+            int put = Math.min(others, USED);
+            others -= put;
+            obsidian -= OBSIDIAN / 2 + USED - put;
+        }
+    }
+    /** Other blocks than the frame that one in the air mostly takes. */
+    private static final int USED = 2;
+
+    private static String where(Verdict v) {
+        return v.sea() ? "in a cave under the sea" : v.how() == How.CAVE ? "in a cave" : v.how() == How.COMPANY ? "with monsters near (" + v.why() + ")" : "at a place where it can't take off (" + v.why() + ")";
+    }
 
     /** Whether what it carries is enough for so many nether blocks and the way out there. */
     public void enough(DoublePredicate enough) { this.enough = enough; }
