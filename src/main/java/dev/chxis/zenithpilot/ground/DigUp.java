@@ -123,10 +123,17 @@ public final class DigUp implements Builder.Plan {
     // ---- the search ----
 
     private List<Place> search(Blocks b, Cell start, double inAir) {
-        int lowest = Integer.MAX_VALUE;
+        List<Place> way = search(b, start, inAir, false);
+        // In thick woods there is only room above all the tops, and looking at every place below them takes too long.
+        return way != null ? way : search(b, start, inAir, true);
+    }
+
+    /** @param tops goes straight for the highest thing around instead of the lowest open ground */
+    private List<Place> search(Blocks b, Cell start, double inAir, boolean tops) {
+        int goal = tops ? Integer.MIN_VALUE : Integer.MAX_VALUE;
         for (int dx = -AROUND; dx <= AROUND; dx += 4) for (int dz = -AROUND; dz <= AROUND; dz += 4) {
             int top = b.top(start.x() + dx, start.z() + dz);
-            if (top != Integer.MIN_VALUE) lowest = Math.min(lowest, top);
+            if (top != Integer.MIN_VALUE) goal = tops ? Math.max(goal, top) : Math.min(goal, top);
         }
         Map<Place, Place> from = new HashMap<>();
         Map<Place, Double> costs = new HashMap<>();
@@ -146,15 +153,15 @@ public final class DigUp implements Builder.Plan {
                 return all;
             }
             Move m = up(b, p, inAir);
-            if (m != null) reach(m, o, from, costs, open, lowest);
+            if (m != null) reach(m, o, from, costs, open, goal);
             for (Side s : Side.FLAT) {
                 Cell to = c.to(s);
                 if (Math.abs(to.x() - start.x()) > AROUND || Math.abs(to.z() - start.z()) > AROUND) continue;
                 m = side(b, c, to);
-                if (m != null) reach(m, o, from, costs, open, lowest);
+                if (m != null) reach(m, o, from, costs, open, goal);
                 for (int dy = -1; dy <= 1; dy += 2) {
                     Cell step = to.up(dy);
-                    if (clear(b, step) && clear(b, step.up(1)) && clear(b, dy > 0 ? c.up(2) : step.up(2)) && b.at(step.up(-1)).firm()) reach(new Move(new Place(step, false), 2 * WALK), o, from, costs, open, lowest);
+                    if (clear(b, step) && clear(b, step.up(1)) && clear(b, dy > 0 ? c.up(2) : step.up(2)) && b.at(step.up(-1)).firm()) reach(new Move(new Place(step, false), 2 * WALK), o, from, costs, open, goal);
                 }
             }
         }
@@ -163,12 +170,12 @@ public final class DigUp implements Builder.Plan {
 
     private record Move(Place to, double cost) { }
 
-    private static void reach(Move m, Open o, Map<Place, Place> from, Map<Place, Double> costs, PriorityQueue<Open> open, int lowest) {
+    private static void reach(Move m, Open o, Map<Place, Place> from, Map<Place, Double> costs, PriorityQueue<Open> open, int goal) {
         double cost = o.cost + m.cost;
         if (cost >= costs.getOrDefault(m.to, Double.POSITIVE_INFINITY)) return;
         costs.put(m.to, cost);
         from.put(m.to, o.place);
-        open.add(new Open(m.to, cost, cost + PER_BLOCK * Math.max(0, lowest - m.to.feet.y())));
+        open.add(new Open(m.to, cost, cost + PER_BLOCK * Math.max(0, goal - m.to.feet.y())));
     }
 
     /** One block up on the spot. Null when that isn't safe. */

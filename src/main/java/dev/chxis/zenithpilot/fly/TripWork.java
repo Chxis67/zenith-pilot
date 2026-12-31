@@ -410,6 +410,7 @@ final class TripWork {
     boolean tick(boolean airborne) {
         if (out || fly.leaving()) return true; // the connection is about to close
         ground.count();
+        if (last != null) return leaves();
         boolean air = inTheAir(airborne), nether = World.getCurrentDimension().name().contains("nether");
         if (World.getCurrentDimension().name().contains("end")) {
             // Only a queue is like that, and the trip goes on after it.
@@ -525,11 +526,44 @@ final class TripWork {
                 yield false;
             }
             case STOP -> {
+                if (nether && air && wither() != null) {
+                    last = next.text();
+                    yield leaves();
+                }
                 out = true;
                 fly.out(next.text(), 0);
                 yield true;
             }
         };
+    }
+
+    /** Why it stays out, while it still gets away from a wither. Whoever logs in there later comes back right beside it. */
+    private String last;
+    private Trip.Spot from, to;
+    private int leaves;
+    /** Blocks between them, and ticks for that. A wither is slower than the wings, and no longer in sight there. */
+    private static final int WITHER_FAR = 110, LEAVES = 400;
+
+    private static Trip.Spot wither() {
+        return GroundWork.dangers().stream().filter(m -> m.what() == Choice.Mob.WITHER).map(m -> new Trip.Spot(m.x(), m.z()))
+            .filter(p -> p.away(BOT.getX(), BOT.getZ()) < WITHER_FAR).min(Comparator.comparingDouble(p -> p.away(BOT.getX(), BOT.getZ()))).orElse(null);
+    }
+
+    private boolean leaves() {
+        if (unsafe()) return true;
+        Trip.Spot seen = wither();
+        if (seen != null) from = seen;
+        double x = BOT.getX(), z = BOT.getZ(), away = from.away(x, z);
+        if (to == null) {
+            double k = 2 * WITHER_FAR / Math.max(1, away);
+            to = new Trip.Spot(away < 1 ? x + 2 * WITHER_FAR : from.x() + (x - from.x()) * k, away < 1 ? z : from.z() + (z - from.z()) * k);
+        }
+        fly.doing("Getting away from a wither before it logs out");
+        Work way = away >= WITHER_FAR || ++leaves > LEAVES ? Work.DONE : wings.tick(to.x(), to.z(), GOAL);
+        if (way == Work.BUSY) return true;
+        out = true;
+        fly.out(last, 0);
+        return true;
     }
 
     private boolean flies() { return now != null && now.what() == What.FLY && flown != Work.NEVER; }
@@ -861,6 +895,8 @@ final class TripWork {
     }
     /** Blocks. A ghast further away than this doesn't shoot. */
     private static final int SHOOTS = 80;
+    /** Two seconds of flight. While a rocket pushes it can't stop. */
+    private static final int NO_ROCKET = 50;
     /** Where it has been like that. */
     private final List<Cell> been = new ArrayList<>();
     private static final int BEEN = 48;
@@ -991,7 +1027,8 @@ final class TripWork {
             sinceOver = above = 0;
         }
         int from = over == null ? 0 : over.y() + (high ? SkyDown.OVER : 0);
-        Work way = over == null ? wings.tick(toX, toZ, GOAL) : wings.above(over.x() + 0.5, from, over.z() + 0.5, y > from + CALM_ABOVE && above % CALM_EVERY > CALM_FROM);
+        Work way = over == null ? wings.tick(toX, toZ, GOAL) : wings.above(over.x() + 0.5, from, over.z() + 0.5, y > from + CALM_ABOVE && above % CALM_EVERY > CALM_FROM
+            || high && y >= from && Math.hypot(over.x() - x, over.z() - z) < NO_ROCKET);
         if (over == null) {
             if (!settles && (way == Work.DONE && !high && (++there > NOTHING || low && sites.found().isEmpty() && sites.rounds() > 1) || way == Work.FAILED)) flown = Work.FAILED;
         } else if (way == Work.DONE && ++above > (here ? ABOVE : ABOVE_SOON) || ++sinceOver > (here ? GETS_THERE : GETS_THERE_SOON) || way == Work.FAILED || !settles && Math.hypot(x - to.x(), z - to.z()) > (high ? SKY_ASTRAY : ASTRAY)) {

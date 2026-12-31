@@ -261,6 +261,7 @@ public final class Trip {
         }
         Work work = last == null ? Work.BUSY : s.work();
         if (s.airborne()) saved.leave = false;
+        air = s.airborne() ? air + 1 : 0;
         Do next = low(s, work);
         if (next == null && saved.leave) next = leave(s, work);
         if (next == null) {
@@ -273,7 +274,7 @@ public final class Trip {
             if (s.nether() && (spoiled(goal().x, goal().z) || saved.goal == null && sea(goal().x, goal().z))) elsewhere(s);
             next = stuck(s, work);
             if (next == null) next = saved.ends != null && !s.nether() ? new Do(What.FINISH, null, 0, 0, saved.ends) : next(s, work);
-            if (next.what == What.FINISH && !s.airborne()) {
+            if (next.what == What.FINISH && air < UP) {
                 saved.ends = next.text;
                 next = plain(What.ONWARD, "Taking off");
             }
@@ -377,7 +378,7 @@ public final class Trip {
             spoil(s);
             if (s.nether() && saved.sea) saved.seas.add(new Spot(s.x(), s.z()));
             saved.sea = false;
-            if (s.nether() && !saved.home && (saved.badExits >= EXITS || s.obsidian() < OBSIDIAN)) home(s);
+            if (s.nether() && !saved.home && (saved.badExits >= EXITS || s.obsidian() < OBSIDIAN / 2)) home(s);
             else if (s.nether()) elsewhere(s);
             save.run();
         }
@@ -468,6 +469,7 @@ public final class Trip {
                 news = "It came out in a cave, and it can't dig up from there: " + s.why() + ".";
             }
         }
+        if (s.airborne() && air < UP) return plain(What.ONWARD, "Taking off");
         if (s.airborne() || did(What.STEP_OUT) && work == Work.DONE || did(What.DIG_UP) && work == Work.DONE) return finish("Through the nether. It flies the rest to the mark");
         return judge(s, work, "in the overworld");
     }
@@ -480,6 +482,7 @@ public final class Trip {
         }
         if (stuck > 0 && (did(What.STEP_OUT) || did(What.DIG_UP) || did(What.BACK))) {
             if (work == Work.BUSY) return last;
+            if (did(What.DIG_UP) && failed(work)) saved.noWayUp = true;
             if (did(What.BACK)) return stop("it couldn't take off, and it couldn't go back either: " + s.why());
             if (!failed(work)) return plain(What.ONWARD, "Taking off");
         } else {
@@ -497,7 +500,6 @@ public final class Trip {
         }
         if (stuck < 2 && at != null && !v.sea() && !saved.noWayUp) {
             stuck = 2;
-            saved.noWayUp = true;
             return new Do(What.DIG_UP, at, 0, 0, "Digging up to where there is room to take off");
         }
         // Waiting for obsidian is better here than in the nether.
@@ -509,6 +511,9 @@ public final class Trip {
     }
     private Do grounded() { return stop((saved.ends != null ? saved.ends.substring(0, 1).toLowerCase(java.util.Locale.ROOT) + saved.ends.substring(1) + ", but " : "") + "it can't take off: " + wrong); }
     private int stuck;
+    /** Ticks in the air. A fall in a cave, or the first ones after coming back, don't mean that it is up. */
+    private int air;
+    private static final int UP = 40;
     private String wrong;
 
     /** The other side of a portal, on the ground. */
@@ -565,6 +570,7 @@ public final class Trip {
             if (saved.home) return stop(bad + ". That was near where it came in, too");
             if (saved.entered == null || !enough.test(saved.entered.away(s.x() / SCALE, s.z() / SCALE))) return stop(bad + ". It doesn't have enough with it to go back to where it came in");
         }
+        // UNDER THE SEA: digging up through the sea floor goes here, before this. Going back and on to another place is the second answer.
         saved.sea = v.sea();
         // After another landing it stands somewhere else than beside the portal.
         return new Do(What.BACK, saved.trapped && saved.beside != null ? saved.beside : v.out(), 0, 0, "Going back, because " + v.why());
@@ -721,7 +727,7 @@ public final class Trip {
     public void enough(DoublePredicate enough) { this.enough = enough; }
     private DoublePredicate enough = far -> true;
 
-    /** The last obsidian is for the side that is known to be good, too. */
+    /** That portal still stands, so this comes only when it can't build another one further on. */
     private void home(Seen s) {
         boolean often = saved.badExits >= EXITS;
         saved.home = true;
@@ -729,7 +735,7 @@ public final class Trip {
         saved.instead = saved.entered;
         saved.goal = null;
         saved.failed = saved.badExits = 0;
-        news = "It came out at a bad place " + (often ? EXITS + " times" : "and has obsidian for one more portal") + ", so it goes back to where it came in and flies the rest through the overworld.";
+        news = "It came out at a bad place " + (often ? EXITS + " times" : "and has no obsidian for another portal") + ", so it goes back to where it came in and flies the rest through the overworld.";
     }
 
     /** Whether it can take off there although the place isn't good. */
@@ -977,6 +983,23 @@ public final class Trip {
         // The nearest first, and another one after each that didn't work.
         if (!land.isEmpty()) {
             saved.goal = land.get(saved.failed % land.size());
+            return;
+        }
+        // Where it wants to is on land more often than not, so the other side of it is further from the sea.
+        Spot dry = null;
+        double most = 0;
+        for (int i = 0; !saved.seas.isEmpty() && i < 24 * wide; i++) {
+            double far = 1.5 * APART * (1 + i / 8), a = Math.PI / 4 * i;
+            Spot p = new Spot(around().x + Math.sin(a) * far, around().z + Math.cos(a) * far);
+            if (p.away(s.x(), s.z()) < away || spoiled(p.x, p.z) || sea(p.x, p.z) || road(p.x, p.z)) continue;
+            double from = saved.seas.stream().mapToDouble(o -> o.away(p.x, p.z)).min().orElse(0) - far;
+            if (dry == null || from > most + 1) {
+                dry = p;
+                most = from;
+            }
+        }
+        if (dry != null) {
+            saved.goal = dry;
             return;
         }
         for (int i = 0; ; i++) {

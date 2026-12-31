@@ -146,11 +146,13 @@ public final class SkyDown {
         if (Double.isNaN(aroundX)) sites.look(g, g.x(), g.z());
         else sites.look(g, aroundX, aroundZ);
         if (!may && chute.site() == null) return spin(g, allowed);
+        // Right after that it brakes at once. A pause would hand it back to the wings.
+        boolean turned = spun > 0;
         spun = 0;
         List<Cell> places = sites.found().stream().filter(c -> allowed.test(c) && (bad == null || bad.distance(c) > SAME)).toList();
         if (places.stream().anyMatch(liked)) places = places.stream().filter(liked).toList();
         if (chute.site() == null) {
-            if (++ticks % LOOK_EVERY != 0) return null;
+            if (++ticks % LOOK_EVERY != 0 && !turned) return null;
             places = places.stream().map(c -> below(g, c)).filter(java.util.Objects::nonNull).toList();
         }
         Glide now = new Glide();

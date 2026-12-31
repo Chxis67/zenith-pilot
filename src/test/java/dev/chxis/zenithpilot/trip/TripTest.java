@@ -533,6 +533,21 @@ class TripTest {
         }
     }
 
+    /** The mark is on land, and the first portal led under the sea beside it. The next one is on the other side of the mark. */
+    @Test void goesToTheOtherSideOfTheMarkAfterTheSea() {
+        for (int run = 0; run < 200; run++) {
+            Fake f = new Fake(new Random(run), 0, 0);
+            double a = run * 0.7;
+            f.obsidian = 60;
+            f.trip.saved().goal = new Trip.Spot(12_500 + Math.sin(a) * 96, -5_000 + Math.cos(a) * 96);
+            f.under = (x, z) -> (x - 100_000) * Math.sin(a) + (z + 40_000) * Math.cos(a) > 350;
+            Do d = run(f, 0, 400_000);
+            assertNotNull(d, "run " + run + " never ended: " + f.file + " " + f.doing);
+            assertEquals(What.FINISH, d.what(), "run " + run + " " + d.text() + " " + f.file);
+            assertTrue(f.trip.saved().seas.size() <= 1 && !f.trip.saved().home, "run " + run + " " + f.crossings + " " + f.file);
+        }
+    }
+
     /** A mark in the middle of a sea that the map doesn't know. The places it tries are far from each other, and then it goes back to where it came in. */
     @Test void goesHomeWhenEveryExitIsBad() {
         for (int run = 0; run < 400; run++) {
@@ -741,6 +756,47 @@ class TripTest {
         assertEquals(What.DIG_UP, t.tick(new Seen(false, true, false, 0, 0, Work.FAILED, "the portal behind it is gone", cave, 30, false, null, false)).what());
         assertFalse(saved.back);
         assertNull(saved.stopped);
+    }
+
+    private static final Verdict CAVE = new Verdict(How.CAVE, new Cell(0, 64, 0), "it came out in a cave");
+    private static Seen above(boolean air, Work work, String why) { return new Seen(false, true, air, 0, 0, work, why, air ? null : CAVE, 30, false, null, false); }
+    private static Trip out(String ends) {
+        var saved = new Trip.Saved();
+        saved.x = 80_000;
+        saved.shortest = 100;
+        saved.leg = Leg.OUT;
+        saved.ends = ends;
+        return new Trip(saved, () -> { });
+    }
+
+    /** The first ticks after coming back look like being in the air, and a fall in a cave is one. */
+    @Test void isOnlyThroughOnceItIsUp() {
+        Trip t = out(null);
+        for (int back = 0; back < 3; back++) {
+            t.forget();
+            for (int i = 0; i < 10; i++) assertEquals(What.ONWARD, t.tick(above(true, Work.BUSY, null)).what());
+            What what = null;
+            for (int i = 0; i < 100; i++) what = t.tick(above(false, Work.BUSY, null)).what();
+            assertEquals(What.DIG_UP, what, "goes on digging, time " + back);
+        }
+        assertEquals(What.ONWARD, t.tick(above(false, Work.DONE, null)).what());
+        What what = null;
+        for (int i = 0; i < 60 && what != What.FINISH; i++) what = t.tick(above(true, Work.BUSY, null)).what();
+        assertEquals(What.FINISH, what);
+    }
+
+    @Test void digsAgainAfterALogOutWhenItCouldNotTakeOff() {
+        Trip t = out("Through the nether");
+        for (int back = 0; back < 3; back++) {
+            t.forget();
+            assertEquals(What.ONWARD, t.tick(above(false, Work.BUSY, null)).what());
+            assertEquals(What.DIG_UP, t.tick(above(false, Work.FAILED, "something is above it")).what(), "time " + back);
+            assertEquals(What.DIG_UP, t.tick(above(false, Work.BUSY, null)).what());
+        }
+        assertNotEquals(What.DIG_UP, t.tick(above(false, Work.FAILED, "there is no safe way up")).what());
+        t.forget();
+        t.tick(above(false, Work.BUSY, null));
+        assertNotEquals(What.DIG_UP, t.tick(above(false, Work.FAILED, "something is above it")).what(), "it can't from there");
     }
 
     @Test void countsTheMonstersOfOnePlace() {
