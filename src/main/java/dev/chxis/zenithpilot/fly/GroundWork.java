@@ -903,7 +903,7 @@ public final class GroundWork extends Module implements Sky {
             if (!pickaxe()) return finished(Work.FAILED, "The pickaxe has too little left for digging up");
             sea = new SeaUp(order.at, fly::runway, config.groundPace);
         }
-        input(sea.tick(this, silent < ALIVE, new SeaUp.Now(breath(), Site.day(timeOfDay(), thunder()), healthKnown && body().health() >= WELL_FOR_SEA, swimmers(), flees || healthKnown && body().health() < FLEES)), false);
+        input(sea.tick(this, silent < ALIVE, new SeaUp.Now(breath(), lightForSea(), healthKnown && body().health() >= WELL_FOR_SEA, swimmers(), flees || healthKnown && body().health() < FLEES)), false);
         fly.doing(sea.doing());
         return switch (sea.state()) {
             case WORKING -> true;
@@ -924,8 +924,11 @@ public final class GroundWork extends Module implements Sky {
     }
     private boolean flees;
     private static final int FLEES = 8, DIES = 5, SEA_MINUTES = 5;
-    private static final int WELL_FOR_SEA = 18, SWIMMERS = 24, PRICKS = 6, BREATH = 300;
+    private static final int WELL_FOR_SEA = 18, SEA_LIGHT = 1200, SWIMMERS = 24, PRICKS = 6, BREATH = 300;
     private static final Set<EntityType> SWIM = EnumSet.of(EntityType.DROWNED, EntityType.GUARDIAN, EntityType.ELDER_GUARDIAN);
+
+    /** From below the floor until it is up in the air it takes a minute, not as long as building a portal. */
+    private boolean lightForSea() { return !Site.dusk(timeOfDay(), thunder()) && !Site.dusk(Math.abs(timeOfDay()) + SEA_LIGHT, false); }
 
     private static int breath() {
         Integer left = CACHE.getPlayerCache().getThePlayer().getMetadataValue(1, MetadataTypes.INT, Integer.class);
