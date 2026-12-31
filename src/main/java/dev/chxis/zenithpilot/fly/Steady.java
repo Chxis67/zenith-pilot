@@ -8,6 +8,7 @@ import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.level.Serve
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundMovePlayerRotPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundPlayerCommandPacket;
 
+import static com.zenith.Globals.BOT;
 import static com.zenith.Globals.CACHE;
 
 /**
@@ -314,7 +315,11 @@ final class Steady {
         if (!ended) pongs.flush();
     }
 
-    private boolean canStart() { return sinceStart >= MIN_ROUND && !jumpDown && !zenithJump; }
+    /**
+     * After a teleport Zenith takes us to be on the ground until we have moved. Pressing jump would be a real jump then. An
+     * anti-cheat moves us back for it, which is the next teleport, so on the ground that could go on forever.
+     */
+    private boolean canStart() { return sinceStart >= MIN_ROUND && !jumpDown && !zenithJump && !BOT.isOnGround(); }
 
     private void plate(boolean want, int interval, float yaw, float pitch) {
         seenBack = Bag.elytra(Bag.worn()) ? seenBack + 1 : 0;

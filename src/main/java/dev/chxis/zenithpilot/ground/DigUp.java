@@ -92,7 +92,7 @@ public final class DigUp implements Builder.Plan {
     }
 
     private PortalPlan.Job dig(Game g, Cell feet, Cell c) {
-        Reach.Spot spot = Reach.any(g, feet.middleX(), feet.y() + PortalPlan.EYES, feet.middleZ(), c);
+        Reach.Spot spot = Reach.any(g, feet.middleX(), PortalPlan.eyes(g, feet), feet.middleZ(), c);
         if (spot == null) return null;
         if (loose(g.at(c)) || loose(g.at(c.up(1)))) {
             // One after the other, from the lowest on.

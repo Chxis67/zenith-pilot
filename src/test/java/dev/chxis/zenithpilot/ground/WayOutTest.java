@@ -13,6 +13,12 @@ class WayOutTest {
 
     /** What is beside the portal: x is 1 on one side and -1 on the other, y counts from the feet. */
     private static World portal(int seed, Function<Cell, Kind> beside) {
+        World w = land(seed, beside);
+        assertTrue(Walk.exits(w, Walk.feet(w)).isEmpty());
+        return w;
+    }
+
+    private static World land(int seed, Function<Cell, Kind> beside) {
         Flat land = new Flat() {
             @Override public Kind at(int x, int y, int z) {
                 if (x != 0) return y < 60 ? Kind.LAVA : beside.apply(new Cell(x, y - 64, z));
@@ -26,7 +32,6 @@ class WayOutTest {
         w.frame = new Frame(new Cell(0, 63, -1), false);
         w.stand(0.5, 64, 0.5);
         assertEquals(Kind.PORTAL, w.at(0, 64, 0));
-        assertTrue(Walk.exits(w, Walk.feet(w)).isEmpty());
         return w;
     }
 
@@ -65,6 +70,21 @@ class WayOutTest {
         }
     }
 
+    /** As it was found in a delta: magma all around, and lava three blocks away on one side. It can take off from there then. */
+    @Test void putsABlockWhereMagmaWas() {
+        for (int i = 0; i < RUNS; i++) {
+            World w = portal(i, c -> c.y() == -1 ? c.x() > 1 ? Kind.LAVA : Kind.HARM : c.y() < 0 ? Kind.GROUND : Kind.AIR);
+            opens(w);
+            var v = Arrival.judge(w, Walk.feet(w), false, java.util.List.of(), c -> false);
+            assertEquals(Arrival.How.GOOD, v.how(), v.why());
+            assertTrue(v.out().x() < 0, "away from the lava");
+        }
+    }
+
+    @Test void leavesMagmaBesideLava() {
+        assertEquals(WayOut.State.FAILED, run(portal(0, c -> c.y() < 0 ? Math.abs(c.x()) > 1 ? Kind.LAVA : Kind.HARM : Kind.AIR)).state());
+    }
+
     @Test void notIntoLavaOnBothSides() {
         assertEquals(WayOut.State.FAILED, run(portal(0, c -> c.y() < 0 ? Kind.LAVA : Kind.AIR)).state());
     }
@@ -84,5 +104,65 @@ class WayOutTest {
             w.noAir = true;
             assertEquals(WayOut.State.FAILED, run(w).state());
         }
+    }
+
+    /** A swamp: mud on both sides. It walks out on that, and stands a bit lower there. */
+    @Test void walksOutOnMud() {
+        for (int i = 0; i < 40; i++) {
+            World w = land(i, c -> c.y() < 0 ? Kind.LOW : Kind.AIR);
+            assertEquals(Arrival.How.GOOD, Arrival.judge(w, Walk.feet(w), false, java.util.List.of(), c -> false).how());
+            StepOut out = new StepOut(new Cell(4, 64, 1));
+            for (int t = 0; t < 600 && !out.done() && !out.failed(); t++) w.run(out.tick(w));
+            assertTrue(out.done(), "run " + i + ", at " + w.x + " " + w.y + " " + w.z);
+            assertEquals(new Cell(4, 64, 1), Walk.feet(w));
+            assertEquals(63.875, w.y, 1e-6);
+            assertTrue(Walk.stands(w));
+            assertTrue(w.frame.lit(w));
+            assertEquals(w.frame, Frame.burning(w, Walk.at(w, w.x, w.y, w.z), 6), "it finds the portal again from there");
+        }
+    }
+
+    /** Full blocks and lower ones mixed, one up and down at a time. */
+    @Test void walksOverMixedGround() {
+        for (int i = 0; i < 10 * RUNS; i++) {
+            Random r = new Random(i);
+            java.util.Map<Cell, Kind> tops = new java.util.HashMap<>();
+            java.util.Map<Cell, Integer> levels = new java.util.HashMap<>();
+            for (int x = -9; x <= 9; x++) for (int z = -9; z <= 9; z++) {
+                Cell c = new Cell(x, 0, z);
+                tops.put(c, r.nextBoolean() ? Kind.LOW : Kind.GROUND);
+                levels.put(c, r.nextInt(5) == 0 ? 64 : 63);
+            }
+            Blocks b = new Blocks() {
+                @Override public Kind at(int x, int y, int z) {
+                    int level = levels.getOrDefault(new Cell(x, 0, z), 63);
+                    return y > level ? Kind.AIR : y == level ? tops.getOrDefault(new Cell(x, 0, z), Kind.GROUND) : Kind.GROUND;
+                }
+                @Override public int top(int x, int z) { return levels.getOrDefault(new Cell(x, 0, z), 63) + 1; }
+            };
+            World w = new World(b, r);
+            w.stand(0.5, 66, 0.5);
+            for (int t = 0; t < 40; t++) w.run(Act.still(w));
+            Cell to = new Cell(r.nextInt(-6, 7), 0, r.nextInt(-6, 7)), goal = to.up(levels.get(to) + 1);
+            if (Walk.next(w, Walk.feet(w), goal) == null) continue;
+            StepOut out = new StepOut(goal);
+            for (int t = 0; t < 600 && !out.done() && !out.failed(); t++) w.run(out.tick(w));
+            assertTrue(out.done(), "run " + i + " to " + goal + ", now at " + w.x + " " + w.y + " " + w.z);
+        }
+    }
+
+    /** What lies there is dug away, also when it is what would be stood on. */
+    @Test void digsScrapAway() {
+        for (int i = 0; i < RUNS; i++) {
+            opens(portal(i, c -> c.y() < 0 ? Kind.GROUND : Kind.SCRAP));
+            opens(portal(i, c -> c.y() == -1 ? Kind.SCRAP : c.y() < -1 ? Kind.GROUND : Kind.AIR));
+        }
+    }
+
+    /** Somebody's chest or a door stays. */
+    @Test void leavesOtherThingsAlone() {
+        World w = portal(0, c -> c.y() < 0 ? Kind.GROUND : Kind.PART);
+        assertEquals(WayOut.State.FAILED, run(w).state());
+        assertEquals(Kind.PART, w.real(new Cell(1, 64, 0)));
     }
 }
