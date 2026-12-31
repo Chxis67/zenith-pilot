@@ -8,9 +8,13 @@ How to go back to one of them: [docs/UPDATE-AND-ROLL-BACK.md](docs/UPDATE-AND-RO
 Branches `sky-portal` (joins everything), `monsters`, `climb`. Finds a place, builds a portal in the air or on the ground, flies through
 the nether, comes out near the mark and flies on. It goes on the account when five whole test trips in a row are clean.
 
-## Not out yet: likely trails
+## v0.11 (2027-01-01, jar d562fe7027fe7e41)
 
 - The website draws where trails of old chunks likely run between the lanes. Only a picture, nothing flies by it.
+- Tried by hiding every second lane of real land: 892 of 942 "likely" lines ran within 100 blocks of a real trail, and 58 of 83 "maybe" lines.
+- Never opens the elytra in a hop, or with a ceiling right above it. In a small cave that ended in hits against the ceiling and a log-out.
+
+Known problem: in a cave with a high ceiling it can still fly into it when it falls a long way.
 
 ## v0.10 (2026-12-31, jar 23e71fac78628b6b)
 
