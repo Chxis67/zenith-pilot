@@ -757,11 +757,24 @@ public final class GroundWork extends Module implements Game {
         return new Danger.Seen(creeper, archer, other, silent, timeOfDay(), thunder(), sky);
     }
 
-    private boolean visible(double x, double y, double z) {
-        double dx = x - x(), dy = y - eye(), dz = z - z();
+    private boolean visible(double x, double y, double z) { return visible(x(), eye(), z(), x, y, z); }
+
+    private boolean visible(double fromX, double fromY, double fromZ, double x, double y, double z) {
+        double dx = x - fromX, dy = y - fromY, dz = z - fromZ;
         int steps = (int) Math.ceil(2 * Math.sqrt(dx * dx + dy * dy + dz * dz));
-        for (int i = 1; i < steps; i++) if (blocks.at(Cell.at(x() + dx * i / steps, eye() + dy * i / steps, z() + dz * i / steps)).full()) return false;
+        for (int i = 1; i < steps; i++) if (blocks.at(Cell.at(fromX + dx * i / steps, fromY + dy * i / steps, fromZ + dz * i / steps)).full()) return false;
         return true;
+    }
+
+    /** Whether a ghast or a blaze could hit someone who builds there. */
+    boolean shotAt(Cell c) {
+        double x = c.x() + 0.5, z = c.z() + 0.5;
+        for (var e : CACHE.getEntityCache().getEntities().values()) {
+            double reach = e.getEntityType() == EntityType.GHAST ? Danger.SHOOTS : e.getEntityType() == EntityType.BLAZE ? Danger.BLAZE : 0;
+            if (Math.hypot(Math.hypot(e.getX() - x, e.getZ() - z), e.getY() - c.y()) < reach
+                && visible(x, c.y() + 1.6, z, e.getX(), e.getY() + 1.4, e.getZ())) return true;
+        }
+        return false;
     }
 
     /** With nothing left to do on the ground, or after too many times, someone has to look first. */

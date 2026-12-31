@@ -5,7 +5,7 @@ public final class Danger {
     private static final double CREEPER = 10, ARCHER = 20, OTHER = 8;
     private static final int FROZEN = 1200, LONGEST = 12_000;
     /** Ghasts, and blazes up to 48. Too common for leaving because of them. */
-    public static final double SHOOTS = 64;
+    public static final double SHOOTS = 64, BLAZE = 48;
     /** Closer than this it doesn't get away before they hurt it. */
     private static final double CREEPER_BACK = 5, OTHER_BACK = 3;
     /** Minutes to stay away. Mobs stay where they were, because nothing moves there without a player. So it has to do something else then. */

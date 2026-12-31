@@ -1,5 +1,6 @@
 package dev.chxis.zenithpilot.fly;
 
+import dev.chxis.zenithpilot.ground.Cell;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.type.EntityType;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundUseItemPacket;
 import org.junit.jupiter.api.AfterEach;
@@ -127,5 +128,19 @@ class DangerTest {
         c.lava();
         c.tick(60);
         assertFalse(rocket());
+    }
+
+    @Test void doesNotBuildWhereAGhastShoots() {
+        c.world(true);
+        Cell here = new Cell(8, FakeClient.FLOOR, 8);
+        assertFalse(c.fly.ground().shotAt(here));
+        c.monster(EntityType.GHAST, 8.5, FakeClient.FLOOR + 20, 58.5);
+        assertTrue(c.fly.ground().shotAt(here));
+        for (int x = 0; x < 17; x++) for (int y = 64; y < 80; y++) c.block(x, y, 12, "netherrack");
+        assertFalse(c.fly.ground().shotAt(here), "behind a wall");
+        c.monster(EntityType.BLAZE, 8.5, FakeClient.FLOOR + 1, -45.5);
+        assertFalse(c.fly.ground().shotAt(here), "too far for a blaze");
+        c.monster(EntityType.BLAZE, 8.5, FakeClient.FLOOR + 1, -30.5);
+        assertTrue(c.fly.ground().shotAt(here));
     }
 }
