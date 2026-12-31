@@ -21,6 +21,8 @@ public final class WayOut {
     private int since, waiting = -1, waited, ticks, refused;
     private State state = State.WORKING;
     private String why = "";
+    /** Where magma was. The hole would do to step out, but not to take off from between the rest of it. */
+    private Cell hole;
 
     /** @param pace ticks from one block to the next, at least */
     public WayOut(int pace) { this.pace = pace; }
@@ -39,7 +41,8 @@ public final class WayOut {
             List<Cell> dig = Stream.of(head, out).filter(c -> !b.at(c).free()).toList();
             if (!dig.stream().allMatch(c -> digs(b.at(c))) || hot(b, out) || hot(b, head) || b.at(head.up(1)) == Kind.SAND || b.at(head.up(1)) == Kind.GRAVEL) continue;
             Kind on = b.at(floor);
-            boolean lies = on == Kind.PLANT || on == Kind.SCRAP;
+            // Magma burns whoever stands on it. It goes, and a block comes there.
+            boolean lies = on == Kind.PLANT || on == Kind.SCRAP || on == Kind.HARM && !hot(b, floor);
             if (!on.floor() && on != Kind.AIR && !lies) continue;
             if (lies) dig = Stream.concat(dig.stream(), Stream.of(floor)).toList();
             int cost = dig.size() + (on.floor() ? 0 : PUT);
@@ -65,7 +68,7 @@ public final class WayOut {
         if (state != State.WORKING) return Act.still(g);
         if (++ticks > LONGEST) return end(g, State.FAILED, "it took too long");
         Cell feet = Walk.feet(g);
-        boolean open = !Walk.exits(g, feet).isEmpty();
+        boolean fill = hole != null && g.at(hole).free() && g.has(Stuff.FILLER) > 0, open = !fill && !Walk.exits(g, feet).isEmpty();
         if (waiting >= 0) {
             waited++;
             if (!g.answered(waiting) && waited < NO_ANSWER || !open && waited < AFTER) return Act.still(g);
@@ -73,9 +76,12 @@ public final class WayOut {
             if (!open && ++refused >= TRIES) return end(g, State.FAILED, "the server doesn't take a block in the air");
         }
         if (open) return g.answered(g.sequence()) ? end(g, State.DONE, "") : Act.still(g);
+        if (fill) return put(g, hole);
         Opening way = find(g, feet);
         if (way == null) return end(g, State.FAILED, "nothing beside it can be opened safely");
-        return way.dig.isEmpty() ? put(g, way.floor) : dig(g, way.dig.getFirst());
+        if (way.dig.isEmpty()) return put(g, way.floor);
+        if (g.at(way.dig.getFirst()) == Kind.HARM) hole = way.dig.getFirst();
+        return dig(g, way.dig.getFirst());
     }
 
     private Act end(Game g, State how, String text) {

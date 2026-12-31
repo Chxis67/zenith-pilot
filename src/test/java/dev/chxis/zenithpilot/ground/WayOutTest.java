@@ -70,6 +70,21 @@ class WayOutTest {
         }
     }
 
+    /** As it was found in a delta: magma all around, and lava three blocks away on one side. It can take off from there then. */
+    @Test void putsABlockWhereMagmaWas() {
+        for (int i = 0; i < RUNS; i++) {
+            World w = portal(i, c -> c.y() == -1 ? c.x() > 1 ? Kind.LAVA : Kind.HARM : c.y() < 0 ? Kind.GROUND : Kind.AIR);
+            opens(w);
+            var v = Arrival.judge(w, Walk.feet(w), false, java.util.List.of(), c -> false);
+            assertEquals(Arrival.How.GOOD, v.how(), v.why());
+            assertTrue(v.out().x() < 0, "away from the lava");
+        }
+    }
+
+    @Test void leavesMagmaBesideLava() {
+        assertEquals(WayOut.State.FAILED, run(portal(0, c -> c.y() < 0 ? Math.abs(c.x()) > 1 ? Kind.LAVA : Kind.HARM : Kind.AIR)).state());
+    }
+
     @Test void notIntoLavaOnBothSides() {
         assertEquals(WayOut.State.FAILED, run(portal(0, c -> c.y() < 0 ? Kind.LAVA : Kind.AIR)).state());
     }

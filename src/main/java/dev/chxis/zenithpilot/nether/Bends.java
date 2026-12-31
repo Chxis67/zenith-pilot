@@ -16,7 +16,7 @@ final class Bends {
     private static final double[] MARGINS = {0.2, 0.02};
     /** Blocks it has to get further, and ticks a row kept from before still has to have. */
     private static final double WORTH = 6;
-    private static final int LEFT = 9;
+    private static final int LEFT = 9, AFTER = 9;
 
     private static final class Row {
         final Glide at = new Glide();
@@ -110,10 +110,23 @@ final class Bends {
             if (found == 0) return false;
             n = keep(found);
         }
-        Row r = rows[0];
-        if (r.got < from + WORTH) return false;
-        best.set(r);
-        return true;
+        for (int i = 0; i < n && rows[i].got >= from + WORTH; i++) if (goesOn(rows[i], pushedFor, comesIn)) {
+            best.set(rows[i]);
+            return true;
+        }
+        return false;
+    }
+
+    /** Whether one can fly on from its end. Later nothing better may be found, and then it is flown to the end. */
+    private boolean goesOn(Row r, int pushedFor, int comesIn) {
+        for (int k = LOOKS - 1; k >= 0; k--) {
+            aim(r, k);
+            a.set(r.at);
+            boolean free = true;
+            for (int t = 0; t < AFTER && free; t++) free = step(a, look, TICKS + t, pushedFor, comesIn, 0);
+            if (free) return true;
+        }
+        return false;
     }
 
     private void aim(Row r, int k) {

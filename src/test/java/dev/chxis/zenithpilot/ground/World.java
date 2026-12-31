@@ -151,7 +151,7 @@ final class World implements Game {
             reply(n);
             return;
         }
-        var hit = Reach.looking(world, px, ey, pz, a, p);
+        var hit = Reach.looking(real(Cell.at(px, py + 0.01, pz)) == Kind.PORTAL ? through(world) : world, px, ey, pz, a, p);
         boolean refuses = random.nextDouble() < refuse;
         // The world may have changed under us only when an earlier click was refused.
         boolean fits = hit != null && hit.on().equals(spot.on()) && hit.side() == spot.side();

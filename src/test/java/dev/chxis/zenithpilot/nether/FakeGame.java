@@ -42,6 +42,9 @@ final class FakeGame {
         /** Real ghasts and withers: one in a square of so many blocks where there is room for it, or 0. And whether the bot is told of what they shoot. */
         int ghasts, withers;
         boolean seesBalls = true;
+        /** The same for skeletons on the ground, and whether the bot is told where those that shoot are. */
+        int archers;
+        boolean seesShooters = !Boolean.getBoolean("noShooters");
         /** Whether lava runs, how many flights go through land where it ran long ago, and in bundles of how many ticks we hear of it. */
         boolean flow = Boolean.parseBoolean(System.getProperty("flow", "true"));
         double oldLand = 0.25;
@@ -60,6 +63,12 @@ final class FakeGame {
 
     /** A ghast or a wither, with the ranges and pauses of the game, and simpler ways. */
     private static final class Hunter { boolean wither, after; double x, y, z, vx, vy, vz, toX, toY, toZ; int charge; final int[] next = new int[3]; }
+
+    private static final class Archer { double x, y, z; int drawn; }
+    private static final class Arrow { double x, y, z, vx, vy, vz; int age; }
+    private final Map<Long, List<Archer>> archers = new HashMap<>();
+    private final List<Arrow> arrows = new ArrayList<>();
+    int arrowsShot, arrowHits;
 
     static final int CIRCLES = 300, FORGOTTEN = 24;
 
@@ -138,6 +147,13 @@ final class FakeGame {
     final ArrayDeque<String> log = new ArrayDeque<>();
     boolean keepLog;
     private int touchedAt = -99, lavaAt = -999;
+    /** Ticks with the lava sea at most 3, 6 and 10 blocks below, ticks it turned around in, and the most whole turns one way within a second. */
+    final int[] lowOver = new int[3];
+    int flips, mostTurns;
+    private double lookedAt, turned;
+    private final ArrayDeque<Double> turns = new ArrayDeque<>();
+    /** The start was in the way of lava, which says nothing about how it flies. */
+    boolean lavaAtStart;
     private double stillX, stillY, stillZ;
     private int stillSince;
 
@@ -308,6 +324,7 @@ final class FakeGame {
         asked = 0;
         long began = System.nanoTime();
         if (faults.tellsSilence) flight.silent(t - heardAt);
+        if (faults.seesShooters) flight.shooters(shooters());
         var order = flight.tick(new NetherFlight.Now(x, y, z, vx, vy, vz, onGround, inLava, gliding, burning, heard.body, heard.bag, rockets, wear, spares, ping, movedBack, popped, seen));
         long took = System.nanoTime() - began;
         nanos += took -= asked;
@@ -370,6 +387,7 @@ final class FakeGame {
         }
         past.add(new double[]{x, y, z, vx, vy, vz});
         while (past.size() > ping + 4) past.poll();
+        watch(order);
         if (order.kind() == NetherFlight.Kind.HOLD) around();
         hangs();
         // A server that hangs moves nothing else either.
@@ -388,6 +406,22 @@ final class FakeGame {
             stillSince = t;
         }
         return true;
+    }
+
+    private void watch(NetherFlight.Order order) {
+        if (gliding) for (int down = 1; down <= 10; down++) {
+            int kind = terrain.block(floor(x), floor(y) - down, floor(z));
+            if (kind == Terrain.AIR) continue;
+            if (kind == Terrain.LAVA) for (int i = 0; i < 3; i++) if (down <= (i == 0 ? 3 : i == 1 ? 6 : 10)) lowOver[i]++;
+            break;
+        }
+        if (order.kind() == NetherFlight.Kind.HOLD) return;
+        double by = Math.IEEEremainder(order.yaw() - lookedAt, 360);
+        lookedAt = order.yaw();
+        if (t > 40 && Math.abs(by) > 120) flips++;
+        turned += by;
+        turns.add(turned);
+        if (turns.size() > 20) mostTurns = Math.max(mostTurns, (int) Math.abs(turned - turns.poll()) / 360);
     }
 
     /** Counts the time it stays within 10 blocks for more than 5 seconds, and the rockets that takes: on its way, and while it waits for something. */
@@ -509,6 +543,7 @@ final class FakeGame {
         }
         if (faults.ghasts > 0 && t >= stalledUntil) hunters(false, faults.ghasts);
         if (faults.withers > 0 && t >= stalledUntil) hunters(true, faults.withers);
+        if (faults.archers > 0 && t >= stalledUntil) archers();
         did.merge(flight.doing(), 1, Integer::sum);
         if (faults.blow > 0 && random.nextDouble() < faults.blow) hurt(8 + random.nextInt(28), "a blow");
         if (gliding && t % 20 == 0 && random.nextDouble() < 0.3) {
@@ -787,6 +822,7 @@ final class FakeGame {
         // We move as in the lava we know of, and are hurt by what is there.
         inLava = told;
         if (!lava) return;
+        if (t <= 40) lavaAtStart = true;
         if (t - lavaAt > 200) {
             lavaTouches++;
             if (!stillLava(tall)) ranTouches++;
@@ -1035,6 +1071,79 @@ final class FakeGame {
         balls.add(b);
         hunterShots++;
     }
+
+    /** Skeletons as on hard: they shoot when they see us within 15 blocks, every other second. */
+    private void archers() {
+        int every = faults.archers, cx = Math.floorDiv(floor(x), every), cz = Math.floorDiv(floor(z), every), far = 48 / every + 1;
+        if (t % 20 == 1) for (int i = cx - far; i <= cx + far; i++) for (int j = cz - far; j <= cz + far; j++) {
+            if (archers.containsKey(key(i, j))) continue;
+            // The nether has several floors, and on each there can be one.
+            List<Archer> here = new ArrayList<>();
+            for (int n = 0; n < 2; n++) {
+                int a = i * every + hunt.nextInt(every), c = j * every + hunt.nextInt(every), b = 40 + hunt.nextInt(70);
+                while (b > 33 && !(terrain.block(a, b - 1, c) == Terrain.SOLID && terrain.block(a, b, c) == Terrain.AIR && terrain.block(a, b + 1, c) == Terrain.AIR)) b--;
+                if (b <= 33) continue;
+                Archer h = new Archer();
+                h.x = a + 0.5;
+                h.y = b + 1.7;
+                h.z = c + 0.5;
+                here.add(h);
+            }
+            archers.put(key(i, j), here);
+        }
+        double[] p = known();
+        for (int i = cx - 1 - 16 / every; i <= cx + 1 + 16 / every; i++) for (int j = cz - 1 - 16 / every; j <= cz + 1 + 16 / every; j++) for (Archer h : archers.getOrDefault(key(i, j), List.of())) {
+            double dx = p[0] - h.x, dy = p[1] - h.y, dz = p[2] - h.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+            if (d > 15 || !free(h.x, h.y, h.z, p[0], p[1] + 0.3, p[2])) {
+                h.drawn = 0;
+                continue;
+            }
+            if (++h.drawn < 40) continue;
+            h.drawn = 0;
+            dy += 0.2 + Math.hypot(dx, dz) * 0.2;
+            d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+            Arrow w = new Arrow();
+            w.x = h.x;
+            w.y = h.y;
+            w.z = h.z;
+            w.vx = (dx / d + off()) * 1.6;
+            w.vy = (dy / d + off()) * 1.6;
+            w.vz = (dz / d + off()) * 1.6;
+            arrows.add(w);
+            arrowsShot++;
+        }
+        arrows.removeIf(w -> {
+            for (int i = 0; i < 4; i++) {
+                w.x += w.vx / 4;
+                w.y += w.vy / 4;
+                w.z += w.vz / 4;
+                if (block(floor(w.x), floor(w.y), floor(w.z)) == Terrain.SOLID) return true;
+                if (Math.abs(w.x - x) > 0.6 || Math.abs(w.z - z) > 0.6 || w.y < y - 0.3 || w.y > y + 0.9) continue;
+                arrowHits++;
+                hitWhile.merge(flight.doing(), 1, Integer::sum);
+                hurt(1.55, "an arrow");
+                double flat = Math.max(0.1, Math.hypot(w.vx, w.vz));
+                vx = vx / 2 + w.vx / flat * 0.24;
+                vz = vz / 2 + w.vz / flat * 0.24;
+                return true;
+            }
+            w.vx *= 0.99;
+            w.vy = w.vy * 0.99 - 0.05;
+            w.vz *= 0.99;
+            return ++w.age > 100;
+        });
+    }
+
+    /** As the server tells us of them: what is within 80 blocks. */
+    private List<NetherFlight.Shooter> shooters() {
+        if (archers.isEmpty() && hunters.isEmpty()) return List.of();
+        List<NetherFlight.Shooter> all = new ArrayList<>();
+        for (var here : archers.values()) for (Archer h : here) if (Math.abs(h.x - x) < 80 && Math.abs(h.z - z) < 80) all.add(new NetherFlight.Shooter(h.x, h.y, h.z, 15));
+        for (Hunter h : hunters.values()) if (h.y > 0 && Math.abs(h.x - x) < 80 && Math.abs(h.z - z) < 80) all.add(new NetherFlight.Shooter(h.x, h.y + 2.5, h.z, h.wither ? 30 : 64));
+        return all;
+    }
+
+    private double off() { return 0.0345 * (hunt.nextDouble() - hunt.nextDouble()); }
 
     private boolean free(double ax, double ay, double az, double bx, double by, double bz) {
         for (double i = 0; i <= 1; i += 0.01) if (block(floor(ax + (bx - ax) * i), floor(ay + (by - ay) * i), floor(az + (bz - az) * i)) != Terrain.AIR) return false;

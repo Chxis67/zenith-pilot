@@ -1,6 +1,9 @@
 package dev.chxis.zenithpilot.fly;
 
 import com.zenith.cache.data.chunk.Chunk;
+import com.zenith.cache.data.entity.Entity;
+import com.zenith.cache.data.entity.EntityLiving;
+import com.zenith.mc.item.ItemRegistry;
 import dev.chxis.zenithpilot.ground.Care;
 import dev.chxis.zenithpilot.nether.BlockKinds;
 import dev.chxis.zenithpilot.nether.Land;
@@ -10,7 +13,9 @@ import dev.chxis.zenithpilot.trip.Wings;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.MetadataTypes;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.type.EntityType;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.OptionalInt;
 
 import static com.zenith.Globals.BOT;
@@ -30,6 +35,12 @@ final class NetherWings implements Wings {
     /** Ticks on top of the ping until one shows up. */
     private static final int ROCKET_COMES = 10;
     private static final int BACK_IN = 2, DRESS_EVERY = 10;
+
+    /** What shoots in the nether: how high its eyes are, and how far it shoots. Piglins and pillagers only do with a crossbow. */
+    private record Archer(double eye, double range) { }
+    private static final Map<EntityType, Archer> ARCHERS = Map.of(EntityType.SKELETON, new Archer(1.74, 15), EntityType.STRAY, new Archer(1.74, 15), EntityType.BOGGED, new Archer(1.74, 15),
+        EntityType.PIGLIN, new Archer(1.79, 16), EntityType.PILLAGER, new Archer(1.62, 16), EntityType.BLAZE, new Archer(1.53, 48), EntityType.GHAST, new Archer(2.6, 64), EntityType.WITHER, new Archer(2.96, 30));
+    private static final double SHOOTERS = 80;
 
     private final FlyModule fly;
     private final Balls balls = new Balls();
@@ -103,9 +114,26 @@ final class NetherWings implements Wings {
         if (!Bag.usable(Bag.worn()) && (BOT.isOnGround() || !Bag.elytra(Bag.worn()))) return dress();
         flight.quiet(quiet);
         flight.silent(silent++);
+        flight.shooters(shooters());
         var order = flight.tick(now());
         movedBack = false;
         return carryOut(order);
+    }
+
+    /** All that are near, also behind a wall: the flight looks itself which of them can see a place. */
+    private static List<NetherFlight.Shooter> shooters() {
+        var all = new ArrayList<NetherFlight.Shooter>();
+        for (var e : CACHE.getEntityCache().getEntities().values()) {
+            Archer a = ARCHERS.get(e.getEntityType());
+            if (a == null || Math.abs(e.getX() - BOT.getX()) > SHOOTERS || Math.abs(e.getZ() - BOT.getZ()) > SHOOTERS) continue;
+            if ((e.getEntityType() == EntityType.PIGLIN || e.getEntityType() == EntityType.PILLAGER) && !crossbow(e)) continue;
+            all.add(new NetherFlight.Shooter(e.getX(), e.getY() + a.eye, e.getZ(), a.range));
+        }
+        return all;
+    }
+
+    private static boolean crossbow(Entity e) {
+        return e instanceof EntityLiving l && l.getEquipment().values().stream().anyMatch(i -> i != null && i.getId() == ItemRegistry.CROSSBOW.id());
     }
 
     private NetherFlight.Now now() {

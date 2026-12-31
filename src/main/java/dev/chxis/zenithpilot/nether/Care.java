@@ -121,6 +121,10 @@ final class Care {
     /** Something just hit us, and it wasn't fire. Then it gets away before it stops to eat. */
     boolean flees() { return ticks - hurtAt < GET_AWAY && ticks - burntAt > STILL_HURT; }
 
+    boolean hurt() { return ticks == hurtAt; }
+    /** Whether something hit us just now, and it wasn't an effect or fire. */
+    boolean hit() { return hurt() && !seeps() && ticks - burntAt > STILL_HURT; }
+
     /** Whether it is worth coming back into the fire. */
     boolean canStopFire(Now now) { return now.bag().potions() > 0 || now.bag().enchanted() > 0 || now.bag().apples() > 0; }
 

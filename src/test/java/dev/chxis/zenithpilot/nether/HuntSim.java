@@ -18,7 +18,9 @@ import java.util.concurrent.TimeUnit;
 public final class HuntSim {
     private int flights, arrived, dead, left, pops, popped, met, shots, hits, skulls, late;
     private int backs, lava, touches;
-    private double km, farthest;
+    private double km, farthest, least = 20;
+    private int arrows, arrowHits, rockets, food, apples, enchanted, below10;
+    private long ticks, nanos, worst;
     private final Map<String, Integer> hitWhile = new TreeMap<>(), did = new TreeMap<>(), ends = new TreeMap<>();
     private String first = "";
 
@@ -32,6 +34,17 @@ public final class HuntSim {
         if (g.dead && first.isEmpty()) first = "(" + land + " seed " + seed + ")";
         if (g.end != null) ends.merge(g.end.replaceAll("[0-9]+", "#"), 1, Integer::sum);
         backs += g.farBacks;
+        arrows += g.arrowsShot;
+        arrowHits += g.arrowHits;
+        rockets += g.usedRockets;
+        food += g.ateFood;
+        apples += g.ateApples;
+        enchanted += g.ateEnchanted;
+        least = Math.min(least, g.least);
+        if (g.least < 10) below10++;
+        ticks += g.t;
+        nanos += g.nanos;
+        worst = Math.max(worst, g.worstNanos);
         farthest = Math.max(farthest, g.farthest);
         lava += g.lavaTouches;
         touches += g.touches;
@@ -50,6 +63,12 @@ public final class HuntSim {
         var rate = new TreeMap<String, String>();
         did.forEach((k, v) -> rate.put(k, String.format(Locale.ROOT, "%d hits in %.0f min", hitWhile.getOrDefault(k, 0), v / 1200.0)));
         System.out.println("    " + rate + " " + ends);
+        if (arrows > 0) {
+            double waited = did.entrySet().stream().filter(e -> e.getKey().startsWith("Standing") || e.getKey().startsWith("Waiting for land")).mapToInt(Map.Entry::getValue).sum() / 72000.0;
+            int hit = hitWhile.entrySet().stream().filter(e -> e.getKey().startsWith("Standing") || e.getKey().startsWith("Waiting for land")).mapToInt(Map.Entry::getValue).sum();
+            System.out.printf(Locale.ROOT, "    arrows %d, hits %d | waiting %.1f h, %.1f hits an hour of it | lowest health %.1f, below 10 in %d flights | %.1f rockets for 1000 blocks, %.1f h in all | eaten: food %d, golden %d, enchanted %d | %.3f ms a tick, worst %.0f%n",
+                arrows, arrowHits, waited, hit / Math.max(0.01, waited), least, below10, rockets / km, ticks / 72000.0, food, apples, enchanted, nanos / 1e6 / ticks, worst / 1e6);
+        }
         if (backs > 0) System.out.printf(Locale.ROOT, "    put far back %d times, by %.0f blocks at most; %d times in lava, touched something %d times%n", backs, farthest, lava, touches);
     }
 
@@ -75,6 +94,8 @@ public final class HuntSim {
                         g.faults.fireball = 0;
                         g.faults.ghasts = Integer.parseInt(a[5]);
                         g.faults.withers = Integer.parseInt(a[6]);
+                        // Skeletons on the ground, in a square of so many blocks each.
+                        g.faults.archers = Integer.getInteger("archers", 0);
                         g.faults.seesBalls = a.length < 8 || !a[7].equals("blind");
                         if (a.length > 7 && a[7].equals("stops")) {
                             g.faults.stall = 1 / 1200.0;
