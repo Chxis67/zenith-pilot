@@ -19,9 +19,10 @@ public final class Walk {
 
     private Walk() { }
 
-    static boolean standable(Blocks b, Cell c) {
-        return b.at(c.up(-1)).floor() && open(b, c) && open(b, c.up(1));
-    }
+    static boolean standable(Blocks b, Cell c) { return holds(b, c.up(-1)) && open(b, c) && open(b, c.up(1)); }
+
+    /** Sand and gravel only with something below. Otherwise one change beside them is enough, and they come down with it. */
+    static boolean holds(Blocks b, Cell on) { return b.at(on).floor() && (!DigUp.loose(b.at(on)) || b.at(on.up(-1)).full() || b.at(on.up(-1)) == Kind.PART); }
 
     /** Not through a portal. */
     private static boolean open(Blocks b, Cell c) {
