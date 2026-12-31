@@ -149,7 +149,9 @@ final class Steer {
             if (margin < MARGINS[0] && rocket && !burning && push(now, margin)) return true;
         }
         strict = true;
-        if (brakes(now)) return true;
+        // Without a rocket it only sinks like that, and one on its way may have failed. Down on a floor that is fine right after the start.
+        boolean room = land.overLava(now.x, now.y, now.z, HIGH) == HIGH && (begins || land.below(now.x, now.y, now.z, need(wait)) == need(wait));
+        if ((burning || coming && room) && brakes(now, burning)) return true;
         strict = false;
         if (!touching) return false;
         return take(now, TOUCHING, ticks, burning, coming, want) || rocket && !burning && push(now, TOUCHING);
@@ -186,6 +188,8 @@ final class Steer {
         return !bumps(look, false, after, b.x, b.y, b.z) && out(burning, watchFired, margin);
     }
     private final Glide.Look bent = new Glide.Look();
+    /** Whether it took off or logged in only a moment ago. */
+    boolean begins;
     /** Whether that rocket may be over there by now. */
     boolean theirEnd;
 
@@ -224,31 +228,45 @@ final class Steer {
      * between the two keeps the height, and what is left to the side is slower than what hurts. So with a rocket on it gets on
      * also where it is too narrow for anything else.
      */
-    private boolean brakes(Glide now) {
+    private boolean brakes(Glide now, boolean burning) {
         if (!theirPush && watch == 0) return false;
-        for (int up = 1; up <= UP; up++) {
+        int up = 1;
+        for (; up <= UP; up++) {
             int x = (int) Math.floor(now.x), y = (int) Math.floor(now.y) + up, z = (int) Math.floor(now.z);
             if (land.lava(x, y, z)) return false;
             if (!land.swims(x, y, z)) break;
         }
-        boolean down = now.y + now.vy > height && land.below(now.x, now.y, now.z, DOWN) == DOWN && land.overLava(now.x, now.y, now.z, HIGH) == HIGH;
-        for (double turned : YAWS) {
-            turning.at(ahead + turned, down ? -CREEP : CREEP);
-            if (land.clear(now.x, now.y, now.z, now.x + turning.x * CREEPS, now.y, now.z + turning.z * CREEPS, MARGINS[2]) && braked(now)) return true;
+        boolean dry = land.overLava(now.x, now.y, now.z, HIGH) == HIGH, down = dry && now.y + now.vy > height && land.below(now.x, now.y, now.z, DOWN) == DOWN;
+        // Best without touching the roof or the floor, which only stops it.
+        for (int k = 0; k < 4; k++) {
+            boolean dives = down == (k % 2 == 0);
+            if (dives && !dry) continue;
+            for (double turned : YAWS) {
+                turning.at(ahead + turned, dives ? -CREEP : CREEP);
+                if (land.clear(now.x, now.y, now.z, now.x + turning.x * CREEPS, now.y, now.z + turning.z * CREEPS, MARGINS[2]) && braked(now, burning, k < 2)) return true;
+            }
         }
         turning.at(now.yaw(), -88);
-        return braked(now);
+        return braked(now, burning, false);
     }
     private static final double CREEP = -80, CREEPS = 5;
     private static final int DOWN = 4;
     private double ahead, height;
 
-    private boolean braked(Glide now) {
+    private boolean braked(Glide now, boolean burning, boolean free) {
         b.set(now);
         if (bumps(turning, false, b, now.x, now.y, now.z)) return false;
         b.set(now);
         b.step(turning);
-        if (!land.clear(now.x, now.y, now.z, b.x, b.y, b.z, 0)) b.set(now);
+        boolean clear = land.clear(now.x, now.y, now.z, b.x, b.y, b.z, 0);
+        if (free) {
+            // Where it looks now shows in the tick after this one.
+            if (!clear) return false;
+            a.set(b);
+            if (burning) a.push(turning);
+            if (!land.clear(b.x, b.y, b.z, b.x + a.vx, b.y + a.vy, b.z + a.vz, 0)) return false;
+        }
+        if (!clear) b.set(now);
         if (!first(turning, false)) return false;
         answer(turning, false, true);
         return true;
