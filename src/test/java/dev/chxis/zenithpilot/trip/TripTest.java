@@ -426,6 +426,12 @@ class TripTest {
         assertEquals(What.STEP_OUT, inNether().tick(arrivedAt(on, Work.BUSY)).what());
         assertEquals(What.BACK, inNether().tick(arrivedAt(low, Work.BUSY)).what(), "up onto the block, which is dry");
         Trip t = inNether();
+        var in = t.tick(arrivedAt(low, Work.BUSY));
+        var up2 = t.tick(arrivedAt(low, Work.FAILED));
+        assertEquals(What.BACK, up2.what());
+        assertNotEquals(in, up2, "or it wouldn't start again");
+        assertEquals(What.STOP, t.tick(arrivedAt(new Verdict(How.BAD, up, "lava"), Work.FAILED)).what(), "on the block");
+        t = inNether();
         assertEquals(What.OPEN, t.tick(arrivedAt(closed, Work.BUSY)).what());
         assertEquals(What.WAIT, t.tick(arrivedAt(closed, Work.FAILED)).what());
         assertEquals(What.STEP_OUT, t.tick(arrivedAt(on, Work.BUSY)).what());
