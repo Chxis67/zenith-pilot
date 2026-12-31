@@ -52,10 +52,11 @@ final class PortalPlan {
     private Job next() {
         if (f.lit(b)) {
             if (!inside || ours(feet)) return new Job(What.DONE, null, null, null, null);
-            // The ones the server makes are let into the ground, so there is no step.
-            for (int row = 0; row < 2; row++) for (int off = -1; off <= 1; off += 2) if (feet.equals(f.before(2, row, off))) return new Job(What.WALK, low, null, null, null);
-            for (int row = 0; row < 2; row++) for (int off = -1; off <= 1; off += 2) {
-                Job walk = walk(f.before(2, row, off));
+            // The ones the server makes are let into the ground, so there is no step. Or there is one down, and only in front of one half.
+            for (int column = 2; column >= 1; column--) for (int row = 0; row < 3; row++) for (int off = -1; off <= 1; off += 2)
+                if (feet.equals(f.before(column, row, off))) return new Job(What.WALK, f.cell(column, 1), null, null, null);
+            for (int column = 2; column >= 1; column--) for (int row = 0; row < 3; row++) for (int off = -1; off <= 1; off += 2) {
+                Job walk = walk(f.before(column, row, off));
                 if (walk != null) return walk;
             }
             return stuck("the portal can't be reached");

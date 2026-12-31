@@ -5,7 +5,8 @@ import java.util.stream.Stream;
 
 /**
  * Makes a place beside a portal that has none to step out to. The game puts one on a ledge or into a gap one block wide when it
- * finds nothing better. It digs two blocks away, or puts one in the air to stand on, from inside the portal.
+ * finds nothing better. It digs two blocks away, or puts one in the air to stand on, from inside the portal. When it stands
+ * in lava or water, not deeper than one block, one goes in there on either side, and it steps up onto that.
  */
 public final class WayOut {
     public enum State { WORKING, DONE, FAILED }
@@ -23,6 +24,7 @@ public final class WayOut {
     private String why = "";
     /** Where magma was. The hole would do to step out, but not to take off from between the rest of it. */
     private Cell hole;
+    private Cell putAt;
 
     /** @param pace ticks from one block to the next, at least */
     public WayOut(int pace) { this.pace = pace; }
@@ -51,6 +53,26 @@ public final class WayOut {
         return best;
     }
 
+    /** Lava or water on one side that a block goes into, or null when that doesn't lead out either. The side behind it first, where it would slide to on the way back. */
+    static Cell pave(Blocks b, Cell feet) {
+        if (b.at(feet) != Kind.PORTAL || !b.at(feet.up(2)).free()) return null;
+        for (Side s : Side.FLAT) {
+            Cell out = feet.to(s), back = feet.to(s.opposite());
+            if (b.at(out) == Kind.PORTAL || b.at(back) == Kind.PORTAL || !pool(b.at(out)) && !b.at(out).firm()) continue;
+            if (!b.at(out.up(1)).free() || !b.at(out.up(2)).free() || flows(b, out.up(1)) || flows(b, out.up(2))) continue;
+            if (pool(b.at(back))) return back;
+            if (pool(b.at(out))) return out;
+        }
+        return null;
+    }
+
+    private static boolean pool(Kind k) { return k == Kind.LAVA || k == Kind.WATER; }
+
+    private static boolean flows(Blocks b, Cell c) {
+        for (Side s : Side.values()) if (s != Side.DOWN && (b.at(c.to(s)) == Kind.LAVA || b.at(c.to(s)) == Kind.FIRE || b.at(c.to(s)) == Kind.WATER)) return true;
+        return false;
+    }
+
     private static boolean digs(Kind k) { return k == Kind.GROUND || k == Kind.BLOCK || k == Kind.SAND || k == Kind.GRAVEL || k == Kind.LOW || k == Kind.SCRAP; }
 
     /** Something beside it would run in. */
@@ -73,12 +95,15 @@ public final class WayOut {
             waited++;
             if (!g.answered(waiting) && waited < NO_ANSWER || !open && waited < AFTER) return Act.still(g);
             waiting = -1;
-            if (!open && ++refused >= TRIES) return end(g, State.FAILED, "the server doesn't take a block in the air");
+            if (!open && !g.at(putAt).full() && ++refused >= TRIES) return end(g, State.FAILED, "the server doesn't take a block in the air");
         }
         if (open) return g.answered(g.sequence()) ? end(g, State.DONE, "") : Act.still(g);
         if (fill) return put(g, hole);
         Opening way = find(g, feet);
-        if (way == null) return end(g, State.FAILED, "nothing beside it can be opened safely");
+        if (way == null) {
+            Cell pool = pave(g, feet);
+            return pool == null ? end(g, State.FAILED, "nothing beside it can be opened safely") : put(g, pool);
+        }
         if (way.dig.isEmpty()) return put(g, way.floor);
         if (g.at(way.dig.getFirst()) == Kind.HARM) hole = way.dig.getFirst();
         return dig(g, way.dig.getFirst());
@@ -101,10 +126,10 @@ public final class WayOut {
         return hit == null || !hit.on().equals(c) ? look : new Act(look.yaw(), look.pitch(), false, false, false, c);
     }
 
-    /** The portal is thin, and it stands in it. It hides nothing. */
+    /** The portal is thin, and it stands in it. It hides nothing, and lava and water are clicked through. */
     private static Blocks through(Blocks b) {
         return new Blocks() {
-            @Override public Kind at(int x, int y, int z) { return b.at(x, y, z) == Kind.PORTAL ? Kind.AIR : b.at(x, y, z); }
+            @Override public Kind at(int x, int y, int z) { return b.at(x, y, z) == Kind.PORTAL || pool(b.at(x, y, z)) ? Kind.AIR : b.at(x, y, z); }
             @Override public int top(int x, int z) { return b.top(x, z); }
         };
     }
@@ -131,6 +156,7 @@ public final class WayOut {
         if (!air && (hit == null || !hit.on().to(hit.side()).equals(c))) return look;
         g.click(air ? spot : hit, c, Kind.BLOCK);
         waiting = g.sequence();
+        putAt = c;
         waited = since = 0;
         return look;
     }

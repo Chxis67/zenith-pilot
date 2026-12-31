@@ -59,6 +59,11 @@ public final class Walk {
             Cell c = feet.to(s).up(up);
             if (b.at(feet.to(s)) != Kind.PORTAL && standable(b, c) && open(b, c.up(1 - up))) all.add(c);
         }
+        // Up only when there is nothing else. On the way back down it slides a bit, so there must be nothing bad behind the portal.
+        if (all.isEmpty()) for (Side s : Side.FLAT) {
+            Cell c = feet.to(s).up(1);
+            if (b.at(feet.to(s)) != Kind.PORTAL && standable(b, c) && b.at(feet.up(2)).free() && !bad(b.at(feet.to(s.opposite())))) all.add(c);
+        }
         return all;
     }
 

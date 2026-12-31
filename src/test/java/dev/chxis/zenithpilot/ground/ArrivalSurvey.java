@@ -65,7 +65,10 @@ class ArrivalSurvey {
         w.frame = Frame.burning(w, feet, 6);
         var v = Arrival.judge(w, feet, sky, List.of(), c -> false);
         first.merge(world + ", " + v.how() + " " + v.why() + (v.how() == Arrival.How.GOOD || sky ? "" : v.out() == null ? ", no way back in" : ", can go back"), 1, Integer::sum);
-        if (!Walk.exits(w, feet).isEmpty()) return;
+        if (!Walk.exits(w, feet).isEmpty()) {
+            if (v.how() != Arrival.How.GOOD) back(w, v.out(), world, name, ends);
+            return;
+        }
         var way = WayOut.find(w, feet);
         String how = way == null ? "nothing" : "digs " + way.dig().size() + (way.floor() == null ? "" : " and puts one on " + w.at(way.floor()));
         String end;
@@ -75,10 +78,35 @@ class ArrivalSurvey {
             for (int t = 0; t < 2000 && o.state() == WayOut.State.WORKING; t++) w.run(o.tick(w));
             var after = Arrival.judge(w, feet, sky, List.of(), c -> false);
             end = o.state() + " " + o.why() + ", then " + after.how() + " " + after.why();
+            if (after.how() != Arrival.How.GOOD) back(w, after.out(), world, name, ends);
         } catch (RuntimeException | Error e) { end = "THREW " + e; }
         ends.merge(world + ": " + how + ": " + end, 1, Integer::sum);
         System.out.println("survey closed in: " + name + " " + feet + " " + how + ": " + end);
         if (!end.startsWith("DONE")) draw(land, feet);
+    }
+
+    /** Steps out and in again, like on the way back from a bad place. */
+    private static void back(World w, Cell aside, String world, String name, Map<String, Integer> ends) {
+        String end = "no place beside it";
+        if (aside != null) try {
+            boolean wet = false;
+            for (int i = 0; i < 20; i++) w.run(Act.still(w));
+            StepOut out = new StepOut(aside);
+            for (int t = 0; t < 600 && !out.done() && !out.failed(); t++) {
+                w.run(out.tick(w));
+                wet |= Walk.inTrouble(w);
+            }
+            Builder b = new Builder(w.frame, true, 6, 2);
+            for (int t = 0; t < 600; t++) {
+                w.run(b.tick(w, true));
+                wet |= Walk.inTrouble(w);
+            }
+            end = !out.done() ? "doesn't get out" : w.at(Walk.feet(w)) != Kind.PORTAL ? "doesn't get in again: " + b.why() : wet ? "touches lava, fire or water" : "fine";
+        } catch (RuntimeException | Error e) { end = "THREW " + e; }
+        ends.merge(world + " and back: " + end, 1, Integer::sum);
+        if (end.equals("fine")) return;
+        System.out.println("survey back: " + name + " " + end);
+        draw(w, Walk.feet(w));
     }
 
     /** From above, layer by layer. */
