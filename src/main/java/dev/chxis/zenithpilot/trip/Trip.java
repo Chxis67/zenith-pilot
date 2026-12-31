@@ -403,7 +403,13 @@ public final class Trip {
 
     /** The other side of a portal, on the ground. */
     private Do judge(Seen s, Work work, String where) {
-        if (did(What.BACK)) return !failed(work) ? last : start(s) ? away(s) : stop("the place " + where + " was bad and it couldn't go back: " + s.why());
+        if (did(What.BACK)) {
+            if (!failed(work)) return last;
+            if (start(s)) return away(s);
+            // It went out while it was on the way in, and there is no room to take off. The block is dry, and the way in isn't.
+            if (soon(s) && s.verdict().out() != null && ++flooding < TRIES) return new Do(What.BACK, s.verdict().out(), 0, 0, "Getting away from the lava at the portal " + where);
+            return stop("the place " + where + " was bad and it couldn't go back: " + s.why());
+        }
         if ((did(What.STEP_OUT) || did(What.OPEN)) && work == Work.BUSY) return last;
         if (did(What.STEP_OUT) && failed(work)) return stop("it couldn't get out of the portal " + where);
         if (did(What.OPEN) && failed(work) && !soon(s)) return stop("the portal " + where + " is closed in, and it can't open it: " + s.why());
