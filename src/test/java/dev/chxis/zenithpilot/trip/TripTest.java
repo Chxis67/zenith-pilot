@@ -474,6 +474,22 @@ class TripTest {
         for (int i = 1; i < 10; i++) assertTrue(f.trip.leaves(100 * i, 0), "it gets on in between");
     }
 
+    /** An explosion puts a portal out, or it was on its way up already. */
+    @Test void digsUpWhenThereIsNoPortalToGoBackInto() {
+        var cave = new Verdict(How.CAVE, new Cell(0, 64, 0), "it came out in a cave");
+        assertNotEquals(What.BACK, afterAMonster(Leg.OUT, false, cave));
+        var saved = new Trip.Saved();
+        saved.x = 80_000;
+        saved.shortest = 100;
+        saved.leg = Leg.OUT;
+        Trip t = new Trip(saved, () -> { });
+        t.fled();
+        assertEquals(What.BACK, t.tick(new Seen(false, true, false, 0, 0, Work.BUSY, null, cave, 30, false, null, true)).what());
+        assertEquals(What.DIG_UP, t.tick(new Seen(false, true, false, 0, 0, Work.FAILED, "the portal behind it is gone", cave, 30, false, null, false)).what());
+        assertFalse(saved.back);
+        assertNull(saved.stopped);
+    }
+
     @Test void countsTheMonstersOfOnePlace() {
         Fake f = new Fake(new Random(3), 0, 0);
         f.trip.leaves(0, 0, true);

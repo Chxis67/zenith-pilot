@@ -366,7 +366,8 @@ public final class Trip {
                 return flying(s, Work.BUSY);
             }
             case OUT -> {
-                if (v != null && v.how() != How.GOOD && v.out() != null && saved.badExits + 1 < EXITS) return new Do(What.BACK, v.out(), 0, 0, "Going back, because a monster is there");
+                // Without one it was on its way up already, or an explosion put it out.
+                if (s.lit() && v != null && v.how() != How.GOOD && v.out() != null && saved.badExits + 1 < EXITS) return new Do(What.BACK, v.out(), 0, 0, "Going back, because a monster is there");
             }
             default -> { }
         }
@@ -414,6 +415,10 @@ public final class Trip {
 
     /** The other side of a portal, on the ground. */
     private Do judge(Seen s, Work work, String where) {
+        if (did(What.BACK) && failed(work) && saved.leg == Leg.OUT && !saved.noWayUp && s.verdict() != null && s.verdict().how() == How.CAVE && !s.verdict().sea()) {
+            saved.back = false;
+            return new Do(What.DIG_UP, s.verdict().out(), 0, 0, "Digging up, because it can't go back");
+        }
         if (did(What.BACK)) return !failed(work) ? last : start(s) ? away(s) : stop("the place " + where + " was bad and it couldn't go back: " + s.why());
         if ((did(What.STEP_OUT) || did(What.OPEN)) && work == Work.BUSY) return last;
         if (did(What.STEP_OUT) && failed(work)) return stop("it couldn't get out of the portal " + where);

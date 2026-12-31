@@ -40,6 +40,13 @@ class FightTest {
         assertEquals(List.of(), hits);
     }
 
+    /** A creeper beside the portal blew up without one hit, because the side of the portal was in front of its middle. */
+    @Test void hitsThePartThatItCanSee() {
+        for (int y = 64; y < 67; y++) flat.set(1, y, 1, Kind.OBSIDIAN);
+        fight(60, foe(1.5, 2.9));
+        assertTrue(hits.size() >= 3, "" + hits);
+    }
+
     /** One that can't get to it would keep it from its work forever. */
     @Test void goesOnWorkingWhenItCantHitThem() {
         w.stand(0.5, 64, 0.5);

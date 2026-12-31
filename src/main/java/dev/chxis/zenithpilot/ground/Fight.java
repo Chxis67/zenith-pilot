@@ -87,9 +87,8 @@ public final class Fight {
         linger = LINGER;
         waits++;
         fought++;
-        double y = Math.clamp(g.eye(), f.y + 0.2 * f.tall, f.y + 0.6 * f.tall); // not into the eyes of an enderman
-        Act look = Act.look((float) Math.toDegrees(Math.atan2(g.x() - f.x, f.z - g.z())), (float) Math.toDegrees(-Math.atan2(y - g.eye(), Math.hypot(f.x - g.x(), f.z - g.z()))));
-        if (charge >= CHARGE && aims(g, f) && !hitsToo(g, f, others)) {
+        Act look = look(g, f);
+        if (charge >= CHARGE && aims(g, f, g.yaw(), g.pitch()) && !hitsToo(g, f, others)) {
             g.hit(f.id);
             charge = waits = 0;
             return look;
@@ -152,9 +151,26 @@ public final class Fight {
         return Math.sqrt(dx * dx + dy * dy + dz * dz);
     }
 
+    /** At its middle, or at another part of it when something is in front of that, such as a side of the portal. */
+    private static Act look(Game g, Foe f) {
+        double y = Math.clamp(g.eye(), f.y + 0.2 * f.tall, f.y + 0.6 * f.tall); // not into the eyes of an enderman
+        Act middle = at(g, f.x, y, f.z);
+        if (away(g, f) >= REACH || aims(g, f, middle.yaw(), middle.pitch())) return middle;
+        double r = 0.45 * f.wide;
+        for (double h : new double[]{y, f.y + 0.2 * f.tall}) for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
+            Act part = at(g, f.x + dx * r, h, f.z + dz * r);
+            if (aims(g, f, part.yaw(), part.pitch())) return part;
+        }
+        return middle;
+    }
+
+    private static Act at(Game g, double x, double y, double z) {
+        return Act.look((float) Math.toDegrees(Math.atan2(g.x() - x, z - g.z())), (float) Math.toDegrees(-Math.atan2(y - g.eye(), Math.hypot(x - g.x(), z - g.z()))));
+    }
+
     /** Whether the server sees us look at it, with nothing in between and near enough. */
-    private static boolean aims(Game g, Foe f) {
-        double p = Math.toRadians(g.pitch()), a = Math.toRadians(g.yaw()), r = f.wide / 2;
+    private static boolean aims(Game g, Foe f, float yaw, float pitch) {
+        double p = Math.toRadians(pitch), a = Math.toRadians(yaw), r = f.wide / 2;
         double[] from = {g.x(), g.eye(), g.z()}, d = {-Math.sin(a) * Math.cos(p), -Math.sin(p), Math.cos(a) * Math.cos(p)};
         double[] low = {f.x - r, f.y, f.z - r}, high = {f.x + r, f.y + f.tall, f.z + r};
         double in = 0, out = REACH;
@@ -168,7 +184,7 @@ public final class Fight {
             out = Math.min(out, Math.max(s, t));
         }
         if (in > out) return false;
-        var block = Reach.looking(g, g.x(), g.eye(), g.z(), g.yaw(), g.pitch());
+        var block = Reach.looking(g, g.x(), g.eye(), g.z(), yaw, pitch);
         return block == null || Reach.distance(block, g.x(), g.eye(), g.z()) > in;
     }
 
