@@ -237,11 +237,16 @@ public final class FlyModule extends Module implements Pilot {
     /** At the end of a trip nobody is watching, so it doesn't just stand there when that doesn't work. */
     void takeOffAfterTrip() {
         order();
-        afterTrip = config.ground;
+        afterTrip(config.ground);
+    }
+
+    private void afterTrip(boolean on) {
+        afterTrip = on;
+        ground.takesOff(on);
     }
 
     void order() {
-        afterTrip = false;
+        afterTrip(false);
         checked = false;
         tries = 0;
         ordered = true;
@@ -512,7 +517,7 @@ public final class FlyModule extends Module implements Pilot {
         CACHE.getPlayerCache().setVelX(v.getX()).setVelY(v.getY()).setVelZ(v.getZ());
         guestUntil = 0;
         if (Proxy.getInstance().hasActivePlayer()) {
-            afterTrip = false;
+            afterTrip(false);
             trip.cancel();
             ground.cancel();
         }
@@ -743,7 +748,8 @@ public final class FlyModule extends Module implements Pilot {
         // It is up, so the order is carried out. Landing later needs a new one.
         if (!launching && Steady.gliding()) {
             if (ordered) warning = "";
-            ordered = afterTrip = false;
+            ordered = false;
+            afterTrip(false);
         }
         ticks++;
         measure();
@@ -805,7 +811,7 @@ public final class FlyModule extends Module implements Pilot {
                 ordered = false;
                 tell("Can't take off: " + wrong + "." + (afterTrip ? " It stays there and looks after itself. Try again with: pilot resume" : ""));
                 if (afterTrip) ground.stand("On the ground after the trip", false);
-                afterTrip = false;
+                afterTrip(false);
                 return;
             }
             checked = true;

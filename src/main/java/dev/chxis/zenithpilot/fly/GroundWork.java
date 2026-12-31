@@ -142,6 +142,7 @@ public final class GroundWork extends Module implements Game {
     private final SiteSearch search = new SiteSearch();
 
     private volatile Order order;
+    private volatile boolean takesOff;
     private boolean hold;
     /** Portals that are still to come after this one. */
     private int later;
@@ -301,7 +302,21 @@ public final class GroundWork extends Module implements Game {
         save();
     }
 
-    private void save() { disk.replace(file, () -> gson.toJson(order)); }
+    private void save() { disk.replace(file, () -> gson.toJson(order != null || !takesOff ? order : takeOff())); }
+
+    /** While it gets ready after a trip. When the proxy restarts meanwhile, it stands there and is looked after, and then tries again. */
+    void takesOff(boolean on) {
+        if (takesOff == on) return;
+        takesOff = on;
+        if (order == null) save();
+    }
+
+    private static Order takeOff() {
+        var next = new Order();
+        next.landed = next.fly = true;
+        next.text = "Getting ready to take off";
+        return next;
+    }
 
     /** Another connection, or something new to do. Only the order stays. */
     void forget() {
@@ -495,6 +510,7 @@ public final class GroundWork extends Module implements Game {
 
     /** Without a trip it doesn't stay in a portal, because that would carry it away. */
     private boolean standing() {
+        if (order.dimension == null) order.dimension = World.getCurrentDimension().name();
         if (!World.getCurrentDimension().name().equals(order.dimension)) {
             if (order.what == What.OUT) fly.say("The portal took it along before it got out. It stays there. Back again: pilot portal through");
             order.what = What.STAND;
@@ -516,7 +532,7 @@ public final class GroundWork extends Module implements Game {
         }
         if (!order.fly || work == Work.FAILED) return still(order.text != null ? order.text : "On the ground. It takes off when you start or resume it");
         cancel();
-        fly.order();
+        fly.takeOffAfterTrip();
         return still("Getting ready to take off");
     }
 

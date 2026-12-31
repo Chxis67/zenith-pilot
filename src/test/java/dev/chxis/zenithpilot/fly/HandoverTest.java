@@ -165,6 +165,30 @@ class HandoverTest {
         assertEquals("Getting ready to take off", c.doing());
     }
 
+    /** The trip is over and it isn't in the air yet. Nothing else would look after it there. */
+    @Test void isLookedAfterWhenTheProxyRestartsBeforeTheTakeOff() {
+        trip();
+        c.put(20, "obsidian", 5);
+        c.joinAgain();
+        c.tick(5);
+        assertNull(c.fly.trip());
+        assertFalse(c.fly.ground().busy());
+        c.end();
+        c = new FakeClient(folder);
+        c.pack();
+        c.tick(10);
+        assertTrue(c.fly.ground().onFoot(), c.doing());
+        c.tick(60);
+        assertFalse(c.fly.ground().busy(), "it tries again: " + c.doing());
+        assertEquals("Getting ready to take off", c.doing());
+        c.glide(true);
+        c.at(8.5, 500, 8.5);
+        c.tick(5);
+        c.end();
+        c = new FakeClient(folder);
+        assertFalse(c.fly.ground().busy(), "it is in the air");
+    }
+
     private FlightTasks tasks() throws IOException {
         return new FlightTasks(folder, c.fly, null, new Link() {
             @Override public void logOut() { }
