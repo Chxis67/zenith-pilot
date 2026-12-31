@@ -126,6 +126,9 @@ final class NetherWings implements Wings {
         if (o.swap()) swap();
         if (o.totem()) totem();
         boolean use = !o.rocket() && eats(o.use());
+        // In lava the jump key is down all the time, so that has to go up for a moment when the rockets are deep in the bag.
+        boolean fetch = BOT.isTouchingLava() && !use && !eat.eating() && !Bag.atHand(Bag::rocket) && Bag.count(Bag::rocket) > 0;
+        if (fetch && fly.mayClick()) Bag.fetchHand(Bag::rocket);
         if (o.rocket()) {
             // Nobody can click in the inventory with a key down.
             int slot = fly.mayClick() && !o.jump() ? Bag.fetchHand(Bag::rocket) : Bag.atHand(Bag::rocket) ? Bag.fetchHand(Bag::rocket) : -1;
@@ -135,7 +138,7 @@ final class NetherWings implements Wings {
             }
         }
         if (hold) fly.freeze();
-        else fly.wing(yaw, pitch, o.jump(), use);
+        else fly.wing(yaw, pitch, o.jump() && !fetch, use);
         return flight.arrived() ? Work.DONE : Work.BUSY;
     }
 

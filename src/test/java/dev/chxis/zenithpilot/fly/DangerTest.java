@@ -1,6 +1,7 @@
 package dev.chxis.zenithpilot.fly;
 
 import org.geysermc.mcprotocollib.protocol.data.game.entity.type.EntityType;
+import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundUseItemPacket;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -102,5 +103,29 @@ class DangerTest {
         c.tick(3);
         assertTrue(c.doing().endsWith("Eating"), c.doing());
         assertEquals(List.of(), c.outs);
+    }
+
+    private boolean rocket() { return c.sent.stream().anyMatch(p -> p instanceof ServerboundUseItemPacket); }
+
+    /** Too far from any shore to swim. */
+    @Test void fliesOutOfLavaAlsoWhileItBuilds() {
+        c.world(true);
+        for (int x = -40; x < 56; x++) for (int z = -40; z < 56; z++) for (int y = 50; y < FakeClient.FLOOR; y++) c.block(x, y, z, "lava");
+        c.at(8.5, 60, 8.5);
+        c.lava();
+        c.glide(true);
+        c.tick(60);
+        assertTrue(c.doing().contains("nether blocks to go"), "it flies: " + c.doing());
+        assertTrue(rocket(), c.doing());
+        assertEquals(List.of(), c.outs);
+    }
+
+    @Test void swimsWhenTheShoreIsNear() {
+        c.world(true);
+        for (int x = 7; x < 11; x++) for (int z = 7; z < 11; z++) for (int y = 60; y < FakeClient.FLOOR; y++) c.block(x, y, z, "lava");
+        c.at(8.5, 63, 8.5);
+        c.lava();
+        c.tick(60);
+        assertFalse(rocket());
     }
 }

@@ -453,7 +453,8 @@ public final class Trip {
     private Spot mark() { return new Spot(saved.x / SCALE, saved.z / SCALE); }
     /** Around where it looks for the way out. */
     private Spot around() { return saved.instead != null ? saved.instead : mark(); }
-    private Spot goal() { return saved.goal != null ? saved.goal : around(); }
+    /** Where it flies to in the nether. */
+    public Spot goal() { return saved.goal != null ? saved.goal : around(); }
 
     private void nearest(Seen s) {
         Spot here = new Spot(s.x(), s.z());

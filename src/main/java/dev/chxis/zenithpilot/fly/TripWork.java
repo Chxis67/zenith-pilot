@@ -15,6 +15,7 @@ import dev.chxis.zenithpilot.ground.Frame;
 import dev.chxis.zenithpilot.ground.Kind;
 import dev.chxis.zenithpilot.ground.NetherSites;
 import dev.chxis.zenithpilot.ground.Stuff;
+import dev.chxis.zenithpilot.ground.Walk;
 import dev.chxis.zenithpilot.task.Disk;
 import dev.chxis.zenithpilot.trip.Coast;
 import dev.chxis.zenithpilot.trip.Trip;
@@ -55,6 +56,8 @@ final class TripWork {
     /** Blocks around where it wants to come out, and ticks between two looks. */
     private static final int CHART = 1100, CHART_EVERY = 200;
     private static final int REACH_BACK = 5;
+    /** Rockets that are worth trying it with. */
+    private static final int OUT_OF_LAVA = 4;
     private static final int TAKE_OFF = 1200, STARTS = 3;
     /** For two portals. */
     private static final int FILLER = 8;
@@ -91,6 +94,8 @@ final class TripWork {
     /** Whether it stands, or null right after another connection. */
     private Boolean stands;
     private boolean back;
+    /** The wings get it out of lava, or they couldn't. */
+    private boolean rises, sinks;
     /** Where it stood last. */
     private double floorY = Double.NaN;
 
@@ -287,7 +292,7 @@ final class TripWork {
         out = false;
         stands = null;
         floorY = Double.NaN;
-        back = false;
+        back = rises = sinks = false;
         sites.restart();
         chute.stop();
         wings.joined();
@@ -305,8 +310,29 @@ final class TripWork {
             fly.doing("Waiting, because this isn't a world for the trip");
             return true;
         }
+        // The seas of lava are wide, so far from a shore only rockets help. Then it is flying, whatever it did before.
+        if (!BOT.isTouchingLava()) {
+            if (rises) {
+                stands = false;
+                air = true;
+            }
+            rises = sinks = false;
+        } else if (nether && !flies() && !sinks && ground.ready() && (rises || Walk.out(ground) == null && fly.good(Bag.worn()) && Bag.count(Bag::rocket) >= OUT_OF_LAVA)) {
+            if (!rises) {
+                ground.cancel();
+                chute.stop();
+                trip.forget();
+                now = null;
+                rises = true;
+            }
+            var goal = trip.goal();
+            Work how = wings.tick(goal.x(), goal.z(), GOAL);
+            sinks = how == Work.FAILED || how == Work.NEVER;
+            if (!sinks) return true;
+            rises = false;
+        }
         // Before anything is decided, and also before it logs out. In the flight the wings do that.
-        if (BOT.isTouchingLava() && !(now != null && now.what() == What.FLY && flown != Work.NEVER)) {
+        if (BOT.isTouchingLava() && !flies()) {
             if (!ground.busy()) ground.linger("Getting out of lava");
             fly.doing("Getting out of lava");
             return ground.tick(airborne);
@@ -375,6 +401,8 @@ final class TripWork {
             }
         };
     }
+
+    private boolean flies() { return now != null && now.what() == What.FLY && flown != Work.NEVER; }
 
     /** A jump isn't flying yet, and touching the ground in the glide isn't standing. */
     private boolean inTheAir(boolean airborne) {

@@ -59,4 +59,27 @@ class DangerTest {
             assertNotEquals(Care.Do.OUT, Care.nether(body, new Care.Carried(10, 0, 0, 1), 8, 1000, 0), "a potion at " + health);
         }
     }
+
+    /** The seas of the nether are wider than the 28 blocks it looks for a shore. Then something else has to get it out. */
+    @Test void getsOutOfAWideSeaOfLava() {
+        int stuck = 0;
+        for (int wide : new int[]{20, 26, 32, 45, 60}) {
+            Flat sea = new Flat() {
+                @Override public Kind at(int x, int y, int z) { return Math.hypot(x, z) > wide ? y < 32 ? Kind.GROUND : Kind.AIR : y < 24 ? Kind.GROUND : y < 32 ? Kind.LAVA : Kind.AIR; }
+            };
+            World w = new World(sea, new java.util.Random(wide));
+            w.stand(0.5, 31.5, 0.5);
+            Swim swim = new Swim();
+            int t = 0;
+            // Five minutes, as long as an enchanted apple keeps the lava off. Someone who swims in it gets 0.04 blocks further each tick.
+            for (; t < 6000 && Math.hypot(w.x, w.z) < wide - 1; t++) {
+                Act a = swim.tick(w);
+                double r = Math.toRadians(a.yaw());
+                if (a.forward()) w.stand(w.x - Math.sin(r) * 0.04, 31.5, w.z + Math.cos(r) * 0.04);
+            }
+            System.out.println("a sea with the shore " + wide + " blocks away: " + (t < 6000 ? t / 20 + " s" : "still in it"));
+            if (t == 6000) stuck = stuck == 0 ? wide : stuck;
+        }
+        assertEquals(0, stuck, "it only floats with the shore this far away");
+    }
 }

@@ -68,6 +68,7 @@ final class FakeClient {
         fly.onStranger(outs::add);
         set(fly.ground(), "healthKnown", true);
         CACHE.getPlayerCache().setGameMode(GameMode.SURVIVAL);
+        CACHE.getPlayerCache().getThePlayer().setUuid(new java.util.UUID(1, 1));
         world(false);
         put(45, "totem_of_undying", 1);
     }
