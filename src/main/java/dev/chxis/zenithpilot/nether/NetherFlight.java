@@ -135,10 +135,25 @@ public final class NetherFlight {
     private boolean wayArrives;
     /** Where searches begin: in the cells around us, or through gaps around us that are too narrow for cells, near or far. */
     private static final int CELLS = 0, GAPS = 1, GAPS_FAR = 2;
+    /** And only to say where there is room to fly: on foot, or behind rock. */
+    private static final int ON_FOOT = 3, BEHIND_ROCK = 4;
+    /** How often the room has to turn out closed, ticks for getting down to its floor, and free cells up to which it does that by itself. */
+    private static final int TIGHT_SURE = 2, SETTLES = 200, SMALL = 30, FLOOR_WITHIN = 40;
+    /** On the ground: ticks without any way, and jumps that came to nothing. */
+    private static final int TIGHT_SOON = 100, JUMPS = 10;
+    /** What {@link #over} begins with when there is no room to fly out from where it is. */
+    public static final String TIGHT = "It is too tight to fly here";
+    private int tightFor, tightSince, jumps;
+    private boolean tight;
+    /** The nearest place with room, and where it last stood. */
+    private double[] room, floor;
+    private int roomKind;
     private int kind, workedKind, failedKinds;
     /** How many points of the way lead through gaps. */
     private int narrow;
     private int at, sinceAsked = 1000, askedAt, closedThen, closedOnWay;
+    /** Whether one of the looks through gaps in this round ended in rock all around. */
+    private boolean shutIn;
     /** Whether the way we fly has been closed. */
     private boolean shut;
     /** Ticks to leave between two searches when they take long, so that one core has time for other things. */
@@ -237,6 +252,8 @@ public final class NetherFlight {
     public String mustLand() { return mustLand; }
     /** Why it can't go on, or null. */
     public String over() { return over; }
+    /** Where the nearest place is from which one can fly on, when it is {@link #TIGHT}, or null. */
+    public double[] room() { return room; }
     public String doing() { return doing; }
     /** Blocks left as the crow flies. */
     public double left(double x, double z) { return Math.max(0, Math.hypot(x - goalX, z - goalZ) - tolerance); }
@@ -262,7 +279,9 @@ public final class NetherFlight {
         way = new double[0][];
         rest = null;
         waitedFor.clear();
-        waitedInAll = held = closedSince = narrow = failedKinds = closedIn = 0;
+        waitedInAll = held = closedSince = narrow = failedKinds = closedIn = tightFor = tightSince = roomKind = jumps = 0;
+        tight = shutIn = false;
+        room = null;
         backs.clear();
         boxedSince = nearerAt = newLandAt = ticks;
     }
@@ -281,6 +300,7 @@ public final class NetherFlight {
         ticks++;
         sinceAsked++;
         steer.lookedAt = steer.yaw;
+        if (now.onGround) floor = new double[]{now.x, now.y, now.z};
         glide.set(now.x, now.y, now.z, now.vx, now.vy, now.vz);
         care.look(now);
         if (care.hit() || care.hurt() && cover.inSight(now.x, now.y, now.z)) cover.hit(now, ticks);
@@ -303,9 +323,10 @@ public final class NetherFlight {
             rest = null;
         }
         if (now.inLava) return leaveLava(now);
+        starts(now);
+        if (tight && !arrived) return settle(now);
         wrong = progress(now);
         if (wrong != null) return out(wrong, false);
-        starts(now);
         if (glidesFor > now.pingTicks + GLIDE_SURE || now.onGround || now.inLava || fellFrom < now.y) fellFrom = now.y;
         if (sinks(now)) return again("The server doesn't let it glide", ADVICE_LAVA);
         if (deadlyFall(now)) return again("It fell and couldn't open the elytra again", ADVICE_FALL);
@@ -416,13 +437,20 @@ public final class NetherFlight {
 
     private void way(Now now) {
         var found = router.take();
+        if (found != null && kind >= ON_FOOT) {
+            if (found.points().length > 0) {
+                room = found.points()[0];
+                tight = true;
+            } else noRoom();
+            found = null;
+        }
         if (found != null) {
             newRest = found.rest();
             closedIn = found.closed() ? closedIn + 1 : 0;
             searchTook = (int) (found.nanos() / 1_000_000 * SEARCH_SHARE / 50);
             // An old way is better than none, but not for long.
             if (found.points().length > 0) {
-                failedKinds = 0;
+                failedKinds = tightFor = 0;
                 workedKind = kind;
                 way = found.points();
                 narrow = 0;
@@ -454,22 +482,26 @@ public final class NetherFlight {
         }
         closedThen = land.closed();
         boolean news = !lost && !wayArrives && land.count() != askedAt && land.ready(way[way.length - 1][0], way[way.length - 1][2]);
-        if (!router.busy() && sinceAsked >= Math.max(closedSince > 0 ? ROUTE_EVERY : lost || news || shut ? ROUTE_SOON : bending || ahead < LOOK_AHEAD_BELOW || ticks % ROUTE_EVERY == 0 && closed(true) > 0 ? ROUTE_EVERY : ROUTE_CALM, searchTook)) {
+        if (!router.busy() && tightFor >= TIGHT_SURE) {
+            if (!tight) lookForRoom(now);
+        } else if (!router.busy() && sinceAsked >= Math.max(closedSince > 0 ? ROUTE_EVERY : lost || news || shut ? ROUTE_SOON : bending || ahead < LOOK_AHEAD_BELOW || ticks % ROUTE_EVERY == 0 && closed(true) > 0 ? ROUTE_EVERY : ROUTE_CALM, searchTook)) {
             // Hanging where we are, the way may begin on the other side of a wall.
             int first = narrow > 0 || bending || closedSince > 0 ? Math.max(GAPS, workedKind) : CELLS;
             kind = (first + failedKinds) % 3;
             double[] from = offWall(now);
-            double[][] starts = kind == CELLS ? starts(now, from, first == CELLS) : squeeze.starts(from[0], from[1], from[2], kind == GAPS_FAR, closedSince > 0);
+            double[][] starts = kind == CELLS ? starts(now, from) : squeeze.starts(from[0], from[1], from[2], kind == GAPS_FAR, closedSince > 0);
             if (starts.length > 0) {
                 sinceAsked = 0;
                 shut = false;
                 askedAt = land.count();
+                shutIn |= kind != CELLS && shutIn(now);
                 avoid.removeIf(p -> p[3] < ticks);
                 router.ask(new RouteSearch.Want(land, starts, goalX, goalZ, Math.max(6, tolerance - 3), List.copyOf(avoid), lowest, highest,
                     // The land that isn't known yet has no end, so around a goal it can't get to it would stray ever farther.
                     Math.max(STRAYS + STRAYS_TIMES * nearest, Math.hypot(now.x - goalX, now.z - goalZ) + RouteSearch.CELL)));
             } else {
                 sinceAsked = 0;
+                shutIn |= kind != CELLS && shutIn(now);
                 noWay(false);
             }
         }
@@ -506,10 +538,55 @@ public final class NetherFlight {
             return;
         }
         failedKinds = 0;
+        tightFor = shutIn && !cut ? tightFor + 1 : 0;
+        shutIn = false;
         way = new double[0][];
         // Everything it can get to is known. Unless one of the chunks that didn't come does now.
         if (closedSince == 0 && !cut) closedSince = ticks;
         lookAgain();
+    }
+
+    /** In a larger cave it goes down only where there is no lava below. Otherwise it circles there for a while, as it always did. */
+    private boolean shutIn(Now now) {
+        return squeeze.closed(now.onGround || land.overLava(now.x, now.y, now.z, FLOOR_WITHIN) == FLOOR_WITHIN ? Integer.MAX_VALUE : SMALL, now.onGround && land.readyAround(now.x, now.z, 3));
+    }
+
+    /** Nobody can fly out of here. Where one could is worth a last look, for whoever walks or digs. */
+    private void lookForRoom(Now now) {
+        kind = roomKind = Math.max(ON_FOOT, roomKind);
+        double[][] starts = kind == ON_FOOT ? squeeze.onFoot(now.x, now.y, now.z) : squeeze.behindRock(now.x, now.y, now.z);
+        if (starts.length == 0) noRoom();
+        else router.ask(new RouteSearch.Want(land, starts, goalX, goalZ, Math.max(6, tolerance - 3), List.of()));
+    }
+
+    private void noRoom() { if (++roomKind > BEHIND_ROCK) tight = true; }
+
+    private String tellTight(Now now) {
+        if (room == null) return TIGHT + ". It knows no wider place near it";
+        double dx = room[0] - now.x, dy = room[1] - now.y, dz = room[2] - now.z;
+        String[] sides = {"south", "south-west", "west", "north-west", "north", "north-east", "east", "south-east"};
+        int down = (int) Math.round(-dy);
+        return TIGHT + ". The nearest wide place is " + Math.round(Math.hypot(dx, dz)) + " blocks to the " + sides[(int) Math.round(Math.toDegrees(Math.atan2(-dx, dz)) / 45) & 7]
+            + (Math.abs(down) < 3 ? "" : " and " + Math.abs(down) + (down > 0 ? " down" : " up")) + (roomKind == ON_FOOT ? ", through a gap that is too narrow to fly" : ", behind rock") + ". Walk or dig there, and start it again";
+    }
+
+    /** Down to the floor without a rocket: looking back against the way it goes takes the speed, so that no wall hurts. */
+    private Order settle(Now now) {
+        if (tightSince == 0) tightSince = ticks;
+        boolean lava = lavaBelow(now);
+        boolean back = lava && floor != null && Math.hypot(now.x - floor[0], now.z - floor[2]) < FLOOR_WITHIN;
+        if (now.onGround || lava && !back || ticks - tightSince > SETTLES) return out(tellTight(now) + (lava && !now.onGround ? ADVICE_LAVA : ""), false);
+        doing = TIGHT + ", going down to the floor";
+        if (back) {
+            // Not into the lava. It came from solid ground, and that isn't far.
+            steer.choose(glide, floor[0], floor[1] + 1, floor[2], now.rocket, coming, mayFire(now), false, false, now.pingTicks, now.fireballs);
+            return order(now, !now.gliding && !jumped, steer.fire, false, false);
+        }
+        if (now.gliding && !now.rocket && !coming) {
+            if (Math.hypot(now.vx, now.vz) > 0.1) steer.yaw = (float) Math.toDegrees(Math.atan2(now.vx, -now.vz));
+            steer.pitch = 0;
+        } else steer.choose(glide, now.x, now.y, now.z, now.rocket, coming, false, false, true, now.pingTicks, now.fireballs);
+        return order(now, false, false, false, false);
     }
 
     private void lookAgain() {
@@ -558,7 +635,7 @@ public final class NetherFlight {
         return null;
     }
 
-    /** The free cells around that we get to in a straight line, or if there are none maybe all free ones. */
+    /** The free cells around that we get to in a straight line. One on the other side of the floor is no way out. */
     /** Pressed against a wall nothing can be seen from where we are, only from a little beside it. */
     private double[] offWall(Now now) {
         for (int i = 0; i < 27; i++) {
@@ -569,9 +646,9 @@ public final class NetherFlight {
         return new double[]{now.x, now.y, now.z};
     }
 
-    private double[][] starts(Now now, double[] from, boolean orAny) {
+    private double[][] starts(Now now, double[] from) {
         int cx = RouteSearch.cell(now.x), cy = RouteSearch.cell(now.y), cz = RouteSearch.cell(now.z);
-        List<double[]> seen = new ArrayList<>(), any = new ArrayList<>();
+        List<double[]> seen = new ArrayList<>();
         for (int dz = -3; dz <= 3; dz++) for (int dx = -3; dx <= 3; dx++) {
             var c = land.seen(cx + dx >> 2, cz + dz >> 2);
             if (c == null) continue;
@@ -581,10 +658,10 @@ public final class NetherFlight {
                 if (y < 1 || y > 30 || (free >>> y & 1) == 0) continue;
                 double[] p = {RouteSearch.middle(cx + dx), RouteSearch.level(y), RouteSearch.middle(cz + dz), 0};
                 p[3] = distance(now, p);
-                (land.sees(from[0], from[1], from[2], p[0], p[1], p[2], 0.02) ? seen : any).add(p);
+                if (land.sees(from[0], from[1], from[2], p[0], p[1], p[2], 0.02)) seen.add(p);
             }
         }
-        return (seen.isEmpty() && orAny ? any : seen).toArray(new double[0][]);
+        return seen.toArray(new double[0][]);
     }
 
     /** What is wrong when it gets nowhere, or null. */
@@ -727,8 +804,11 @@ public final class NetherFlight {
         // Jump has to be let go before it can be pressed again. Right after landing it is a tick in the air, and a glide
         // begun there ends at once.
         boolean landed = !now.onGround && now.vy > -0.2 && now.y - Math.floor(now.y) < 0.3 && land.below(now.x, now.y, now.z, 2) < 2;
-        boolean jump = !now.gliding && !jumped && !landed && !(now.onGround && mustLand != null);
+        boolean jump = !now.gliding && !jumped && !landed && !(now.onGround && (mustLand != null || way.length == 0 && !arrived));
+        if (now.gliding) jumps = 0;
         if (now.onGround) {
+            // A tunnel may go on into land that isn't there yet, and under a low roof a jump comes to nothing.
+            if (jump && ++jumps > JUMPS || way.length == 0 && closedSince > 0 && ticks - closedSince > TIGHT_SOON) tightFor = TIGHT_SURE;
             steer.launch(glide, tx, tz);
             return order(now, jump, false, swap, true);
         }

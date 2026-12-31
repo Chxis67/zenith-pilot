@@ -92,6 +92,50 @@ class NetherFlightTest {
 
     private static boolean in(int v, int from, int wide) { return v >= from && v < from + wide; }
 
+    /** A hollow 3 high under the roof, cut in two by a wall with a gap one block wide. A shaft leads down from the far half. */
+    private static Terrain hollow() {
+        return Terrain.made(16, 80, (x, y, z) -> {
+            boolean hollow = in(x, 122, 10) && in(y, 117, 3) && in(z, 20, 17), wall = z == 28 && x != 124;
+            boolean shaft = in(x, 124, 6) && in(y, 60, 58) && in(z, 30, 6), cave = in(x, 90, 80) && in(y, 50, 40) && in(z, 30, 1230);
+            return hollow && !wall || shaft || cave ? Terrain.AIR : Terrain.SOLID;
+        });
+    }
+
+    private static FakeGame inHollow(long seed, double z, boolean stands) {
+        var g = new FakeGame(hollow(), NetherSim.faults("normal"), seed, new RouteSearch(), 126.5, stands ? 117 : 118, z, 128, 1200, 30);
+        g.ping = 3;
+        g.gliding = !stands;
+        g.onGround = stands;
+        while (g.t < 1500 && g.tick() && g.y > 85) { }
+        return g;
+    }
+
+    @Test void saysSoWhereItIsTooTightToFlyInsteadOfCircling() {
+        for (long seed = 1; seed <= 4; seed++) {
+            var g = inHollow(seed, 25.5, true);
+            assertStarts(NetherFlight.TIGHT, g.end);
+            assertTrue(g.end.contains("to the south") && g.end.contains("gap"), g.end);
+            assertTrue(g.t < 60, "after " + g.t);
+            assertEquals(0, g.usedRockets);
+            assertTrue(g.onGround && g.y == 117);
+            // After a login it may be in the air there. Then it comes down first, and the rocket it began with burns to its end.
+            g = inHollow(seed, 24.5, false);
+            assertStarts(NetherFlight.TIGHT, g.end);
+            assertTrue(g.t < 150, "after " + g.t);
+            assertTrue(g.usedRockets <= 1 && g.damage == 0, g.usedRockets + " rockets, " + g.damage);
+            assertTrue(g.onGround);
+        }
+    }
+
+    @Test void fliesOutOfTheSameHollowFromTheRightSideOfTheWall() {
+        for (long seed = 1; seed <= 4; seed++) {
+            var g = inHollow(seed, 31.5, true);
+            assertNull(g.end);
+            assertTrue(g.y <= 85 && g.t < 150, "after " + g.t);
+            assertEquals(0, g.damage);
+        }
+    }
+
     @Test void getsOutOfNarrowCorridors() {
         for (long seed = 1; seed <= 4; seed++) {
             var g = new FakeGame(corridors(3, true), NetherSim.faults("normal"), seed, new RouteSearch(), 61.5, 81, 24.5, 128, 700, 30);
@@ -148,7 +192,10 @@ class NetherFlightTest {
             // Of two blocks the way is known, but nothing flies round those corners.
             var g = new FakeGame(corridors(wide, wide == 2), NetherSim.faults("normal"), 1, new RouteSearch(), 61, 81, 24.5, 128, 700, 30);
             assertFalse(NetherSim.fly(g), "took too long");
-            assertTrue(g.flight.arrived() || g.end.startsWith("Found no way") || g.end.equals("Asks to be landed: It doesn't get away from here"), g.end);
+            if (wide == 3) {
+                assertStarts(NetherFlight.TIGHT, g.end);
+                assertTrue(g.onGround && g.t < 200, "after " + g.t);
+            } else assertTrue(g.flight.arrived() || g.end.startsWith("Found no way") || g.end.equals("Asks to be landed: It doesn't get away from here"), g.end);
             assertTrue(g.usedRockets < 40, g.usedRockets + " rockets in " + g.t + " ticks: " + g.end);
         }
     }
