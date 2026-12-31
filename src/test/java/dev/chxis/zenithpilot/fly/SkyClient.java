@@ -28,6 +28,10 @@ final class SkyClient {
     final FakeClient c;
     SkyServer server;
     boolean nether;
+    /** The first free block over the land. */
+    int land = FLOOR;
+    /** The last free block under the roof of the nether. */
+    int roof = ROOF;
     int ticks;
     /** Zenith's AntiAFK, but it wants to walk in every tick instead of every 20 seconds. */
     boolean antiAfk;
@@ -57,12 +61,12 @@ final class SkyClient {
     void world(boolean nether, double y, long seed, int ms) {
         this.nether = nether;
         int stone = BlockRegistry.STONE.minStateId(), rack = BlockRegistry.NETHERRACK.minStateId();
-        c.world(nether, 9, (x, h, z) -> h < FLOOR ? nether ? rack : stone : nether && h > ROOF ? rack : 0);
-        Blocks land = new Blocks() {
-            @Override public Kind at(int x, int h, int z) { return h < FLOOR || nether && h > ROOF ? Kind.GROUND : Kind.AIR; }
-            @Override public int top(int x, int z) { return nether ? 128 : FLOOR; }
+        c.world(nether, 9, (x, h, z) -> h < land ? nether ? rack : stone : nether && h > roof ? rack : 0);
+        Blocks all = new Blocks() {
+            @Override public Kind at(int x, int h, int z) { return h < land || nether && h > roof ? Kind.GROUND : Kind.AIR; }
+            @Override public int top(int x, int z) { return nether ? 128 : land; }
         };
-        server = new SkyServer(land, seed, ms);
+        server = new SkyServer(all, seed, ms);
         server.start(-40, y, 8.5, 1.5, 0, 0);
         see();
     }

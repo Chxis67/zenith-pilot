@@ -224,6 +224,23 @@ class SkyTripTest {
         }
     }
 
+    @Test void takesTheGroundNearTheGoalWhereTheRoofIsLow() {
+        for (int seed = 0; seed < 4; seed++) {
+            if (s != null) s.c.end();
+            first(seed, 50);
+            s.c.config.highwayBlocks = s.c.config.spawnBlocks = 0;
+            s.c.saved().leg = Trip.Leg.FLY;
+            s.c.saved().x = 160;
+            s.land = 50;
+            s.roof = 72;
+            s.world(true, 60, seed, 50);
+            // The limit for circling is 1200, and then it would go far away from here.
+            reaches(1300, s::inPortal);
+            assertTrue(s.server.y() < s.land + 2, this::told);
+            assertTrue(Math.hypot(s.server.x() - 20, s.server.z()) < 80, this::told);
+        }
+    }
+
     @Test void doesNotBuildWhereAGhastSeesIt() {
         second(100, 8);
         s.c.monster(EntityType.GHAST, 30, 100, 8);

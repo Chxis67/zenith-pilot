@@ -64,6 +64,8 @@ final class TripWork {
     private static final int AT_ONCE = 80;
     /** Places it gives up on before low ones will do as well. */
     private static final int CHOOSY = 6;
+    /** Ticks at the goal without higher ground, after there was no open space either. */
+    private static final int LOWER = 60;
     /** A jump or a step down is shorter. */
     private static final int JUMP = 30;
     /** Blocks. Nothing it does on the ground in the nether goes down as far. */
@@ -583,6 +585,8 @@ final class TripWork {
         return true;
     }
 
+    /** Whether it looked for open space in the last tick. */
+    private boolean wasHigh;
     private boolean suits(Cell c, Do to) { return suits(c, to, NEAR); }
     private boolean suits(Cell c, Do to, int near) { return trip.fits(c.x(), c.z()) && Math.hypot(c.x() - to.x(), c.z() - to.z()) < near; }
 
@@ -610,7 +614,16 @@ final class TripWork {
             }
         }
         boolean high = !settles && sky.wanted();
-        if (!high) sites.look(ground, x, z, settles || trip.saved().failed >= CHOOSY, !settles);
+        // What it was flying to hangs in the air. The ground near the goal comes before open space somewhere else.
+        if (wasHigh && !high) {
+            over = null;
+            there = 0;
+        }
+        wasHigh = high;
+        // Also while it looks for open space, so that the ground around here is known when there is none.
+        // Then the lower one, too, before it goes far away from the mark.
+        boolean low = !settles && !high && sky.gaveUp() && there > LOWER;
+        sites.look(ground, x, z, settles || low || trip.saved().failed >= CHOOSY, !settles);
         int rounds = high ? sky.rounds() : sites.rounds();
         // It looked good from far off. Not in the last blocks, where turning back is worse.
         Cell site = chute.site();
@@ -677,7 +690,7 @@ final class TripWork {
         int from = over == null ? 0 : over.y() + (high ? SkyDown.OVER : 0);
         Work way = over == null ? wings.tick(toX, toZ, GOAL) : wings.above(over.x() + 0.5, from, over.z() + 0.5, y > from + CALM_ABOVE && above % CALM_EVERY > CALM_FROM);
         if (over == null) {
-            if (!settles && (way == Work.DONE && ++there > NOTHING || way == Work.FAILED)) flown = Work.FAILED;
+            if (!settles && (way == Work.DONE && !high && ++there > NOTHING || way == Work.FAILED)) flown = Work.FAILED;
         } else if (way == Work.DONE && ++above > ABOVE || ++sinceOver > GETS_THERE || way == Work.FAILED || !settles && Math.hypot(x - to.x(), z - to.z()) > (high ? SKY_ASTRAY : ASTRAY)) {
             tried.add(over);
             over = null;

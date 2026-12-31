@@ -26,7 +26,7 @@ import static com.zenith.Globals.CACHE;
  */
 final class SkyWork {
     /** Ticks to stay level for between two places, and to look for open space in the nether. */
-    private static final int BETWEEN = 100, SEARCH = 400, LONGEST = 1200;
+    private static final int BETWEEN = 100, SEARCH = 300, LONGEST = 600;
     /** How often it climbs back up for it in the overworld, how long that may take, and with how many rockets left. */
     private static final int CLIMBS = 2, CLIMBING = 1200, TO_CLIMB = 64;
     /** A ghast shoots from this far away when it sees someone, and ticks between two looks. */
@@ -57,6 +57,8 @@ final class SkyWork {
 
     /** Whether to try it in the air. */
     boolean wanted() { return config.skyPortal && places < SkyDown.PLACES; }
+    /** Not in the air this time. */
+    boolean gaveUp() { return config.skyPortal && places >= SkyDown.PLACES; }
     /** Whether it is on the way down to a place, or just above it. */
     boolean coming() { return down != null && down.state() == SkyDown.State.COMING; }
 
