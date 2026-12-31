@@ -144,6 +144,19 @@ class HandoverTest {
         assertEquals(List.of(0), c.outs);
     }
 
+    /** The jump that got it out of the lava is no fall, also when the next step begins in the middle of it. */
+    @Test void staysInTheWorldInAJumpOverLava() {
+        across();
+        for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) for (int y = FakeClient.FLOOR - 7; y <= FakeClient.FLOOR; y++) c.block(8 + dx, y, 8 + dz, "lava");
+        for (int inside = 0; inside < 3; inside++) c.block(8, FakeClient.FLOOR + 1 + inside, 8, "air");
+        for (int i = 0; i < 12; i++) {
+            c.at(8.5, FakeClient.FLOOR + 1.3, 8.5);
+            c.fly.ground().stepOut(new dev.chxis.zenithpilot.ground.Cell(8, FakeClient.FLOOR + 1, 9));
+            c.tick(1);
+            assertEquals(List.of(), c.outs, "tick " + i);
+        }
+    }
+
     @Test void doesNotStandThereWhenItCannotTakeOffAfterTheTrip() {
         trip();
         c.put(20, "obsidian", 5); // not enough to get out again, so it goes on through the overworld

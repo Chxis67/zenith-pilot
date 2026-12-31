@@ -147,6 +147,8 @@ public final class GroundWork extends Module implements Sky {
     private WayOut wayOut;
     /** The height it began to dig at. */
     private double from;
+    /** Ticks. Whatever is right beside it doesn't take longer. */
+    private static final int DASH = 60;
     private Swim swim = new Swim();
     /** Zenith keeps how long an effect lasted when it came, not how much is left. */
     private PotionEffect fire;
@@ -161,7 +163,7 @@ public final class GroundWork extends Module implements Sky {
     /** Ticks beside a portal that burns, while it should stand inside. */
     private int beside;
     private static final int BESIDE = 20;
-    private int sinceJoin, sinceHurt = 1000, sinceApple = 1000, working, waitInPortal, stir, getting;
+    private int sinceJoin, sinceHurt = 1000, sinceApple = 1000, working, waitInPortal, stir, getting, soaked;
     private float lastHealth = -1, lastExtra;
     private int sinceTotem = 1000;
     /** Where it stood last. */
@@ -267,7 +269,8 @@ public final class GroundWork extends Module implements Sky {
         next.at = at;
         next.text = text;
         next.dimension = World.getCurrentDimension().name();
-        next.landed = fly.offline() || BOT.isOnGround() && FlyModule.standing(); // after a teleport Zenith says so in the air too
+        // The trip knows that it stands, also in the middle of a jump out of lava. When it does fall, that is seen each tick.
+        next.landed = true;
         builder = null;
         stepOut = null;
         descent = null;
@@ -285,6 +288,7 @@ public final class GroundWork extends Module implements Sky {
     void stand(String text, boolean thenFly) {
         job(What.STAND, null, text);
         order.trip = false;
+        order.landed = fly.offline() || BOT.isOnGround() && FlyModule.standing(); // after a teleport Zenith says so in the air too
         order.fly = thenFly;
         // It may have to get out of a portal in time.
         if (fly.settled()) sinceJoin = JOIN_WAIT;
@@ -647,7 +651,8 @@ public final class GroundWork extends Module implements Sky {
     /** Out of lava, fire or water comes before everything else, also before eating: every tick in there costs more than an apple gives. */
     private boolean getOut() {
         if (!Walk.inTrouble(this)) {
-            getting = 0;
+            getting = soaked = 0;
+            dry = null;
             return false;
         }
         if (BOT.isTouchingLava()) return lava();
@@ -662,9 +667,27 @@ public final class GroundWork extends Module implements Sky {
         return true;
     }
 
-    /** An enchanted apple on the way up, and then to the shore. */
+    /** Ticks in lava without having got out of it. */
+    int soaked() { return soaked; }
+    private WayOut dry;
+
+    /** Onto a dry block first, before anything else. In deep lava an enchanted apple on the way up, and then to the shore. */
     private boolean lava() {
         if (builder != null) builder.again();
+        // Eating takes longer than getting out.
+        Act step = ++soaked > DASH ? null : Walk.out(this);
+        if (step == null && soaked <= DASH && BOT.isOnGround() && has(Stuff.FILLER) > 0) {
+            if (dry == null) dry = new WayOut(config.groundPace);
+            step = dry.tick(this);
+            if (dry.state() != WayOut.State.WORKING) step = null;
+        }
+        if (step != null) {
+            if (eat.eating()) sinceApple = 1000;
+            eat.reset();
+            input(step, false);
+            fly.doing("Getting out of lava");
+            return true;
+        }
         var body = body();
         if (Care.leavesInLava(body, Eat.carried(), Bag.count(Bag::totem) > 0)) return leave("it was dying in lava and had nothing left against it", 0);
         var want = body.fireproof() ? Care.Do.NOTHING : Care.choose(body, Eat.carried(), config.logOutHealth, sinceApple);

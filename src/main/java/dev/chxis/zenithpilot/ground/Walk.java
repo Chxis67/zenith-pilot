@@ -103,6 +103,26 @@ public final class Walk {
         return known.size();
     }
 
+    /** Whether everything free around one is shut in by rock. With more than that, or land that isn't loaded, it isn't. */
+    static boolean closed(Blocks b, Cell from, int reach, int enough) {
+        Set<Cell> known = new HashSet<>();
+        ArrayDeque<Cell> next = new ArrayDeque<>();
+        known.add(from);
+        next.add(from);
+        while (!next.isEmpty()) {
+            Cell c = next.remove();
+            for (Side s : Side.values()) {
+                Cell to = c.to(s);
+                Kind k = b.at(to);
+                if (k == Kind.UNKNOWN) return false;
+                if (!k.free() || !known.add(to)) continue;
+                if (known.size() >= enough || Math.abs(to.x() - from.x()) > reach || Math.abs(to.y() - from.y()) > reach || Math.abs(to.z() - from.z()) > reach) return false;
+                next.add(to);
+            }
+        }
+        return true;
+    }
+
     private static boolean bad(Kind k) { return k == Kind.LAVA || k == Kind.FIRE || k == Kind.WATER; }
 
     /** Whether it touches something to get out of. Standing on an edge can reach into the next block. */
@@ -179,7 +199,7 @@ public final class Walk {
     }
 
     /** The block it stands in. On an edge, the one that holds it. */
-    static Cell feet(Game g) {
+    public static Cell feet(Game g) {
         Cell c = at(g, g.x(), g.y(), g.z());
         // Higher than that it still stands on the edge of soul sand beside it.
         if (g.at(c.up(-1)).floor() && g.y() - c.y() < 0.5 || !g.onGround()) return c;

@@ -56,12 +56,13 @@ public final class WayOut {
     /** Lava or water on one side that a block goes into, or null when that doesn't lead out either. The side behind it first, where it would slide to on the way back. */
     static Cell pave(Blocks b, Cell feet) {
         // The same when it has just gone out, but then only where it can take off from.
-        boolean lit = b.at(feet) == Kind.PORTAL;
-        if (!lit && !b.at(feet).free() || !b.at(feet.up(2)).free()) return null;
+        // In lava already, anything dry will do.
+        boolean lit = b.at(feet) == Kind.PORTAL, in = b.at(feet) == Kind.LAVA;
+        if (!lit && !in && !b.at(feet).free() || !b.at(feet.up(2)).free()) return null;
         for (Side s : Side.FLAT) {
             Cell out = feet.to(s), back = feet.to(s.opposite());
             if (b.at(out) == Kind.PORTAL || b.at(back) == Kind.PORTAL || !pool(b.at(out)) && !b.at(out).firm()) continue;
-            if (!lit && (!b.at(out.up(3)).free() || !b.at(out.up(4)).free())) continue;
+            if (!lit && !in && (!b.at(out.up(3)).free() || !b.at(out.up(4)).free())) continue;
             if (!b.at(out.up(1)).free() || !b.at(out.up(2)).free() || flows(b, out.up(1)) || flows(b, out.up(2))) continue;
             if (lit && pool(b.at(back))) return back; // nothing slides back into one that is out
             if (pool(b.at(out))) return out;
