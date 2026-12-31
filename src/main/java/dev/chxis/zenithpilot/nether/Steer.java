@@ -188,7 +188,7 @@ final class Steer {
         return !bumps(look, false, after, b.x, b.y, b.z) && out(burning, watchFired, margin);
     }
     private final Glide.Look bent = new Glide.Look();
-    /** Whether it took off or logged in only a moment ago. */
+    /** Whether it took off from the ground only a moment ago. */
     boolean begins;
     /** Whether that rocket may be over there by now. */
     boolean theirEnd;
@@ -279,7 +279,9 @@ final class Steer {
         turning.at(yaw, pitch);
         b.set(now);
         b.step(turning);
-        fire = first(turning, true) && rolls(now) >= Math.min(watchFired, left) || land.overLava(now.x, now.y, now.z, HIGH) < HIGH;
+        if (first(turning, true) && rolls(now) >= Math.min(watchFired, left)) return;
+        fire = land.overLava(now.x, now.y, now.z, HIGH) < HIGH;
+        if (fire) up(now, true);
     }
 
     /** Ticks the server's side gets on without hurting when a rocket is used now, before we see it. */
@@ -364,7 +366,28 @@ final class Steer {
         fire = rocket && !burning;
         wayOut = false;
         if (fire) fires(now);
+        else if (theirPush && hurts(now, false)) up(now, false);
     }
+
+    /** Whether the server's side is thrown into a wall in this tick, looking where it does. */
+    private boolean hurts(Glide now, boolean fired) {
+        strict = true;
+        turning.at(yaw, pitch);
+        b.set(now);
+        b.step(turning);
+        return !first(turning, fired);
+    }
+
+    /** Nothing to the side is free, and a rocket pushes there. Upwards it hurts nobody. */
+    private void up(Glide now, boolean fired) {
+        float y = yaw, p = pitch;
+        pitch = UPWARDS;
+        if (hurts(now, fired)) {
+            yaw = y;
+            pitch = p;
+        }
+    }
+    private static final float UPWARDS = -88;
 
     private void answer(Glide.Look look, boolean fire, boolean wayOut) {
         yaw = look.yaw;

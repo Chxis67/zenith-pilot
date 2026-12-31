@@ -193,6 +193,7 @@ final class FakeGame {
             events.add(new Event(newsAt, eventOrder++, () -> told(bx, by, bz, lava)));
         });
         this.search = search;
+        crowdPhase = (int) Math.floorMod(seed * 7, 20);
         fly(goalX, goalZ, tolerance);
         if (faults.poorly) {
             health = 11 + r.nextInt(10);
@@ -213,6 +214,8 @@ final class FakeGame {
     }
 
     private final RouteSearch search;
+    /** When in each second they hit, another moment in each flight. */
+    private final int crowdPhase;
 
     /** Another flight from where it is, with the same land, like the plugin begins one for each goal. */
     void fly(double goalX, double goalZ, double tolerance) {
@@ -582,7 +585,7 @@ final class FakeGame {
         if (faults.withers > 0 && t >= stalledUntil) hunters(true, faults.withers);
         if (faults.archers > 0 && t >= stalledUntil) archers();
         did.merge(flight.doing(), 1, Integer::sum);
-        if (faults.crowd && t % 20 == 0 && land.below(x, y, z, 3) < 3) {
+        if (faults.crowd && (t + crowdPhase) % 20 == 0 && land.below(x, y, z, 3) < 3) {
             crowdHits++;
             hurt(6, "a piglin");
         }

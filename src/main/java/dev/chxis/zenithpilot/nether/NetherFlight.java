@@ -671,7 +671,7 @@ public final class NetherFlight {
     /** Ticks it waits on the ground for the land around it, how far around, and how much room makes that needless. */
     private static final int PATIENCE = 300;
     private static final double SURE = 56, WIDE = 2.5;
-    /** Ticks after a start or a login in which it rather comes down again than hits a wall. */
+    /** Ticks after a start from the ground in which it rather comes down again than hits a wall. */
     private static final int BEGINS = 100;
     private int stoodAt = -BEGINS;
     /** Ticks it only sinks after a login, and the blocks it needs below for that. */
@@ -938,7 +938,7 @@ public final class NetherFlight {
             return order(now, jump, false, swap, true);
         }
         if (now.onGround) stoodAt = ticks;
-        steer.begins = ticks - Math.max(stoodAt, joinedAt) < BEGINS;
+        steer.begins = ticks - stoodAt < BEGINS;
         // When it gets tight it doesn't wait to hear that one failed. Two at once push no faster than one.
         boolean mayFire = mayFire(now);
         boolean early = now.gliding && burned > SHORTEST_BURN - now.pingTicks && !coming && now.rockets > 0 && care.done();
