@@ -84,6 +84,10 @@ public final class GroundWork extends Module implements Game {
     /** Blocks. No step or jump goes down as far. */
     private static final double OFF_THE_EDGE = 3.2;
     private static final int NEAR = 16, SEES = 24, FOE_NEAR = 4;
+    /** How far an angry enderman comes after it. */
+    private static final double FOLLOWS = 64;
+    /** Degrees. Nobody has eyes down there. */
+    private static final float DOWN = 40;
     private static final int SPOILED_MAX = 3, OUTS_MAX = 3, FALLEN = 8, PORTAL_WAIT = 600;
     /** Whoever comes out of a portal, or logs in inside one, may have to leave it before it carries them. */
     private static final int CARRIED = 140;
@@ -659,7 +663,7 @@ public final class GroundWork extends Module implements Game {
     private boolean still(String text) {
         fly.doing(text);
         // Also so that AntiAFK doesn't walk it around.
-        input(Act.look(BOT.getYaw() + (++stir % STIR == 0 ? (stir / STIR % 2 == 0 ? 15 : -15) : 0), BOT.getPitch()), false);
+        input(Act.look(BOT.getYaw() + (++stir % STIR == 0 ? (stir / STIR % 2 == 0 ? 15 : -15) : 0), Math.max(DOWN, BOT.getPitch())), false);
         return true;
     }
 
@@ -852,13 +856,17 @@ public final class GroundWork extends Module implements Game {
         return true;
     }
 
-    /** Whether a ghast or a blaze could hit someone who builds there. */
-    boolean shotAt(Cell c) {
+    /** Whether a ghast or a blaze could hit someone who builds there, or something else would notice it. Endermen too: one look into their eyes is enough. */
+    boolean company(Cell c) {
         double x = c.x() + 0.5, z = c.z() + 0.5;
         for (var e : CACHE.getEntityCache().getEntities().values()) {
-            double reach = e.getEntityType() == EntityType.GHAST ? Danger.SHOOTS : e.getEntityType() == EntityType.BLAZE ? Danger.BLAZE : 0;
-            if (Math.hypot(Math.hypot(e.getX() - x, e.getZ() - z), e.getY() - c.y()) < reach
-                && visible(x, c.y() + 1.6, z, e.getX(), e.getY() + 1.4, e.getZ())) return true;
+            var type = e.getEntityType();
+            double away = Math.hypot(Math.hypot(e.getX() - x, e.getZ() - z), e.getY() - c.y());
+            boolean enderman = type == EntityType.ENDERMAN;
+            // An angry one comes through walls.
+            if (enderman && monster(e) && away < FOLLOWS) return true;
+            double reach = type == EntityType.GHAST ? Danger.SHOOTS : type == EntityType.BLAZE ? Danger.BLAZE : enderman || monster(e) ? SEES : 0;
+            if (away < reach && visible(x, c.y() + 1.6, z, e.getX(), e.getY() + 1.4, e.getZ())) return true;
         }
         return false;
     }

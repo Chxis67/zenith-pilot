@@ -492,8 +492,8 @@ final class TripWork {
         g.pitch = BOT.getPitch();
         boolean was = chute.site() != null;
         var places = sites.found().stream().filter(c -> trip.fits(c.x(), c.z()) && Math.hypot(c.x() - to.x(), c.z() - to.z()) < NEAR).toList();
-        // With the choice, not where a ghast can shoot at it while it builds. They move, so it waits a while for that.
-        var calm = places.stream().filter(c -> !ground.shotAt(c)).toList();
+        // With the choice, not where a ghast can shoot at it while it builds, or where other monsters are. They move, so it waits a while for that.
+        var calm = places.stream().filter(c -> !ground.company(c)).toList();
         if (!was && (!calm.isEmpty() || searching < LONGEST_SEARCH / 2)) places = calm;
         // It works out the way down without rockets.
         var look = was || Steady.gliding() && !wings.pushed() ? chute.tick(ground, g, places) : null;

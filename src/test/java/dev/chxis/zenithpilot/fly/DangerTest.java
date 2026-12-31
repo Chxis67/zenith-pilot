@@ -176,14 +176,28 @@ class DangerTest {
     @Test void doesNotBuildWhereAGhastShoots() {
         c.world(true);
         Cell here = new Cell(8, FakeClient.FLOOR, 8);
-        assertFalse(c.fly.ground().shotAt(here));
+        assertFalse(c.fly.ground().company(here));
         c.monster(EntityType.GHAST, 8.5, FakeClient.FLOOR + 20, 58.5);
-        assertTrue(c.fly.ground().shotAt(here));
+        assertTrue(c.fly.ground().company(here));
         for (int x = 0; x < 17; x++) for (int y = 64; y < 80; y++) c.block(x, y, 12, "netherrack");
-        assertFalse(c.fly.ground().shotAt(here), "behind a wall");
+        assertFalse(c.fly.ground().company(here), "behind a wall");
         c.monster(EntityType.BLAZE, 8.5, FakeClient.FLOOR + 1, -45.5);
-        assertFalse(c.fly.ground().shotAt(here), "too far for a blaze");
+        assertFalse(c.fly.ground().company(here), "too far for a blaze");
         c.monster(EntityType.BLAZE, 8.5, FakeClient.FLOOR + 1, -30.5);
-        assertTrue(c.fly.ground().shotAt(here));
+        assertTrue(c.fly.ground().company(here));
+    }
+
+    @Test void choosesAPlaceWithoutMonstersAround() {
+        Cell here = new Cell(8, 64, 8);
+        c.monster(EntityType.WITHER_SKELETON, 5, 8.5, FakeClient.FLOOR, 36, false);
+        c.monster(EntityType.ENDERMAN, 6, 8.5, FakeClient.FLOOR, 36, false);
+        assertFalse(c.fly.ground().company(here), "they don't notice it from there");
+        c.monster(EntityType.ENDERMAN, 6, 8.5, FakeClient.FLOOR, 28, false);
+        assertTrue(c.fly.ground().company(here), "one look is enough");
+        c.monster(EntityType.ENDERMAN, 6, 8.5, FakeClient.FLOOR, 50, true);
+        assertTrue(c.fly.ground().company(here), "it is after the account already");
+        c.monster(EntityType.ENDERMAN, 6, 8.5, FakeClient.FLOOR, 80, true);
+        c.monster(EntityType.WITHER_SKELETON, 5, 8.5, FakeClient.FLOOR, 28, false);
+        assertTrue(c.fly.ground().company(here));
     }
 }
