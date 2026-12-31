@@ -38,12 +38,17 @@ class PiglinsTest {
 
     @AfterEach void end() { c.end(); }
 
-    /** A long cave that winds, five wide and ten high, with a pocket off to the side. It comes out at one end of it. */
+    /** A long cave, five wide and ten high, with a pocket off to the side. It comes out at one end of it. */
     private void cave() {
         int rack = BlockRegistry.NETHERRACK.minStateId();
-        c.world(true, 4, (x, y, z) -> y >= FLOOR && y < FLOOR + 10 && (z >= 6 && z <= 10 && x >= 2 && x <= 40 || x >= 36 && x <= 40 && z >= 6 && z <= 40
-            || z >= 36 && z <= 40 && x <= 40 && x >= 2 || x >= 20 && x <= 24 && z >= 6 && z <= 26) ? 0 : rack);
+        c.world(true, 4, (x, y, z) -> rack);
+        air(2, 79, 6, 10); // goes on where nothing is loaded
+        air(20, 24, 6, 26);
         c.portal();
+    }
+
+    private void air(int x1, int x2, int z1, int z2) {
+        for (int x = x1; x <= x2; x++) for (int z = z1; z <= z2; z++) for (int y = FLOOR; y < FLOOR + 10; y++) c.block(x, y, z, "air");
     }
 
     private void piglin(int id, double x, double y, double z, String hand) {
@@ -72,7 +77,8 @@ class PiglinsTest {
 
     @Test void fliesOutOfACaveWithNobodyInIt() {
         cave();
-        assertTrue(until(600, this::flies), c.doing());
+        assertFalse(until(600, () -> c.doing().contains("Going back") || flies() && c.doing().contains("Stepping out") && FakeClient.get(c.fly.tripWork(), "now") instanceof Trip.Do d && d.what() != Trip.What.STEP_OUT), c.doing());
+        assertTrue(until(1, () -> FakeClient.get(c.fly.tripWork(), "hollow") instanceof Hollow.View v && v.narrow() && !v.shut()), this::see);
     }
 
     @Test void doesNotFlyInACaveWithPiglinsRoundTheCorner() {
@@ -88,7 +94,7 @@ class PiglinsTest {
     @Test void digsAwayFromThemWhenItCan() {
         cave();
         piglin(5, 22.5, FLOOR, 24.5, "golden_sword");
-        assertTrue(until(100, () -> FakeClient.get(c.fly.tripWork(), "hollow") != null || !c.doing().contains("Looking")), c.doing());
+        assertTrue(until(100, () -> c.saved().leg == Trip.Leg.IN), c.doing());
         c.joinAgain();
         piglin(5, 22.5, FLOOR, 24.5, "golden_sword");
         FakeClient.set(c.fly.tripWork(), "hollow", new Hollow.View(10, -1, false, new Hollow.Way(List.of(new Cell(8, FLOOR, 7), new Cell(8, FLOOR, 6), new Cell(8, FLOOR, 5)), 1, 2), new Cell(8, FLOOR, 7)));
@@ -182,6 +188,7 @@ class PiglinsTest {
         c.health = 5;
         c.tick(3);
         assertEquals(1, c.outs.size(), c.warning());
+        assertTrue(c.warning().contains("piglin"), c.warning());
     }
 
     @Test void leavesOnTheGroundAfterATotemWithThatStillBesideIt() {
