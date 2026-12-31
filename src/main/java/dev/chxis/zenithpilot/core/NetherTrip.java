@@ -64,11 +64,11 @@ public record NetherTrip(double blocks, double seconds, double overworldSeconds,
     /** @param built the first portal stands. What landing and building it took is gone by then, so less is enough */
     private static NetherTrip of(double fromX, double fromZ, double toX, double toZ, List<Item> items, int totems, boolean built) {
         double blocks = Math.hypot(toX - fromX, toZ - fromZ), nether = blocks / SCALE;
-        int rockets = count(items, named("firework_rocket"));
+        int rockets = count(items, NetherTrip::rocket);
         // In elytras that are new and have Unbreaking III, because that is what people count in.
         double wings = items.stream().mapToDouble(NetherTrip::life).sum() / ELYTRA;
         var needs = new ArrayList<Need>();
-        needs.add(need("Rockets", (int) Math.ceil(nether * ROCKETS) + (built ? ROCKETS_KEPT - 20 : ROCKETS_KEPT), items, named("firework_rocket")));
+        needs.add(need("Rockets", (int) Math.ceil(nether * ROCKETS) + (built ? ROCKETS_KEPT - 20 : ROCKETS_KEPT), items, NetherTrip::rocket));
         boolean last = built && wings * ELYTRA >= (nether / SPEED + LANDINGS) * DETOURS; // a bit worn by then, so not whole ones
         needs.add(new Need("Elytras, counted as new ones", elytras(nether), last ? elytras(nether) : (int) (wings + 1e-9), boxed(items, NetherTrip::good)));
         needs.add(new Need("Good elytras, with a spare", 2, count(items, NetherTrip::good), boxed(items, NetherTrip::good)));
@@ -122,6 +122,8 @@ public record NetherTrip(double blocks, double seconds, double overworldSeconds,
         return f != null && f.isSafeFood() && !f.canAlwaysEat();
     }
 
+    /** Those with stars are never used. */
+    private static boolean rocket(Item i) { return i.name().equals("firework_rocket") && !i.look().stars(); }
     private static boolean good(Item i) { return i.name().equals("elytra") && i.left() >= SPARE; }
     private static Predicate<Item> named(String name) { return i -> i.name().equals(name); }
     private static Need need(String name, int need, List<Item> items, Predicate<Item> what) { return new Need(name, need, count(items, what), boxed(items, what)); }

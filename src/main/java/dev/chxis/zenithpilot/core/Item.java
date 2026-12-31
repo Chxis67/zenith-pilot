@@ -24,8 +24,13 @@ public record Item(int slot, String name, int count, int left, int most, Look lo
      * @param trim    what its armor trim is made of, such as gold, or null
      * @param flight  how long a rocket flies, or 0
      * @param inside  what is in a shulker box, with its places from 0 to 26
+     * @param stars   whether a rocket explodes, which hurts whoever flies with it
      */
-    public record Look(String called, boolean glint, int rarity, List<Enchantment> enchantments, String potion, int color, String trim, int flight, List<Item> inside) {
+    public record Look(String called, boolean glint, int rarity, List<Enchantment> enchantments, String potion, int color, String trim, int flight, List<Item> inside, boolean stars) {
+        public Look(String called, boolean glint, int rarity, List<Enchantment> enchantments, String potion, int color, String trim, int flight, List<Item> inside) {
+            this(called, glint, rarity, enchantments, potion, color, trim, flight, inside, false);
+        }
+
         public static final Look PLAIN = new Look(null, false, 0, List.of(), null, -1, null, 0, List.of());
     }
 }

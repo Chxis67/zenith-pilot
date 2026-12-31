@@ -114,6 +114,11 @@ class NetherTripTest {
         assertEquals(1, need(NetherTrip.of(0, 0, 1, 0, List.of(potion, new Item(22, "potion", 1, 0, 0))), "Enchanted").have());
     }
 
+    @Test void rocketsWithStarsDontCount() {
+        var stars = new Item(12, "firework_rocket", 640, 0, 0, new Item.Look(null, false, 0, List.of(), null, -1, null, 3, List.of(), true));
+        assertEquals(10, need(NetherTrip.of(0, 0, 80_000, 0, List.of(stars, new Item(13, "firework_rocket", 10, 0, 0))), "Rockets").have());
+    }
+
     @Test void onlyFromWhereItCanStart() {
         assertNull(NetherTrip.from(null, List.of(), 0, 0));
         assertNull(NetherTrip.from(at("minecraft:the_end", true), List.of(), 0, 0));
