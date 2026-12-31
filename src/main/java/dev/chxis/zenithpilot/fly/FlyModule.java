@@ -525,7 +525,7 @@ public final class FlyModule extends Module implements Pilot {
         if (!meal.eating()) glider.fire(gliding && !steady.plate(), steady.mayClick(), yaw, pitch);
 
         INPUTS.submit(InputRequest.builder().owner(this).priority(INPUT_PRIORITY).yaw(yaw).pitch(pitch)
-            .input(Input.builder().jumping(steady.jump()).rightClick(eat).hand(meal.hand())
+            .input(Input.builder().rightClick(eat).hand(meal.hand())
                 .clickTarget(ClickTarget.None.INSTANCE).clickRequiresRotation(false).build())
             .build());
 
@@ -589,7 +589,7 @@ public final class FlyModule extends Module implements Pilot {
         return wrong.isEmpty() ? null : String.join(", ", wrong);
     }
 
-    private static boolean standing() {
+    static boolean standing() {
         for (int i = 0; i < 4; i++) {
             int x = (int) Math.floor(BOT.getX() + (i < 2 ? -0.3 : 0.3)), z = (int) Math.floor(BOT.getZ() + (i % 2 == 0 ? -0.3 : 0.3));
             // Fences reach half a block above their own.
