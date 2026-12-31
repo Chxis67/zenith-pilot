@@ -28,11 +28,12 @@ import dev.chxis.zenithpilot.ground.Danger;
 import dev.chxis.zenithpilot.ground.Descent;
 import dev.chxis.zenithpilot.ground.DigUp;
 import dev.chxis.zenithpilot.ground.Frame;
-import dev.chxis.zenithpilot.ground.Game;
 import dev.chxis.zenithpilot.ground.Kind;
 import dev.chxis.zenithpilot.ground.Reach;
 import dev.chxis.zenithpilot.ground.Site;
 import dev.chxis.zenithpilot.ground.SiteSearch;
+import dev.chxis.zenithpilot.ground.Sky;
+import dev.chxis.zenithpilot.ground.SkyBase;
 import dev.chxis.zenithpilot.ground.StepOut;
 import dev.chxis.zenithpilot.ground.Stuff;
 import dev.chxis.zenithpilot.ground.Swim;
@@ -69,7 +70,7 @@ import static com.zenith.Globals.*;
  * Landing, and everything on foot: standing, eating, building a portal. Does nothing at all without an order, and takes
  * none while config.ground is off. What to do is decided in the ground package; this only carries it out.
  */
-public final class GroundWork extends Module implements Game {
+public final class GroundWork extends Module implements Sky {
     private static final int INPUT_PRIORITY = 100_000;
     private static final int JOIN_WAIT = 40, HEALTH_WAIT = 100, HURT_TICKS = 60, ALIVE = 60;
     private static final int GET_OUT = 200;
@@ -119,6 +120,7 @@ public final class GroundWork extends Module implements Game {
     private final WorldBlocks blocks = new WorldBlocks();
     private final Eat eat = new Eat();
     private final SiteSearch search = new SiteSearch();
+    private final SkyWork sky;
 
     private volatile Order order;
     /** Portals that are still to come after this one. */
@@ -149,6 +151,7 @@ public final class GroundWork extends Module implements Game {
         this.fly = fly;
         this.config = config;
         this.file = file;
+        sky = new SkyWork(fly, this, config);
         try {
             if (Files.exists(file)) order = gson.fromJson(Files.readString(file), Order.class);
         } catch (IOException | JsonParseException e) {
@@ -183,6 +186,7 @@ public final class GroundWork extends Module implements Game {
         next.dimension = dimension;
         EXECUTOR.execute(() -> Proxy.getInstance().getClient().executeInEventLoop(() -> {
             forget();
+            sky.again();
             order = next;
             save();
         }));
@@ -194,6 +198,9 @@ public final class GroundWork extends Module implements Game {
 
     Work work() { return work; }
     String why() { return why; }
+    SkyWork sky() { return sky; }
+    /** Off a platform in the air, or it is gone. That goes before every wait. Digging up it may fall into a cave, but not far. */
+    boolean falls() { return onFoot() && order.what != What.UP && sky.falls(order.frame); }
     boolean ready() { return sinceJoin >= JOIN_WAIT && (healthKnown || healthWait >= HEALTH_WAIT); }
 
     void linger(String text) { job(What.STAND, null, text); }
@@ -228,6 +235,7 @@ public final class GroundWork extends Module implements Game {
         builder = null;
         stepOut = null;
         descent = null;
+        sky.again();
         working = waitInPortal = waitFull = dressed = 0;
         winged = false;
         work = Work.BUSY;
@@ -246,7 +254,8 @@ public final class GroundWork extends Module implements Game {
     /** What a portal needs and isn't there. The same as {@link Builder#missing}, with everything new. */
     private String needs() {
         if (has(Stuff.OBSIDIAN) < 10) return "Needs 10 obsidian, has " + has(Stuff.OBSIDIAN);
-        if (has(Stuff.FILLER) < 4) return "Needs 4 " + Stuff.FILLER.name + ", has " + has(Stuff.FILLER);
+        int filler = config.skyPortal ? SkyBase.FILLER : 4;
+        if (has(Stuff.FILLER) < filler) return "Needs " + filler + " " + Stuff.FILLER.name + ", has " + has(Stuff.FILLER);
         if (has(Stuff.LIGHTER) == 0) return "Needs " + Stuff.LIGHTER.name;
         if (has(Stuff.PICKAXE) == 0) return "Needs a " + Stuff.PICKAXE.name;
         if (TPS.getTPSValue() < SLOWEST_TPS) return "The server is too slow right now, " + TPS.getTPS() + " ticks a second";
@@ -274,6 +283,7 @@ public final class GroundWork extends Module implements Game {
         still = dressed = 0;
         winged = false;
         search.restart();
+        sky.forget();
         blocks.forget();
         eat.reset();
         sinceJoin = working = waitInPortal = waitFull = 0;
@@ -291,6 +301,16 @@ public final class GroundWork extends Module implements Game {
         if (!busy()) return false;
         if (!order.trip) count();
         if (order.landed && airborne && !BOT.isOnGround() && room() > FALLEN) order.landed = false; // the server went back in time
+        if (falls() && !nether()) {
+            order.landed = false;
+            order.frame = null;
+            builder = null;
+            stepOut = null;
+            sky.forget();
+        }
+        if (order.landed && order.what == What.PORTAL && order.frame == null && BOT.isOnGround()) order.frame = sky.frame(Cell.at(x(), y() + 0.01, z()));
+        // Up there it keeps the elytra on.
+        if (sky.hangs(order.frame)) winged = true;
         if (order.landed) return foot(airborne);
         // At once, or it would try to get back into the glide.
         if (airborne && !(BOT.isOnGround() && FlyModule.standing())) return down();
@@ -344,6 +364,8 @@ public final class GroundWork extends Module implements Game {
 
     private boolean down() {
         double x = BOT.getX(), y = BOT.getY(), z = BOT.getZ();
+        if (descent == null && order.what == What.PORTAL && sky.wanted())
+            return sky.coming() && (fly.hurt() || stranger()) || sky.overworld(sky.coming() || sinceJoin >= JOIN_WAIT && fit(config.skyByDay));
         if (descent == null) {
             if (Descent.isLow(blocks, x, y, z)) descent = Descent.low(blocks, x, y, z);
             else if (!look(x, y, z)) return false;
@@ -375,15 +397,7 @@ public final class GroundWork extends Module implements Game {
         if (!Double.isNaN(lastX)) searched += Math.hypot(x - lastX, z - lastZ);
         lastX = x;
         lastZ = z;
-        var time = CACHE.getChunkCache().getWorldTimeData();
-        if (time == null || !Site.day(timeOfDay(), thunder())) {
-            fly.doing("Waiting for daylight before it lands");
-            return false;
-        }
-        if (CACHE.getPlayerCache().getThePlayer().getHealth() < FIT) {
-            fly.doing("Getting healthy before it lands");
-            return false;
-        }
+        if (!fit(true)) return false;
         fly.doing("Looking for a place to land");
         if (searched > FAR_WITHOUT) {
             searched = 0;
@@ -393,6 +407,20 @@ public final class GroundWork extends Module implements Game {
         Cell site = search.look(blocks, x + v.getX() * 30, z + v.getZ() * 30, y, mobs(), c -> order.what != What.PORTAL || Frame.near(blocks, c, Frame.REACH) != null);
         if (site != null) descent = new Descent(site, true);
         return site != null;
+    }
+
+    /** Whether it is a good time to go down. */
+    private boolean fit(boolean byDay) {
+        var time = CACHE.getChunkCache().getWorldTimeData();
+        if (byDay && (time == null || !Site.day(timeOfDay(), thunder()))) {
+            fly.doing("Waiting for daylight before it lands");
+            return false;
+        }
+        if (CACHE.getPlayerCache().getThePlayer().getHealth() < FIT) {
+            fly.doing("Getting healthy before it lands");
+            return false;
+        }
+        return true;
     }
 
     // ---- on foot ----
@@ -484,7 +512,8 @@ public final class GroundWork extends Module implements Game {
         if (eat.eating()) sinceApple = 1000; // that one was never finished
         eat.reset();
         if (builder != null) builder.again();
-        input(out, false);
+        // On a platform the only way out may be over the edge.
+        input(sky.hangs(order.frame) ? new Act(out.yaw(), out.pitch(), out.forward(), false, true, null) : out, false);
         fly.doing("Getting out of water, lava or fire");
         return true;
     }
@@ -579,8 +608,18 @@ public final class GroundWork extends Module implements Game {
             }
             String missing = order.frame.lit(this) ? null : Builder.missing(this, order.frame);
             if (missing != null) return finished(Work.NEVER, "The portal can't be built. " + missing + ".");
+            Act act = sky.base(order.frame, silent < ALIVE);
+            if (sky.wrong() != null) return finished(Work.FAILED, "The bottom of the portal isn't finished: " + sky.wrong() + ".");
+            if (act != null && !sky.quiet()) return finished(Work.FAILED, "Something that shoots came into sight.");
+            if (act != null) {
+                fly.doing("Building the bottom of a portal in the air");
+                input(act, false);
+                return true;
+            }
             builder = new Builder(order.frame, order.through, config.groundPace);
         }
+        if (sky.hangs(order.frame) && !order.frame.lit(this) && sinceHurt < HURT_TICKS && !sky.quiet()) return finished(Work.FAILED, "Something shoots at it.");
+        if (order.through && later > 0 && builder.lights() && sky.hangs(order.frame) && !sky.enough(later)) return finished(Work.NEVER, "There aren't enough blocks left for the way out.");
         // Before it lights it, and before it walks into one that burns already.
         boolean inside = at(Cell.at(x(), y() + 0.01, z())) == Kind.PORTAL;
         if (order.through && (builder.lights() || !inside && builder.calm() && BOT.isOnGround() && order.frame.lit(this)) && precaution()) return true;
@@ -589,7 +628,11 @@ public final class GroundWork extends Module implements Game {
         input(builder.tick(this, silent < ALIVE), false);
         return switch (builder.state()) {
             case WORKING -> true;
-            case FAILED -> finished(Work.FAILED, "The portal isn't finished: " + builder.why() + ".");
+            case FAILED -> {
+                if (!sky.retry(order.frame)) yield finished(Work.FAILED, "The portal isn't finished: " + builder.why() + ".");
+                builder = null;
+                yield true;
+            }
             case DONE -> {
                 if (!order.through) yield finished(Work.DONE, "The portal is lit.");
                 fly.doing("Waiting in the portal");
@@ -673,12 +716,13 @@ public final class GroundWork extends Module implements Game {
             else if (shoots) archer = Math.min(archer, d);
             else other = Math.min(other, d);
         }
-        boolean sky = World.getCurrentDimension().name().contains("overworld");
+        // Nothing gets up to a platform in the air, also in the dark.
+        boolean sky = World.getCurrentDimension().name().contains("overworld") && (config.skyByDay || !this.sky.hangs(order.frame));
         var out = Danger.check(new Danger.Seen(creeper, archer, other, silent, timeOfDay(), thunder(), sky), order.what == What.STAND && !order.trip ? -1 : working);
         return out != null && leave(out.why(), out.minutes());
     }
 
-    private boolean visible(double x, double y, double z) {
+    boolean visible(double x, double y, double z) {
         double dx = x - x(), dy = y - eye(), dz = z - z();
         int steps = (int) Math.ceil(2 * Math.sqrt(dx * dx + dy * dy + dz * dz));
         for (int i = 1; i < steps; i++) if (blocks.at(Cell.at(x() + dx * i / steps, eye() + dy * i / steps, z() + dz * i / steps)).full()) return false;
@@ -714,6 +758,11 @@ public final class GroundWork extends Module implements Game {
     @Override public double z() { return BOT.getZ(); }
     @Override public double vx() { return BOT.getVelocity().getX(); }
     @Override public double vz() { return BOT.getVelocity().getZ(); }
+    @Override public double vy() { return BOT.getVelocity().getY(); }
+    @Override public boolean gliding() { return Steady.gliding(); }
+    @Override public int answerTicks() { return Glider.pingTicks(); }
+    /** In the air only the key for the elytra counts, not what was pressed on the ground. */
+    void letGo() { moving = !fly.mayClick(); }
     @Override public float yaw() { return BOT.getYaw(); }
     @Override public float pitch() { return BOT.getPitch(); }
     @Override public double eye() { return BOT.getEyeY(); }
@@ -763,7 +812,7 @@ public final class GroundWork extends Module implements Game {
 
     @Override public double[] middle(Cell c) {
         var boxes = World.getBlockState(c.x(), c.y(), c.z()).getLocalizedInteractionBoxes();
-        if (boxes.isEmpty()) return Game.super.middle(c);
+        if (boxes.isEmpty()) return Sky.super.middle(c);
         var b = boxes.getFirst();
         return new double[]{(b.minX() + b.maxX()) / 2, (b.minY() + b.maxY()) / 2, (b.minZ() + b.maxZ()) / 2};
     }

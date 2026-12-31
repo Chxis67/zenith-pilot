@@ -375,6 +375,7 @@ public final class FlyModule extends Module implements Pilot {
     }
 
     boolean mayClick() { return steady.mayClick(); }
+    boolean pushed() { return glider.pushed(); }
 
     void landed() {
         steady.tick(false, config.restartTicks, false, false, 0, 0, BOT.getYaw(), BOT.getPitch());

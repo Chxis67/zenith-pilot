@@ -10,9 +10,11 @@ import dev.chxis.zenithpilot.core.Tasks.Answer;
 import dev.chxis.zenithpilot.ground.Arrival;
 import dev.chxis.zenithpilot.ground.Cell;
 import dev.chxis.zenithpilot.ground.Chute;
+import dev.chxis.zenithpilot.ground.Frame;
 import dev.chxis.zenithpilot.ground.Glide;
 import dev.chxis.zenithpilot.ground.Kind;
 import dev.chxis.zenithpilot.ground.NetherSites;
+import dev.chxis.zenithpilot.ground.SkyBase;
 import dev.chxis.zenithpilot.ground.Stuff;
 import dev.chxis.zenithpilot.task.Disk;
 import dev.chxis.zenithpilot.trip.Coast;
@@ -55,8 +57,8 @@ final class TripWork {
     /** Blocks around where it wants to come out, and ticks between two looks. */
     private static final int CHART = 1100, CHART_EVERY = 200;
     private static final int TAKE_OFF = 1200, STARTS = 3;
-    /** For two portals. */
-    private static final int FILLER = 8;
+    /** For two portals, on the ground and in the air, and all it takes along for three in the air. */
+    private static final int FILLER = 8, SKY_FILLER = 2 * SkyBase.FILLER, SKY_BLOCKS = 3 * (Frame.PIECES + SkyBase.FILLER);
     private static final Gson GSON = new Gson();
 
     private final FlyModule fly;
@@ -174,6 +176,8 @@ final class TripWork {
         if (needs.blocks() < config.netherFrom) return String.format(java.util.Locale.ROOT, "That is %,.0f blocks away, and below %,d the portals take longer than the way.", needs.blocks(), config.netherFrom);
         if (!needs.enough()) return "Something is missing: " + needs.needs().stream().filter(n -> !n.enough()).map(n -> n.missing() + " x " + n.name().toLowerCase(java.util.Locale.ROOT)).collect(Collectors.joining(", ")) + ".";
         if (!Bag.totem(Bag.item(Bag.OFFHAND))) return "It needs a totem in the other hand.";
+        int blocks = Bag.count(GroundWork.stuff(Stuff.OBSIDIAN)) + Bag.count(GroundWork::filler);
+        if (config.skyPortal && blocks < SKY_BLOCKS) return "Portals in the air take " + SKY_BLOCKS + " blocks with a third one to spare, 30 of them obsidian, and it has " + blocks + ".";
         return null;
     }
 
@@ -331,10 +335,11 @@ final class TripWork {
         up = floor ? 0 : up + 1;
         if (floor || Double.isNaN(floorY)) floorY = BOT.getY();
         // Off the edge of a platform. There the elytra is all that helps, and it has to open before it is too late.
-        if (stands != null && stands && !floor && World.getCurrentDimension().name().contains("nether") && !BOT.isTouchingLava() && floorY - BOT.getY() > FALLEN) stands = false;
+        boolean falls = ground.falls() || World.getCurrentDimension().name().contains("nether") && floorY - BOT.getY() > FALLEN;
+        if (stands != null && stands && !floor && !BOT.isTouchingLava() && falls) stands = false;
         if (stands == null) stands = floor || !airborne;
         // At the end of a landing at once, or it would try to get back into the glide.
-        else if (!airborne || floor && chute.site() != null) stands = true;
+        else if (!airborne || floor && (chute.site() != null || ground.sky().coming())) stands = true;
         else if (!floor && (Steady.gliding() || up > JUMP)) stands = false;
         return !stands;
     }
@@ -346,6 +351,7 @@ final class TripWork {
         // It may be the same goal again after it was carried off.
         if (next.what() == What.LAND && (next.x() != landX || next.z() != landZ)) {
             tried.clear();
+            ground.sky().again();
             landX = next.x();
             landZ = next.z();
         }
@@ -372,7 +378,7 @@ final class TripWork {
     }
 
     /** What is left for frames, when some of it has to stand in for other blocks. */
-    private static int obsidian() { return Bag.count(GroundWork.stuff(Stuff.OBSIDIAN)) - Math.max(0, FILLER - Bag.count(GroundWork::filler)); }
+    private int obsidian() { return Bag.count(GroundWork.stuff(Stuff.OBSIDIAN)) - Math.max(0, (config.skyPortal ? SKY_FILLER : FILLER) - Bag.count(GroundWork::filler)); }
 
     private boolean stranger() { return fly.strangerOut(Math.max(STRANGER, config.strangerBlocks)); }
 
@@ -396,9 +402,24 @@ final class TripWork {
         return true;
     }
 
+    private boolean suits(Cell c, Do to) { return trip.fits(c.x(), c.z()) && Math.hypot(c.x() - to.x(), c.z() - to.z()) < NEAR; }
+
     private void land(Do to) {
         double x = BOT.getX(), y = BOT.getY(), z = BOT.getZ();
-        sites.look(ground, x, z, trip.saved().failed >= CHOOSY);
+        SkyWork sky = ground.sky();
+        if (sky.wanted()) {
+            boolean came = sky.coming();
+            var look = sky.nether(!wings.pushed(), c -> suits(c, to));
+            if (look != null) {
+                if (!came) wings.stop();
+                fly.glide(look);
+                fly.doing("Stopping in the air for the second portal, at Y " + Math.round(y));
+                return;
+            }
+        }
+        boolean high = sky.wanted();
+        if (!high) sites.look(ground, x, z, trip.saved().failed >= CHOOSY);
+        int rounds = high ? sky.rounds() : sites.rounds();
         var v = BOT.getVelocity();
         Glide g = new Glide();
         g.x = x;
@@ -410,9 +431,9 @@ final class TripWork {
         g.yaw = BOT.getYaw();
         g.pitch = BOT.getPitch();
         boolean was = chute.site() != null;
-        var places = sites.found().stream().filter(c -> trip.fits(c.x(), c.z()) && Math.hypot(c.x() - to.x(), c.z() - to.z()) < NEAR).toList();
+        var places = (high ? sky.found() : sites.found()).stream().filter(c -> suits(c, to)).toList();
         // It works out the way down without rockets.
-        var look = was || Steady.gliding() && !wings.pushed() ? chute.tick(ground, g, places) : null;
+        var look = high ? null : was || Steady.gliding() && !wings.pushed() ? chute.tick(ground, g, places) : null;
         if (look != null) {
             if (!was) {
                 wings.stop();
@@ -425,9 +446,9 @@ final class TripWork {
         if (++searching > LONGEST_SEARCH) flown = Work.FAILED;
         // Circling keeps to a few blocks, and from there it may not get down anywhere. So it goes from one good place to the next.
         if (over == null) {
-            var left = places.stream().filter(c -> (sites.rounds() > 0 || c.y() >= AT_ONCE) && tried.stream().noneMatch(t -> t.distance(c) < SAME)).toList();
+            var left = places.stream().filter(c -> (rounds > 0 || c.y() >= AT_ONCE) && tried.stream().noneMatch(t -> t.distance(c) < SAME)).toList();
             // What it can see it gets to. The others may be in another cave, with a long way around or none.
-            over = left.stream().filter(c -> clear(x, y, z, c)).findFirst().orElse(sites.rounds() > 0 && !left.isEmpty() ? left.getFirst() : null);
+            over = left.stream().filter(c -> clear(x, y, z, c)).findFirst().orElse(rounds > 0 && !left.isEmpty() ? left.getFirst() : null);
             sinceOver = above = 0;
         }
         Work way = over == null ? wings.tick(to.x(), to.z(), GOAL) : wings.above(over.x() + 0.5, over.y(), over.z() + 0.5);

@@ -1,0 +1,188 @@
+package dev.chxis.zenithpilot.fly;
+
+import com.zenith.cache.data.entity.Entity;
+import com.zenith.feature.player.World;
+import com.zenith.mc.biome.BiomeRegistry;
+import dev.chxis.zenithpilot.Config;
+import dev.chxis.zenithpilot.ground.Act;
+import dev.chxis.zenithpilot.ground.Cell;
+import dev.chxis.zenithpilot.ground.Frame;
+import dev.chxis.zenithpilot.ground.Lander;
+import dev.chxis.zenithpilot.ground.SkyBase;
+import dev.chxis.zenithpilot.ground.SkyDown;
+import dev.chxis.zenithpilot.ground.Stuff;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.type.EntityType;
+
+import java.util.List;
+import java.util.Set;
+import java.util.function.Predicate;
+
+import static com.zenith.Globals.CACHE;
+
+/**
+ * Carries out the portal in the air: {@link SkyDown} and {@link SkyBase} decide. Used by the ground work in the overworld and by
+ * the trip in the nether. When it has failed at enough places, both go on with their usual landing.
+ */
+final class SkyWork {
+    /** Ticks to stay level for between two places, and to look for open space in the nether. */
+    private static final int BETWEEN = 100, SEARCH = 1200;
+    /** A ghast shoots from this far away when it sees someone, and ticks between two looks. */
+    private static final double GHAST = 64;
+    private static final int LOOK_EVERY = 5;
+    private static final int BUILDS = 3, FALLS = 3;
+    /** The two without ghasts of their own. */
+    private static final Set<String> FORESTS = Set.of("crimson_forest", "warped_forest");
+
+    private final FlyModule fly;
+    private final GroundWork ground;
+    private final Config.Fly config;
+
+    private SkyDown down;
+    private SkyBase base;
+    private int places, held, searched, builds, looked, falls;
+    private boolean low, quiet, falling;
+    private String dimension = "";
+
+    SkyWork(FlyModule fly, GroundWork ground, Config.Fly config) {
+        this.fly = fly;
+        this.ground = ground;
+        this.config = config;
+    }
+
+    /** Whether to try it in the air. */
+    boolean wanted() { return config.skyPortal && places < SkyDown.PLACES; }
+    /** Whether it is on the way down to a place, or just above it. */
+    boolean coming() { return down != null && down.state() == SkyDown.State.COMING; }
+
+    /** Another portal, with every try again. */
+    void again() {
+        String now = World.getCurrentDimension().name();
+        if (!now.equals(dimension)) falls = 0;
+        dimension = now;
+        places = falls < FALLS ? 0 : SkyDown.PLACES;
+        fresh();
+    }
+
+    /** Another connection. Being thrown out right after a click counts as a place that failed. */
+    void forget() {
+        if (down != null && down.trying()) places++;
+        fresh();
+    }
+
+    private void fresh() {
+        down = null;
+        base = null;
+        low = falling = false;
+        held = searched = builds = looked = 0;
+    }
+
+    // ---- down ----
+
+    /** Whether nothing is in sight that shoots from afar. */
+    boolean quiet() {
+        if (looked++ % LOOK_EVERY == 0) quiet = CACHE.getEntityCache().getEntities().values().stream().noneMatch(this::shoots);
+        return quiet;
+    }
+
+    /** A ghast that is near enough, and any wither at all. */
+    private boolean shoots(Entity e) {
+        boolean wither = e.getEntityType() == EntityType.WITHER;
+        if (!wither && e.getEntityType() != EntityType.GHAST) return false;
+        double away = Math.hypot(Math.hypot(e.getX() - ground.x(), e.getZ() - ground.z()), e.getY() - ground.y());
+        return (wither || away < GHAST) && ground.visible(e.getX(), e.getY() + 2, e.getZ());
+    }
+
+    private static boolean forest(Cell c) {
+        var chunk = CACHE.getChunkCache().get(c.x() >> 4, c.z() >> 4);
+        var section = chunk == null ? null : chunk.getChunkSection(c.y());
+        var biome = section == null ? null : BiomeRegistry.REGISTRY.get(section.getBiomeData().get(c.x() >> 2 & 3, c.y() >> 2 & 3, c.z() >> 2 & 3));
+        return biome != null && FORESTS.contains(biome.name());
+    }
+
+    private Lander.Look tick(boolean nether, boolean may, Predicate<Cell> allowed) {
+        if (down == null) {
+            down = new SkyDown(nether, places, config.skyPace);
+            if (nether) down.prefer(SkyWork::forest);
+        }
+        ground.letGo();
+        boolean quiet = quiet();
+        if (!quiet) down.leave();
+        Lander.Look look = down.tick(ground, may && Steady.gliding() && (coming() || quiet), allowed);
+        places = down.places();
+        if (down.state() != SkyDown.State.FAILED) return look;
+        places = SkyDown.PLACES;
+        fly.say("It can't build the portal in the air, because " + down.why() + ". It looks for a place on the ground.");
+        return null;
+    }
+
+    /**
+     * One tick in the air over the overworld.
+     * @param may whether it is a good time to begin
+     * @return whether it is taken care of. If not, the usual flight goes on.
+     */
+    boolean overworld(boolean may) {
+        Lander.Look look = tick(false, may && !fly.pushed(), c -> true);
+        if (look != null) {
+            low = true;
+            held = 0;
+            fly.glide(look);
+            fly.doing("Stopping in the air for the portal, at Y " + Math.round(ground.y()));
+            return true;
+        }
+        if (!low) return false;
+        // The usual flight would log out this far down.
+        if (wanted() && ++held < BETWEEN) {
+            fly.glide(new Lander.Look(ground.yaw(), 0));
+            return true;
+        }
+        low = false;
+        fly.climbAway();
+        return false;
+    }
+
+    /** One tick in the air in the nether. @return how to look, or null when the wings go on */
+    Lander.Look nether(boolean may, Predicate<Cell> allowed) {
+        Lander.Look look = tick(true, may, allowed);
+        if (look == null && down.found().stream().noneMatch(allowed) && ++searched > SEARCH) places = SkyDown.PLACES;
+        return look;
+    }
+
+    /** Places in the nether, best first, and how often it has looked all around. */
+    List<Cell> found() { return down == null ? List.of() : down.found(); }
+    int rounds() { return down == null ? 0 : down.rounds(); }
+
+    // ---- on it ----
+
+    /** The portal that someone standing there has begun in the air, or null. */
+    Frame frame(Cell feet) { return config.skyPortal ? SkyBase.at(ground, feet) : null; }
+
+    boolean hangs(Frame f) { return config.skyPortal && f != null && SkyBase.hangs(ground, f); }
+
+    /** Whether it falls: off the platform, or because that is gone after a login. Then only the elytra helps. After too many of them it lands on the ground. */
+    boolean falls(Frame f) {
+        boolean now = config.skyPortal && SkyBase.falls(ground, hangs(f) ? SkyBase.OFF : SkyBase.DEEP);
+        if (now && !falling && ++falls >= FALLS) places = SkyDown.PLACES;
+        return falling = now;
+    }
+
+    /** Whether the portals that are still to come can be built, too. Blocks get lost up here. */
+    boolean enough(int later) {
+        int obsidian = Bag.count(GroundWork.stuff(Stuff.OBSIDIAN));
+        return obsidian >= later * Frame.PIECES && obsidian + Bag.count(GroundWork::filler) >= later * (Frame.PIECES + SkyBase.FILLER);
+    }
+
+    /** One tick of work on the bottom, or null when that is there. */
+    Act base(Frame f, boolean alive) {
+        if (base == null && (!hangs(f) || SkyBase.ready(ground, f))) return null;
+        if (base == null) base = new SkyBase(f, config.groundPace);
+        Act act = base.tick(ground, alive);
+        if (base.state() == SkyBase.State.DONE) base = null;
+        return act;
+    }
+
+    /** Why the bottom can't be built, or null. */
+    String wrong() { return base != null && base.state() == SkyBase.State.FAILED ? base.why() : null; }
+
+    /** Up there it is worth trying the rest again: another place costs a lot more. */
+    boolean retry(Frame f) { return hangs(f) && ++builds < BUILDS; }
+}

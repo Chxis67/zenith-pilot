@@ -32,6 +32,12 @@ public class Config {
         public boolean ground = false;
         /** Ticks from one block to the next on the ground, at least. */
         public int groundPace = 6;
+        /** Builds portals in the air, from a block that it puts below itself while it glides. On the ground only when that fails. */
+        public boolean skyPortal = false;
+        /** Ticks from one such block to the next, at least. Twice as long at each further place. */
+        public int skyPace = 10;
+        /** Only by day and without thunder, as on the ground. Only needed where there are phantoms: no other monster gets up there. */
+        public boolean skyByDay = false;
         /** In the nether it goes on after a totem went off while at least this many are left. -1 leaves after every one. */
         public int netherTotems = 2;
         /** Overworld blocks from which on it takes a trip through the nether. Lower is only for tests. */
