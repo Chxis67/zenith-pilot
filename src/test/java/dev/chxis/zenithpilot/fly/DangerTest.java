@@ -90,6 +90,24 @@ class DangerTest {
         assertEquals(List.of(5), c.outs, c.doing());
     }
 
+    /** Without a trip too, or it would begin the same step again next to the monster. */
+    @Test void givesAPortalUpWhenItComesBackToAMonster() {
+        c.fly.stopTrip();
+        c.settle();
+        c.tick(5);
+        assertTrue(c.fly.ground().portal(true).ok());
+        c.settle();
+        c.tick(60);
+        c.monster(8.5, FakeClient.FLOOR, 14.5);
+        c.tick(3);
+        assertEquals(List.of(5), c.outs, c.doing());
+        assertTrue(c.fly.ground().busy(), "it takes a moment until the connection is closed");
+        c.joinAgain();
+        c.tick(60);
+        assertEquals(List.of(5), c.outs, c.doing());
+        assertFalse(c.fly.ground().busy(), "it takes off: " + c.doing());
+    }
+
     /** Beside the portal in the nether, looking round. */
     private void across() {
         c.world(true);

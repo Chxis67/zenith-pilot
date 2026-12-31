@@ -125,6 +125,8 @@ public final class GroundWork extends Module implements Game {
         String dimension;
         Frame frame;
         int spoiled, outs;
+        /** A monster made it leave the portal it was building, without a trip. */
+        boolean fled;
         /** Part of a trip through the nether, which hears how it went instead of the user. */
         boolean trip;
         Cell at;
@@ -470,11 +472,12 @@ public final class GroundWork extends Module implements Game {
         // Not with the last totems, and not when it should leave after each one.
         boolean able = healthKnown && (eat.heals() || body.health() + body.extra() >= Fight.FIT) && Bag.count(Bag::totem) > Math.max(1, fly.totemLimit()) && Fight.able(this, foes);
         boolean fights = able && !eat.heals() && fight.wants(this, foes);
-        var next = Foot.next(new Foot.Now(body, Eat.carried(), monsters(able), order.what == What.STAND && !order.trip ? -1 : working, ready, order.trip && fly.tripWork().back(),
+        var next = Foot.next(new Foot.Now(body, Eat.carried(), monsters(able), order.what == What.STAND && !order.trip ? -1 : working, ready, order.trip ? fly.tripWork().back() : order.fled,
             ground || BOT.isTouchingLava(), calm, harmed(), eat.eating(), nether(), config.logOutHealth, sinceApple, fireTicks(), fly.shaken(), eat.failed(), healthKnown, floorY - y() > OFF_THE_EDGE, sinceHurt, sinceTotem,
             fights, fights && Fight.settled(this, foes), fights && Fight.hard(this, foes)));
         if (next.what() == Foot.What.LEAVE) {
             if (next.mob() && order.trip) fly.tripWork().fled();
+            if (next.mob() && next.minutes() > 0 && order.what == What.PORTAL && !order.trip) order.fled = true;
             return leave(next.why(), next.minutes());
         }
         if (next.what() == Foot.What.WAIT) return still("Waiting for the world");
@@ -490,6 +493,17 @@ public final class GroundWork extends Module implements Game {
             if (next.heals()) return still("Healing after a totem");
             if (!ready) return still("Waiting for the world");
             if (World.getCurrentDimension().name().contains("overworld") && order.what != What.OUT && !winged && dress()) return still("Putting the chestplate on");
+        }
+        if (order.fled && ready && !fly.leaving()) {
+            order.fled = false;
+            save();
+            // Mobs don't go away while nobody is there. It isn't left in the nether, because nothing flies there without a trip.
+            if (!nether() && (order.frame == null || !order.frame.lit(this))) {
+                fly.say("A monster came while it built the portal, so it gives that up and flies on. Once more, at the next good place: pilot portal" + (order.through ? " through" : ""));
+                cancel();
+                fly.takeOffAfterTrip();
+                return still("Getting ready to take off");
+            }
         }
         if (order.what == What.PORTAL) return hold && order.trip ? held() : portal();
         if (!order.trip) return standing();
