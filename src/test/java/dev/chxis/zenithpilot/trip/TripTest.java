@@ -203,6 +203,18 @@ class TripTest {
                     else if (d.what() == What.STEP_OUT) end(Work.DONE, "");
                     else if (busy > 120) through();
                 }
+                case OPEN -> {
+                    assertTrue(inPortal && !air);
+                    Verdict v = nether ? at.nether : at.here;
+                    assertNull(v.out());
+                    if (busy < 40) return;
+                    if (r.nextInt(3) == 0) end(Work.FAILED, "nothing beside it can be opened safely");
+                    else {
+                        v = new Verdict(How.BAD, new Cell(1, 65, 1), "there is lava");
+                        at = new Pair(at.hx, at.hz, at.nx, at.nz, nether ? at.here : v, nether ? v : at.nether);
+                        end(Work.DONE, "");
+                    }
+                }
                 case DIG_UP -> {
                     assertFalse(nether, "digs up in the nether");
                     assertFalse(air);

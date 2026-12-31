@@ -4,6 +4,7 @@ import dev.chxis.zenithpilot.task.Disk;
 import dev.chxis.zenithpilot.task.FlightTasks;
 import dev.chxis.zenithpilot.task.Link;
 import dev.chxis.zenithpilot.trip.Trip;
+import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.inventory.ServerboundContainerClickPacket;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -249,6 +250,22 @@ class HandoverTest {
             c.joinAgain();
         }
         assertEquals(List.of(5, 5, 5, 0), c.outs);
+    }
+
+    /** AntiAFK may have been walking until then, and the server refuses clicks with a key down. */
+    @Test void standsStillBeforeItPutsTheElytraOn() {
+        for (int before = 0; before < 25; before++) {
+            c.put(6, "netherite_chestplate", 1);
+            c.tick(before);
+            c.sent.clear();
+            c.fly.takeOff();
+            c.settle();
+            int t = 0;
+            while (c.sent.stream().noneMatch(ServerboundContainerClickPacket.class::isInstance) && t++ < 100) c.tick(1);
+            assertTrue(t > 2 && t < 100, before + " ticks before, put on after " + t);
+            c.end();
+            start();
+        }
     }
 
     @Test void countsAgainBeforeItGoesIn() {

@@ -387,10 +387,12 @@ final class TripWork {
             return false;
         }
         Work work = now == null ? Work.BUSY : switch (now.what()) {
-            case PORTAL, STEP_OUT, BACK, DIG_UP -> ground.work();
+            case PORTAL, STEP_OUT, BACK, OPEN, DIG_UP -> ground.work();
             case FLY, LAND, SETTLE -> flown;
             default -> Work.BUSY;
         };
+        // It doesn't look the same after that.
+        if (now != null && now.what() == What.OPEN && work == Work.DONE) verdict = null;
         chart();
         trip.roads(roads());
         boolean fled = trip.saved().fled;
@@ -406,7 +408,7 @@ final class TripWork {
         now = next;
         fly.doing(next.text());
         return switch (next.what()) {
-            case WAIT, PORTAL, STEP_OUT, BACK, DIG_UP -> ground.tick(airborne);
+            case WAIT, PORTAL, STEP_OUT, BACK, OPEN, DIG_UP -> ground.tick(airborne);
             case ONWARD -> {
                 if (air) down = starts = 0;
                 else if (++down > TAKE_OFF) {
@@ -485,6 +487,7 @@ final class TripWork {
             case PORTAL -> ground.build(trip.saved().leg == Trip.Leg.GOING ? 1 : 0);
             case STEP_OUT -> ground.stepOut(next.at());
             case BACK -> ground.back(next.at());
+            case OPEN -> ground.open();
             case DIG_UP -> ground.digUp(next.at());
             case ONWARD -> {
                 ground.cancel();

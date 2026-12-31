@@ -41,6 +41,7 @@ import dev.chxis.zenithpilot.ground.StepOut;
 import dev.chxis.zenithpilot.ground.Stuff;
 import dev.chxis.zenithpilot.ground.Swim;
 import dev.chxis.zenithpilot.ground.Walk;
+import dev.chxis.zenithpilot.ground.WayOut;
 import dev.chxis.zenithpilot.task.Disk;
 import dev.chxis.zenithpilot.trip.Trip.Work;
 import org.geysermc.mcprotocollib.protocol.data.ProtocolState;
@@ -102,8 +103,8 @@ public final class GroundWork extends Module implements Sky {
         EntityType.PIGLIN, EntityType.PIGLIN_BRUTE, EntityType.RAVAGER, EntityType.SILVERFISH, EntityType.SLIME, EntityType.VEX, EntityType.VINDICATOR, EntityType.WITHER_SKELETON,
         EntityType.ZOGLIN, EntityType.ZOMBIE, EntityType.ZOMBIE_VILLAGER, EntityType.CREAKING);
 
-    /** The last three are only for a trip. */
-    enum What { STAND, PORTAL, OUT, BACK, UP }
+    /** The last four are only for a trip. */
+    enum What { STAND, PORTAL, OUT, BACK, OPEN, UP }
 
     /** Kept in a file, so that it goes on after a disconnect or a restart. What has been done is seen from the world. */
     private static final class Order {
@@ -140,6 +141,7 @@ public final class GroundWork extends Module implements Sky {
     /** Whether a ghast was in sight since it began here. */
     private boolean watched;
     private StepOut stepOut;
+    private WayOut wayOut;
     /** The height it began to dig at. */
     private double from;
     private Swim swim = new Swim();
@@ -230,6 +232,9 @@ public final class GroundWork extends Module implements Sky {
     /** Out of the portal for a moment, and back through it. */
     void back(Cell aside) { job(What.BACK, aside, "Going back through the portal"); }
 
+    /** A place to step out to, beside the portal it stands in. */
+    void open() { job(What.OPEN, null, "Making a way out of the portal"); }
+
     /** Up through the rock, from a place beside the portal. */
     void digUp(Cell aside) { job(What.UP, aside, "Stepping out of the portal"); }
 
@@ -264,6 +269,7 @@ public final class GroundWork extends Module implements Sky {
         winged = false;
         work = Work.BUSY;
         why = "";
+        wayOut = null;
         order = next;
         save();
     }
@@ -491,6 +497,7 @@ public final class GroundWork extends Module implements Sky {
         if (!order.trip) return standing();
         if (order.what == What.OUT) return outside(order.text) || done();
         if (order.what == What.BACK) return outside(order.text) || again();
+        if (order.what == What.OPEN) return opening();
         if (order.what == What.UP) return builder == null && outside(order.text) || up();
         return still(order.text != null ? order.text : "On the ground. It takes off when you start or resume it");
     }
@@ -556,6 +563,18 @@ public final class GroundWork extends Module implements Sky {
         builder = null;
         save();
         return order.frame == null ? finished(Work.FAILED, "The portal behind it is gone") : portal();
+    }
+
+    private boolean opening() {
+        working++;
+        if (wayOut == null) wayOut = new WayOut(config.groundPace);
+        input(wayOut.tick(this), false);
+        fly.doing(order.text);
+        return switch (wayOut.state()) {
+            case WORKING -> true;
+            case FAILED -> finished(Work.FAILED, wayOut.why());
+            case DONE -> finished(Work.DONE, "There is a way out of the portal.");
+        };
     }
 
     private boolean up() {
