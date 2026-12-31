@@ -135,6 +135,12 @@ final class FakeClient {
         BOT.getVelocity().set(on ? 1.5 : 0, 0, 0);
     }
 
+    /** Whether the server has told the health since the last portal or login. */
+    void know(boolean health) {
+        set(fly.ground(), "healthKnown", health);
+        set(fly.ground(), "healthWait", 0);
+    }
+
     /** As dark as at night, for the ones that come then. */
     void thunder() {
         set(CACHE.getChunkCache(), "isRaining", true);
@@ -190,6 +196,7 @@ final class FakeClient {
     /** Another connection, seen from the module. */
     void joinAgain() {
         call("handOver");
+        fly.tripWork().login();
         call("connected");
         call("takeOver");
         fly.ground().forget();

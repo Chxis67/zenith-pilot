@@ -197,7 +197,7 @@ public final class Trip {
         if (mob) saved.mobs++;
         saved.outAt = new Spot(x, z);
         boolean back = ++saved.outs <= OUTS;
-        if (!back) saved.outs = 0; // whoever starts it again wants it to try
+        if (!back) saved.outs = saved.mobs = 0; // whoever starts it again wants it to try
         save.run();
         return back;
     }

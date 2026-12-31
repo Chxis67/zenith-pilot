@@ -313,7 +313,7 @@ final class TripWork {
     /** @return whether it comes back by itself */
     boolean leaves(boolean mob) {
         Trip t = trip;
-        return t != null && t.leaves(BOT.getX(), BOT.getZ(), mob);
+        return returns = t != null && t.leaves(BOT.getX(), BOT.getZ(), mob);
     }
 
     /** Leaving because of monsters didn't help here. */
@@ -322,7 +322,18 @@ final class TripWork {
         return t != null && t.cornered(BOT.getX(), BOT.getZ());
     }
 
-    /** Someone wants it to go on, and that is also so when it connects again after it stopped: nobody else does that. */
+    /** It left for a while and comes back by itself. */
+    private volatile boolean returns;
+
+    /** After it stopped, or waits for more of something, only someone who wants it to go on connects it again. Otherwise nothing is forgotten, or it would leave for the same thing for ever. */
+    void login() {
+        Trip t = trip;
+        if (t != null && (t.saved().stopped != null || t.saved().low != null)) again();
+        else if (t != null && !returns) fly.forgetTotems();
+        returns = false;
+    }
+
+    /** Someone wants it to go on. */
     void again() {
         Trip t = trip;
         if (t == null) return;
