@@ -52,8 +52,11 @@ public final class Trip {
      * @param why     when that failed
      * @param verdict about the place it stands at, or null in the air
      * @param obsidian that it carries
+     * @param lit     whether a portal burns next to it. Only asked for after it fled
      */
-    public record Seen(boolean nether, boolean ready, boolean airborne, double x, double z, Work work, String why, Verdict verdict, int obsidian, boolean inPortal) { }
+    public record Seen(boolean nether, boolean ready, boolean airborne, double x, double z, Work work, String why, Verdict verdict, int obsidian, boolean inPortal, boolean lit) {
+        public Seen(boolean nether, boolean ready, boolean airborne, double x, double z, Work work, String why, Verdict verdict, int obsidian, boolean inPortal) { this(nether, ready, airborne, x, z, work, why, verdict, obsidian, inPortal, false); }
+    }
 
     public record Spot(double x, double z) {
         double away(double ox, double oz) { return Math.hypot(ox - x, oz - z); }
@@ -73,6 +76,8 @@ public final class Trip {
         public int badArrivals, badExits, failed;
         /** How often in a row it left for a while, and where the last time. */
         public int outs;
+        /** It left because of a monster, and that is still there when it comes back. */
+        public boolean fled;
         public Spot outAt;
         /** There is no way up out of this cave. */
         public boolean noWayUp;
@@ -151,6 +156,12 @@ public final class Trip {
         save.run();
     }
 
+    /** A monster makes it leave. */
+    public void fled() {
+        saved.fled = true;
+        save.run();
+    }
+
     /** It wants to leave for a while. @return whether it may come back by itself, which it only does a few times at one place */
     public boolean leaves(double x, double z) {
         if (saved.outAt == null || saved.outAt.away(x, z) > APART) saved.outs = 0;
@@ -222,7 +233,7 @@ public final class Trip {
             }
         }
         if (saved.leg == now) return false;
-        saved.leave = saved.noWayUp = false;
+        saved.leave = saved.noWayUp = saved.fled = false;
         saved.outAt = null;
         // Without having wanted it, the portal only carried it over while it was logging in.
         if (saved.back && saved.leg == Leg.GOING) saved.badArrivals++;
@@ -243,6 +254,11 @@ public final class Trip {
             if (s.nether()) elsewhere(s);
             save.run();
         }
+        if (s.airborne()) saved.fled = false;
+        if (saved.fled) {
+            Do other = otherwise(s);
+            if (other != null) return other;
+        }
         return switch (saved.leg) {
             case GOING -> going(s, work);
             case IN -> arrived(s, work);
@@ -250,6 +266,36 @@ public final class Trip {
             case LAST -> last(s, work);
             case OUT -> out(s, work);
         };
+    }
+
+    /**
+     * Not what it was doing when the monster came: through the portal if that burns, and otherwise away from there. On the other
+     * side of a portal the usual way does that, as long as it doesn't wait for the monster to go.
+     */
+    private Do otherwise(Seen s) {
+        Verdict v = s.verdict();
+        if ((!s.ready() || v == null || v.how() == How.UNKNOWN) && ++unknown <= UNKNOWN) return plain(What.WAIT, "Looking round after a monster");
+        unknown = 0;
+        saved.fled = false;
+        switch (saved.leg) {
+            case GOING -> {
+                if (s.lit()) return plain(What.PORTAL, "Making the first portal");
+                spoil(s);
+            }
+            case LAST -> {
+                if (s.lit()) return plain(What.PORTAL, "Making the second portal");
+                spoil(s);
+                if (++saved.failed < PLACES) elsewhere(s);
+                else if (!settle()) return stop("there were monsters everywhere in the nether");
+                leg(Leg.FLY);
+                return flying(s, Work.BUSY);
+            }
+            case OUT -> {
+                if (v != null && v.how() != How.GOOD && v.out() != null && saved.badExits + 1 < EXITS) return new Do(What.BACK, v.out(), 0, 0, "Going back, because a monster is there");
+            }
+            default -> { }
+        }
+        return null;
     }
 
     private Do going(Seen s, Work work) {

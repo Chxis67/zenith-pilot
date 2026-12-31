@@ -4,7 +4,9 @@ package dev.chxis.zenithpilot.ground;
 public final class Danger {
     private static final double CREEPER = 10, ARCHER = 20, OTHER = 8;
     private static final int FROZEN = 1200, LONGEST = 12_000;
-    /** Minutes to stay away. Mobs have mostly gone somewhere else by then. */
+    /** Closer than this it doesn't get away before they hurt it. */
+    private static final double CREEPER_BACK = 5, OTHER_BACK = 3;
+    /** Minutes to stay away. Mobs stay where they were, because nothing moves there without a player. So it has to do something else then. */
     private static final int MOB = 5, FROZEN_MINUTES = 5;
     private static final int MORNING = 23_500, DAY = 24_000, TICKS_PER_MINUTE = 1200;
 
@@ -13,21 +15,27 @@ public final class Danger {
      * @param silent               ticks without anything from the server
      * @param time                 of the day
      */
-    public record Seen(double creeper, double archer, double other, int silent, long time, boolean thunder, boolean sky) { }
+    public record Seen(double creeper, double archer, double other, int silent, long time, boolean thunder, boolean sky) {
+        /** Only those. */
+        Seen monsters() { return new Seen(creeper, archer, other, 0, 0, false, false); }
+    }
 
     /** @param minutes to stay away, or 0 for until someone starts it again */
-    public record Out(String why, int minutes) { }
+    public record Out(String why, int minutes, boolean mob) { }
 
     private Danger() { }
 
     /** @param ticks it has been working in one place, or -1 when it only stands there */
-    public static Out check(Seen s, int ticks) {
-        if (s.creeper < CREEPER) return new Out("a creeper came close", MOB);
-        if (s.archer < ARCHER) return new Out("a skeleton or another archer came close", MOB);
-        if (s.other < OTHER) return new Out("a monster came close", MOB);
-        if (s.silent > FROZEN) return new Out("the server didn't answer for a minute", FROZEN_MINUTES);
-        if (s.sky && Site.dusk(s.time, s.thunder)) return new Out("it got dark", s.thunder ? 10 : (int) ((MORNING - s.time % DAY + DAY) % DAY / TICKS_PER_MINUTE) + 2);
-        if (ticks > LONGEST) return new Out("the work took more than ten minutes", 0);
+    public static Out check(Seen s, int ticks) { return check(s, ticks, false); }
+
+    /** @param back it has come back to where they were, and is about to leave in another way */
+    public static Out check(Seen s, int ticks, boolean back) {
+        if (s.creeper < (back ? CREEPER_BACK : CREEPER)) return new Out("a creeper came close", MOB, true);
+        if (s.archer < ARCHER && !back) return new Out("a skeleton or another archer came close", MOB, true);
+        if (s.other < (back ? OTHER_BACK : OTHER)) return new Out("a monster came close", MOB, true);
+        if (s.silent > FROZEN) return new Out("the server didn't answer for a minute", FROZEN_MINUTES, false);
+        if (s.sky && Site.dusk(s.time, s.thunder)) return new Out("it got dark", s.thunder ? 10 : (int) ((MORNING - s.time % DAY + DAY) % DAY / TICKS_PER_MINUTE) + 2, false);
+        if (ticks > LONGEST) return new Out("the work took more than ten minutes", 0, false);
         return null;
     }
 }

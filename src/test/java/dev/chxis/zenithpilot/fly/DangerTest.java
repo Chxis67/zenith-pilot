@@ -1,0 +1,48 @@
+package dev.chxis.zenithpilot.fly;
+
+import org.geysermc.mcprotocollib.protocol.data.game.entity.type.EntityType;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Path;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** What can kill the account on the ground during a trip. */
+class DangerTest {
+    @TempDir Path folder;
+    private FakeClient c;
+
+    @BeforeEach void start() {
+        c = new FakeClient(folder);
+        c.pack();
+        c.tick(60);
+        c.fly.beginTrip(100_000, 0);
+        c.settle();
+        c.tick(50);
+    }
+
+    @AfterEach void end() { c.end(); }
+
+    @Test void looksRoundBeforeTheWorldIsThere() {
+        c.joinAgain();
+        c.monster(EntityType.CREEPER, 8.5, FakeClient.FLOOR, 14.5);
+        c.tick(5);
+        assertEquals(1, c.outs.size(), c.doing());
+    }
+
+    /** Nothing moves there while it is gone. */
+    @Test void doesSomethingElseWhenItComesBackToAMonster() {
+        c.tick(30);
+        c.monster(8.5, FakeClient.FLOOR, 14.5);
+        c.tick(3);
+        assertEquals(List.of(5), c.outs, c.doing());
+        c.joinAgain();
+        c.tick(60);
+        assertEquals(List.of(5), c.outs, c.doing());
+        assertFalse(c.fly.ground().busy(), "it takes off: " + c.doing());
+    }
+}

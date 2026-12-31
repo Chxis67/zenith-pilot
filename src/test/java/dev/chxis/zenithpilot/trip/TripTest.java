@@ -357,6 +357,32 @@ class TripTest {
         }
     }
 
+    /** Whatever made it leave is still there. */
+    @Test void doesSomethingElseAfterAMonster() {
+        assertEquals(What.ONWARD, afterAMonster(Leg.GOING, false, new Verdict(How.GOOD, new Cell(0, 64, 0), "")));
+        assertEquals(What.PORTAL, afterAMonster(Leg.GOING, true, new Verdict(How.GOOD, new Cell(0, 64, 0), "")));
+        assertEquals(What.FLY, afterAMonster(Leg.LAST, false, new Verdict(How.GOOD, new Cell(0, 64, 0), "")));
+        assertEquals(What.PORTAL, afterAMonster(Leg.LAST, true, new Verdict(How.GOOD, new Cell(0, 64, 0), "")));
+        assertEquals(What.BACK, afterAMonster(Leg.OUT, true, new Verdict(How.CAVE, new Cell(0, 64, 0), "it came out in a cave")));
+        assertEquals(What.STEP_OUT, afterAMonster(Leg.IN, true, new Verdict(How.GOOD, new Cell(0, 64, 0), "")));
+    }
+
+    private static What afterAMonster(Leg leg, boolean lit, Verdict v) {
+        var saved = new Trip.Saved();
+        saved.x = 80_000;
+        saved.shortest = 100;
+        saved.leg = leg;
+        Trip t = new Trip(saved, () -> { });
+        t.fled();
+        boolean nether = leg == Leg.IN || leg == Leg.LAST;
+        double x = nether ? 10_000 : 0;
+        assertEquals(What.WAIT, t.tick(new Seen(nether, false, false, x, 0, Work.BUSY, null, v, 30, false, lit)).what());
+        What first = t.tick(new Seen(nether, true, false, x, 0, Work.BUSY, null, v, 30, false, lit)).what();
+        assertFalse(saved.fled);
+        assertEquals(first, t.tick(new Seen(nether, true, false, x, 0, Work.BUSY, null, v, 30, false, false)).what(), "and stays with it");
+        return first;
+    }
+
     /** Also across a restart, because every login may be one. */
     @Test void comesBackToOnePlaceOnlyAFewTimes() {
         Fake f = new Fake(new Random(3), 0, 0);

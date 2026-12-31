@@ -11,6 +11,7 @@ import dev.chxis.zenithpilot.ground.Arrival;
 import dev.chxis.zenithpilot.ground.Cell;
 import dev.chxis.zenithpilot.ground.Chute;
 import dev.chxis.zenithpilot.ground.Glide;
+import dev.chxis.zenithpilot.ground.Frame;
 import dev.chxis.zenithpilot.ground.Kind;
 import dev.chxis.zenithpilot.ground.NetherSites;
 import dev.chxis.zenithpilot.ground.Stuff;
@@ -53,6 +54,7 @@ final class TripWork {
     private static final int STRANGER = 64;
     /** Blocks around where it wants to come out, and ticks between two looks. */
     private static final int CHART = 1100, CHART_EVERY = 200;
+    private static final int REACH_BACK = 5;
     private static final int TAKE_OFF = 1200, STARTS = 3;
     /** For two portals. */
     private static final int FILLER = 8;
@@ -88,6 +90,7 @@ final class TripWork {
     private boolean out;
     /** Whether it stands, or null right after another connection. */
     private Boolean stands;
+    private boolean back;
     /** Where it stood last. */
     private double floorY = Double.NaN;
 
@@ -253,6 +256,15 @@ final class TripWork {
         save();
     }
 
+    /** A monster made it leave, so it does something else when it comes back. */
+    void fled() {
+        Trip t = trip;
+        if (t != null) t.fled();
+    }
+
+    /** It has come back to where a monster was. */
+    boolean back() { return back; }
+
     /** @return whether it comes back by itself */
     boolean leaves() {
         Trip t = trip;
@@ -275,6 +287,7 @@ final class TripWork {
         out = false;
         stands = null;
         floorY = Double.NaN;
+        back = false;
         sites.restart();
         chute.stop();
         wings.joined();
@@ -316,9 +329,12 @@ final class TripWork {
             default -> Work.BUSY;
         };
         chart();
+        boolean fled = trip.saved().fled;
+        back |= fled;
         String why = now != null && (now.what() == What.FLY || now.what() == What.LAND) ? now.what() == What.FLY ? wings.why() : "no good place was found" : ground.why();
         Do next = trip.tick(new Trip.Seen(nether, ground.ready(), air, BOT.getX(), BOT.getZ(), work, why, air ? null : look(nether), obsidian(),
-            ground.at(Cell.at(BOT.getX(), BOT.getY() + 0.01, BOT.getZ())) == Kind.PORTAL));
+            ground.at(Cell.at(BOT.getX(), BOT.getY() + 0.01, BOT.getZ())) == Kind.PORTAL,
+            fled && Frame.burning(ground, Cell.at(BOT.getX(), BOT.getY() + 0.01, BOT.getZ()), REACH_BACK) != null));
         String news = trip.news();
         if (news != null) fly.say(news);
         boolean fresh = !next.equals(now);
@@ -418,7 +434,7 @@ final class TripWork {
         if (verdict == null || ++looked >= LOOK_EVERY) {
             looked = 0;
             Cell feet = Cell.at(BOT.getX(), BOT.getY() + 0.01, BOT.getZ());
-            verdict = Arrival.judge(ground, feet, !nether, ground.seen(), c -> WorldBlocks.built(c.x(), c.y(), c.z()), fly::runway);
+            verdict = Arrival.judge(ground, feet, !nether, back ? List.of() : ground.seen(), c -> WorldBlocks.built(c.x(), c.y(), c.z()), fly::runway);
         }
         return verdict;
     }

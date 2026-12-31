@@ -1,0 +1,44 @@
+package dev.chxis.zenithpilot.ground;
+
+/** What comes first in each tick on the ground: danger, then the world, then eating, and only then the work. */
+public final class Foot {
+    public enum What { LEAVE, WAIT, MEAL, WORK }
+
+    /**
+     * @param ready    the world around and the health are known
+     * @param back     it came back to where a monster made it leave, and is about to do something else
+     * @param free     it stands, and no step is half done
+     * @param shaken   a totem went off a moment ago
+     * @param failed   meals in a row that didn't work
+     */
+    public record Now(Care.Body body, Care.Carried carried, Danger.Seen seen, int working, boolean ready, boolean back, boolean free, boolean eating, boolean nether,
+                      int outAt, int sinceApple, int fireTicks, boolean shaken, int failed) { }
+
+    /**
+     * @param minutes to stay away, or 0 for until someone starts it again
+     * @param mob     whether that is because of a monster
+     * @param heals   when there is nothing to eat now, it waits until it is healthy
+     */
+    public record Next(What what, String why, int minutes, boolean mob, Care.Do meal, boolean heals) { }
+
+    private static final int MEALS_MAX = 3;
+    private static final float FULL = 19.5f;
+    private static final Next WAIT = new Next(What.WAIT, "", 0, false, Care.Do.NOTHING, false), WORK = new Next(What.WORK, "", 0, false, Care.Do.NOTHING, false);
+
+    private Foot() { }
+
+    public static Next next(Now n) {
+        // Before the world is there only monsters count. They don't wait for it.
+        var out = Danger.check(n.ready ? n.seen : n.seen.monsters(), n.ready ? n.working : 0, n.back);
+        if (out != null) return new Next(What.LEAVE, out.why(), out.minutes(), out.mob(), Care.Do.NOTHING, false);
+        if (!n.ready) return WAIT;
+        if (!n.eating && !n.free) return WORK;
+        var want = n.nether ? Care.nether(n.body, n.carried, n.outAt, n.sinceApple, n.fireTicks) : Care.choose(n.body, n.carried, n.outAt, n.sinceApple);
+        // It goes on after a totem, but its health is still low from that, and the next one is in the hand.
+        if (want == Care.Do.OUT && n.shaken) want = n.carried.enchanted() > 0 ? Care.Do.ENCHANTED : n.carried.apples() > 0 ? Care.Do.APPLE : Care.Do.NOTHING;
+        if (want == Care.Do.OUT || n.failed >= MEALS_MAX && n.body.hurting()) return weak(n);
+        return new Next(What.MEAL, "", 0, false, want, n.shaken && n.body.health() < FULL);
+    }
+
+    private static Next weak(Now n) { return new Next(What.LEAVE, "health was " + Math.round(n.body.health()), 0, true, Care.Do.NOTHING, false); }
+}

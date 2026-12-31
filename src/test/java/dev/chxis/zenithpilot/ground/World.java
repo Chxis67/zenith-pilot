@@ -27,6 +27,8 @@ final class World implements Game {
     private final Blocks base;
     int delay, tick, clicks, refused;
     double refuse, silent;
+    /** Others change blocks here too, so a click may meet something else than what it was meant for. */
+    boolean disturbed;
     private int silence;
     double x, y, z, vx, vy, vz, fell, worstFall;
     float yaw, pitch;
@@ -127,7 +129,8 @@ final class World implements Game {
         boolean refuses = random.nextDouble() < refuse;
         // The world may have changed under us only when an earlier click was refused.
         boolean fits = hit != null && hit.on().equals(spot.on()) && hit.side() == spot.side();
-        if (!fits && refused == 0) throw new Wrong("clicked " + spot + " but looks at " + hit);
+        if (disturbed && put != null && (real(put) != Kind.AIR && real(put) != Kind.PLANT || Reach.overlaps(put, px, py, pz))) fits = false;
+        if (!fits && refused == 0 && !disturbed) throw new Wrong("clicked " + spot + " but looks at " + hit);
         if (Reach.distance(spot, px, ey, pz) > 4.5) throw new Wrong("too far: " + spot);
         if (refuses) refused++;
         if (fits && !refuses) {
@@ -188,7 +191,7 @@ final class World implements Game {
     private final Map<Cell, Kind> landing = new HashMap<>();
     private void lands(Kind k, Cell c) { landing.put(c, k); }
 
-    private void set(Cell c, Kind k) {
+    void set(Cell c, Kind k) {
         real.put(c, k);
         answer(() -> seen.put(c, k));
     }
@@ -212,6 +215,7 @@ final class World implements Game {
             @Override public int top(int x, int z) { return 0; }
         });
         for (int[] i : Frame.INSIDE) ok &= real(frame.cell(i)) == Kind.AIR;
+        if (!ok && disturbed) return;
         if (!ok) throw new Wrong("lit too early");
         for (int[] i : Frame.INSIDE) set(frame.cell(i), Kind.PORTAL);
     }

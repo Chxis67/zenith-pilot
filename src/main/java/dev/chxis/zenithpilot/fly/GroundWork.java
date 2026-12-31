@@ -27,6 +27,7 @@ import dev.chxis.zenithpilot.ground.Cell;
 import dev.chxis.zenithpilot.ground.Danger;
 import dev.chxis.zenithpilot.ground.Descent;
 import dev.chxis.zenithpilot.ground.DigUp;
+import dev.chxis.zenithpilot.ground.Foot;
 import dev.chxis.zenithpilot.ground.Frame;
 import dev.chxis.zenithpilot.ground.Game;
 import dev.chxis.zenithpilot.ground.Kind;
@@ -73,8 +74,10 @@ public final class GroundWork extends Module implements Game {
     private static final int INPUT_PRIORITY = 100_000;
     private static final int JOIN_WAIT = 40, HEALTH_WAIT = 100, HURT_TICKS = 60, ALIVE = 60;
     private static final int GET_OUT = 200;
+    /** After a login. By then it has gone from where the monster was. */
+    private static final int BACK_TICKS = 400;
     private static final int STAND_STILL = 10, DRESS_TRIES = 3, WINGS_EVERY = 10;
-    private static final int SPOILED_MAX = 3, OUTS_MAX = 3, MEALS_MAX = 3, FALLEN = 8, PORTAL_WAIT = 600;
+    private static final int SPOILED_MAX = 3, OUTS_MAX = 3, FALLEN = 8, PORTAL_WAIT = 600;
     /** Whoever comes out of a portal, or logs in inside one, may have to leave it before it carries them. */
     private static final int CARRIED = 140;
     private static final float FULL = 19.5f;
@@ -415,16 +418,18 @@ public final class GroundWork extends Module implements Game {
         // A totem brings 40 seconds of fire resistance. In lava it gets out with that first, or it would come back in there.
         if (!BOT.isTouchingLava() && fly.totemOut()) return true;
         if ((healthKnown || BOT.isTouchingLava()) && getOut()) return true;
-        if (!ready) return still("Waiting for the world");
-        if (stranger() || danger()) return true;
+        if (stranger()) return true;
         boolean ground = !airborne && BOT.isOnGround(), calm = builder == null || builder.calm();
-        if (eat.eating() || (ground || BOT.isTouchingLava()) && calm) {
-            var want = nether() ? Care.nether(body(), Eat.carried(), config.logOutHealth, sinceApple, fireTicks()) : Care.choose(body(), Eat.carried(), config.logOutHealth, sinceApple);
-            // It goes on after a totem, but its health is still low from that, and the next one is in the hand.
-            if (want == Care.Do.OUT && fly.shaken()) want = Eat.carried().enchanted() > 0 ? Care.Do.ENCHANTED : Eat.carried().apples() > 0 ? Care.Do.APPLE : Care.Do.NOTHING;
-            if (want == Care.Do.OUT || eat.failed() >= MEALS_MAX && sinceHurt < HURT_TICKS) return leave("health was " + Math.round(body().health()), 0);
-            if (meal(want)) return true;
-            if (fly.shaken() && body().health() < FULL) return still("Healing after a totem");
+        var next = Foot.next(new Foot.Now(body(), Eat.carried(), monsters(), order.what == What.STAND && !order.trip ? -1 : working, ready, order.trip && fly.tripWork().back() && sinceJoin < BACK_TICKS,
+            (ground || BOT.isTouchingLava()) && calm, eat.eating(), nether(), config.logOutHealth, sinceApple, fireTicks(), fly.shaken(), eat.failed()));
+        if (next.what() == Foot.What.LEAVE) {
+            if (next.mob() && order.trip) fly.tripWork().fled();
+            return leave(next.why(), next.minutes());
+        }
+        if (next.what() == Foot.What.WAIT) return still("Waiting for the world");
+        if (next.what() == Foot.What.MEAL) {
+            if (meal(next.meal())) return true;
+            if (next.heals()) return still("Healing after a totem");
             if (World.getCurrentDimension().name().contains("overworld") && order.what != What.OUT && !winged && dress()) return still("Putting the chestplate on");
         }
         if (order.what == What.PORTAL) return hold && order.trip ? held() : portal();
@@ -714,7 +719,7 @@ public final class GroundWork extends Module implements Game {
 
     private boolean stranger() { return fly.strangerOut(Math.max(STRANGER, config.strangerBlocks)); }
 
-    private boolean danger() {
+    private Danger.Seen monsters() {
         double creeper = Double.POSITIVE_INFINITY, archer = creeper, other = creeper;
         for (var e : CACHE.getEntityCache().getEntities().values()) {
             boolean shoots = ARCHERS.contains(e.getEntityType());
@@ -726,8 +731,7 @@ public final class GroundWork extends Module implements Game {
             else other = Math.min(other, d);
         }
         boolean sky = World.getCurrentDimension().name().contains("overworld");
-        var out = Danger.check(new Danger.Seen(creeper, archer, other, silent, timeOfDay(), thunder(), sky), order.what == What.STAND && !order.trip ? -1 : working);
-        return out != null && leave(out.why(), out.minutes());
+        return new Danger.Seen(creeper, archer, other, silent, timeOfDay(), thunder(), sky);
     }
 
     private boolean visible(double x, double y, double z) {
