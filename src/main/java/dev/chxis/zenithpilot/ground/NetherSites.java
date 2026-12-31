@@ -2,7 +2,9 @@ package dev.chxis.zenithpilot.ground;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Looks for places in the nether to land and build on, a bit at a time while the account circles. The height carries over to
@@ -14,6 +16,28 @@ public final class NetherSites {
     /** Below this the ground of the overworld is hardly ever the nearest place. */
     private static final int ENOUGH = 64;
     private static final int ROOM = 10, LAVA = 4;
+    /** Blocks around where nobody may have built anything, looked at every second one. Fortress bridges are flat, high up and free above, and full of blazes. */
+    private static final int BUILT = 8, BUILT_DOWN = 4, BUILT_UP = 6, FEW = 2;
+    /** Blocks of height that a forest is worth. No ghasts come into being there. */
+    private static final int FOREST = 8;
+
+    /** What only the game knows about a block. */
+    public interface Facts {
+        /** Of a fortress, a bastion or a base. */
+        boolean built(Cell c);
+        /** The ground of a crimson or warped forest. */
+        boolean forest(Cell c);
+    }
+    public static final Facts NONE = new Facts() {
+        @Override public boolean built(Cell c) { return false; }
+        @Override public boolean forest(Cell c) { return false; }
+    };
+
+    private final Facts facts;
+    private final Map<Cell, Integer> costs = new HashMap<>();
+
+    public NetherSites() { this(NONE); }
+    public NetherSites(Facts facts) { this.facts = facts; }
 
     private final List<Cell> found = new ArrayList<>();
     private int cx, cz, at = -1, rounds;
@@ -30,13 +54,17 @@ public final class NetherSites {
     }
 
     /** @param low whether low places will do as well */
-    public void look(Blocks b, double x, double z, boolean low) {
+    public void look(Blocks b, double x, double z, boolean low) { look(b, x, z, low, true); }
+
+    /** @param frame whether a portal has to fit there */
+    public void look(Blocks b, double x, double z, boolean low, boolean frame) {
         int lowest = low ? LOWEST : ENOUGH;
         if (at < 0) {
             cx = (int) Math.floor(x);
             cz = (int) Math.floor(z);
             at = 0;
-            found.removeIf(c -> Math.hypot(c.x() - x, c.z() - z) > REACH || !good(b, c));
+            found.removeIf(c -> Math.hypot(c.x() - x, c.z() - z) > REACH || !good(b, c, frame));
+            costs.keySet().retainAll(found);
         }
         int wide = REACH + 1;
         for (int i = 0; i < PER_TICK; i++, at++) {
@@ -47,11 +75,11 @@ public final class NetherSites {
             }
             // Every second column, in an order that jumps around, so that the first ones aren't all in one corner.
             int n = (int) ((long) at * 1009 % ((long) wide * wide));
-            column(b, lowest, cx - REACH + n % wide * 2, cz - REACH + n / wide * 2);
+            column(b, frame, lowest, cx - REACH + n % wide * 2, cz - REACH + n / wide * 2);
         }
     }
 
-    private void column(Blocks b, int lowest, int x, int z) {
+    private void column(Blocks b, boolean frame, int lowest, int x, int z) {
         for (int y = HIGHEST, free = 0; y >= lowest; y--) {
             Kind k = b.at(x, y, z);
             if (k == Kind.UNKNOWN) return;
@@ -60,7 +88,8 @@ public final class NetherSites {
                 continue;
             }
             Cell c = new Cell(x, y + 1, z);
-            if (free >= ROOM && !found.contains(c) && good(b, c)) {
+            if (free >= ROOM && !found.contains(c) && good(b, c, frame) && !built(c)) {
+                costs.put(c, Math.max(0, HIGH - c.y()) + (facts.forest(c.up(-1)) ? 0 : FOREST));
                 // One for each spot, so that they don't all have the same thing in the way.
                 if (found.stream().anyMatch(o -> o.distance(c) < SAME && cost(o) <= cost(c))) {
                     free = 0;
@@ -68,16 +97,24 @@ public final class NetherSites {
                 }
                 found.removeIf(o -> o.distance(c) < SAME);
                 found.add(c);
-                found.sort(Comparator.comparingInt(NetherSites::cost));
+                found.sort(Comparator.comparingInt(this::cost));
                 if (found.size() > MOST) found.removeLast();
             }
             free = 0;
         }
     }
 
-    private static int cost(Cell c) { return Math.max(0, HIGH - c.y()); }
+    private int cost(Cell c) { return costs.getOrDefault(c, Math.max(0, HIGH - c.y()) + FOREST); }
 
-    static boolean good(Blocks b, Cell feet) {
+    private boolean built(Cell c) {
+        int n = 0;
+        for (int dx = -BUILT; dx <= BUILT; dx += 2) for (int dz = -BUILT; dz <= BUILT; dz += 2) for (int dy = -BUILT_DOWN; dy <= BUILT_UP; dy++)
+            if (facts.built(c.add(dx, dy, dz)) && ++n > FEW) return true;
+        return false;
+    }
+
+    /** Whether it can still land there. */
+    public static boolean good(Blocks b, Cell feet, boolean frame) {
         for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
             Kind under = b.at(feet.add(dx, -1, dz));
             if (under != Kind.GROUND && under != Kind.BLOCK) return false;
@@ -87,6 +124,6 @@ public final class NetherSites {
             Kind k = b.at(feet.add(dx, dy, dz));
             if (k == Kind.LAVA || k == Kind.FIRE || k == Kind.HARM) return false;
         }
-        return Frame.near(b, feet, Frame.REACH) != null;
+        return !frame || Frame.near(b, feet, Frame.REACH) != null;
     }
 }

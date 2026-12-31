@@ -20,6 +20,7 @@ import com.zenith.feature.player.Input;
 import com.zenith.feature.player.InputRequest;
 import com.zenith.feature.player.World;
 import com.zenith.module.api.Module;
+import com.zenith.network.client.ClientSession;
 import com.zenith.network.codec.PacketHandlerCodec;
 import com.zenith.network.codec.PacketHandlerStateCodec;
 import com.zenith.util.math.MutableVec3d;
@@ -117,6 +118,8 @@ public final class FlyModule extends Module implements Pilot {
     private static final int LONG_REST = 3 * SaverWatch.MINUTE;
     /** Health, items and where we are have to arrive first. */
     private static final int JOIN_WAIT = 40;
+    /** In the nether: ticks until it is clear that nobody flies it, and blocks that are more than a jump. */
+    private static final int LEFT_THERE = 5, HIGH = 6;
     private static final long GUEST_MS = 1200, GUEST_CHECK_MS = 25;
 
     private final Config.Fly config;
@@ -157,6 +160,7 @@ public final class FlyModule extends Module implements Pilot {
     private volatile boolean ordered;
     /** Whether everything it needs was there since the order or the last landing. */
     private volatile boolean checked;
+    private volatile boolean afterTrip;
     private boolean launching;
     private float launchYaw;
     private double launchFrom;
@@ -215,21 +219,39 @@ public final class FlyModule extends Module implements Pilot {
             if (!Steady.gliding()) tell("Can't take off: someone is playing on the account. Tell it again when they have left.");
             return;
         }
-        if (trip.deep()) return;
-        trip.cancel();
-        ground.cancel();
+        onBot(() -> {
+            if (trip.deep()) return;
+            trip.cancel();
+            ground.cancel();
+            order();
+        });
+    }
+
+    /** Orders come from other threads. They are carried out between two ticks, and in the order they came. */
+    static void onBot(Runnable work) {
+        var client = Proxy.getInstance().getClient();
+        if (client == null) work.run(); // no ticks either
+        else client.executeInEventLoop(work);
+    }
+
+    /** At the end of a trip nobody is watching, so it doesn't just stand there when that doesn't work. */
+    void takeOffAfterTrip() {
         order();
+        afterTrip = config.ground;
     }
 
     void order() {
+        afterTrip = false;
         checked = false;
         tries = 0;
         ordered = true;
     }
 
     @Override public void startAgain() {
-        trip.again();
-        if (!ground.busy() && !trip.busy()) takeOff();
+        onBot(() -> {
+            trip.again();
+            if (!ground.busy() && !trip.busy()) takeOff();
+        });
     }
 
     @Override public PilotState state() {
@@ -326,16 +348,20 @@ public final class FlyModule extends Module implements Pilot {
     @Override public Answer stopTrip() { return trip.stop(); }
     @Override public String trip() { return trip.part(); }
     @Override public boolean inTheNether() { return trip.deep(); }
+    @Override public String stillLow() { return trip.stillLow(); }
+    @Override public boolean canPause() { return trip.canPause(); }
     @Override public Answer land() { return ground.land(); }
     @Override public Answer portal(boolean through) { return ground.portal(through); }
 
     @Override public void groundWork(boolean on) {
-        if (!on && trip.deep()) return; // it couldn't get out of there any more
-        if (!on) trip.cancel();
-        config.ground = on;
-        saveConfigAsync();
-        if (!on) ground.cancel();
-        ground.syncEnabledFromConfig();
+        onBot(() -> {
+            if (!on && trip.deep()) return; // it couldn't get out of there any more
+            if (!on) trip.cancel();
+            config.ground = on;
+            saveConfigAsync();
+            if (!on) ground.cancel();
+            ground.syncEnabledFromConfig();
+        });
     }
 
     void doing(String text) { doing = text; }
@@ -349,7 +375,7 @@ public final class FlyModule extends Module implements Pilot {
         ticks++;
         measure();
         changeElytra();
-        float yaw = Angles.yaw(look.yaw(), BOT.getYaw()), pitch = Angles.pitch(look.pitch());
+        float from = BOT.getYaw(), yaw = Angles.yaw(from + wrap(look.yaw() - from), from), pitch = Angles.pitch(look.pitch());
         steady.tick(false, config.restartTicks, true, false, 0, -BOT.getVelocity().getY(), yaw, pitch);
         INPUTS.submit(InputRequest.builder().owner(this).priority(INPUT_PRIORITY).yaw(yaw).pitch(pitch)
             .input(Input.builder().jumping(steady.jump()).clickTarget(ClickTarget.None.INSTANCE).build()).build());
@@ -408,17 +434,28 @@ public final class FlyModule extends Module implements Pilot {
         return why != null;
     }
 
+    /** Long enough here to know where it is. */
+    boolean settled() { return sinceJoin >= JOIN_WAIT; }
+
+    /** Not in the world. In the queue there are no ticks either. */
     boolean offline() {
         var client = Proxy.getInstance().getClient();
-        return client == null || !client.isConnected();
+        return !connected(client) || !client.isOnline() || Proxy.getInstance().isInQueue();
     }
+
+    boolean inTheQueue() { return offline() && connected(Proxy.getInstance().getClient()); }
+
+    private static boolean connected(ClientSession client) { return client != null && client.isConnected(); }
 
     static boolean inNether() { return World.getCurrentDimension().name().contains("nether"); }
 
     /** Whether a totem went off since the last tick. */
     boolean popped() { return popped; }
-    /** With fewer than this left after one went off, it leaves. */
+    /** With fewer than this left after one went off, it doesn't go on. */
     int totemLimit() { return config.netherTotems == Totems.ALWAYS ? Integer.MAX_VALUE : config.netherTotems; }
+    /** That there are fewer now, or null. */
+    String fewTotems() { return totems.few() ? totems.out() : null; }
+    void forgetTotems() { totems.reset(); }
     int fireTicks() { return ground.fireTicks(); }
 
     /** Whether it goes on after a totem went off a moment ago, and its health is still low from that. */
@@ -437,7 +474,8 @@ public final class FlyModule extends Module implements Pilot {
 
     boolean totemLeave() {
         String why = totems.out();
-        if (why == null) return false;
+        // Too few left is no danger by itself. In the air it lands first.
+        if (why == null || totems.few() && trip.landsFirst()) return false;
         totems.reset();
         dangerOut(why);
         return true;
@@ -451,6 +489,9 @@ public final class FlyModule extends Module implements Pilot {
         if (totem) dangerOut("a totem was used");
         return totem;
     }
+
+    /** Logged out, and the connection is about to close. */
+    boolean leaving() { return !out.isEmpty(); }
 
     /** @param minutes until it comes back, or 0 for not at all */
     void out(String why, int minutes) {
@@ -477,6 +518,7 @@ public final class FlyModule extends Module implements Pilot {
         CACHE.getPlayerCache().setVelX(v.getX()).setVelY(v.getY()).setVelZ(v.getZ());
         guestUntil = 0;
         if (Proxy.getInstance().hasActivePlayer()) {
+            afterTrip = false;
             trip.cancel();
             ground.cancel();
         }
@@ -539,7 +581,7 @@ public final class FlyModule extends Module implements Pilot {
         steady.atEdge(atEdge());
         if (steady.silence() >= LONG) careful = Math.max(careful, CAREFUL_SILENCE);
         if (trip.busy() ? trip.tick(airborne) : ground.tick(airborne)) return;
-        if (danger(airborne)) return;
+        if (danger(airborne) || stranded(airborne)) return;
         if (airborne && flying && !mayMoveOn()) return;
         missingTicks = 0;
         if (!airborne) {
@@ -547,6 +589,7 @@ public final class FlyModule extends Module implements Pilot {
             steady.tick(false, config.restartTicks, false, false, 0, 0, BOT.getYaw(), BOT.getPitch());
             stop();
             launching = false;
+            ordered |= afterTrip; // the connection can go in between
             if (ordered) fromGround();
             else {
                 doing = "On the ground. It takes off when you start or resume it";
@@ -706,7 +749,7 @@ public final class FlyModule extends Module implements Pilot {
         // It is up, so the order is carried out. Landing later needs a new one.
         if (!launching && Steady.gliding()) {
             if (ordered) warning = "";
-            ordered = false;
+            ordered = afterTrip = false;
         }
         ticks++;
         measure();
@@ -750,6 +793,13 @@ public final class FlyModule extends Module implements Pilot {
     /** Gets ready and jumps. Everything after that is flying. */
     private void fromGround() {
         doing = "Getting ready to take off";
+        // Nothing takes off inside a portal, and that would carry it to the nether meanwhile.
+        if (config.ground && ground.inPortal()) {
+            ordered = false;
+            ground.stand(doing, true);
+            stayPut();
+            return;
+        }
         boolean wet = BOT.isTouchingWater() || BOT.isTouchingLava();
         if (sinceJoin < JOIN_WAIT || groundTicks < SETTLED && !wet) {
             stayPut();
@@ -759,7 +809,9 @@ public final class FlyModule extends Module implements Pilot {
             String wrong = tries >= TRIES ? "it landed again " + TRIES + " times" : missing();
             if (wrong != null) {
                 ordered = false;
-                tell("Can't take off: " + wrong + ".");
+                tell("Can't take off: " + wrong + "." + (afterTrip ? " It stays there and looks after itself. Try again with: pilot resume" : ""));
+                if (afterTrip) ground.stand("On the ground after the trip", false);
+                afterTrip = false;
                 return;
             }
             checked = true;
@@ -939,6 +991,29 @@ public final class FlyModule extends Module implements Pilot {
     }
 
     // ---- danger ----
+
+    /** In the nether without a trip, such as when someone played on it and left there. Nothing flies there or looks after it. */
+    private boolean stranded(boolean airborne) {
+        if (!inNether() || BOT.getY() >= 128) return false;
+        if (airborne) {
+            if (sinceJoin < LEFT_THERE || !high()) return false;
+            dangerOut("it is in the air in the nether without a trip, and it would fall. Join and land it");
+            return true;
+        }
+        if (!config.ground || ordered) return false;
+        ground.stand("On the ground in the nether, without a trip", false);
+        return true;
+    }
+
+    /** Whether there is nothing to stand on for some blocks. */
+    private static boolean high() {
+        for (int d = 0; d <= HIGH; d++) {
+            int state = World.getBlockStateId((int) Math.floor(BOT.getX()), (int) Math.floor(BOT.getY()) - d, (int) Math.floor(BOT.getZ()));
+            if (World.isFluid(state)) return true;
+            if (solid(state)) return false;
+        }
+        return true;
+    }
 
     private boolean danger(boolean airborne) {
         if (!BOT.isTouchingLava() && totemLeave()) return true;

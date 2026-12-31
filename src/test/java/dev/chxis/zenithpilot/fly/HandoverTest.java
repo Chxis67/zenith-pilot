@@ -1,0 +1,294 @@
+package dev.chxis.zenithpilot.fly;
+
+import dev.chxis.zenithpilot.task.Disk;
+import dev.chxis.zenithpilot.task.FlightTasks;
+import dev.chxis.zenithpilot.task.Link;
+import dev.chxis.zenithpilot.trip.Trip;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.List;
+
+import static com.zenith.Globals.CACHE;
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Who has the account when orders, players, portals and connections come in between. */
+class HandoverTest {
+    @TempDir Path folder;
+    private FakeClient c;
+
+    @BeforeEach void start() {
+        c = new FakeClient(folder);
+        c.pack();
+        c.tick(60);
+    }
+
+    @AfterEach void end() { c.end(); }
+
+    /** On the ground, on the way to the first portal. */
+    private void trip() {
+        assertNull(c.fly.refuseTrip(100_000, 0));
+        c.fly.beginTrip(100_000, 0);
+        c.settle();
+        c.tick(5);
+        assertEquals("to the first portal", c.fly.trip());
+    }
+
+    /** Standing in the nether, with a trip. */
+    private void across() {
+        trip();
+        c.world(true);
+        c.portal();
+        c.tick(60);
+        assertTrue(c.fly.inTheNether(), c.doing());
+    }
+
+    @Test void ordersWaitForTheBotsThread() {
+        trip();
+        c.atOnce = false;
+        c.fly.takeOff();
+        assertEquals("to the first portal", c.fly.trip(), "a tick may be in the middle of it");
+        c.waiting.remove().run();
+        assertNull(c.fly.trip());
+        // The task and the trip are two orders, one right after the other.
+        c.fly.takeOff();
+        c.fly.beginTrip(100_000, 0);
+        c.settle();
+        while (!c.waiting.isEmpty()) c.waiting.remove().run();
+        assertNotNull(c.fly.trip());
+    }
+
+    @Test void anOrderThatComesTooLateDoesNothing() {
+        trip();
+        c.atOnce = false;
+        c.fly.takeOff();
+        c.world(true);
+        c.portal();
+        c.tick(5);
+        while (!c.waiting.isEmpty()) c.waiting.remove().run();
+        assertTrue(c.fly.inTheNether(), "it went through in between");
+    }
+
+    @Test void getsOutOfThePortalBeforeItTakesOff() {
+        trip();
+        c.portal();
+        c.tick(5);
+        c.fly.takeOff();
+        c.settle();
+        c.tick(5);
+        assertNull(c.fly.trip());
+        assertTrue(c.fly.ground().busy(), c.doing());
+        assertEquals("Stepping out of the portal", c.doing());
+        c.at(8.5, FakeClient.FLOOR, 7.5);
+        c.tick(30);
+        assertFalse(c.fly.ground().busy());
+        assertEquals("Getting ready to take off", c.doing());
+    }
+
+    @Test void isLookedAfterWhenThePortalWasFaster() {
+        trip();
+        c.portal();
+        c.tick(5);
+        c.fly.takeOff();
+        c.settle();
+        c.tick(5);
+        c.world(true);
+        c.portal();
+        c.joinAgain();
+        c.tick(60);
+        assertTrue(c.fly.ground().onFoot(), c.doing());
+        assertEquals("On the ground. It takes off when you start or resume it", c.doing());
+        assertEquals(List.of(), c.outs);
+    }
+
+    @Test void theEndOfATripIsNotInThePortal() {
+        trip();
+        c.portal();
+        c.tick(5);
+        c.fly.stopTrip();
+        c.settle();
+        c.tick(5);
+        assertEquals("Stepping out of the portal", c.doing());
+        c.at(8.5, FakeClient.FLOOR, 7.5);
+        c.tick(30);
+        assertTrue(c.fly.ground().onFoot());
+        assertEquals("The trip is ended", c.doing());
+    }
+
+    /** Someone played on it and left there. */
+    @Test void isLookedAfterInTheNetherWithoutATrip() {
+        c.world(true);
+        c.joinAgain();
+        c.tick(60);
+        assertTrue(c.fly.ground().onFoot(), c.doing());
+        assertEquals(List.of(), c.outs);
+        c.fly.takeOff();
+        c.settle();
+        c.tick(60);
+        assertTrue(c.fly.ground().onFoot(), "it can't take off there, and then stands again");
+    }
+
+    @Test void leavesTheAirOfTheNetherWithoutATrip() {
+        c.world(true);
+        c.at(8.5, FakeClient.FLOOR + 3, 8.5);
+        c.joinAgain();
+        c.tick(20);
+        assertEquals(List.of(), c.outs, "that is only a jump");
+        c.at(8.5, FakeClient.FLOOR + 30, 8.5);
+        c.tick(20);
+        assertEquals(List.of(0), c.outs);
+    }
+
+    @Test void isLookedAfterWhenItCannotTakeOffAfterTheTrip() {
+        trip();
+        c.put(20, "obsidian", 5); // not enough to get out again, so it goes on through the overworld
+        c.joinAgain();
+        for (int x = -40; x <= 40; x++) for (int z = -40; z <= 40; z++) c.block(x, FakeClient.FLOOR + 3, z, "stone");
+        c.tick(100);
+        assertNull(c.fly.trip());
+        assertTrue(c.fly.ground().onFoot(), c.doing());
+        assertEquals(List.of(), c.outs);
+    }
+
+    @Test void takesOffAfterTheTripAlsoWhenTheConnectionGoes() {
+        trip();
+        c.put(20, "obsidian", 5);
+        c.joinAgain();
+        c.tick(5);
+        assertNull(c.fly.trip());
+        c.joinAgain();
+        c.tick(5);
+        assertEquals("Getting ready to take off", c.doing());
+    }
+
+    private FlightTasks tasks() throws IOException {
+        return new FlightTasks(folder, c.fly, null, new Link() {
+            @Override public void logOut() { }
+            @Override public void logIn() { }
+            @Override public boolean chunkLoaded(int x, int z) { return true; }
+        }, (ping, tone, title, text, dim, x, z) -> { }, f -> { }, new Disk((text, e) -> { throw new AssertionError(text, e); }));
+    }
+
+    @Test void aPauseHoldsTheTripInTheAir() throws IOException {
+        trip();
+        c.at(8.5, 500, 8.5);
+        c.glide(true);
+        c.tick(40);
+        assertFalse(c.doing().endsWith("Circling"), c.doing());
+        assertTrue(tasks().pause().ok());
+        c.tick(5);
+        assertTrue(c.doing().endsWith("Circling"), c.doing());
+        assertFalse(c.fly.ground().busy(), "nothing lands it");
+        assertEquals("to the first portal", c.fly.trip());
+        tasks().resume();
+        c.settle();
+        c.tick(5);
+        assertTrue(c.fly.ground().busy());
+    }
+
+    @Test void aPauseHoldsTheTripOnTheGround() throws IOException {
+        trip();
+        c.portal();
+        c.tick(60);
+        assertTrue(tasks().pause().ok());
+        c.tick(5);
+        assertEquals("Nether trip, to the first portal. Stepping out of the portal to wait", c.doing());
+        c.at(8.5, FakeClient.FLOOR, 7.5);
+        c.tick(30);
+        assertEquals("Nether trip, to the first portal. Paused, waiting on the ground", c.doing());
+        tasks().resume();
+        c.settle();
+        c.tick(5);
+        assertNotEquals("Nether trip, to the first portal. Paused, waiting on the ground", c.doing());
+        assertEquals("to the first portal", c.fly.trip());
+    }
+
+    @Test void noPauseAfterTheFirstPortal() throws IOException {
+        across();
+        assertFalse(tasks().pause().ok());
+        assertFalse(c.fly.paused());
+        c.leg(Trip.Leg.LAST);
+        c.world(false);
+        c.portal();
+        c.tick(5);
+        assertEquals("coming out", c.fly.trip());
+        assertFalse(tasks().pause().ok());
+    }
+
+    @Test void stopsInTheQueue() {
+        across();
+        c.online = false;
+        c.queue(true);
+        assertTrue(c.fly.stopTrip().ok());
+        c.settle();
+        assertEquals(List.of(0), c.outs, "no tick comes there, and the next login would go on with the trip");
+        assertNotNull(c.fly.trip(), "it would fall without");
+    }
+
+    @Test void endsInTheQueueBeforeTheFirstPortal() {
+        trip();
+        c.online = false;
+        c.queue(true);
+        assertTrue(c.fly.stopTrip().ok());
+        c.settle();
+        assertNull(c.fly.trip());
+        assertEquals(List.of(), c.outs);
+    }
+
+    @Test void doesNotComeBackForEverToTheSameMonster() {
+        across();
+        for (int i = 0; i < 10; i++) {
+            c.monster(12.5, FakeClient.FLOOR, 10.5);
+            c.tick(60);
+            assertEquals(i + 1, c.outs.size(), c.doing());
+            if (c.outs.getLast() == 0) break;
+            c.joinAgain();
+        }
+        assertEquals(List.of(5, 5, 5, 0), c.outs);
+    }
+
+    @Test void countsAgainBeforeItGoesIn() {
+        trip();
+        c.portal();
+        c.at(8.5, FakeClient.FLOOR, 9.5);
+        c.put(13, "firework_rocket", 5);
+        for (int i = 14; i < 20; i++) c.put(i, "firework_rocket", 0);
+        c.tick(80);
+        assertNull(c.fly.trip(), c.doing());
+        assertTrue(c.fly.state().warning().contains("rockets"), c.fly.state().warning());
+    }
+
+    @Test void goesInWithWhatIsLeftAfterTheFirstPortal() {
+        c.put(20, "obsidian", 32);
+        trip();
+        c.put(20, "obsidian", 21);
+        c.put(30, "netherrack", 60);
+        c.portal();
+        c.at(8.5, FakeClient.FLOOR, 9.5);
+        c.tick(80);
+        assertEquals("to the first portal", c.fly.trip(), c.fly.state().warning());
+        assertEquals(List.of(), c.outs);
+    }
+
+    @Test void eatsTheApplesInTheRightOrder() {
+        var meal = new Meal();
+        c.put(22, "golden_carrot", 0);
+        c.put(36, "enchanted_golden_apple", 5);
+        c.put(37, "golden_apple", 5);
+        assertTrue(hungry(meal));
+        assertEquals(37, Bag.held(), "the enchanted ones are for emergencies");
+        c.put(37, "golden_apple", 0);
+        meal = new Meal();
+        assertTrue(hungry(meal));
+        assertEquals(36, Bag.held(), "better than nothing");
+    }
+
+    private static boolean hungry(Meal meal) {
+        CACHE.getPlayerCache().getThePlayer().setFood(5);
+        return meal.tick(true, 14);
+    }
+}

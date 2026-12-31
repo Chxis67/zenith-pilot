@@ -40,6 +40,10 @@ final class Steer {
     private double keptYaw, keptPitch, keptTurn;
     private boolean kept, touching;
 
+    /** Whether getting on counts for more than how long it stays free. There still has to be a way out. */
+    boolean squeezes;
+    private static final int SQUEEZE_FREE = 4;
+
     /** The answer. */
     float yaw, pitch;
     boolean fire, wayOut;
@@ -75,7 +79,7 @@ final class Steer {
             a.set(now);
             int free = roll(look, burning, TICKS, MARGINS[0], true);
             double x = a.x - now.x, y = a.y - now.y, z = a.z - now.z, on = (x * dx + y * dy + z * dz) / far, end = a.speed();
-            double score = free * 1.5 - ballCost;
+            double score = (squeezes ? Math.min(free, SQUEEZE_FREE) : free) * 1.5 - ballCost;
             if (calm) score -= Math.sqrt((dx - x) * (dx - x) + (dy - y) * (dy - y) + (dz - z) * (dz - z)) * 0.5 + end * 2;
             else score += on * 0.6 - Math.abs(y - dy / far * on) * 0.5 - Math.abs(x * dz - z * dx) / far * 0.3;
             if (end > TOO_FAST) score -= (end - TOO_FAST) * 20;

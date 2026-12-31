@@ -9,9 +9,14 @@ public interface Wings {
      * @return DONE when it is there, FAILED when there is no way there, NEVER when it has to log out
      */
     Trip.Work tick(double x, double z, double near);
-    /** The same to a place on the ground, so that it arrives above it and not on another floor. */
-    Trip.Work above(double x, double y, double z);
+    /**
+     * The same to a place on the ground, so that it arrives above it and not on another floor.
+     * @param calm whether it does without rockets as far as it can, so that someone else can take over
+     */
+    Trip.Work above(double x, double y, double z, boolean calm);
     String why();
+    /** What has nearly run out for flying, or null. */
+    String low();
     /** Whether a rocket pushes or may do so soon. Nobody can take over before that is done. */
     boolean pushed();
     /** Someone else flies or walks from here on. */

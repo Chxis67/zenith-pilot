@@ -1,8 +1,12 @@
 package dev.chxis.zenithpilot.core;
 
+import com.zenith.mc.food.FoodRegistry;
+
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 /**
  * What a trip through the nether takes, next to what the account has. It only counts, nothing flies.
@@ -28,6 +32,8 @@ public record NetherTrip(double blocks, double seconds, double overworldSeconds,
     public static final double WORTH = 30_000;
     private static final int SCALE = 8;
     private static final int TOTEMS = 3;
+    /** Ordinary food. In the nether it eats whenever it isn't full. */
+    private static final int FOOD = 16;
     /** For three portals, so that one can go wrong. Each takes 10 obsidian, and up to 4 other blocks for corners and a step. */
     private static final int OBSIDIAN = 30, FILL = 12;
     /** Enchanted apples or fire potions that are kept for lava. */
@@ -50,22 +56,30 @@ public record NetherTrip(double blocks, double seconds, double overworldSeconds,
     public static NetherTrip of(double fromX, double fromZ, double toX, double toZ, List<Item> items) { return of(fromX, fromZ, toX, toZ, items, TOTEMS); }
 
     /** @param totems one more than it has to have left after the first one goes off */
-    public static NetherTrip of(double fromX, double fromZ, double toX, double toZ, List<Item> items, int totems) {
+    public static NetherTrip of(double fromX, double fromZ, double toX, double toZ, List<Item> items, int totems) { return of(fromX, fromZ, toX, toZ, items, totems, false); }
+
+    /** What is missing right before it goes into the nether, or null. */
+    public static String missingAtPortal(double fromX, double fromZ, double toX, double toZ, List<Item> items, int totems) { return of(fromX, fromZ, toX, toZ, items, totems, true).missing(); }
+
+    /** @param built the first portal stands. What landing and building it took is gone by then, so less is enough */
+    private static NetherTrip of(double fromX, double fromZ, double toX, double toZ, List<Item> items, int totems, boolean built) {
         double blocks = Math.hypot(toX - fromX, toZ - fromZ), nether = blocks / SCALE;
         int rockets = count(items, named("firework_rocket"));
         // In elytras that are new and have Unbreaking III, because that is what people count in.
         double wings = items.stream().mapToDouble(NetherTrip::life).sum() / ELYTRA;
         var needs = new ArrayList<Need>();
-        needs.add(need("Rockets", (int) Math.ceil(nether * ROCKETS) + ROCKETS_KEPT, items, named("firework_rocket")));
-        needs.add(new Need("Elytras, counted as new ones", elytras(nether), (int) (wings + 1e-9), boxed(items, NetherTrip::good)));
+        needs.add(need("Rockets", (int) Math.ceil(nether * ROCKETS) + (built ? ROCKETS_KEPT - 20 : ROCKETS_KEPT), items, named("firework_rocket")));
+        boolean last = built && wings * ELYTRA >= (nether / SPEED + LANDINGS) * DETOURS; // a bit worn by then, so not whole ones
+        needs.add(new Need("Elytras, counted as new ones", elytras(nether), last ? elytras(nether) : (int) (wings + 1e-9), boxed(items, NetherTrip::good)));
         needs.add(new Need("Good elytras, with a spare", 2, count(items, NetherTrip::good), boxed(items, NetherTrip::good)));
-        needs.add(need("Obsidian", OBSIDIAN, items, named("obsidian")));
-        needs.add(together("Blocks to build with", FILL, items, i -> Filler.is(i.name()), named("obsidian"), OBSIDIAN));
-        needs.add(need("Flint and steel", 1, items, i -> i.name().equals("flint_and_steel") && i.left() >= 10));
-        needs.add(need("Diamond or netherite pickaxe", 1, items, i -> (i.name().equals("diamond_pickaxe") || i.name().equals("netherite_pickaxe")) && i.left() >= 200));
+        needs.add(need("Obsidian", built ? OBSIDIAN - 10 : OBSIDIAN, items, named("obsidian")));
+        needs.add(together("Blocks to build with", built ? FILL - 4 : FILL, items, i -> Filler.is(i.name()), named("obsidian"), built ? OBSIDIAN - 10 : OBSIDIAN));
+        needs.add(need("Flint and steel", 1, items, i -> i.name().equals("flint_and_steel") && i.left() >= (built ? 5 : 10)));
+        needs.add(need("Diamond or netherite pickaxe", 1, items, i -> (i.name().equals("diamond_pickaxe") || i.name().equals("netherite_pickaxe")) && i.left() >= (built ? 100 : 200)));
         needs.add(need("Totems", totems, items, named("totem_of_undying")));
-        needs.add(together("Golden apples", 8, items, named("golden_apple"), named("enchanted_golden_apple"), EMERGENCY));
+        needs.add(together("Golden apples", built ? 4 : 8, items, named("golden_apple"), named("enchanted_golden_apple"), EMERGENCY));
         needs.add(need("Enchanted golden apples or fire resistance", EMERGENCY, items, i -> i.name().equals("enchanted_golden_apple") || i.name().equals("potion") && String.valueOf(i.look().potion()).contains("fire_resistance")));
+        needs.add(need("Food", built ? FOOD / 2 : FOOD, items, NetherTrip::food));
         double byRockets = Math.max(0, rockets - ROCKETS_KEPT) / ROCKETS, byWings = Math.max(0, wings * ELYTRA / DETOURS - LANDINGS) * SPEED;
         return new NetherTrip(blocks, nether / SPEED + PORTALS, blocks / OVERWORLD_SPEED, Math.min(byRockets, byWings) * SCALE, List.copyOf(needs));
     }
@@ -77,6 +91,11 @@ public record NetherTrip(double blocks, double seconds, double overworldSeconds,
         if (s == null || !s.online() || s.inQueue() || s.dimension() == null || s.dimension().endsWith("the_end")) return null;
         int scale = s.dimension().endsWith("the_nether") ? SCALE : 1;
         return of(s.x() * scale, s.z() * scale, x, z, items, totems);
+    }
+
+    /** For telling someone, or null. */
+    public String missing() {
+        return enough() ? null : needs.stream().filter(n -> !n.enough()).map(n -> n.missing() + " x " + n.name().toLowerCase(Locale.ROOT)).collect(Collectors.joining(", "));
     }
 
     public boolean enough() { return needs.stream().allMatch(Need::enough); }
@@ -95,6 +114,12 @@ public record NetherTrip(double blocks, double seconds, double overworldSeconds,
     private static Need together(String name, int need, List<Item> items, Predicate<Item> what, Predicate<Item> instead, int kept) {
         int here = count(items, instead);
         return new Need(name, need, count(items, what) + Math.max(0, here - kept), boxed(items, what) + Math.max(0, boxed(items, instead) - Math.max(0, kept - here)));
+    }
+
+    /** Golden apples aren't meant for that, and what makes sick isn't either. */
+    private static boolean food(Item i) {
+        var f = FoodRegistry.REGISTRY.get(i.name());
+        return f != null && f.isSafeFood() && !f.canAlwaysEat();
     }
 
     private static boolean good(Item i) { return i.name().equals("elytra") && i.left() >= SPARE; }

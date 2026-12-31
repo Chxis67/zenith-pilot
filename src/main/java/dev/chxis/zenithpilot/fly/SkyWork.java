@@ -54,6 +54,11 @@ final class SkyWork {
     /** Whether it is on the way down to a place, or just above it. */
     boolean coming() { return down != null && down.state() == SkyDown.State.COMING; }
 
+    /** Whether it has clicked at the place it is at. */
+    boolean trying() { return down != null && down.trying(); }
+    /** Something came up, so not here. */
+    void leave() { if (down != null) down.leave(); }
+
     /** Another portal, with every try again. */
     void again() {
         String now = World.getCurrentDimension().name();

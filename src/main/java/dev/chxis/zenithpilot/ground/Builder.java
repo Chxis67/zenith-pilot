@@ -98,7 +98,11 @@ public final class Builder {
         }
         if (++ticks > (job.what() != PortalPlan.What.DIG ? LONGEST_STEP : job.with() == null ? LONGEST_PLANT : LONGEST_DIG)) return failed(g, job.what() == PortalPlan.What.DIG ? "a block didn't break" : "a step took too long");
         return switch (job.what()) {
-            case DONE -> end(g, State.DONE, "");
+            case DONE -> {
+                // Up from a cave it takes off from there, and half a step before the middle there may be leaves above it.
+                Act settle = frame == null ? settle(g) : null;
+                yield settle != null ? settle : end(g, State.DONE, "");
+            }
             case WAIT -> {
                 job = null;
                 yield Act.still(g);

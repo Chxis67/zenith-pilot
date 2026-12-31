@@ -10,7 +10,7 @@ import java.util.Random;
  * <p>The way is one look held for a while, for getting slow or nearer, and then {@link Lander} for the rest.
  */
 public final class Chute {
-    private static final int TRIES = 4, AGAIN = 4, LONGEST = 500, GIVE_UP = 30;
+    private static final int TRIES = 12, AGAIN = 4, LONGEST = 500, GIVE_UP = 30;
     private static final double MISS = 1.2, SOFT = 0.4, HALF = 0.4, TALL = 1.8, FAR = 60;
     private static final float[] TURNS = {0, 30, -30, 60, -60, 90, -90, 135, -135, 180}, PITCHES = {-45, -20, 0, 20, 45, 70};
     private static final int[] HOLDS = {0, 6, 12, 20, 32};

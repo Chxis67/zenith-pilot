@@ -22,7 +22,7 @@ class NetherTripTest {
 
     private static List<Item> all(int rockets) {
         var l = kit(rockets);
-        l.addAll(List.of(new Item(18, "totem_of_undying", 1, 0, 0), new Item(21, "totem_of_undying", 1, 0, 0), new Item(19, "golden_apple", 8, 0, 0), new Item(20, "enchanted_golden_apple", 2, 0, 0)));
+        l.addAll(List.of(new Item(18, "totem_of_undying", 1, 0, 0), new Item(21, "totem_of_undying", 1, 0, 0), new Item(19, "golden_apple", 8, 0, 0), new Item(20, "enchanted_golden_apple", 2, 0, 0), new Item(22, "cooked_beef", 16, 0, 0)));
         return l;
     }
 
@@ -83,6 +83,26 @@ class NetherTripTest {
         bag.removeIf(i -> i.name().equals("enchanted_golden_apple"));
         bag.add(some("enchanted_golden_apple", 9));
         assertEquals(1, need(NetherTrip.of(0, 0, 50_000, 0, bag), "Golden apples").missing());
+    }
+
+    @Test void ordinaryFoodIsNeededToo() {
+        var bag = all(334);
+        bag.removeIf(i -> i.name().equals("cooked_beef"));
+        assertEquals("16 x food", NetherTrip.of(0, 0, 80_000, 0, bag).missing(), "apples are for emergencies");
+        bag.add(some("rotten_flesh", 64));
+        assertEquals(16, need(NetherTrip.of(0, 0, 80_000, 0, bag), "Food").missing());
+        bag.add(some("golden_carrot", 16));
+        assertNull(NetherTrip.of(0, 0, 80_000, 0, bag).missing());
+    }
+
+    /** Whoever had just enough at the start has enough after the first portal, but not after much more than that. */
+    @Test void atTheFirstPortalLessIsEnough() {
+        var bag = List.of(elytra(420, 3), elytra(415, 3), some("firework_rocket", 320), some("obsidian", 20), some("netherrack", 8), new Item(16, "flint_and_steel", 1, 63, 64), new Item(17, "netherite_pickaxe", 1, 1900, 2031),
+            some("totem_of_undying", 3), some("enchanted_golden_apple", 8), some("cooked_beef", 9));
+        assertNotNull(NetherTrip.of(0, 0, 80_000, 0, bag).missing());
+        assertNull(NetherTrip.missingAtPortal(0, 0, 80_000, 0, bag, 3));
+        assertTrue(NetherTrip.missingAtPortal(0, 0, 90_000, 0, bag, 3).contains("rockets"));
+        assertEquals("1 x totems", NetherTrip.missingAtPortal(0, 0, 80_000, 0, bag, 4));
     }
 
     @Test void boxesAreCountedApart() {
