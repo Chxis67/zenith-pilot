@@ -62,11 +62,7 @@ public final class Nook {
             }
         }
         if (front == null && !kept) return null;
-        List<Cell> portal = new ArrayList<>(List.of(feet));
-        for (int i = 0; i < portal.size() && i < 24; i++) for (Side s : Side.FLAT) {
-            Cell c = portal.get(i).to(s);
-            if (b.at(c) == Kind.PORTAL && !portal.contains(c)) portal.add(c);
-        }
+        List<Cell> portal = portal(b, feet);
         List<Cell> shell = walls(b, portal, from);
         if (front == null) return new Nook(feet, shell, top, List.of());
         List<Cell> inside = new ArrayList<>(portal);
@@ -76,6 +72,18 @@ public final class Nook {
         // No block goes where one of them stands. Then only the portal itself for now, when that is better.
         if (walls.stream().filter(c -> taken(c.up(-1), from)).count() > shell.stream().filter(c -> taken(c.up(-1), from)).count()) return new Nook(feet, shell, top, List.of());
         return new Nook(front, walls, top, rock);
+    }
+
+    /** Only the portal itself, which takes the fewest blocks. For when they are there already. */
+    public static Nook alone(Blocks b, Cell feet, List<Cell> from) { return new Nook(feet, walls(b, portal(b, feet), from), 0, List.of()); }
+
+    private static List<Cell> portal(Blocks b, Cell feet) {
+        List<Cell> portal = new ArrayList<>(List.of(feet));
+        for (int i = 0; i < portal.size() && i < 24; i++) for (Side s : Side.FLAT) {
+            Cell c = portal.get(i).to(s);
+            if (b.at(c) == Kind.PORTAL && !portal.contains(c)) portal.add(c);
+        }
+        return portal;
     }
 
     /** Whether one of them stands there, or higher or lower by one. */
@@ -91,6 +99,8 @@ public final class Nook {
             if (!b.at(c).full() && !b.at(c.up(-1)).floor() && !walls.contains(c)) walls.add(c);
         }
         walls.sort(Comparator.comparingDouble(c -> from.stream().mapToDouble(f -> Math.hypot(f.x() - c.x(), f.z() - c.z())).min().orElse(0)));
+        // No block goes there yet, and the others help already.
+        walls.sort(Comparator.comparing(c -> taken(c.up(-1), from)));
         return List.copyOf(walls);
     }
 

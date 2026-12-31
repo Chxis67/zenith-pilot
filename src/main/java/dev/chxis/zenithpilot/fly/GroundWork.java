@@ -818,7 +818,7 @@ public final class GroundWork extends Module implements Sky {
     private int sinceNook;
     private boolean rose, lined;
     private List<Cell> wayThere = List.of();
-    private static final int NOOK_FROM = 5, NOOK_EVERY = 5, NOOK_LONGEST = 120, NOOK_NEAR = 24;
+    private static final int NOOK_FROM = 5, NOOK_EVERY = 5, NOOK_LONGEST = 120, NOOK_SOON = 4, NOOK_NEAR = 24;
 
     /** It is about to close itself in. What it sees from there is different after that. */
     boolean closes() { return walls != null && !walls.done() || waits(); }
@@ -896,12 +896,14 @@ public final class GroundWork extends Module implements Sky {
             soon = false;
             if (!order.trip || !nether() || !inPortal() || !fly.tripWork().arrives()) return false;
             // Whoever stands there already waits as little as it does. The first ticks belong to this.
-            soon = sinceJoin < NOOK_FROM && sinceHurt > 0;
+            Cell feet = Walk.at(this, x(), y(), z());
+            soon = sinceJoin < NOOK_FROM && sinceHurt > 0 && !landThere(feet);
             if (soon || cannot && sinceNook++ % NOOK_EVERY != 0) return false;
             var from = near();
             if (from.isEmpty()) return false;
-            Cell feet = Walk.at(this, x(), y(), z());
             var next = Nook.of(this, feet, from);
+            // Once those four are there it takes the step in as well, in peace.
+            if (next != null && from.stream().anyMatch(c -> Math.hypot(c.middleX() - x(), c.middleZ() - z()) < NOOK_SOON)) next = Nook.alone(this, feet, from);
             if (next == null || blocksLeft() < next.walls().size() || !Room.shares(this, feet, from)) {
                 soon = next == null && !cannot && sinceJoin < JOIN_WAIT && sinceHurt > 0 && !landThere(feet);
                 cannot = !soon;
@@ -925,7 +927,7 @@ public final class GroundWork extends Module implements Sky {
         if (walls.done() && !rose && !nook.closed(this)) {
             boolean digs = cell == null && lined;
             // One of them stood where the block belongs.
-            if (!digs && sinceHurt > 0 && ++again < WALLS) walls = wall(nook);
+            if (!digs && ++again < WALLS) walls = wall(nook);
             else if (cell != null && cell.closed(this)) {
                 nook = cell;
                 cell = null;
