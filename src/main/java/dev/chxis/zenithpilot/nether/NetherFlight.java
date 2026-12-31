@@ -75,6 +75,8 @@ public final class NetherFlight {
     private static final int LOOK_AHEAD_BELOW = 60, WAIT_AHEAD = 28, GO_AHEAD = 44;
     private static final int GO_AROUND = 200, WAIT_MOST = 2400, GOING_WELL = 200, COME_BACKS = 3, COME_BACK_NEW = 500;
     private static final int BACKS_FEW = 3, BACKS_FEW_TICKS = 200, BACKS_MANY = 10, BACKS_MANY_TICKS = 1200;
+    /** Ticks and blocks for hanging in one place, and how far it has to get from there to be past it. */
+    private static final int HANGS = 80, HANGS_NEAR = 10, SQUEEZED = 30;
     private static final int NO_PROGRESS = 1200, NO_NEARER = 24000, STRIKES = 3, NEARER = 8, NEW_LAND = 30;
     private static final int BOXED_IN = 1200, CLOSED = 600, BOXED_NEAR = 6;
     private static final int LOOK_AHEAD = 11, UNDER_CEILING = 5, SHORTEST_BURN = 40, FIRE_AGAIN = 6, STOP_BEFORE = 2, STOP_MOST = 60, SWAP_LATE = 4, SWAP_AGAIN = 6, TIDY_EVERY = 100;
@@ -124,6 +126,8 @@ public final class NetherFlight {
     private Care care = new Care(TOTEMS_KEPT);
     private final WayUp wayUp;
     private double[][] up;
+    private double hangX, hangY, hangZ;
+    private int hangsSince;
     private double stuckX, stuckY, stuckZ;
     private int stuckSince;
     private int upAt = -99, inLavaSince = -99, lavaFrom, climbUntil;
@@ -459,6 +463,15 @@ public final class NetherFlight {
             boxZ = now.z;
             boxedSince = ticks;
         }
+        // In front of a narrow bend it may turn back again and again. There getting on has to count for more.
+        double off = Math.abs(now.x - hangX) + Math.abs(now.y - hangY) + Math.abs(now.z - hangZ);
+        if (waiting || now.onGround || way.length == 0 || closedSince > 0 || off > (steer.squeezes ? SQUEEZED : HANGS_NEAR)) {
+            hangX = now.x;
+            hangY = now.y;
+            hangZ = now.z;
+            hangsSince = ticks;
+            steer.squeezes = false;
+        } else if (ticks - hangsSince > HANGS) steer.squeezes = true;
         String no = "Found no way to the goal. The nearest it came is " + (int) nearest + " blocks";
         if (closedSince > 0 && ticks - closedSince > CLOSED) return no;
         if (now.onGround && ticks - boxedSince > BOXED_IN) return "There is no room to take off";
