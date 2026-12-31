@@ -8,13 +8,19 @@ How to go back to one of them: [docs/UPDATE-AND-ROLL-BACK.md](docs/UPDATE-AND-RO
 Branches `sky-portal` (joins everything), `monsters`, `climb`. Finds a place, builds a portal in the air or on the ground, flies through
 the nether, comes out near the mark and flies on. It goes on the account when five whole test trips in a row are clean.
 
+## v0.10 (2026-12-31, jar 23e71fac78628b6b)
+
+- Gains height along every line and in every direction, also while land comes slowly. Below coordinate 0 it looked at the wrong chunk before.
+- On those lines v0.9 stood still for 53 to 150 of about 2,200 ticks, this version for none.
+- 72 forced teleports: no kicks, no lost glides, and the elytra wears the same as in v0.9.
+
 ## v0.9 (2026-12-31, jar 032a029c95779c79)
 
 - Starts the glide again when the server never confirmed it, so a stop doesn't end in a fall or a worn elytra.
 - Never climbs into land that is too short. That got the account kicked for floating.
 - Test with 32 stops in a row at 120 ms ping: 71 durability lost, v0.8 lost 940.
 
-Known problem: along some lines below coordinate 0 it gains no height while land comes slowly. Fixed on `next-version`, being tested.
+Known problem: along some lines below coordinate 0 it gains no height while land comes slowly. Fixed in v0.10.
 
 ## v0.8 (2026-12-30, jar 4a8b34f344bb36ac)
 
