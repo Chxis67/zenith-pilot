@@ -263,7 +263,7 @@ public final class Builder {
 
     private Act jumpLook(Game g) {
         if (job.what() == PortalPlan.What.STEP) return Act.look(g.yaw(), 90);
-        return aim(g, job.spot(), Walk.feet(g).y() + PortalPlan.JUMP + PortalPlan.EYES);
+        return aim(g, job.spot(), PortalPlan.eyes(g, Walk.feet(g)) + PortalPlan.JUMP);
     }
 
     /** In the air, up to where it stands again. */

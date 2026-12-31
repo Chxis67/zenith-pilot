@@ -104,7 +104,7 @@ public final class Cover {
         for (Side s : Side.FLAT) {
             Cell c = feet.to(s);
             // Where the portal goes on to one side, the frame is on the other.
-            if (b.at(c) == Kind.PORTAL || b.at(feet.to(s.opposite())) == Kind.PORTAL || !b.at(c.up(-1)).firm() && !b.at(c.up(-2)).firm() || beside(b, c)) continue;
+            if (b.at(c) == Kind.PORTAL || b.at(feet.to(s.opposite())) == Kind.PORTAL || !b.at(c.up(-1)).floor() && !b.at(c.up(-2)).floor() || beside(b, c)) continue;
             if (b.at(c).free() && b.at(c.up(1)).firm()) return c.up(1);
         }
         return null;

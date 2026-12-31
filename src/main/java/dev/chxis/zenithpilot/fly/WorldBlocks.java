@@ -8,6 +8,7 @@ import dev.chxis.zenithpilot.ground.Kind;
 
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -25,6 +26,13 @@ final class WorldBlocks implements Blocks {
         "ice", "packed_ice", "blue_ice", "frosted_ice", "slime_block", "honey_block", "tnt", "end_portal", "end_gateway", "tripwire", "sculk_shrieker", "sculk_sensor",
         "crafting_table", "note_block", "jukebox", "respawn_anchor", "loom", "cartography_table", "smithing_table", "fletching_table", "beehive", "bee_nest", "observer", "redstone_block",
         "furnace", "blast_furnace", "smoker", "dispenser", "dropper", "barrel", "crafter", "beacon", "command_block", "decorated_pot", "redstone_lamp", "target", "spawner", "trial_spawner");
+
+    /** What isn't a full block and nobody misses. */
+    private static final Set<String> SCRAP = Set.of("snow", "iron_bars", "lantern", "soul_lantern", "chain", "vine", "cave_vines", "cave_vines_plant", "glow_lichen", "bamboo", "big_dripleaf", "azalea",
+        "flowering_azalea", "scaffolding", "ladder", "chorus_plant", "candle", "sea_pickle", "turtle_egg");
+    private static final List<String> SCRAPS = List.of("_slab", "_stairs", "_carpet", "_fence", "_wall", "_pane", "_candle");
+    /** Soul sand and mud are 14/16 high, farmland and paths 15/16. */
+    private static final double LOW = 0.87;
 
     private static Kind[] kinds;
 
@@ -51,8 +59,13 @@ final class WorldBlocks implements Blocks {
         if (HARM.contains(name) || name.endsWith("shulker_box") || name.startsWith("infested_")) return Kind.HARM;
         if (BLOCK_DATA.getFluidState(state) != null) return Kind.WATER;
         var boxes = BLOCK_DATA.getCollisionBoxesFromBlockStateId(state);
-        if (boxes.isEmpty()) return b.destroySpeed() >= 0 && b.destroySpeed() <= 0.1f ? Kind.PLANT : Kind.PART;
-        if (boxes.size() != 1 || !boxes.getFirst().isFullBlock()) return Kind.PART;
+        if (boxes.isEmpty() && b.destroySpeed() <= 0.1f) return Kind.PLANT;
+        var box = boxes.size() == 1 ? boxes.getFirst() : null;
+        if (box == null || !box.isFullBlock()) {
+            boolean wide = box != null && box.minX() == 0 && box.minY() == 0 && box.minZ() == 0 && box.maxX() == 1 && box.maxZ() == 1;
+            if (wide && box.maxY() > LOW) return Kind.LOW;
+            return SCRAP.contains(name) || SCRAPS.stream().anyMatch(name::endsWith) ? Kind.SCRAP : Kind.PART;
+        }
         if (name.equals("sand") || name.equals("red_sand")) return Kind.SAND;
         if (b.fallingBlock() || name.startsWith("suspicious_")) return Kind.GRAVEL;
         return GROUND.contains(name) || name.endsWith("_ore") ? Kind.GROUND : Kind.BLOCK;

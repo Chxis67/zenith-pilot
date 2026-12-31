@@ -1,6 +1,7 @@
 package dev.chxis.zenithpilot.ground;
 
 import java.util.List;
+import java.util.stream.Stream;
 
 /**
  * Makes a place beside a portal that has none to step out to. The game puts one on a ledge or into a gap one block wide when it
@@ -9,7 +10,7 @@ import java.util.List;
 public final class WayOut {
     public enum State { WORKING, DONE, FAILED }
 
-    /** @param floor what is missing to stand on, or null */
+    /** @param floor what is missing to stand on, or null. What only lies there is dug away first */
     record Opening(List<Cell> dig, Cell floor, int cost) { }
 
     private static final int TRIES = 2, NO_ANSWER = 100, AFTER = 5, LONGEST = 1200;
@@ -35,17 +36,19 @@ public final class WayOut {
             Cell out = feet.to(s), head = out.up(1), floor = out.up(-1);
             // To the sides there is the frame, or the rest of the portal.
             if (b.at(out) == Kind.PORTAL || b.at(feet.to(s.opposite())) == Kind.PORTAL) continue;
-            List<Cell> dig = java.util.stream.Stream.of(head, out).filter(c -> !b.at(c).free()).toList();
+            List<Cell> dig = Stream.of(head, out).filter(c -> !b.at(c).free()).toList();
             if (!dig.stream().allMatch(c -> digs(b.at(c))) || hot(b, out) || hot(b, head) || b.at(head.up(1)) == Kind.SAND || b.at(head.up(1)) == Kind.GRAVEL) continue;
             Kind on = b.at(floor);
-            if (!on.firm() && on != Kind.AIR) continue;
-            int cost = dig.size() + (on.firm() ? 0 : PUT);
-            if (best == null || cost < best.cost) best = new Opening(dig, on.firm() ? null : floor, cost);
+            boolean lies = on == Kind.PLANT || on == Kind.SCRAP;
+            if (!on.floor() && on != Kind.AIR && !lies) continue;
+            if (lies) dig = Stream.concat(dig.stream(), Stream.of(floor)).toList();
+            int cost = dig.size() + (on.floor() ? 0 : PUT);
+            if (best == null || cost < best.cost) best = new Opening(dig, on.floor() ? null : floor, cost);
         }
         return best;
     }
 
-    private static boolean digs(Kind k) { return k == Kind.GROUND || k == Kind.BLOCK || k == Kind.SAND || k == Kind.GRAVEL; }
+    private static boolean digs(Kind k) { return k == Kind.GROUND || k == Kind.BLOCK || k == Kind.SAND || k == Kind.GRAVEL || k == Kind.LOW || k == Kind.SCRAP; }
 
     /** Something beside it would run in. */
     private static boolean hot(Blocks b, Cell c) {
@@ -82,12 +85,13 @@ public final class WayOut {
     }
 
     private Act dig(Game g, Cell c) {
-        Reach.Spot spot = Reach.any(g, g.x(), g.eye(), g.z(), c);
+        Blocks b = through(g);
+        Reach.Spot spot = b.at(c).full() ? Reach.any(b, g.x(), g.eye(), g.z(), c) : middle(g, b, c);
         if (spot == null) return end(g, State.FAILED, "it can't see what to dig");
         if (g.has(Stuff.PICKAXE) == 0) return end(g, State.FAILED, "it has no pickaxe left");
         Act look = Act.look(spot.yaw(g.x(), g.z()), spot.pitch(g.x(), g.eye(), g.z()));
         if (!g.hold(Stuff.PICKAXE)) return look;
-        var hit = Reach.looking(g, g.x(), g.eye(), g.z(), g.yaw(), g.pitch());
+        var hit = Reach.looking(b, g.x(), g.eye(), g.z(), g.yaw(), g.pitch());
         return hit == null || !hit.on().equals(c) ? look : new Act(look.yaw(), look.pitch(), false, false, false, c);
     }
 
@@ -97,6 +101,13 @@ public final class WayOut {
             @Override public Kind at(int x, int y, int z) { return b.at(x, y, z) == Kind.PORTAL ? Kind.AIR : b.at(x, y, z); }
             @Override public int top(int x, int z) { return b.top(x, z); }
         };
+    }
+
+    /** Anywhere else it could look past a fence. */
+    private static Reach.Spot middle(Game g, Blocks b, Cell c) {
+        double[] m = g.middle(c);
+        var hit = Reach.ray(b, g.x(), g.eye(), g.z(), m[0] - g.x(), m[1] - g.eye(), m[2] - g.z());
+        return hit == null || !hit.on().equals(c) ? null : new Reach.Spot(c, hit.side(), m[0], m[1], m[2]);
     }
 
     private Act put(Game g, Cell c) {

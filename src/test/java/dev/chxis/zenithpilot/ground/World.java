@@ -291,12 +291,12 @@ final class World implements Game {
     boolean alive() { return silence == 0; }
 
     private void dig(Cell c) {
-        var hit = Reach.looking(this, x, eye(), z, yaw, pitch);
+        var hit = Reach.looking(through(this), x, eye(), z, yaw, pitch);
         if (hit == null || !hit.on().equals(c)) throw new Wrong("digs " + c + " but looks at " + hit);
         // As flat as snow.
         double[] m = middle(c);
         double off = Math.toDegrees(-Math.atan2(m[1] - eye(), Math.hypot(m[0] - x, m[2] - z))) - pitch;
-        if (at(c) == Kind.PLANT && Math.abs(off) > 1) throw new Wrong("looks over " + c + " by " + off);
+        if ((at(c) == Kind.PLANT || at(c) == Kind.SCRAP) && Math.abs(off) > 1) throw new Wrong("looks over " + c + " by " + off);
         if (!c.equals(digging)) digTicks = 0;
         digging = c;
         if (at(c) == Kind.AIR || ++digTicks < (at(c) == Kind.OBSIDIAN ? 190 : 8)) return;
@@ -318,12 +318,29 @@ final class World implements Game {
         });
     }
 
-    private boolean solid(Cell c) { return at(c).full() || at(c) == Kind.PART; }
+    /** How high it is, from the bottom of its place. */
+    private double high(Cell c) {
+        Kind k = at(c);
+        return k == Kind.LOW ? 0.875 : k.full() || k == Kind.PART || k == Kind.SCRAP ? 1 : 0;
+    }
 
     private boolean free(double x, double y, double z) {
         for (int cx = (int) Math.floor(x - 0.3); cx <= (int) Math.ceil(x + 0.3) - 1; cx++) for (int cz = (int) Math.floor(z - 0.3); cz <= (int) Math.ceil(z + 0.3) - 1; cz++)
-            for (int cy = (int) Math.floor(y); cy <= (int) Math.ceil(y + 1.8) - 1; cy++) if (solid(new Cell(cx, cy, cz))) return false;
+            for (int cy = (int) Math.floor(y); cy <= (int) Math.ceil(y + 1.8) - 1; cy++) {
+                double h = high(new Cell(cx, cy, cz));
+                if (h > 0 && y < cy + h) return false;
+            }
         return true;
+    }
+
+    /** Up onto something a little higher without a jump. */
+    private boolean step(double nx, double nz) {
+        if (!onGround) return false;
+        for (double up = 0.125; up <= 0.6; up += 0.125) if (free(x, y + up, z) && free(nx, y + up, nz)) {
+            y += up;
+            return true;
+        }
+        return false;
     }
 
     /** Close to the game's own movement, in small steps so that nothing is passed through. */
@@ -343,7 +360,8 @@ final class World implements Game {
             if (free(x, y + dy / 8, z)) y += dy / 8;
             else {
                 if (dy < 0) {
-                    y = Math.floor(y + 1e-6);
+                    double down = Math.floor(y + 1e-6), low = Math.floor(y + 1e-6 - 0.875) + 0.875;
+                    y = low > down && !free(x, low - 0.01, z) ? low : down;
                     onGround = true;
                 }
                 vy = 0;
@@ -355,8 +373,8 @@ final class World implements Game {
             fell = 0;
         } else fell = Math.max(0, fell - dy);
         for (int i = 0; i < 8; i++) {
-            if (free(x + vx / 8, y, z)) x += vx / 8; else vx = 0;
-            if (free(x, y, z + vz / 8)) z += vz / 8; else vz = 0;
+            if (free(x + vx / 8, y, z) || step(x + vx / 8, z)) x += vx / 8; else vx = 0;
+            if (free(x, y, z + vz / 8) || step(x, z + vz / 8)) z += vz / 8; else vz = 0;
         }
         vy = (vy - 0.08) * 0.98;
         double drag = was ? 0.546 : 0.91;

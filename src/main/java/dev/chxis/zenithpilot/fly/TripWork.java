@@ -398,7 +398,7 @@ final class TripWork {
         boolean fled = trip.saved().fled;
         back |= fled;
         String why = now != null && flies(now) ? now.what() == What.FLY ? wings.why() : "no good place was found" : ground.why();
-        Cell feet = Cell.at(BOT.getX(), BOT.getY() + 0.01, BOT.getZ());
+        Cell feet = Walk.at(ground, BOT.getX(), BOT.getY(), BOT.getZ());
         Do next = trip.tick(new Trip.Seen(nether, ground.ready(), air, BOT.getX(), BOT.getZ(), work, why, air ? null : look(nether), obsidian(),
             ground.at(feet) == Kind.PORTAL, nether ? low(air) : null, fled && Frame.burning(ground, feet, REACH_BACK) != null));
         String news = trip.news();
@@ -564,7 +564,7 @@ final class TripWork {
         if (ground.shut()) return null; // it digs itself out first
         if (verdict == null || ++looked >= LOOK_EVERY) {
             looked = 0;
-            Cell feet = Cell.at(BOT.getX(), BOT.getY() + 0.01, BOT.getZ());
+            Cell feet = Walk.at(ground, BOT.getX(), BOT.getY(), BOT.getZ());
             verdict = Arrival.judge(ground, feet, !nether, back() ? List.of() : ground.seen(), c -> WorldBlocks.built(c.x(), c.y(), c.z()), fly::runway);
         }
         return verdict;
