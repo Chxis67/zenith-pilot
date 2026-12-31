@@ -39,9 +39,11 @@ final class TripWork {
     /** How near the wings have to get to the goal, and how near two places are the same. */
     private static final double GOAL = 36, SAME = 10;
     /** Ticks in all, to get to a place, above it, and at the goal without any. */
-    private static final int LONGEST_SEARCH = 4800, GETS_THERE = 600, ABOVE = 160, NOTHING = 300;
+    private static final int LONGEST_SEARCH = 4800, GETS_THERE = 600, ABOVE = 360, NOTHING = 300;
     /** How far from the goal it may land, and how far it may go around to get to a place. */
     private static final int NEAR = 72, ASTRAY = 100;
+    /** Above a place it does without rockets most of the time, because the way down can't be worked out while one pushes. */
+    private static final int CALM_EVERY = 120, CALM_FROM = 30, CALM_ABOVE = 3;
     /** This high it doesn't wait for a better one. */
     private static final int AT_ONCE = 80;
     /** Places it gives up on before low ones will do as well. */
@@ -430,7 +432,7 @@ final class TripWork {
             over = left.stream().filter(c -> clear(x, y, z, c)).findFirst().orElse(sites.rounds() > 0 && !left.isEmpty() ? left.getFirst() : null);
             sinceOver = above = 0;
         }
-        Work way = over == null ? wings.tick(to.x(), to.z(), GOAL) : wings.above(over.x() + 0.5, over.y(), over.z() + 0.5);
+        Work way = over == null ? wings.tick(to.x(), to.z(), GOAL) : wings.above(over.x() + 0.5, over.y(), over.z() + 0.5, y > over.y() + CALM_ABOVE && above % CALM_EVERY > CALM_FROM);
         if (over == null) {
             if (way == Work.DONE && ++there > NOTHING || way == Work.FAILED) flown = Work.FAILED;
         } else if (way == Work.DONE && ++above > ABOVE || ++sinceOver > GETS_THERE || way == Work.FAILED || Math.hypot(x - to.x(), z - to.z()) > ASTRAY) {

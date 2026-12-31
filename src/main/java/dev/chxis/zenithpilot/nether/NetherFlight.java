@@ -147,6 +147,10 @@ public final class NetherFlight {
      */
     public void mayStop(boolean may) { mayStop = may; }
 
+    /** Someone wants to land, and for that nothing may push. So a rocket only when there is no other way out. */
+    public void quiet(boolean on) { quiet = on; }
+    private boolean quiet;
+
     /** The goal is only between these heights. The nether has several floors, and without this it may arrive on any of them. */
     public void between(double lowest, double highest) {
         this.lowest = lowest;
@@ -503,7 +507,8 @@ public final class NetherFlight {
         // When it gets tight it doesn't wait to hear that one failed. Two at once push no faster than one.
         boolean mayFire = mayFire(now);
         boolean early = now.gliding && burned > SHORTEST_BURN - now.pingTicks && !coming && now.rockets > 0;
-        steer.choose(glide, tx, ty, tz, now.rocket, coming, mayFire, early, stay && !climbs, now.pingTicks, now.fireballs);
+        if (quiet && now.gliding) steer.choose(glide, tx, ty, tz, now.rocket, coming, false, false, true, now.pingTicks, now.fireballs);
+        if (!quiet || !now.gliding || !steer.wayOut) steer.choose(glide, tx, ty, tz, now.rocket, coming, mayFire, early, stay && !climbs, now.pingTicks, now.fireballs);
         // Right before hitting something it stops in the air until the rocket that is on its way pushes.
         boolean stop = mayStop && now.gliding && !steer.wayOut && steer.left <= STOP_BEFORE && (coming || steer.fire) && stopped < STOP_MOST;
         stopped = stop ? stopped + 1 : steer.wayOut ? 0 : stopped;

@@ -41,6 +41,7 @@ final class NetherWings implements Wings {
     private NetherFlight flight;
     private double goalX, goalZ, floor;
     private boolean movedBack;
+    private boolean quiet;
     private int lastSlot = -1, sinceDressed, sinceFired = 1000;
     private String why = "";
 
@@ -72,7 +73,12 @@ final class NetherWings implements Wings {
     // ---- flying ----
 
     @Override public Work tick(double x, double z, double near) { return tick(x, z, near, 0, Land.HEIGHT); }
-    @Override public Work above(double x, double y, double z) { return tick(x, z, ABOVE, y + ABOVE_FROM, y + ABOVE_TO); }
+    @Override public Work above(double x, double y, double z, boolean calm) {
+        quiet = calm;
+        Work work = tick(x, z, ABOVE, y + ABOVE_FROM, y + ABOVE_TO);
+        quiet = false;
+        return work;
+    }
 
     private Work tick(double x, double z, double near, double lowest, double highest) {
         if (!fed) feed();
@@ -85,6 +91,7 @@ final class NetherWings implements Wings {
         land.settle(fly::counts);
         sinceFired++;
         if (!Bag.usable(Bag.worn()) && (BOT.isOnGround() || !Bag.elytra(Bag.worn()))) return dress();
+        flight.quiet(quiet);
         var order = flight.tick(now());
         movedBack = false;
         return carryOut(order);
