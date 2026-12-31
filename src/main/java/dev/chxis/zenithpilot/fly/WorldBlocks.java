@@ -2,6 +2,7 @@ package dev.chxis.zenithpilot.fly;
 
 import com.zenith.cache.data.chunk.Chunk;
 import com.zenith.mc.block.Block;
+import com.zenith.mc.item.ToolType;
 import com.zenith.mc.block.BlockRegistry;
 import dev.chxis.zenithpilot.ground.Blocks;
 import dev.chxis.zenithpilot.ground.Cell;
@@ -97,10 +98,10 @@ final class WorldBlocks implements Blocks {
         return name.contains("brick") || name.contains("polished") || name.endsWith("_planks") || name.endsWith("concrete");
     }
 
-    /** Basalt and blackstone, and ore. */
+    /** What takes a second or so with a pickaxe: basalt, blackstone and ore, and soul sand and gravel, where it doesn't help. */
     static boolean slow(int x, int y, int z) {
         Block b = com.zenith.feature.player.World.getBlock(x, y, z);
-        return b != null && b.destroySpeed() > 1;
+        return b != null && (b.destroySpeed() > 1 || b.destroySpeed() > 0 && !b.blockTags().contains(ToolType.PICKAXE.getBlockTag()));
     }
 
     static boolean forest(int x, int y, int z) {
