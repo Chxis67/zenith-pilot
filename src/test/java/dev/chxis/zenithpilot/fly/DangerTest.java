@@ -84,6 +84,51 @@ class DangerTest {
         assertEquals(List.of(), hits());
     }
 
+    /** The server tells a moment later that they are after it, and by then it had left. */
+    @Test void hitsHoglinsAndPiglinsBeforeTheServerSaysTheyAreAngry() {
+        for (var type : new EntityType[]{EntityType.HOGLIN, EntityType.PIGLIN}) {
+            c.sent.clear();
+            c.put(31, "netherite_sword", 1);
+            c.monster(type, 5, 8.5, FakeClient.FLOOR, 11, false);
+            c.tick(100);
+            assertEquals(List.of(), c.outs, c.doing());
+            // A hoglin is lower than the eyes, and here the head never turns.
+            assertTrue(type == EntityType.HOGLIN ? c.doing().endsWith("Fighting off a monster") : hits().size() >= 2, type + " " + hits() + c.doing());
+        }
+    }
+
+    @Test void doesNotHitACalmPiglinWithGoldOn() {
+        c.put(31, "netherite_sword", 1);
+        c.put(8, "golden_boots", 1);
+        c.monster(EntityType.PIGLIN, 5, 8.5, FakeClient.FLOOR, 11, false);
+        c.tick(60);
+        assertEquals(List.of(), hits());
+        c.monster(EntityType.PIGLIN, 5, 8.5, FakeClient.FLOOR, 11, true);
+        c.outs.clear();
+        c.joinAgain();
+        c.tick(100);
+        assertFalse(hits().isEmpty(), c.doing());
+    }
+
+    /** The server sends where it is ten times a second, and it glides there on the screen. Grim counted 3.1 blocks to where it was then. */
+    @Test void hitsWhereSomeoneWouldSeeIt() {
+        c.put(31, "netherite_sword", 1);
+        c.monster(EntityType.ZOMBIE, 5, 8.5, FakeClient.FLOOR, 12.2, false);
+        c.tick(1);
+        CACHE.getEntityCache().get(5).lerpTo(8.5, FakeClient.FLOOR, 11.2, 0, 0, 3);
+        c.tick(60);
+        assertEquals(List.of(), hits());
+    }
+
+    @Test void leavesWithTheSettingOff() {
+        c.config.fightMonsters = false;
+        c.put(31, "netherite_sword", 1);
+        c.monster(EntityType.WITHER_SKELETON, 5, 8.5, FakeClient.FLOOR, 13, false);
+        c.tick(5);
+        assertEquals(List.of(5), c.outs, c.doing());
+        assertEquals(List.of(), hits());
+    }
+
     @Test void leavesTheCalmOnesAlone() {
         c.put(31, "netherite_sword", 1);
         c.monster(EntityType.ENDERMAN, 5, 8.5, FakeClient.FLOOR, 11, false);

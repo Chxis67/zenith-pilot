@@ -32,6 +32,8 @@ public class Config {
         public boolean ground = false;
         /** Ticks from one block to the next on the ground, at least. */
         public int groundPace = 6;
+        /** Hits back at monsters on the ground with a sword. Without it, it logs out when they come close. */
+        public boolean fightMonsters = false;
         /** Builds portals in the air, from a block that it puts below itself while it glides. On the ground only when that fails. */
         public boolean skyPortal = false;
         /** Ticks from one such block to the next, at least. Twice as long at each further place. */

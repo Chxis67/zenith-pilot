@@ -508,7 +508,7 @@ public final class GroundWork extends Module implements Sky {
         var body = body();
         List<Fight.Foe> foes = foes();
         // Not with the last totems, and not when it should leave after each one.
-        boolean able = healthKnown && (eat.heals() || body.health() + body.extra() >= Fight.FIT) && Bag.count(Bag::totem) > Math.max(1, fly.totemLimit()) && Fight.able(this, foes);
+        boolean able = config.fightMonsters && healthKnown && (eat.heals() || body.health() + body.extra() >= Fight.FIT) && Bag.count(Bag::totem) > Math.max(1, fly.totemLimit()) && Fight.able(this, foes);
         boolean fights = able && !eat.heals() && fight.wants(this, foes);
         var next = Foot.next(new Foot.Now(body, Eat.carried(), monsters(able), order.what == What.STAND && !order.trip ? -1 : working, ready, order.trip ? fly.tripWork().back() : order.fled,
             ground || BOT.isTouchingLava(), calm, harmed(), eat.eating(), nether(), config.logOutHealth, sinceApple, fireTicks(), fly.shaken(), eat.failed(), healthKnown, floorY - y() > OFF_THE_EDGE, sinceHurt, sinceTotem,
@@ -913,14 +913,21 @@ public final class GroundWork extends Module implements Sky {
         return flags != null && (flags & 4) != 0;
     }
 
+    /** Piglins do nothing to someone with gold on. */
+    private static boolean golden() {
+        for (int slot = 5; slot <= 8; slot++) if (Bag.item(slot) != null && name(Bag.item(slot)).startsWith("golden_")) return true;
+        return false;
+    }
+
     /** Those it can hit back at. */
     private static Fight.Type type(EntityLiving e) {
         return switch (e.getEntityType()) {
             case ENDERMAN -> angry(e) ? Fight.Type.ENDERMAN : null;
-            case HOGLIN -> angry(e) && !e.isBaby() ? Fight.Type.HARD : null;
+            // Grown ones always come, but it takes them a moment until the server says so.
+            case HOGLIN -> !e.isBaby() ? Fight.Type.HARD : null;
             case PIGLIN -> {
                 var hand = e.getEquipment().get(EquipmentSlot.MAIN_HAND);
-                yield angry(e) && !e.isBaby() && (hand == null || hand.getId() != ItemRegistry.CROSSBOW.id()) ? Fight.Type.HARD : null;
+                yield (angry(e) || !golden()) && !e.isBaby() && (hand == null || hand.getId() != ItemRegistry.CROSSBOW.id()) ? Fight.Type.HARD : null;
             }
             case WITHER_SKELETON -> Fight.Type.HARD;
             // Each hit throws it back before it goes off. A charged one is too much.
@@ -931,10 +938,10 @@ public final class GroundWork extends Module implements Sky {
         };
     }
 
-    /** Where the server has it, a moment before it is seen there. */
+    /** Where someone at the screen would see it, on its way to where the server has it. An anti-cheat counts from there too. */
     private static Fight.Foe foe(EntityLiving e, Fight.Type type) {
         var size = e.dimensions();
-        return new Fight.Foe(e.getEntityId(), type, e.lerpTargetX(), e.lerpTargetY(), e.lerpTargetZ(), size.getX(), size.getY());
+        return new Fight.Foe(e.getEntityId(), type, e.getX(), e.getY(), e.getZ(), size.getX(), size.getY());
     }
 
     private List<Fight.Foe> foes() {

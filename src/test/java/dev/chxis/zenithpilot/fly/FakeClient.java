@@ -49,7 +49,7 @@ final class FakeClient {
     final FlyModule fly;
 
     FakeClient(Path folder) {
-        config.ground = true;
+        config.ground = config.fightMonsters = true;
         set(Proxy.getInstance(), "client", new ClientSession("localhost", 1, "0.0.0.0", new MinecraftProtocol("Some_One"), new TcpConnectionManager()) {
             @Override public boolean isConnected() { return connected; }
             @Override public boolean isOnline() { return online; }
