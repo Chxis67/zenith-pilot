@@ -226,6 +226,23 @@ class NetherFlightTest {
         assertTrue(low < 150, low + " ticks");
     }
 
+    /** The server moves it back and doesn't take the next starts. Each looked like a glide, so it never saw how far it fell, and ended in lava. */
+    @Test void leavesWhenItCannotGlideOverLava() {
+        var sea = Terrain.made(16, 80, (x, y, z) -> y < 5 || y > 110 || x < 40 || x > 216 ? Terrain.SOLID : y < 32 ? Terrain.LAVA : Terrain.AIR);
+        for (int lost : new int[]{1, 40}) for (long seed = 1; seed <= 4; seed++) {
+            var g = new FakeGame(sea, NetherSim.faults("normal"), seed, new RouteSearch(), 128.5, 60, 24.5, 128, 1230, 30);
+            while (g.t < 200) assertTrue(g.tick());
+            g.refuseStarts();
+            g.refuses = lost;
+            g.back(new double[]{g.x, lost == 1 ? 50 : 44, g.z, 0, 0, 0});
+            g.gliding = false;
+            assertFalse(NetherSim.fly(g));
+            assertTrue(g.flight.arrived(), g.end);
+            assertEquals(0, g.lavaTicks);
+            assertEquals(lost == 1 ? 0 : 1, g.rejoins);
+        }
+    }
+
     @Test void goesAroundLandThatNeverComes() {
         for (long seed = 1; seed <= 3; seed++) {
             var holes = NetherSim.faults("normal");

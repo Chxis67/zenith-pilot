@@ -79,6 +79,8 @@ public final class NetherFlight {
     static final int ROCKET_LATE = 8;
     /** A server that still runs tells us something at least every second, a slow one every other. */
     static final int SILENT = 30;
+    /** On top of the ping: ticks after which a glide is one for the server too, and what one more try takes. One start may get lost. */
+    private static final int GLIDE_SURE = 6, ONE_MORE = 6, LOST = 2;
     private static final int ROCKET_UNSEEN = 3;
     private static final int ROUTE_EVERY = 20, ROUTE_SOON = 5, ROUTE_CALM = 600, STRAYED = 24, SEARCH_SHARE = 5;
     /** Blocks of known land ahead below which it looks for another way, waits, and goes on again. */
@@ -123,7 +125,8 @@ public final class NetherFlight {
 
     private int ticks;
     private boolean jumped, arrived, mayStop = true;
-    private int stopped;
+    /** Starts of the glide in a row that came to nothing, and for how long it has glided now. */
+    private int stopped, lostStarts, glidesFor;
     private String over;
     private boolean coming;
     private int sinceFired, failed, burned, swapping;
@@ -249,6 +252,7 @@ public final class NetherFlight {
     public void rejoined() {
         land.leftAll();
         jumped = coming = waiting = false;
+        lostStarts = glidesFor = 0;
         care.rejoined();
         joinedAt = hangsSince = ticks;
         bending = false;
@@ -300,7 +304,9 @@ public final class NetherFlight {
         if (now.inLava) return leaveLava(now);
         wrong = progress(now);
         if (wrong != null) return out(wrong, false);
-        if (now.gliding || now.onGround || now.inLava || fellFrom < now.y) fellFrom = now.y;
+        starts(now);
+        if (glidesFor > now.pingTicks + GLIDE_SURE || now.onGround || now.inLava || fellFrom < now.y) fellFrom = now.y;
+        if (sinks(now)) return again("The server doesn't let it glide", ADVICE_WAIT);
         if (deadlyFall(now)) return again("It fell and couldn't open the elytra again", ADVICE_FALL);
         if (waitedInAll > WAIT_MOST) return again("The land ahead doesn't load", ADVICE_WAIT);
         return fly(now);
@@ -336,6 +342,23 @@ public final class NetherFlight {
         if (now.gliding || now.vy >= 0 || costs <= 0 || health > (costs < FALL_SMALL ? 1 : FALL_LEAVES) || ticks - joinedAt <= JOINED || land.below(now.x, now.y, now.z, 6) >= now.y - soon) return false;
         // Without elytra leaving only puts it off. Then it is better to live through it, on solid ground.
         return now.wearLeft > WEAR_BROKEN || now.spares > 0 || health <= 0 && !now.bag.totemInHand() || lavaBelow(now);
+    }
+
+    /** After it moved us the server sometimes doesn't take the next starts. That looks like a glide until its answer comes. */
+    private void starts(Now now) {
+        if (!now.gliding) {
+            if (glidesFor > 0 && glidesFor <= now.pingTicks + GLIDE_SURE) lostStarts++;
+            glidesFor = 0;
+        } else if (++glidesFor > now.pingTicks + GLIDE_SURE) lostStarts = 0;
+    }
+
+    /** Whether we are in lava before we know if one more start works. No rocket helps then, but we can leave. */
+    private boolean sinks(Now now) {
+        if (now.gliding || lostStarts < LOST) return false;
+        double v = now.vy, falls = 0;
+        for (int i = 0; i < now.pingTicks + ONE_MORE; i++) falls -= v = (v - 0.08) * 0.98;
+        int most = (int) falls + 2;
+        return land.overLava(now.x, now.y, now.z, most) < most;
     }
 
     private boolean lavaBelow(Now now) {
