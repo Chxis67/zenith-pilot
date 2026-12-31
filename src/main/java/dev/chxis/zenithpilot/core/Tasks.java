@@ -9,6 +9,8 @@ public interface Tasks {
     enum After { SPIRAL, LANES, CIRCLE, STRAIGHT }
 
     Answer flyTo(double x, double z, After after);
+    /** The same through the nether: it makes a portal, flies there, and makes one back. */
+    default Answer goThroughNether(double x, double z, After after) { return new Answer(false, "This can't fly in the nether."); }
     /** NaN for x and z means where the account is now. */
     Answer spiral(double x, double z, int gap);
     Answer lanes(double x, double z, int gap, int laneLengthChunks, float yaw);

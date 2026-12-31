@@ -33,6 +33,16 @@ final class Junction {
         return List.of();
     }
 
+    /** The ways out at just one distance. */
+    static List<Arm> arms(double cx, double cz, double r, double width, IntBinaryOperator cells) {
+        int[] ring = new int[STEPS];
+        for (int i = 0; i < STEPS; i++) {
+            double a = 2 * Math.PI * i / STEPS;
+            ring[i] = cells.applyAsInt((int) Math.floor(cx + Math.cos(a) * r), (int) Math.floor(cz + Math.sin(a) * r));
+        }
+        return arms(ring, r, width);
+    }
+
     /** How many ways out there are at some distance.
      *  @param hidden count what may hide in the parts we have not seen, too */
     static int count(double cx, double cz, double r, double width, boolean hidden, IntBinaryOperator cells) {

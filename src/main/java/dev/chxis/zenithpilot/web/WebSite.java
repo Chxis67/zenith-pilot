@@ -4,9 +4,11 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import dev.chxis.zenithpilot.core.Finds;
 import dev.chxis.zenithpilot.core.Leads;
+import dev.chxis.zenithpilot.core.NetherTrip;
 import dev.chxis.zenithpilot.core.Pilot;
 import dev.chxis.zenithpilot.core.PilotState;
 import dev.chxis.zenithpilot.core.Tasks;
+import dev.chxis.zenithpilot.task.Diary;
 import dev.chxis.zenithpilot.world.SavedWorldMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -60,6 +62,7 @@ public final class WebSite {
     private final Map<String, Page> pages = new HashMap<>();
     private volatile MapLinkDoor mapLink;
     private volatile Leads leads;
+    private volatile Diary diary;
     private final Object drawing = new Object();
     private HttpServer server;
     private ExecutorService threads;
@@ -88,6 +91,7 @@ public final class WebSite {
 
     /** Shows where it's worth searching. */
     public void suggest(Leads from) { leads = from; }
+    public void count(Diary from) { diary = from; }
 
     private static String type(String name) {
         return switch (name.substring(name.lastIndexOf('.'))) {
@@ -213,11 +217,13 @@ public final class WebSite {
             case "/api/state" -> json(exchange, 200, state());
             case "/api/items" -> json(exchange, 200, inventory.list(named(), pilot.items(), pilot.heldSlot()));
             case "/api/plan" -> json(exchange, 200, plan());
+            case "/api/today" -> json(exchange, 200, today());
             case "/api/finds" -> json(exchange, 200, finds());
             case "/api/leads" -> json(exchange, 200, leads(query(exchange)));
             case "/api/route" -> json(exchange, 200, route(query(exchange)));
             case "/api/tiles" -> json(exchange, 200, tiles(query(exchange)));
             case "/api/estimate" -> json(exchange, 200, estimate(query(exchange)));
+            case "/api/nether" -> json(exchange, 200, nether(query(exchange)));
             default -> throw new Refused(404, "There is nothing here.");
         }
     }
@@ -451,6 +457,29 @@ public final class WebSite {
         ObjectNode out = named();
         if (seconds.isPresent()) out.put("seconds", seconds.getAsLong());
         else out.putNull("seconds");
+        return out;
+    }
+
+    private ObjectNode today() {
+        Diary.Day d = diary == null ? null : diary.today();
+        ObjectNode out = named().put("known", d != null);
+        if (d == null) return out;
+        out.put("from", d.from()).put("seconds", d.seconds()).put("blocks", Math.round(d.blocks())).put("wear", d.wear()).put("elytras", d.elytras())
+            .put("rockets", d.rockets()).put("left", d.left()).put("finds", diary.found(d, System.currentTimeMillis()));
+        Diary.lasts(d, pilot.state()).ifPresent(s -> out.put("lasts", Math.round(s)));
+        return out;
+    }
+
+    /** What a trip through the nether to a place in the overworld takes. */
+    private ObjectNode nether(Map<String, String> q) {
+        double x = number(q, "x", -EDGE, EDGE), z = number(q, "z", -EDGE, EDGE);
+        NetherTrip trip = NetherTrip.from(pilot.state(), pilot.items(), x, z);
+        ObjectNode out = named().put("known", trip != null);
+        if (trip == null) return out;
+        out.put("blocks", Math.round(trip.blocks())).put("seconds", Math.round(trip.seconds())).put("overworldSeconds", Math.round(trip.overworldSeconds()))
+            .put("reach", Math.round(trip.reach())).put("worth", trip.worth()).put("enough", trip.enough());
+        var needs = out.putArray("needs");
+        for (NetherTrip.Need n : trip.needs()) needs.addObject().put("name", n.name()).put("need", n.need()).put("have", n.have()).put("boxed", n.boxed()).put("enough", n.enough());
         return out;
     }
 

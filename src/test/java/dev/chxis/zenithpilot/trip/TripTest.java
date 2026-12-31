@@ -1,0 +1,456 @@
+package dev.chxis.zenithpilot.trip;
+
+import com.google.gson.Gson;
+import dev.chxis.zenithpilot.ground.Arrival.How;
+import dev.chxis.zenithpilot.ground.Arrival.Verdict;
+import dev.chxis.zenithpilot.ground.Cell;
+import dev.chxis.zenithpilot.trip.Trip.Do;
+import dev.chxis.zenithpilot.trip.Trip.Leg;
+import dev.chxis.zenithpilot.trip.Trip.Seen;
+import dev.chxis.zenithpilot.trip.Trip.What;
+import dev.chxis.zenithpilot.trip.Trip.Work;
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.TreeMap;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class TripTest {
+    private static final int RUNS = 10_000 * Integer.getInteger("many", 1);
+    private static final Gson GSON = new Gson();
+
+    /** Only as much of a world as the steps can tell apart. */
+    private static final class Fake {
+        /** A pair of portals and what is around each. */
+        record Pair(double hx, double hz, double nx, double nz, Verdict here, Verdict nether) { }
+
+        final Random r;
+        final double badly, failing;
+        final List<Pair> portals = new ArrayList<>();
+        boolean nether, air = true, inPortal, cooled;
+        double x, z;
+        /** Nether blocks around the mark that no way leads into. */
+        double closed;
+        /** The flyer never gives up. */
+        boolean wanders;
+        /** Where the sea is in the overworld. */
+        Coast coast = Coast.NOTHING;
+        java.util.function.BiPredicate<Double, Double> under = (ox, oz) -> false;
+        int obsidian = 30, join, busy, inside, crossings;
+        /** What has nearly run out, and whether there is a place to land for it. */
+        String low;
+        boolean place = true;
+        Pair at;
+        Trip trip;
+        String file;
+        Do doing;
+        Work work = Work.BUSY;
+        String why;
+        final Map<What, Integer> done = new EnumMap<>(What.class);
+
+        Fake(Random r, double badly, double failing) {
+            this.r = r;
+            this.badly = badly;
+            this.failing = failing;
+            var s = new Trip.Saved();
+            s.x = 100_000;
+            s.z = -40_000;
+            s.shortest = 10_000;
+            file = GSON.toJson(s);
+            load();
+        }
+
+        void load() {
+            trip = new Trip(GSON.fromJson(file, Trip.Saved.class), () -> file = GSON.toJson(trip.saved()));
+            trip.coast((ox, oz) -> coast.at(ox, oz));
+            doing = null;
+            work = Work.BUSY;
+            join = busy = inside = 0;
+        }
+
+        Fake copy() {
+            Fake f = new Fake(r, badly, failing);
+            f.portals.addAll(portals);
+            f.nether = nether;
+            f.air = air;
+            f.inPortal = inPortal;
+            f.x = x;
+            f.z = z;
+            f.obsidian = obsidian;
+            f.low = low;
+            f.place = place;
+            f.closed = closed;
+            f.wanders = wanders;
+            f.coast = coast;
+            f.under = under;
+            f.at = at;
+            return f;
+        }
+
+        /** Another connection, and now and then the server has forgotten the last while. */
+        void cut(Fake before) {
+            if (before != null) {
+                portals.clear();
+                portals.addAll(before.portals);
+                nether = before.nether;
+                air = before.air;
+                inPortal = before.inPortal;
+                x = before.x;
+                z = before.z;
+                obsidian = before.obsidian;
+                at = before.at;
+            }
+            cooled = true;
+            load();
+        }
+
+        Verdict verdict(boolean inOverworld) {
+            if (r.nextDouble() >= badly) return new Verdict(How.GOOD, new Cell(3, 65, 3), "");
+            if (r.nextInt(4) == 0) return new Verdict(How.COMPANY, new Cell(1, 65, 1), "something dangerous is near");
+            if (inOverworld && r.nextInt(3) == 0) return new Verdict(How.CAVE, new Cell(1, 65, 1), "it came out in a cave");
+            return new Verdict(How.BAD, r.nextInt(10) == 0 ? null : new Cell(1, 65, 1), "there is lava", r.nextInt(2) == 0 ? null : new Cell(4, 65, 4));
+        }
+
+        void through() {
+            nether = !nether;
+            x = nether ? at.nx : at.hx;
+            z = nether ? at.nz : at.hz;
+            inPortal = true;
+            cooled = false;
+            air = false;
+            inside = 0;
+            join = 0;
+            crossings++;
+            trip.forget();
+            doing = null;
+            work = Work.BUSY;
+        }
+
+        /** @return the last step, or null while it goes on */
+        Do tick() {
+            join++;
+            if (inPortal && cooled && ++inside >= 80) {
+                through();
+                return null;
+            }
+            boolean ready = join > 40 && (r.nextInt(10) > 0 || join > 60);
+            Verdict v = air || at == null ? air ? null : new Verdict(How.GOOD, new Cell(3, 65, 3), "") : nether ? at.nether : at.here;
+            // What is near comes and goes.
+            if (v != null && v.how() == How.COMPANY && join % 1000 > 700) v = new Verdict(How.GOOD, new Cell(3, 65, 3), "");
+            Do d = trip.tick(new Seen(nether, ready, air, x, z, work, why, v, obsidian, inPortal, low));
+            if (!d.equals(doing)) {
+                doing = d;
+                busy = 0;
+                work = Work.BUSY;
+                done.merge(d.what(), 1, Integer::sum);
+            }
+            if (work == Work.BUSY) carryOut(d);
+            return d.what() == What.FINISH || d.what() == What.STOP ? d : null;
+        }
+
+        private void end(Work how, String reason) {
+            work = how;
+            why = reason;
+        }
+
+        private void carryOut(Do d) {
+            busy++;
+            switch (d.what()) {
+                case WAIT -> { }
+                case ONWARD -> {
+                    assertFalse(nether, "the usual flight in the nether");
+                    assertFalse(inPortal, "it can't take off inside a portal");
+                    onward();
+                }
+                case PORTAL -> {
+                    if (air) {
+                        assertFalse(nether, "landed the wrong way in the nether");
+                        onward();
+                        if (r.nextInt(200) == 0) {
+                            air = false;
+                            at = null;
+                        }
+                        return;
+                    }
+                    if (busy < 100) return;
+                    if (at == null) {
+                        if (obsidian < 10) end(Work.NEVER, "obsidian is missing");
+                        else if (r.nextDouble() < failing) {
+                            obsidian -= r.nextInt(10);
+                            end(Work.FAILED, "something is in the way");
+                        } else {
+                            if (nether) assertFalse(trip.spoiled(x, z), "built at a bad place again");
+                            obsidian -= 10;
+                            boolean sea = nether && under.test(x * 8, z * 8);
+                            at = nether ? new Pair(x * 8 + r.nextInt(-16, 17), z * 8 + r.nextInt(-16, 17), x, z, sea ? new Verdict(How.CAVE, new Cell(1, 65, 1), "it came out in a cave") : verdict(true), good()) : new Pair(x, z, x / 8, z / 8, good(), verdict(false));
+                            portals.add(at);
+                        }
+                        return;
+                    }
+                    if (busy > 200) through();
+                }
+                case STEP_OUT, BACK -> {
+                    assertFalse(air);
+                    assertNotNull(d.at());
+                    if (busy > 20) inPortal = false;
+                    if (busy < 40) return;
+                    if (r.nextDouble() < failing / 30) end(Work.FAILED, "it got stuck");
+                    else if (d.what() == What.STEP_OUT) end(Work.DONE, "");
+                    else if (busy > 120) through();
+                }
+                case DIG_UP -> {
+                    assertFalse(nether, "digs up in the nether");
+                    assertFalse(air);
+                    assertNotNull(d.at());
+                    if (busy > 20) inPortal = false;
+                    // Often it knows at once that there is no way, and sometimes only further up.
+                    if (busy == 40 && r.nextInt(4) == 0) end(Work.FAILED, "there is no safe way up");
+                    if (busy > 400) end(r.nextInt(20) == 0 ? Work.FAILED : Work.DONE, "the way up kept changing");
+                }
+                case FLY -> {
+                    assertTrue(nether, "the nether flight outside of it");
+                    assertFalse(inPortal, "it can't take off inside a portal");
+                    if (busy < 20) return;
+                    air = true;
+                    inPortal = false;
+                    at = null;
+                    double dx = d.x() - x, dz = d.z() - z, far = Math.hypot(dx, dz);
+                    double wall = Math.hypot(x - trip.saved().x / 8, z - trip.saved().z / 8);
+                    if (closed > 0 && Math.hypot(d.x() - trip.saved().x / 8, d.z() - trip.saved().z / 8) < closed && wall < closed + 10) {
+                        if (!wanders && busy > 600) end(Work.FAILED, "Found no way");
+                        if (wanders) x += 5;
+                        return;
+                    }
+                    if (far < 20) end(Work.DONE, "");
+                    else if (far < 40 && r.nextDouble() < failing) end(Work.FAILED, "Found no way");
+                    else {
+                        x += dx / far * 10;
+                        z += dz / far * 10;
+                    }
+                }
+                case LAND -> {
+                    assertTrue(nether && air);
+                    if (busy < 200) return;
+                    if (r.nextDouble() < failing) {
+                        end(Work.FAILED, "there is no place");
+                        return;
+                    }
+                    double nx = d.x() + r.nextInt(-20, 21), nz = d.z() + r.nextInt(-20, 21);
+                    if (!trip.fits(nx, nz)) return;
+                    x = nx;
+                    z = nz;
+                    air = false;
+                }
+                case SETTLE -> {
+                    assertTrue(nether && air);
+                    assertNotNull(trip.saved().low);
+                    if (place && busy > 200) air = false;
+                    else if (busy > 1150) end(Work.FAILED, "no good place was found");
+                }
+                case FINISH -> assertFalse(nether, "it would fall in the nether");
+                case STOP -> { }
+            }
+        }
+
+        private Verdict good() { return new Verdict(How.GOOD, new Cell(3, 65, 3), ""); }
+
+        private void onward() {
+            air = true;
+            inPortal = false;
+            at = null;
+            double dx = 100_000 - x, dz = -40_000 - z, far = Math.hypot(dx, dz);
+            if (far > 20) {
+                x += dx / far * 10;
+                z += dz / far * 10;
+            }
+        }
+    }
+
+    private static Do run(Fake f, double cuts, int longest) {
+        Fake before = null;
+        for (int t = 0; t < longest; t++) {
+            if (f.r.nextInt(3000) == 0) before = f.copy();
+            if (f.r.nextDouble() < cuts) f.cut(before != null && f.r.nextInt(3) == 0 ? before : null);
+            Do d = f.tick();
+            if (d != null) return d;
+        }
+        return null;
+    }
+
+    @Test void withoutTrouble() {
+        Fake f = new Fake(new Random(1), 0, 0);
+        Do d = run(f, 0, 60_000);
+        assertNotNull(d);
+        assertEquals(What.FINISH, d.what(), d.text());
+        assertEquals(2, f.crossings);
+        assertEquals(10, f.obsidian);
+        assertTrue(Math.hypot(f.x - 100_000, f.z + 40_000) < 1000);
+        assertEquals(Map.of(What.PORTAL, 2, What.WAIT, 2, What.STEP_OUT, 2, What.FLY, 1, What.LAND, 1, What.FINISH, 1), f.done);
+    }
+
+    /** No way to the mark: it comes out where it was nearest, or where it came in when that was hardly nearer. */
+    @Test void closedIn() {
+        for (int run = 0; run < 400; run++) {
+            Fake f = new Fake(new Random(run), 0, 0);
+            f.closed = 400;
+            f.wanders = run % 3 == 0;
+            Do d = run(f, run % 2 == 0 ? 0 : 1.0 / 3000, 400_000);
+            assertNotNull(d, "run " + run + " never ended: " + f.file + " " + f.doing);
+            assertEquals(What.FINISH, d.what(), "run " + run + " " + d.text());
+            assertFalse(f.nether);
+        }
+    }
+
+    /** A mark in the sea with an island some way off: it comes out on the island. Known at the start, or only after coming out under the sea. */
+    @Test void comesOutOnLand() {
+        for (int run = 0; run < 400; run++) {
+            Fake f = new Fake(new Random(run), 0, run % 4 * 0.1);
+            double a = run * 0.7, ix = 100_000 + Math.sin(a) * 600, iz = -40_000 + Math.cos(a) * 600;
+            boolean early = run % 2 == 0;
+            f.obsidian = 60;
+            f.coast = (x, z) -> !early && f.trip.saved().badExits == 0 && f.trip.saved().leg != Leg.OUT ? Coast.Is.UNKNOWN : Math.hypot(x - ix, z - iz) < 300 ? Coast.Is.LAND : Coast.Is.SEA;
+            // The sea is there whether the map knows it or not.
+            f.under = (x, z) -> Math.hypot(x - ix, z - iz) >= 300;
+            Do d = run(f, run % 3 == 0 ? 1.0 / 3000 : 0, 400_000);
+            assertNotNull(d, "run " + run + " never ended: " + f.file + " " + f.doing);
+            if (d.text().contains("got stuck") || d.text().contains("couldn't get out")) continue;
+            assertEquals(What.FINISH, d.what(), "run " + run + " " + d.text() + " " + f.file);
+            assertTrue(f.crossings <= (early ? 2 : 4) || f.trip.saved().failed >= 6 || run % 3 == 0, "run " + run + " " + f.crossings + " " + f.file);
+        }
+    }
+
+    @Test void everythingThatCanGoWrong() {
+        Map<String, Integer> ends = new TreeMap<>();
+        int through = 0, crossings = 0;
+        for (int run = 0; run < RUNS; run++) {
+            Random r = new Random(run);
+            Fake f = new Fake(r, run % 4 * 0.15, run % 3 * 0.1);
+            Do d;
+            try {
+                d = run(f, run % 5 == 0 ? 0 : 1.0 / (300 << run % 5), 400_000);
+            } catch (AssertionError e) {
+                throw new AssertionError("run " + run + " " + f.file, e);
+            }
+            assertNotNull(d, "run " + run + " never ended: " + f.file + " " + f.doing);
+            var s = f.trip.saved();
+            if (d.what() == What.FINISH) {
+                assertFalse(f.nether, "run " + run);
+                if (s.leg == Leg.OUT) through++;
+            }
+            assertTrue(s.badExits < 2 && s.badArrivals <= 4, "run " + run);
+            crossings += f.crossings;
+            ends.merge(d.what() + " " + d.text(), 1, Integer::sum);
+        }
+        ends.forEach((k, v) -> System.out.println(v + " x " + k));
+        System.out.println("trips: " + through + " of " + RUNS + " through, " + crossings + " times through a portal");
+        assertTrue(through > RUNS / 2);
+    }
+
+    /** Cut once at every single moment of a trip, with and without the server going back in time. */
+    @Test void cutAtEveryStep() {
+        for (int seed = 0; seed < 3; seed++) for (int at = 0; at < 9000; at += 3) for (int back = 0; back < 2; back++) {
+            Fake f = new Fake(new Random(seed), 0, 0), before = null;
+            Do d = null;
+            for (int t = 0; d == null; t++) {
+                assertTrue(t < 60_000, "cut at " + at + ": " + f.file + " " + f.doing);
+                if (t == at - 500 && back == 1) before = f.copy();
+                if (t == at) f.cut(before);
+                d = f.tick();
+            }
+            assertEquals(What.FINISH, d.what(), "cut at " + at + ": " + d.text());
+            assertEquals(Leg.OUT, f.trip.saved().leg, "cut at " + at);
+            assertTrue(Math.hypot(f.x - 100_000, f.z + 40_000) < 1500, "cut at " + at);
+        }
+    }
+
+    /** Also across a restart, because every login may be one. */
+    @Test void comesBackToOnePlaceOnlyAFewTimes() {
+        Fake f = new Fake(new Random(3), 0, 0);
+        for (int i = 0; i < 3; i++) {
+            assertTrue(f.trip.leaves(10 * i, 0));
+            f.load();
+        }
+        assertFalse(f.trip.leaves(30, 0));
+        assertTrue(f.trip.leaves(30, 0), "someone started it again");
+        for (int i = 1; i < 10; i++) assertTrue(f.trip.leaves(100 * i, 0), "it gets on in between");
+    }
+
+    /** It lands and stays out, a start without more of it changes nothing, and with more it goes on to the end. Also when it is cut off on the way. */
+    @Test void landsWhenSomethingRunsOut() {
+        for (int run = 0; run < 600; run++) {
+            Fake f = new Fake(new Random(run), 0, 0);
+            f.obsidian = 60;
+            double cuts = run % 3 == 0 ? 1.0 / 500 : 0;
+            while (!f.nether || !f.air) assertNull(f.tick());
+            for (int t = run * 7 % 900; t > 0 && f.nether && f.air; t--) f.tick();
+            if (!f.nether || !f.air) continue;
+            f.place = run % 2 == 0;
+            f.low = "only 24 rockets left";
+            Do d = run(f, cuts, 200_000);
+            assertNotNull(d, "run " + run + " " + f.file);
+            assertEquals(What.STOP, d.what(), d.text());
+            assertTrue(f.nether && d.text().contains("24 rockets") && d.text().contains(f.place ? "stands on the ground" : "in the air"), d.text());
+            assertEquals(f.air, !f.trip.saved().stands);
+            f.cut(null);
+            assertEquals(What.STOP, f.tick().what(), "it comes back by itself");
+            // With nothing more in the bag.
+            f.place = true;
+            f.trip.again();
+            f.cut(null);
+            d = run(f, cuts, 20_000);
+            assertEquals(What.STOP, d.what());
+            assertFalse(f.air);
+            f.trip.again();
+            f.cut(null);
+            d = run(f, 0, 20_000);
+            assertTrue(d.what() == What.STOP && d.text().contains("still low"), d.text());
+            f.low = null;
+            f.trip.again();
+            f.cut(null);
+            d = run(f, cuts, 100_000);
+            assertEquals(What.FINISH, d.what(), "run " + run + " " + d.text());
+            assertEquals(Leg.OUT, f.trip.saved().leg);
+        }
+    }
+
+    /** On the ground whatever took the totem is near, so it leaves at once. And only an order makes it look again. */
+    @Test void leavesAtOnceOnTheGround() {
+        Fake f = new Fake(new Random(4), 0, 0);
+        f.trip.saved().leg = Leg.LAST;
+        var few = new Seen(true, true, false, 12_500, -5000, Work.BUSY, null, null, 30, false, "a totem was used and only 1 is left");
+        Do d = f.trip.tick(few);
+        assertEquals(What.STOP, d.what());
+        assertTrue(f.trip.saved().stands);
+        var full = new Seen(true, true, false, 12_500, -5000, Work.BUSY, null, null, 30, false, null);
+        assertEquals(What.STOP, f.trip.tick(full).what());
+        f.trip.again();
+        assertEquals(What.PORTAL, f.trip.tick(full).what());
+    }
+
+    /** In the overworld the usual flight looks after that. */
+    @Test void onlyInTheNether() {
+        Fake f = new Fake(new Random(5), 0, 0);
+        assertEquals(What.PORTAL, f.trip.tick(new Seen(false, true, true, 0, 0, Work.BUSY, null, null, 30, false, "only 3 rockets left")).what());
+        assertNull(f.trip.saved().low);
+    }
+
+    @Test void startsAgainAfterItStopped() {
+        Fake f = new Fake(new Random(2), 0, 1);
+        f.nether = true;
+        f.trip.saved().leg = Leg.LAST;
+        f.x = 12_500;
+        f.z = -5000;
+        Do d = run(f, 0, 100_000);
+        assertEquals(What.STOP, d.what());
+        assertEquals(What.STOP, f.tick().what(), "stays stopped");
+        f.cut(null);
+        assertEquals(What.STOP, f.tick().what(), "also after a restart");
+        f.trip.again();
+        assertNotEquals(What.STOP, f.trip.tick(new Seen(true, true, true, f.x, f.z, Work.BUSY, null, null, 30, false, null)).what());
+    }
+}

@@ -8,6 +8,7 @@ import dev.chxis.zenithpilot.core.Pilot;
 import dev.chxis.zenithpilot.core.WorldMap;
 import dev.chxis.zenithpilot.find.FindLog;
 import dev.chxis.zenithpilot.find.StashFinder;
+import dev.chxis.zenithpilot.task.Diary;
 import dev.chxis.zenithpilot.task.Disk;
 import dev.chxis.zenithpilot.task.FlightTasks;
 import dev.chxis.zenithpilot.task.ZenithLink;
@@ -15,6 +16,7 @@ import org.slf4j.Logger;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.time.ZoneId;
 
 import static com.zenith.Globals.BLOCK_DATA;
 
@@ -27,6 +29,7 @@ public final class PilotParts {
     private final FindLog finds;
     private final FlightTasks tasks;
     private final StashFinder finder;
+    private final Diary diary;
     private final PilotModule module;
     private final PilotCommand command;
 
@@ -41,11 +44,15 @@ public final class PilotParts {
         finds = new FindLog(folder, disk);
         tasks = new FlightTasks(folder, pilot, map, new ZenithLink(), news, finds::add, disk);
         finder = new StashFinder(folder, BLOCK_DATA.blockStateRegistrySize(), BLOCK_DATA::getBlockDataFromBlockStateId, finds, news::find, log::info, disk);
-        module = new PilotModule(pilot, tasks, finder, news);
-        command = new PilotCommand(tasks, finds, leads, pilot, map);
+        diary = new Diary(folder, disk, finds, ZoneId.systemDefault(), d -> news.day(d, finds(d)));
+        module = new PilotModule(pilot, tasks, finder, news, diary);
+        command = new PilotCommand(tasks, finds, leads, pilot, map, diary);
     }
 
+    private int finds(Diary.Day d) { return diary.found(d, System.currentTimeMillis()); }
+
     public FlightTasks tasks() { return tasks; }
+    public Diary diary() { return diary; }
     public Finds finds() { return finds; }
     public Module module() { return module; }
     public Command command() { return command; }
@@ -56,6 +63,7 @@ public final class PilotParts {
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             tasks.save();
             finder.flush();
+            diary.save();
             disk.awaitDone();
         }, "Zenith Pilot shutdown"));
     }

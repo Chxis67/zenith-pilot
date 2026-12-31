@@ -13,6 +13,33 @@ public interface Pilot {
     void flyAbove(int y);
     /** Someone told it to fly, so it may take off if it stands on the ground. It never does that by itself. */
     default void takeOff() {}
+    /** Someone started the account again, or it came back by itself. It goes on with what it did, in the air or on the ground. */
+    default void startAgain() { takeOff(); }
+    /** Lands at the next good place and stays there. */
+    default Tasks.Answer land() { return new Tasks.Answer(false, "This can't land."); }
+    /** Lands and builds a portal. @param through whether it goes to the other side */
+    default Tasks.Answer portal(boolean through) { return land(); }
+    /** @return why it can't go to these overworld blocks through the nether, or null */
+    default String refuseTrip(double x, double z) { return "This can't fly in the nether."; }
+    /** What speaks against that mark without making it impossible, or null. Reads the map from the disk. */
+    default String warnTrip(double x, double z) { return null; }
+    /** Through the nether to about there. The course is flown before and after it. Only when {@link #refuseTrip} has nothing against it. */
+    default void beginTrip(double x, double z) {}
+    default Tasks.Answer stopTrip() { return new Tasks.Answer(false, "It isn't on a trip through the nether."); }
+    /** In the nether it logs out after a totem went off when fewer than this many are left. -1 is after every one. */
+    default void totems(int limit) {}
+    /** How many totems a trip needs at the start. */
+    default int totemsNeeded() { return 3; }
+    /** Which part of a trip it is on, or null when it is on none. */
+    default String trip() { return null; }
+    /** Whether a trip has it on the other side. Then it can't follow a course or stop. */
+    default boolean inTheNether() { return false; }
+    /** What a trip still has too little of to go on, or null. */
+    default String stillLow() { return null; }
+    /** Whether a pause does anything now. After the first portal of a trip it can't wait. */
+    default boolean canPause() { return !inTheNether(); }
+    /** Whether it takes the orders to land. */
+    default void groundWork(boolean on) {}
     /** Logs out for a while when a stranger is closer than this many blocks. 0 turns it off. */
     default void strangers(int blocks) {}
     /** What the account has with it. Only for looking. */

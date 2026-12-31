@@ -3,6 +3,7 @@ package dev.chxis.zenithpilot.world;
 import dev.chxis.zenithpilot.core.Finds;
 import dev.chxis.zenithpilot.core.PilotState;
 import dev.chxis.zenithpilot.core.WorldMap.Age;
+import dev.chxis.zenithpilot.trip.Coast;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -41,6 +42,24 @@ public class SavedWorldMapTest {
             Arrays.fill(colors, (byte) (1 << 2 | 2));
             map.arrived(new SavedWorldMap.Look("overworld", x, z, colors, x == 8 ? Age.OLD : Age.NEW, NOW));
         }
+    }
+
+    /** For the way out of the nether: a portal there comes out within 16 blocks. */
+    @Test void knowsLandAndSea() {
+        SavedWorldMap map = map(state(true, false));
+        for (int x = 0; x < 40; x++) for (int z = 0; z < 16; z++) {
+            byte[] colors = new byte[64];
+            Arrays.fill(colors, (byte) ((x < 20 ? MapColors.WATER : 1) << 2 | 2));
+            map.arrived(new SavedWorldMap.Look("overworld", x, z, colors, Age.NEW, NOW));
+        }
+        map.close();
+        var coast = map.coast(320, 128, 600);
+        assertEquals(Coast.Is.SEA, coast.at(200, 128));
+        assertEquals(Coast.Is.LAND, coast.at(400, 128));
+        assertEquals(Coast.Is.LAND, coast.at(310, 128), "the shore is within its reach");
+        assertEquals(Coast.Is.UNKNOWN, coast.at(200, 600));
+        assertEquals(Coast.Is.UNKNOWN, coast.at(-60, 128));
+        assertEquals(Coast.Is.UNKNOWN, coast.at(90_000, 0), "not on this piece");
     }
 
     @Test void drawsAPicture() throws IOException {

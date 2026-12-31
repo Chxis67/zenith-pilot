@@ -26,7 +26,9 @@ final class RouteSearch {
      * @param starts middles of free cells it can begin in, and what it costs to get to each: x, y, z, cost. More than one, because
      *               a gap we fit through can be the end of a room in cells.
      */
-    record Want(Land land, double[][] starts, double goalX, double goalZ, double reach, List<double[]> avoid) { }
+    record Want(Land land, double[][] starts, double goalX, double goalZ, double reach, List<double[]> avoid, double lowest, double highest) {
+        Want(Land land, double[][] starts, double goalX, double goalZ, double reach, List<double[]> avoid) { this(land, starts, goalX, goalZ, reach, avoid, 0, Land.HEIGHT); }
+    }
 
     /**
      * @param points where it goes, from the start. Empty when there is none.
@@ -105,7 +107,7 @@ final class RouteSearch {
                 break;
             }
             double x = middle(cx + left), z = middle(cz + top);
-            if (Math.sqrt((x - w.goalX) * (x - w.goalX) + (z - w.goalZ) * (z - w.goalZ)) <= w.reach) {
+            if (Math.sqrt((x - w.goalX) * (x - w.goalX) + (z - w.goalZ) * (z - w.goalZ)) <= w.reach && level(cy) >= w.lowest && level(cy) <= w.highest) {
                 end = u;
                 arrives = true;
                 break;

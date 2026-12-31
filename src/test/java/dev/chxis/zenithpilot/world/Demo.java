@@ -181,6 +181,9 @@ public final class Demo {
         Suggestions suggestions = new Suggestions(folder, map.squares());
         suggestions.look(0);
         site.suggest(suggestions);
+        var diary = new dev.chxis.zenithpilot.task.Diary(folder.resolve("diary-demo"), new dev.chxis.zenithpilot.task.Disk((text, e) -> { }), () -> finds, java.time.ZoneId.systemDefault(), d -> { });
+        for (int i = 0; i < 20_000; i++) diary.tick(new PilotState("DemoPilot", true, false, 0, false, true, false, "minecraft:overworld", i * 31.0, 300, 0, 0, 31, 20, 20, 7, 400 - i / 1500, 212, 2, "", ""), System.currentTimeMillis());
+        site.count(diary);
         site.start();
         Thread.sleep(Long.parseLong(args.length > 3 ? args[3] : "50000"));
         site.stop();

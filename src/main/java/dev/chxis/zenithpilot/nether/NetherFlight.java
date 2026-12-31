@@ -102,6 +102,7 @@ public final class NetherFlight {
     private final Steer steer;
     private final Squeeze squeeze;
     private final double goalX, goalZ, tolerance;
+    private double lowest, highest = Land.HEIGHT;
     private final Glide glide = new Glide();
     private final Glide.Look look = new Glide.Look();
     private final List<double[]> avoid = new ArrayList<>();
@@ -174,6 +175,16 @@ public final class NetherFlight {
      */
     public void mayStop(boolean may) { mayStop = may; }
 
+    /** Someone wants to land, and for that nothing may push. So a rocket only when there is no other way out. */
+    public void quiet(boolean on) { quiet = on; }
+    private boolean quiet;
+
+    /** The goal is only between these heights. The nether has several floors, and without this it may arrive on any of them. */
+    public void between(double lowest, double highest) {
+        this.lowest = lowest;
+        this.highest = highest;
+    }
+
     /** With fewer totems than this left after one went off, it logs out and stays out. */
     public void keepTotems(int limit) { care = new Care(limit); }
 
@@ -237,7 +248,7 @@ public final class NetherFlight {
         if (ticks % TIDY_EVERY == 0) land.tidy(now.x, now.z);
         rockets(now);
         way(now);
-        if (!arrived && Math.hypot(now.x - goalX, now.z - goalZ) <= tolerance) {
+        if (!arrived && Math.hypot(now.x - goalX, now.z - goalZ) <= tolerance && now.y >= lowest - RouteSearch.CELL && now.y <= highest + RouteSearch.CELL) {
             arrived = true;
             rest = null;
         }
@@ -253,7 +264,7 @@ public final class NetherFlight {
     /** Whether what it has left is only enough for landing. Near the goal it can just as well land there. */
     private void reserves(Now now) {
         boolean near = left(now.x, now.z) < LAND_NEAR && now.wearLeft > WEAR_CHANGE;
-        String low = arrived ? null : stuck(now) ? "It doesn't get away from here" : near && now.rockets > ROCKETS_NEAR ? null
+        String low = arrived ? null : stuck(now) && !quiet ? "It doesn't get away from here" : near && now.rockets > ROCKETS_NEAR ? null
             : now.rockets < ROCKETS_KEPT ? "Only " + now.rockets + " rockets left"
             : now.spares == 0 && now.wearLeft < WEAR_KEPT ? now.wearLeft <= WEAR_BROKEN ? "No elytra left" : "The last elytra is worn" : null;
         // While things are moved in the inventory the count is wrong for a moment.
@@ -379,7 +390,7 @@ public final class NetherFlight {
                 shut = false;
                 askedAt = land.count();
                 avoid.removeIf(p -> p[3] < ticks);
-                router.ask(new RouteSearch.Want(land, starts, goalX, goalZ, Math.max(6, tolerance - 3), List.copyOf(avoid)));
+                router.ask(new RouteSearch.Want(land, starts, goalX, goalZ, Math.max(6, tolerance - 3), List.copyOf(avoid), lowest, highest));
             } else {
                 sinceAsked = 0;
                 noWay(false);
@@ -599,8 +610,9 @@ public final class NetherFlight {
         // When it gets tight it doesn't wait to hear that one failed. Two at once push no faster than one.
         boolean mayFire = mayFire(now);
         boolean early = now.gliding && burned > SHORTEST_BURN - now.pingTicks && !coming && now.rockets > 0 && care.done();
-        steer.choose(glide, tx, ty, tz, now.rocket, coming, mayFire, early, stay && !climbs, now.pingTicks, now.fireballs);
-        if (bending && !stay && now.gliding && now.rockets > 0) {
+        if (quiet && now.gliding) steer.choose(glide, tx, ty, tz, now.rocket, coming, false, false, true, now.pingTicks, now.fireballs);
+        if (!quiet || !now.gliding || !steer.wayOut) steer.choose(glide, tx, ty, tz, now.rocket, coming, mayFire, early, stay && !climbs, now.pingTicks, now.fireballs);
+        if (bending && !stay && !quiet && now.gliding && now.rockets > 0) {
             // The next rocket has to push before this one is over.
             boolean more = mayFire || early;
             int comesIn = coming ? Math.max(1, now.pingTicks + 2 - sinceFired) : more ? now.pingTicks + 2 : Math.max(SHORTEST_BURN - burned, 1);

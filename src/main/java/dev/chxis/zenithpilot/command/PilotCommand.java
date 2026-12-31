@@ -10,11 +10,13 @@ import com.zenith.command.api.CommandUsage;
 import com.zenith.discord.Embed;
 import dev.chxis.zenithpilot.core.Finds;
 import dev.chxis.zenithpilot.core.Leads;
+import dev.chxis.zenithpilot.core.NetherTrip;
 import dev.chxis.zenithpilot.core.Pilot;
 import dev.chxis.zenithpilot.core.PilotState;
 import dev.chxis.zenithpilot.core.Tasks.After;
 import dev.chxis.zenithpilot.core.Tasks.Answer;
 import dev.chxis.zenithpilot.core.WorldMap;
+import dev.chxis.zenithpilot.task.Diary;
 import dev.chxis.zenithpilot.task.FlightTasks;
 import dev.chxis.zenithpilot.task.News.Tone;
 import dev.chxis.zenithpilot.task.Times;
@@ -46,13 +48,15 @@ public final class PilotCommand extends Command {
     private final Leads leads;
     private final Pilot pilot;
     private final WorldMap map;
+    private final Diary diary;
 
-    public PilotCommand(FlightTasks tasks, Finds finds, Leads leads, Pilot pilot, WorldMap map) {
+    public PilotCommand(FlightTasks tasks, Finds finds, Leads leads, Pilot pilot, WorldMap map, Diary diary) {
         this.tasks = tasks;
         this.finds = finds;
         this.leads = leads;
         this.pilot = pilot;
         this.map = map;
+        this.diary = diary;
     }
 
     @Override public CommandUsage commandUsage() {
@@ -64,18 +68,25 @@ public final class PilotCommand extends Command {
                 .usageLines(
                         "status",
                         "goto <x> <z> [spiral/lanes/circle/straight]",
+                        "goto <x> <z> nether [spiral/lanes/circle/straight]",
                         "spiral [gap]",
                         "spiral <x> <z> [gap]",
                         "lanes [gap] or lanes here <gap> <length> [north/east/south/west]",
                         "lanes <x> <z> [gap] [length] [north/east/south/west]",
                         "box <x1> <z1> <x2> <z2> [gap]",
                         "estimate <x1> <z1> <x2> <z2> [gap]",
+                        "nether <x> <z>",
+                        "nether stop",
+                        "totems <number/always>",
                         "trail",
                         "trail <x> <z> <yaw>",
                         "zigzags <leave/follow>",
                         "gap <chunks/auto>",
                         "height <y>",
                         "strangers <blocks/off>",
+                        "land",
+                        "portal [through]",
+                        "ground <on/off>",
                         "pause",
                         "resume",
                         "import",
@@ -85,13 +96,21 @@ public final class PilotCommand extends Command {
                         "map <x> <z> [blocks across]",
                         "finds [count]",
                         "suggest",
-                        "updates <minutes, 0 is off>")
+                        "updates <minutes, 0 is off>",
+                        "today",
+                        "summary <hour/off>")
                 .build();
     }
 
     @Override public LiteralArgumentBuilder<CommandContext> register() {
         var goToZ = place("z", c -> tasks.flyTo(x(c), z(c), After.SPIRAL));
-        for (After after : After.values()) goToZ.then(answer(literal(after.name().toLowerCase(Locale.ROOT)), c -> tasks.flyTo(x(c), z(c), after)));
+        var through = answer(literal("nether"), c -> tasks.goThroughNether(x(c), z(c), After.SPIRAL));
+        for (After after : After.values()) {
+            String name = after.name().toLowerCase(Locale.ROOT);
+            goToZ.then(answer(literal(name), c -> tasks.flyTo(x(c), z(c), after)));
+            through.then(answer(literal(name), c -> tasks.goThroughNether(x(c), z(c), after)));
+        }
+        goToZ.then(through);
 
         return command("pilot").requires(Command::validateAccountOwner)
                 .executes(c -> { status(c.getSource()); })
@@ -107,6 +126,8 @@ public final class PilotCommand extends Command {
                         .then(number("x").then(place("z", c -> tasks.lanes(x(c), z(c), 0, 0, Float.NaN)).then(lanes(true)))))
                 .then(literal("box").then(corners(c -> box(c, 0), c -> box(c, getInteger(c, "gap")))))
                 .then(literal("estimate").then(corners(c -> estimate(c, 0), c -> estimate(c, getInteger(c, "gap")))))
+                .then(literal("nether").then(number("x").then(number("z").executes(c -> { nether(c.getSource(), x(c), z(c)); })))
+                        .then(answer(literal("stop"), c -> pilot.stopTrip())))
                 .then(answer(literal("trail"), c -> tasks.trail())
                         .then(number("x").then(number("z").then(answer(argument("yaw", integer(-360, 360)), c -> tasks.trail(x(c), z(c), getInteger(c, "yaw")))))))
                 .then(literal("zigzags").then(answer(literal("leave"), c -> tasks.zigzags(true))).then(answer(literal("follow"), c -> tasks.zigzags(false))))
@@ -114,6 +135,10 @@ public final class PilotCommand extends Command {
                 .then(literal("height").then(answer(argument("y", integer()), c -> tasks.height(getInteger(c, "y")))))
                 .then(literal("strangers").then(answer(argument("blocks", integer()), c -> tasks.strangers(getInteger(c, "blocks"))))
                         .then(answer(literal("off"), c -> tasks.strangers(0))))
+                .then(literal("totems").then(answer(argument("number", integer(1, 36)), c -> totems(getInteger(c, "number")))).then(answer(literal("always"), c -> totems(-1))))
+                .then(answer(literal("land"), c -> pilot.land()))
+                .then(answer(literal("portal"), c -> pilot.portal(false)).then(answer(literal("through"), c -> pilot.portal(true))))
+                .then(literal("ground").then(answer(literal("on"), c -> ground(true))).then(answer(literal("off"), c -> ground(false))))
                 .then(answer(literal("pause"), c -> tasks.pause()))
                 .then(answer(literal("resume"), c -> tasks.resume()))
                 .then(answer(literal("import"), c -> tasks.importPattern()))
@@ -126,7 +151,23 @@ public final class PilotCommand extends Command {
                 .then(literal("finds").executes(c -> { finds(c.getSource(), 10); })
                         .then(argument("count", integer(1, 50)).executes(c -> { finds(c.getSource(), getInteger(c, "count")); })))
                 .then(literal("suggest").executes(c -> { suggest(c.getSource()); }))
-                .then(literal("updates").then(answer(argument("minutes", integer()), c -> tasks.statusEvery(getInteger(c, "minutes")))));
+                .then(literal("updates").then(answer(argument("minutes", integer()), c -> tasks.statusEvery(getInteger(c, "minutes")))))
+                .then(literal("today").executes(c -> { today(c.getSource()); }))
+                .then(literal("summary").then(answer(argument("hour", integer(0, 23)), c -> diary.every(getInteger(c, "hour"), System.currentTimeMillis())))
+                        .then(answer(literal("off"), c -> diary.every(-1, System.currentTimeMillis()))));
+    }
+
+    private Answer totems(int limit) {
+        pilot.totems(limit);
+        return new Answer(true, (limit < 0 ? "In the nether it logs out after every totem that goes off."
+                : "In the nether it goes on after a totem went off while at least " + limit + (limit == 1 ? " is" : " are") + " left, with the one in the hand. A trip needs " + (limit + 1) + " to start.")
+                + " In the overworld it always logs out.");
+    }
+
+    private Answer ground(boolean on) {
+        if (!on && pilot.inTheNether()) return new Answer(false, "It is on a trip and in the nether now, and couldn't get out of there without it.");
+        pilot.groundWork(on);
+        return new Answer(true, on ? "It can land and build a portal when you tell it to, and takes off with few rockets." : "It doesn't land any more.");
     }
 
     private interface Ask extends Function<com.mojang.brigadier.context.CommandContext<CommandContext>, Answer> { }
@@ -191,6 +232,12 @@ public final class PilotCommand extends Command {
         if (s != null && s.online() && !s.inQueue()) Look.picture(e, map, s.dimension(), s.x(), s.z(), ACROSS);
     }
 
+    private void today(CommandContext c) {
+        Diary.Day d = diary.today();
+        if (d == null) say(c, new Answer(false, "Nothing is counted yet."));
+        else Look.day(title(c, "Since " + TIME.format(Instant.ofEpochMilli(d.from()).atZone(ZoneId.systemDefault())), Tone.INFO), d, diary.found(d, System.currentTimeMillis()), pilot.state());
+    }
+
     private void map(CommandContext c, int across) {
         PilotState s = pilot.state();
         if (s == null || !s.online() || s.inQueue()) say(c, new Answer(false, "The account isn't in the world now. Give X and Z."));
@@ -215,6 +262,27 @@ public final class PilotCommand extends Command {
             text.append(line);
         }
         title(c, all.size() + (all.size() == 1 ? " find" : " finds"), Tone.INFO).description(text.toString());
+    }
+
+    /** Only counts what a trip would take. */
+    private void nether(CommandContext c, double x, double z) {
+        NetherTrip trip = NetherTrip.from(pilot.state(), pilot.items(), x, z, pilot.totemsNeeded());
+        if (trip == null) {
+            title(c, "The account has to be in the overworld or the nether to work this out", Tone.WARNING);
+            return;
+        }
+        StringBuilder text = new StringBuilder(String.format(Locale.ROOT, "%,.0f blocks. About %s, or %s through the overworld.", trip.blocks(), Times.text(trip.seconds()), Times.text(trip.overworldSeconds())));
+        if (!trip.worth()) text.append(" That is too short to be worth it.");
+        text.append(String.format(Locale.ROOT, "\nIts rockets and elytras are enough for about %,.0f blocks.\n", trip.reach()));
+        for (NetherTrip.Need n : trip.needs()) {
+            text.append(n.enough() ? "\n\u2705 " : "\n\u274c ").append(String.format(Locale.ROOT, "%s: needs %,d, has %,d", n.name(), n.need(), n.have()));
+            if (!n.enough() && n.boxed() > 0) text.append(String.format(Locale.ROOT, " (%,d more in shulker boxes)", n.boxed()));
+        }
+        String why = pilot.refuseTrip(x, z);
+        String but = pilot.warnTrip(x, z);
+        if (but != null) text.append("\n\n\u26a0 ").append(but);
+        text.append("\n\nThis only counts, and the numbers are from a simulator. ").append(why == null ? String.format(Locale.ROOT, "`.pilot goto %.0f %.0f nether` starts the trip.", x, z) : why);
+        title(c, trip.enough() ? "It has enough for this trip" : "Something is missing for this trip", trip.enough() ? Tone.GOOD : Tone.WARNING).description(text.toString());
     }
 
     /** In the dimension the account is in, or else the overworld. */

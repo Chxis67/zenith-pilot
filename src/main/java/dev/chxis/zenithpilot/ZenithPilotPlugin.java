@@ -45,9 +45,11 @@ public class ZenithPilotPlugin implements ZenithProxyPlugin {
         var config = api.registerConfig(BuildConstants.PLUGIN_ID, Config.class);
         var pilot = new FlyModule(config.fly, FOLDER.resolve("move-backs"));
         api.registerModule(pilot);
+        api.registerModule(pilot.ground());
 
         var map = new SavedWorldMap(FOLDER, MAP_MEGABYTES, pilot::state,
             () -> parts == null ? null : parts.tasks().plan(PLAN), () -> parts == null ? List.of() : parts.finds().all());
+        pilot.map(map);
         var suggestions = new Suggestions(FOLDER, map.squares());
         try {
             parts = new PilotParts(FOLDER, pilot, map, suggestions, log);
@@ -85,6 +87,7 @@ public class ZenithPilotPlugin implements ZenithProxyPlugin {
         try {
             site = new WebSite(WebSettings.load(FOLDER), pilot, parts.tasks(), parts.finds(), map, Queue::getQueueWait);
             site.suggest(suggestions);
+            site.count(parts.diary());
             if (surfaces != null) openForMapLink(surfaces, log);
             site.start();
         } catch (Exception e) {

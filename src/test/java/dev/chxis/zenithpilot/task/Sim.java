@@ -19,6 +19,10 @@ final class Sim implements Pilot {
     boolean online = true, queue, paused;
     String dimension = "overworld";
     int above;
+    /** Null when it can go through the nether. */
+    String refuses;
+    String trip;
+    int tookOff;
     Course course;
     /** Chunks along x for each z, counted from FAR west of zero. */
     private static final int FAR = 8192;
@@ -61,6 +65,12 @@ final class Sim implements Pilot {
     @Override public void pause(boolean p) { paused = p; }
     @Override public boolean paused() { return paused; }
     @Override public void flyAbove(int y) { above = y; }
+    @Override public void takeOff() { tookOff++; }
+    @Override public String refuseTrip(double tx, double tz) { return refuses; }
+    @Override public void beginTrip(double tx, double tz) { trip = "to the first portal"; }
+    @Override public String trip() { return trip; }
+    @Override public boolean inTheNether() { return trip != null && dimension.equals("the_nether"); }
+    @Override public void startAgain() { }
     @Override public PilotState state() {
         return new PilotState("Some_One", online, queue, 7, false, online && !queue, paused, dimension, x, 200, z, (float) yaw, Math.hypot(vx, vz) * 20, 20, 20, 5, 400, 128, 1, "", "");
     }

@@ -104,7 +104,7 @@ public final class Land {
     static final int ALL = 2, SOON = 1, THERE = 0;
     private int heed = ALL, soon = 3;
 
-    interface Counts { boolean counts(int x, int z); }
+    public interface Counts { boolean counts(int x, int z); }
 
     private static long key(int x, int z) { return (long) x << 32 | z & 0xFFFFFFFFL; }
     private static int ring(int x, int z) { return (z & RING - 1) * RING + (x & RING - 1); }

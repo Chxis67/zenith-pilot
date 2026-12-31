@@ -1,0 +1,926 @@
+package dev.chxis.zenithpilot.fly;
+
+import com.google.gson.Gson;
+import com.google.gson.JsonParseException;
+import com.zenith.Proxy;
+import com.zenith.cache.data.entity.EntityStandard;
+import com.zenith.cache.data.entity.PotionEffect;
+import com.zenith.feature.player.ClickTarget;
+import com.zenith.feature.player.Input;
+import com.zenith.feature.player.InputRequest;
+import com.zenith.feature.player.World;
+import com.zenith.mc.block.Block;
+import com.zenith.mc.block.BlockRegistry;
+import com.zenith.mc.item.ItemRegistry;
+import com.zenith.module.api.Module;
+import com.zenith.network.codec.PacketHandlerCodec;
+import com.zenith.network.codec.PacketHandlerStateCodec;
+import dev.chxis.zenithpilot.Config;
+import dev.chxis.zenithpilot.core.Filler;
+import dev.chxis.zenithpilot.core.Tasks.Answer;
+import dev.chxis.zenithpilot.ground.Act;
+import dev.chxis.zenithpilot.ground.Arrival;
+import dev.chxis.zenithpilot.ground.Ascent;
+import dev.chxis.zenithpilot.ground.Builder;
+import dev.chxis.zenithpilot.ground.Care;
+import dev.chxis.zenithpilot.ground.Cell;
+import dev.chxis.zenithpilot.ground.Danger;
+import dev.chxis.zenithpilot.ground.Descent;
+import dev.chxis.zenithpilot.ground.DigUp;
+import dev.chxis.zenithpilot.ground.Frame;
+import dev.chxis.zenithpilot.ground.Game;
+import dev.chxis.zenithpilot.ground.Kind;
+import dev.chxis.zenithpilot.ground.Reach;
+import dev.chxis.zenithpilot.ground.Site;
+import dev.chxis.zenithpilot.ground.SiteSearch;
+import dev.chxis.zenithpilot.ground.StepOut;
+import dev.chxis.zenithpilot.ground.Stuff;
+import dev.chxis.zenithpilot.ground.Swim;
+import dev.chxis.zenithpilot.ground.Walk;
+import dev.chxis.zenithpilot.task.Disk;
+import dev.chxis.zenithpilot.trip.Trip.Work;
+import org.geysermc.mcprotocollib.protocol.data.ProtocolState;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.Effect;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.MetadataTypes;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.object.Direction;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.player.Hand;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.type.EntityType;
+import org.geysermc.mcprotocollib.protocol.data.game.item.ItemStack;
+import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.ClientboundLoginPacket;
+import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.ClientboundRespawnPacket;
+import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.entity.player.ClientboundBlockChangedAckPacket;
+import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.entity.player.ClientboundSetHealthPacket;
+import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.level.ClientboundSetTimePacket;
+import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundSwingPacket;
+import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundUseItemOnPacket;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Set;
+import java.util.function.Predicate;
+
+import static com.zenith.Globals.*;
+
+/**
+ * Landing, and everything on foot: standing, eating, building a portal. Does nothing at all without an order, and takes
+ * none while config.ground is off. What to do is decided in the ground package; this only carries it out.
+ */
+public final class GroundWork extends Module implements Game {
+    private static final int INPUT_PRIORITY = 100_000;
+    private static final int JOIN_WAIT = 40, HEALTH_WAIT = 100, HURT_TICKS = 60, ALIVE = 60;
+    private static final int GET_OUT = 200;
+    private static final int STAND_STILL = 10, DRESS_TRIES = 3, WINGS_EVERY = 10;
+    private static final int SPOILED_MAX = 3, OUTS_MAX = 3, MEALS_MAX = 3, FALLEN = 8, PORTAL_WAIT = 600;
+    /** Whoever comes out of a portal, or logs in inside one, may have to leave it before it carries them. */
+    private static final int CARRIED = 140;
+    private static final float FULL = 19.5f;
+    private static final int FULL_WAIT = 600;
+    private static final int REACH_BACK = 5, FAR_FRAME = 16;
+    private static final int STRANGER = 64;
+    private static final int FAR_WITHOUT = 10_000;
+    /** Turns a little now and then, so that the server doesn't kick it for doing nothing. */
+    private static final int STIR = 900;
+    private static final float FIT = 16;
+    private static final double SLOWEST_TPS = 8;
+    /** Blocks from a landing place in the nether to monsters, to a ghast that sees it, and to a wither. */
+    private static final int GUARDED = 24, GHAST = 64, WITHER = 100, FOLLOWS = 40, WITHER_MINUTES = 5;
+    private static final int SOMETHING_LEFT = 20, FOR_PORTALS = 200;
+
+    private static final Set<EntityType> ARCHERS = EnumSet.of(EntityType.SKELETON, EntityType.STRAY, EntityType.BOGGED, EntityType.PILLAGER, EntityType.WITCH, EntityType.BLAZE, EntityType.GHAST,
+        EntityType.BREEZE, EntityType.SHULKER, EntityType.PHANTOM, EntityType.WITHER, EntityType.DROWNED, EntityType.WARDEN, EntityType.ILLUSIONER, EntityType.EVOKER);
+    /** Zombified piglins and endermen leave whoever leaves them alone. */
+    private static final Set<EntityType> MONSTERS = EnumSet.of(EntityType.CAVE_SPIDER, EntityType.SPIDER, EntityType.ENDERMITE, EntityType.HOGLIN, EntityType.HUSK, EntityType.MAGMA_CUBE,
+        EntityType.PIGLIN, EntityType.PIGLIN_BRUTE, EntityType.RAVAGER, EntityType.SILVERFISH, EntityType.SLIME, EntityType.VEX, EntityType.VINDICATOR, EntityType.WITHER_SKELETON,
+        EntityType.ZOGLIN, EntityType.ZOMBIE, EntityType.ZOMBIE_VILLAGER, EntityType.CREAKING);
+
+    /** The last three are only for a trip. */
+    enum What { STAND, PORTAL, OUT, BACK, UP }
+
+    /** Kept in a file, so that it goes on after a disconnect or a restart. What has been done is seen from the world. */
+    private static final class Order {
+        What what = What.STAND;
+        boolean landed, through;
+        /** Takes off once it isn't in a portal. */
+        boolean fly;
+        String dimension;
+        Frame frame;
+        int spoiled, outs;
+        /** Part of a trip through the nether, which hears how it went instead of the user. */
+        boolean trip;
+        Cell at;
+        String text;
+    }
+
+    private final FlyModule fly;
+    private final Config.Fly config;
+    private final Path file;
+    private final Disk disk = new Disk(this::error);
+    private final Gson gson = new Gson();
+    private final WorldBlocks blocks = new WorldBlocks();
+    private final Eat eat = new Eat();
+    private final SiteSearch search = new SiteSearch();
+
+    private volatile Order order;
+    private boolean hold;
+    /** Portals that are still to come after this one. */
+    private int later;
+    private Descent descent;
+    private Builder builder;
+    private StepOut stepOut;
+    /** The height it began to dig at. */
+    private double from;
+    private Swim swim = new Swim();
+    /** Zenith keeps how long an effect lasted when it came, not how much is left. */
+    private PotionEffect fire;
+    private long fireEnds;
+    private Work work = Work.BUSY;
+    private String why = "";
+    /** The last input the server got has a movement key down, and then nobody can click in the inventory. */
+    private boolean moving;
+    private int still, dressed, waitFull;
+    /** It has the elytra on for the other side, so the chestplate stays off. */
+    private boolean winged;
+    private int sinceJoin, sinceHurt = 1000, sinceApple = 1000, working, waitInPortal, stir, getting;
+    private float lastHealth = -1;
+    private double searched, lastX, lastZ;
+    private volatile boolean healthKnown;
+    private volatile int healthWait, silent, answered;
+
+    GroundWork(FlyModule fly, Config.Fly config, Path file) {
+        this.fly = fly;
+        this.config = config;
+        this.file = file;
+        try {
+            if (Files.exists(file)) order = gson.fromJson(Files.readString(file), Order.class);
+        } catch (IOException | JsonParseException e) {
+            error("The order for the ground can't be read, so there is none", e);
+        }
+    }
+
+    @Override public boolean enabledSetting() { return config.ground; }
+
+    // ---- orders ----
+
+    /** Lands, or stays where it is if it stands already. */
+    Answer land() { return begin(What.STAND, false); }
+
+    /** @param through whether it goes to the other side, or only leaves the portal burning */
+    Answer portal(boolean through) { return begin(What.PORTAL, through); }
+
+    private Answer begin(What what, boolean through) {
+        if (fly.tripWork().busy()) return new Answer(false, "It is on a trip through the nether. End that with: pilot nether stop");
+        if (!config.ground) return new Answer(false, "Work on the ground is turned off. Turn it on with: pilot ground on");
+        if (Proxy.getInstance().hasActivePlayer()) return new Answer(false, "Someone is playing on the account.");
+        if (!fly.canAct()) return new Answer(false, "The account isn't in the world.");
+        String dimension = World.getCurrentDimension().name();
+        boolean up = !BOT.isOnGround();
+        if (up && !dimension.contains("overworld")) return new Answer(false, "It only lands in the Overworld so far.");
+        if (what == What.PORTAL && dimension.contains("end")) return new Answer(false, "Portals don't work in the End.");
+        String missing = what == What.PORTAL ? needs() : null;
+        if (missing != null) return new Answer(false, missing + ".");
+        var next = new Order();
+        next.what = what;
+        next.through = through;
+        next.dimension = dimension;
+        FlyModule.onBot(() -> {
+            forget();
+            order = next;
+            save();
+        });
+        String then = what == What.PORTAL ? through ? "builds a portal and goes through" : "builds a portal and lights it" : up ? "waits there" : "stays where it is";
+        return new Answer(true, (up ? "It lands at the next good place, and then " : "It ") + then + ". Any order to fly, such as resume, ends that.");
+    }
+
+    // ---- for a trip, on the bot's thread ----
+
+    Work work() { return work; }
+    String why() { return why; }
+    boolean ready() { return sinceJoin >= JOIN_WAIT && (healthKnown || healthWait >= HEALTH_WAIT); }
+
+    /** On its way down to a place. */
+    boolean landing() { return descent != null; }
+    /** Doesn't go through the portal for now. */
+    void hold(boolean on) { hold = on; }
+
+    void linger(String text) { job(What.STAND, null, text); }
+    void stepOut(Cell to) { job(What.OUT, to, "Stepping out of the portal"); }
+    /** Out of the portal for a moment, and back through it. */
+    void back(Cell aside) { job(What.BACK, aside, "Going back through the portal"); }
+
+    /** Up through the rock, from a place beside the portal. */
+    void digUp(Cell aside) { job(What.UP, aside, "Stepping out of the portal"); }
+
+    void build(int later) {
+        this.later = later;
+        var o = order;
+        // After a disconnect it goes on with the frame it began.
+        boolean same = o != null && o.trip && o.what == What.PORTAL && World.getCurrentDimension().name().equals(o.dimension);
+        if (!same) job(What.PORTAL, null, null);
+        else {
+            work = Work.BUSY;
+            why = "";
+        }
+    }
+
+    private void job(What what, Cell at, String text) {
+        if (what != What.PORTAL) later = 0;
+        var next = new Order();
+        next.what = what;
+        next.through = next.trip = true;
+        next.at = at;
+        next.text = text;
+        next.dimension = World.getCurrentDimension().name();
+        next.landed = fly.offline() || BOT.isOnGround() && FlyModule.standing(); // after a teleport Zenith says so in the air too
+        builder = null;
+        stepOut = null;
+        descent = null;
+        working = waitInPortal = waitFull = dressed = 0;
+        winged = false;
+        work = Work.BUSY;
+        why = "";
+        order = next;
+        save();
+    }
+
+    /** It stays where it stands, without a trip. */
+    void stand(String text, boolean thenFly) {
+        job(What.STAND, null, text);
+        order.trip = false;
+        order.fly = thenFly;
+        // It may have to get out of a portal in time.
+        if (fly.settled()) sinceJoin = JOIN_WAIT;
+        save();
+    }
+
+    boolean inPortal() { return at(Cell.at(BOT.getX(), BOT.getY() + 0.01, BOT.getZ())) == Kind.PORTAL; }
+
+    /** What a portal needs and isn't there. The same as {@link Builder#missing}, with everything new. */
+    private String needs() {
+        if (has(Stuff.OBSIDIAN) < 10) return "Needs 10 obsidian, has " + has(Stuff.OBSIDIAN);
+        if (has(Stuff.FILLER) < 4) return "Needs 4 " + Stuff.FILLER.name + ", has " + has(Stuff.FILLER);
+        if (has(Stuff.LIGHTER) == 0) return "Needs " + Stuff.LIGHTER.name;
+        if (has(Stuff.PICKAXE) == 0) return "Needs a " + Stuff.PICKAXE.name;
+        if (TPS.getTPSValue() < SLOWEST_TPS) return "The server is too slow right now, " + TPS.getTPS() + " ticks a second";
+        return null;
+    }
+
+    boolean busy() { return config.ground && order != null; }
+    boolean onFoot() { return busy() && order.landed; }
+
+    /** Someone wants it to fly, or plays. */
+    void cancel() {
+        if (order == null) return;
+        order = null;
+        forget();
+        save();
+    }
+
+    private void save() { disk.replace(file, () -> gson.toJson(order)); }
+
+    /** Another connection, or something new to do. Only the order stays. */
+    void forget() {
+        descent = null;
+        builder = null;
+        stepOut = null;
+        still = dressed = 0;
+        winged = false;
+        search.restart();
+        blocks.forget();
+        eat.reset();
+        sinceJoin = working = waitInPortal = waitFull = 0;
+        sinceHurt = 1000;
+        lastHealth = -1;
+        searched = 0;
+        lastX = Double.NaN;
+        silent = 0;
+    }
+
+    // ---- each tick ----
+
+    /** @return whether this tick is taken care of */
+    boolean tick(boolean airborne) {
+        if (!busy()) return false;
+        if (!order.trip) count();
+        if (order.landed && airborne && !BOT.isOnGround() && room() > FALLEN) order.landed = false; // the server went back in time
+        if (order.landed) return foot(airborne);
+        // At once, or it would try to get back into the glide.
+        if (airborne && !(BOT.isOnGround() && FlyModule.standing())) return down();
+        fly.landed();
+        order.landed = true;
+        descent = null;
+        save();
+        if (!order.trip) fly.say(order.what == What.STAND ? "On the ground. It stays there until an order to fly, such as resume." : "On the ground. Now the portal.");
+        return foot(true);
+    }
+
+    /** Once per tick while there is something to do. */
+    void count() {
+        sinceJoin++;
+        silent++;
+        health();
+        fireTicks();
+    }
+
+    /** Ticks of fire resistance left. */
+    int fireTicks() {
+        var now = CACHE.getPlayerCache().getThePlayer().getPotionEffectMap().get(Effect.FIRE_RESISTANCE);
+        if (now != fire) {
+            fire = now;
+            fireEnds = now == null ? 0 : now.getDuration() < 0 ? Long.MAX_VALUE : System.currentTimeMillis() + now.getDuration() * 50L;
+        }
+        return now == null ? 0 : (int) Math.clamp((fireEnds - System.currentTimeMillis()) / 50, 0, Integer.MAX_VALUE);
+    }
+
+    /** For the flight up, in which nothing else looks at the ground. */
+    boolean tooLow() {
+        var v = BOT.getVelocity();
+        return World.getCurrentDimension().name().contains("overworld") && Ascent.tooLow(blocks, BOT.getX(), BOT.getY(), BOT.getZ(), v.getX(), v.getZ());
+    }
+
+    private double room() {
+        Cell c = Site.surface(blocks, (int) Math.floor(BOT.getX()), (int) Math.floor(BOT.getZ()));
+        return c == null ? 0 : BOT.getY() - c.y();
+    }
+
+    private void health() {
+        healthWait++;
+        if (!healthKnown && healthWait < HEALTH_WAIT) return;
+        float now = CACHE.getPlayerCache().getThePlayer().getHealth();
+        sinceHurt = lastHealth > 0 && now < lastHealth ? 0 : sinceHurt + 1;
+        lastHealth = now;
+        sinceApple++;
+    }
+
+    // ---- down ----
+
+    private boolean down() {
+        double x = BOT.getX(), y = BOT.getY(), z = BOT.getZ();
+        if (descent == null) {
+            if (Descent.isLow(blocks, x, y, z)) descent = Descent.low(blocks, x, y, z);
+            else if (!look(x, y, z)) return false;
+            if (descent == null) return false;
+        }
+        if (fly.hurt() || stranger()) return true;
+        var step = descent.tick(blocks, x, y, z, false, mobs(), null);
+        if (step == Descent.Step.UP) {
+            String why = descent.why();
+            descent = null;
+            search.restart();
+            boolean enough = ++order.spoiled >= SPOILED_MAX;
+            if (enough) order = null;
+            if (enough) fail(Work.FAILED, "there was no good place to land");
+            save();
+            fly.climbAway();
+            fly.say("It didn't land, because " + why + (enough ? ". That was the third time, so it flies on." : ". It looks for another place."));
+            return false;
+        }
+        var v = BOT.getVelocity();
+        fly.glide(descent.look(x, y, z, v.getX(), v.getY(), v.getZ(), BOT.getYaw(), BOT.getPitch()));
+        fly.doing("Landing, " + Math.round(Math.max(0, y - descent.site().y())) + " blocks above the ground");
+        return true;
+    }
+
+    /** While it flies on as always. @return whether there is a place now */
+    private boolean look(double x, double y, double z) {
+        if (!Steady.gliding() || sinceJoin < JOIN_WAIT) return false;
+        if (!Double.isNaN(lastX)) searched += Math.hypot(x - lastX, z - lastZ);
+        lastX = x;
+        lastZ = z;
+        var time = CACHE.getChunkCache().getWorldTimeData();
+        if (time == null || !Site.day(timeOfDay(), thunder())) {
+            fly.doing("Waiting for daylight before it lands");
+            return false;
+        }
+        if (CACHE.getPlayerCache().getThePlayer().getHealth() < FIT) {
+            fly.doing("Getting healthy before it lands");
+            return false;
+        }
+        fly.doing("Looking for a place to land");
+        if (searched > FAR_WITHOUT) {
+            searched = 0;
+            fly.say("No good place to land for " + FAR_WITHOUT + " blocks. It keeps looking.");
+        }
+        var v = BOT.getVelocity();
+        Cell site = search.look(blocks, x + v.getX() * 30, z + v.getZ() * 30, y, mobs(), c -> order.what != What.PORTAL || Frame.near(blocks, c, Frame.REACH) != null);
+        if (site != null) descent = new Descent(site, true);
+        return site != null;
+    }
+
+    // ---- on foot ----
+
+    private boolean foot(boolean airborne) {
+        boolean ready = ready();
+        // A totem brings 40 seconds of fire resistance. In lava it gets out with that first, or it would come back in there.
+        if (!BOT.isTouchingLava() && fly.totemOut()) return true;
+        if ((healthKnown || BOT.isTouchingLava()) && getOut()) return true;
+        if (!ready) return still("Waiting for the world");
+        if (stranger() || danger()) return true;
+        boolean ground = !airborne && BOT.isOnGround(), calm = builder == null || builder.calm();
+        if (eat.eating() || (ground || BOT.isTouchingLava()) && calm) {
+            var want = nether() ? Care.nether(body(), Eat.carried(), config.logOutHealth, sinceApple, fireTicks()) : Care.choose(body(), Eat.carried(), config.logOutHealth, sinceApple);
+            // It goes on after a totem, but its health is still low from that, and the next one is in the hand.
+            if (want == Care.Do.OUT && fly.shaken()) want = Eat.carried().enchanted() > 0 ? Care.Do.ENCHANTED : Eat.carried().apples() > 0 ? Care.Do.APPLE : Care.Do.NOTHING;
+            if (want == Care.Do.OUT || eat.failed() >= MEALS_MAX && sinceHurt < HURT_TICKS) return leave("health was " + Math.round(body().health()), 0);
+            if (meal(want)) return true;
+            if (fly.shaken() && body().health() < FULL) return still("Healing after a totem");
+            if (World.getCurrentDimension().name().contains("overworld") && order.what != What.OUT && !winged && dress()) return still("Putting the chestplate on");
+        }
+        if (order.what == What.PORTAL) return hold && order.trip ? held() : portal();
+        if (!order.trip) return standing();
+        if (order.what == What.OUT) return outside(order.text) || done();
+        if (order.what == What.BACK) return outside(order.text) || again();
+        if (order.what == What.UP) return builder == null && outside(order.text) || up();
+        return still(order.text != null ? order.text : "On the ground. It takes off when you start or resume it");
+    }
+
+    private boolean held() {
+        if (builder != null) builder.again();
+        if (stepOut == null && inPortal()) {
+            Cell out = Arrival.aside(this, Cell.at(x(), y() + 0.01, z()));
+            if (out != null) stepOut = new StepOut(out);
+        }
+        return stepOut != null && !stepOut.done() ? outside("Stepping out of the portal to wait") : still("Paused, waiting on the ground");
+    }
+
+    /** Without a trip it doesn't stay in a portal, because that would carry it away. */
+    private boolean standing() {
+        if (!World.getCurrentDimension().name().equals(order.dimension)) {
+            if (order.what == What.OUT) fly.say("The portal took it along before it got out. It stays there. Back again: pilot portal through");
+            order.what = What.STAND;
+            order.dimension = World.getCurrentDimension().name();
+            order.fly = false;
+            order.text = null;
+            save();
+        }
+        if (order.what == What.OUT && !outside("Stepping out of the portal")) {
+            order.what = What.STAND;
+            save();
+        } else if (order.what == What.OUT) return true;
+        if (work != Work.FAILED && !nether() && inPortal() && (order.at = Arrival.aside(this, Cell.at(x(), y() + 0.01, z()))) != null) {
+            order.what = What.OUT;
+            stepOut = null;
+            work = Work.BUSY;
+            save();
+            return outside("Stepping out of the portal");
+        }
+        if (!order.fly || work == Work.FAILED) return still(order.text != null ? order.text : "On the ground. It takes off when you start or resume it");
+        cancel();
+        fly.order();
+        return still("Getting ready to take off");
+    }
+
+    /** @return whether it is still on the way there */
+    private boolean outside(String text) {
+        if (work != Work.BUSY) return still(text);
+        if (stepOut == null) stepOut = new StepOut(order.at);
+        if (stepOut.done()) return false;
+        input(stepOut.tick(this), false);
+        fly.doing(text);
+        if (stepOut.failed()) finished(Work.FAILED, "It couldn't get out of the portal");
+        return true;
+    }
+
+    private boolean done() {
+        work = Work.DONE;
+        return still(order.text);
+    }
+
+    private boolean again() {
+        Cell feet = Cell.at(x(), y() + 0.01, z());
+        order.frame = Frame.burning(this, feet, REACH_BACK);
+        if (order.frame == null) order.frame = Frame.out(this, feet, REACH_BACK); // and lights it again
+        order.what = What.PORTAL;
+        stepOut = null;
+        builder = null;
+        save();
+        return order.frame == null ? finished(Work.FAILED, "The portal behind it is gone") : portal();
+    }
+
+    private boolean up() {
+        working++;
+        if (builder == null) {
+            // What the pickaxe has left is for the portals first.
+            if (Bag.count(s -> stuff(Stuff.PICKAXE).test(s) && Bag.left(s) > FOR_PORTALS) == 0) return finished(Work.FAILED, "The pickaxe has too little left for digging up");
+            builder = new Builder(new DigUp(fly::runway), config.groundPace);
+            from = y();
+        }
+        fly.doing("Digging up out of a cave, " + Math.round(y() - from) + " blocks so far");
+        input(builder.tick(this, silent < ALIVE), false);
+        return switch (builder.state()) {
+            case WORKING -> true;
+            case FAILED -> finished(Work.FAILED, "It can't dig up: " + builder.why() + ".");
+            case DONE -> finished(Work.DONE, "It is out of the cave.");
+        };
+    }
+
+    private static boolean nether() { return World.getCurrentDimension().name().contains("nether"); }
+
+    private void fail(Work how, String reason) {
+        work = how;
+        why = reason;
+    }
+
+    /** Out of lava, fire or water comes before everything else, also before eating: every tick in there costs more than an apple gives. */
+    private boolean getOut() {
+        if (!Walk.inTrouble(this)) {
+            getting = 0;
+            return false;
+        }
+        if (BOT.isTouchingLava()) return lava();
+        Act out = ++getting > GET_OUT ? null : Walk.out(this);
+        if (out == null) return leave("it couldn't get out of water, lava or fire", 0);
+        if (eat.eating()) sinceApple = 1000; // that one was never finished
+        eat.reset();
+        if (builder != null) builder.again();
+        input(out, false);
+        fly.doing("Getting out of water, lava or fire");
+        return true;
+    }
+
+    /** An enchanted apple on the way up, and then to the shore. */
+    private boolean lava() {
+        if (builder != null) builder.again();
+        var body = body();
+        if (Care.leavesInLava(body, Eat.carried(), Bag.count(Bag::totem) > 0)) return leave("it was dying in lava and had nothing left against it", 0);
+        var want = body.fireproof() ? Care.Do.NOTHING : Care.choose(body, Eat.carried(), config.logOutHealth, sinceApple);
+        if (want == Care.Do.OUT) want = Care.Do.NOTHING;
+        fly.doing("Getting out of lava");
+        // Nobody can click in the inventory while moving.
+        if (want != Care.Do.NOTHING && !eat.eating() && moving && !Eat.atHand(want)) {
+            input(Act.look(BOT.getYaw(), BOT.getPitch()), false);
+            return true;
+        }
+        boolean was = eat.eating(), click = eat.tick(want);
+        if (!was && eat.eating() && (want == Care.Do.APPLE || want == Care.Do.ENCHANTED)) sinceApple = 0;
+        // Up meanwhile, but not forward: Zenith is slowed down by eating at another moment than the server thinks.
+        Act out = eat.eating() ? new Act(BOT.getYaw(), BOT.getPitch(), false, true, false, null) : Walk.out(this);
+        input(out != null ? out : swim.tick(this), click);
+        return true;
+    }
+
+    private boolean meal(Care.Do want) {
+        if (moving && !eat.eating() && want != Care.Do.NOTHING) return still("Stopping to eat");
+        boolean was = eat.eating(), click = eat.tick(want);
+        if (!was && !eat.eating()) return false;
+        if (want == Care.Do.APPLE || want == Care.Do.ENCHANTED) sinceApple = 0;
+        if (builder != null) builder.again();
+        input(Act.look(BOT.getYaw(), BOT.getPitch()), click);
+        fly.doing("Eating");
+        return true;
+    }
+
+    private Care.Body body() {
+        var me = CACHE.getPlayerCache().getThePlayer();
+        Float extra = me.getMetadataValue(15, MetadataTypes.FLOAT, Float.class);
+        Byte flags = me.getMetadataValue(0, MetadataTypes.BYTE, Byte.class);
+        return new Care.Body(me.getHealth(), extra == null ? 0 : extra, me.getFood(), flags != null && (flags & 1) != 0, BOT.isTouchingLava(), !BOT.isOnGround(),
+            sinceHurt < HURT_TICKS, me.getPotionEffectMap().containsKey(Effect.FIRE_RESISTANCE));
+    }
+
+    /** The chestplate, once it stands still. */
+    private boolean dress() {
+        var v = BOT.getVelocity();
+        still = Math.hypot(v.getX(), v.getZ()) < 0.003 ? still + 1 : 0;
+        if (still < STAND_STILL || dressed >= DRESS_TRIES || Bag.chestplate(Bag.worn())) return false;
+        still = 0;
+        dressed++;
+        int slot = Bag.fetch(Bag::chestplate);
+        if (slot < 0 || slot == Bag.OFFHAND) return false;
+        Bag.changeWorn(slot);
+        return true;
+    }
+
+    /** @return whether there is still hope of getting one on */
+    private boolean wings() {
+        if (dressed >= DRESS_TRIES * WINGS_EVERY) return false;
+        if (moving || dressed++ % WINGS_EVERY != 0) return true;
+        int best = -1;
+        for (int i = 9; i <= Bag.OFFHAND; i++) if (fly.good(Bag.item(i)) && (best < 0 || Bag.left(Bag.item(i)) > Bag.left(Bag.item(best)))) best = i;
+        if (best < 0) return false;
+        Bag.changeWorn(best);
+        return true;
+    }
+
+    private boolean still(String text) {
+        fly.doing(text);
+        // Also so that AntiAFK doesn't walk it around.
+        input(Act.look(BOT.getYaw() + (++stir % STIR == 0 ? (stir / STIR % 2 == 0 ? 15 : -15) : 0), BOT.getPitch()), false);
+        return true;
+    }
+
+    private boolean portal() {
+        working++;
+        if (stepOut != null && !stepOut.done()) return outside("Stepping out of the portal and in again");
+        if (stepOut != null) {
+            stepOut = null;
+            builder = null;
+        }
+        if (!World.getCurrentDimension().name().equals(order.dimension)) return finished(Work.DONE, "It went through the portal and stands on the other side.");
+        if (builder == null) {
+            Cell feet = Cell.at(x(), y() + 0.01, z());
+            if (order.frame != null && order.frame.cell(2, 0).distance(feet) > FAR_FRAME) order.frame = null; // the server went back in time
+            if (order.frame == null) {
+                if (order.through) order.frame = Frame.burning(this, feet, REACH_BACK);
+                if (order.frame == null) order.frame = Frame.near(this, feet, Frame.REACH);
+                if (order.frame == null) return finished(Work.FAILED, "There is no level place for a portal here.");
+                save();
+            }
+            String missing = order.frame.lit(this) ? null : Builder.missing(this, order.frame);
+            if (missing != null) return finished(Work.NEVER, "The portal can't be built. " + missing + ".");
+            builder = new Builder(order.frame, order.through, config.groundPace);
+        }
+        // Before it lights it, and before it walks into one that burns already.
+        boolean inside = at(Cell.at(x(), y() + 0.01, z())) == Kind.PORTAL;
+        if (order.through && (builder.lights() || !inside && builder.calm() && BOT.isOnGround() && order.frame.lit(this)) && precaution()) return true;
+        if (order.through && inside && !fly.good(Bag.worn()) && wings()) return still("Putting the elytra on in the portal");
+        fly.doing("Building a portal, " + order.frame.done(this) + " of 10 obsidian");
+        input(builder.tick(this, silent < ALIVE), false);
+        return switch (builder.state()) {
+            case WORKING -> true;
+            case FAILED -> finished(Work.FAILED, "The portal isn't finished: " + builder.why() + ".");
+            case DONE -> {
+                if (!order.through) yield finished(Work.DONE, "The portal is lit.");
+                fly.doing("Waiting in the portal");
+                if (++waitInPortal % CARRIED == 0) {
+                    order.at = Arrival.aside(this, Cell.at(x(), y() + 0.01, z()));
+                    if (order.at != null) stepOut = new StepOut(order.at);
+                }
+                yield waitInPortal > PORTAL_WAIT ? finished(Work.FAILED, "The portal didn't take it to the other side.") : true;
+            }
+        };
+    }
+
+    /** Once it burns, it is in the other world four seconds later, and that may be next to lava. */
+    private boolean precaution() {
+        String missing = order.trip ? fly.tripWork().missing() : null;
+        if (missing != null) return finished(Work.NEVER, "Something is missing for the nether by now: " + missing);
+        var body = body();
+        var what = Care.before(body, Eat.carried());
+        if (what != Care.Do.NOTHING && meal(what)) return true;
+        if (!Eat.atHand(Care.Do.ENCHANTED) && Eat.carried().enchanted() > 0) {
+            if (!moving) Eat.fetch(Care.Do.ENCHANTED);
+            return still("Getting ready for the other side");
+        }
+        // The other side may be a platform in the air, and with the chestplate on it would only fall.
+        if (!fly.good(Bag.worn())) {
+            if (!winged) {
+                winged = true;
+                dressed = 0;
+            }
+            if (wings()) return still("Putting the elytra on before it goes through");
+            if (!nether()) return finished(Work.NEVER, "It can't put a good elytra on to go through");
+        }
+        winged = true;
+        boolean totem = Bag.totem(Bag.item(Bag.OFFHAND));
+        if ((!totem || body.health() < FULL) && ++waitFull < FULL_WAIT) return still("Getting healthy before it goes through");
+        // On the way out of the nether there is nothing better than going on.
+        return (!totem || body.health() < FIT) && !nether() && finished(Work.NEVER, totem ? "It isn't healthy enough to go through" : "It needs a totem in the other hand to go through");
+    }
+
+    /** It stays where it is, and is still looked after. */
+    private boolean finished(Work how, String text) {
+        order.what = What.STAND;
+        order.text = null;
+        builder = null;
+        stepOut = null;
+        fail(how, text.substring(0, 1).toLowerCase(java.util.Locale.ROOT) + (text.endsWith(".") ? text.substring(1, text.length() - 1) : text.substring(1)));
+        save();
+        if (!order.trip) fly.say(text);
+        return still(text);
+    }
+
+    private void input(Act a, boolean use) {
+        moving = a.forward() || a.jump() || a.sneak();
+        // The short way round, like someone with a mouse.
+        float yaw = Angles.yaw(BOT.getYaw() + FlyModule.wrap(a.yaw() - BOT.getYaw()), BOT.getYaw()), pitch = Math.abs(a.pitch()) >= 90 ? a.pitch() : Angles.pitch(a.pitch());
+        if (Math.abs(yaw - BOT.getYaw()) < 0.01f) yaw = BOT.getYaw();
+        if (Math.abs(pitch - BOT.getPitch()) < 0.01f) pitch = BOT.getPitch();
+        var in = Input.builder().pressingForward(a.forward()).jumping(a.jump()).sneaking(a.sneak()).rightClick(use).hand(Hand.MAIN_HAND);
+        if (a.dig() == null) in.clickTarget(ClickTarget.None.INSTANCE);
+        else in.leftClick(true).clickTarget(new ClickTarget.BlockPosition(a.dig().x(), a.dig().y(), a.dig().z()));
+        INPUTS.submit(InputRequest.builder().owner(this).priority(INPUT_PRIORITY).yaw(yaw).pitch(pitch).input(in.build()).build());
+    }
+
+    // ---- danger ----
+
+    private long timeOfDay() {
+        var t = CACHE.getChunkCache().getWorldTimeData();
+        return t == null ? 0 : t.getDayTime();
+    }
+
+    private static boolean thunder() { return CACHE.getChunkCache().isRaining() && CACHE.getChunkCache().getThunderStrength() > 0.5f; }
+
+    private boolean stranger() { return fly.strangerOut(Math.max(STRANGER, config.strangerBlocks)); }
+
+    private boolean danger() {
+        double creeper = Double.POSITIVE_INFINITY, archer = creeper, other = creeper;
+        for (var e : CACHE.getEntityCache().getEntities().values()) {
+            boolean shoots = ARCHERS.contains(e.getEntityType());
+            if (e.getEntityType() == EntityType.WITHER) {
+                double far = Math.hypot(Math.hypot(e.getX() - x(), e.getZ() - z()), e.getY() - y());
+                // It breaks what is in between.
+                if (far < FOLLOWS || far < WITHER && visible(e.getX(), e.getY() + 2, e.getZ())) return leave("a wither is near", WITHER_MINUTES);
+            }
+            if (e.getEntityType() != EntityType.CREEPER && !shoots && !MONSTERS.contains(e.getEntityType())) continue;
+            double d = Math.hypot(Math.hypot(e.getX() - x(), e.getZ() - z()), e.getY() - y());
+            if (d > 24 || !visible(e.getX(), e.getY() + 1.4, e.getZ())) continue;
+            if (e.getEntityType() == EntityType.CREEPER) creeper = Math.min(creeper, d);
+            else if (shoots) archer = Math.min(archer, d);
+            else other = Math.min(other, d);
+        }
+        boolean sky = World.getCurrentDimension().name().contains("overworld");
+        var out = Danger.check(new Danger.Seen(creeper, archer, other, silent, timeOfDay(), thunder(), sky), order.what == What.STAND && !order.trip ? -1 : working);
+        return out != null && leave(out.why(), out.minutes());
+    }
+
+    private boolean visible(double x, double y, double z) {
+        double dx = x - x(), dy = y - eye(), dz = z - z();
+        int steps = (int) Math.ceil(2 * Math.sqrt(dx * dx + dy * dy + dz * dz));
+        for (int i = 1; i < steps; i++) if (blocks.at(Cell.at(x() + dx * i / steps, eye() + dy * i / steps, z() + dz * i / steps)).full()) return false;
+        return true;
+    }
+
+    /** With nothing left to do on the ground, or after too many times, someone has to look first. */
+    private boolean leave(String why, int minutes) {
+        if (fly.leaving()) return true; // counted once, although some ticks still come
+        boolean comesBack = minutes > 0 && (order.trip ? fly.tripWork().leaves() : order.what != What.STAND && ++order.outs <= OUTS_MAX);
+        save();
+        fly.out(why, comesBack ? minutes : 0);
+        return true;
+    }
+
+    /** Whether something dangerous is so near to a place that it would be waiting there, or a ghast can see it. */
+    boolean guarded(Cell place) {
+        for (var e : CACHE.getEntityCache().getEntities().values()) {
+            var t = e.getEntityType();
+            double far = Math.hypot(Math.hypot(e.getX() - place.middleX(), e.getZ() - place.middleZ()), e.getY() - place.y());
+            if (t == EntityType.WITHER ? far < WITHER : t == EntityType.GHAST ? far < GHAST && sees(e.getX(), e.getY() + 2.6, e.getZ(), place) : far < GUARDED && (t == EntityType.CREEPER || ARCHERS.contains(t) || MONSTERS.contains(t))) return true;
+        }
+        return false;
+    }
+
+    /** The nearest wither within that many blocks, or null. */
+    Site.Thing wither(double within) {
+        Site.Thing nearest = null;
+        for (var e : CACHE.getEntityCache().getEntities().values()) {
+            if (e.getEntityType() != EntityType.WITHER) continue;
+            double far = Math.hypot(Math.hypot(e.getX() - BOT.getX(), e.getZ() - BOT.getZ()), e.getY() - BOT.getY());
+            if (far >= within) continue;
+            within = far;
+            nearest = new Site.Thing(e.getX(), e.getY(), e.getZ());
+        }
+        return nearest;
+    }
+
+    private boolean sees(double x, double y, double z, Cell place) {
+        double dx = place.middleX() - x, dy = place.y() + 1.5 - y, dz = place.middleZ() - z;
+        int steps = (int) Math.ceil(2 * Math.sqrt(dx * dx + dy * dy + dz * dz));
+        for (int i = 1; i < steps; i++) if (blocks.at(Cell.at(x + dx * i / steps, y + dy * i / steps, z + dz * i / steps)).full()) return false;
+        return true;
+    }
+
+    /** The ones that see it. */
+    List<Site.Thing> seen() { return mobs().stream().filter(m -> visible(m.x(), m.y() + 1.4, m.z())).toList(); }
+
+    private static List<Site.Thing> mobs() {
+        var all = new ArrayList<Site.Thing>();
+        for (var e : CACHE.getEntityCache().getEntities().values()) {
+            var t = e.getEntityType();
+            if (t == EntityType.CREEPER || ARCHERS.contains(t) || MONSTERS.contains(t)) all.add(new Site.Thing(e.getX(), e.getY(), e.getZ()));
+        }
+        return all;
+    }
+
+    // ---- the game, for the work ----
+
+    @Override public Kind at(int x, int y, int z) { return blocks.at(x, y, z); }
+    @Override public int top(int x, int z) { return blocks.top(x, z); }
+    @Override public double x() { return BOT.getX(); }
+    @Override public double y() { return BOT.getY(); }
+    @Override public double z() { return BOT.getZ(); }
+    @Override public double vx() { return BOT.getVelocity().getX(); }
+    @Override public double vz() { return BOT.getVelocity().getZ(); }
+    @Override public float yaw() { return BOT.getYaw(); }
+    @Override public float pitch() { return BOT.getPitch(); }
+    @Override public double eye() { return BOT.getEyeY(); }
+    @Override public boolean onGround() { return BOT.isOnGround(); }
+    @Override public int has(Stuff what) { return what == Stuff.FILLER ? Bag.count(GroundWork::filler) + spare() : Bag.count(stuff(what)); }
+
+    static boolean filler(ItemStack s) { return s != null && Filler.is(name(s)); }
+
+    /** Obsidian that no portal needs any more. */
+    private int spare() {
+        int here = Frame.PIECES - (order == null || order.frame == null ? 0 : order.frame.done(this));
+        return Math.max(0, Bag.count(stuff(Stuff.OBSIDIAN)) - here - later * Frame.PIECES);
+    }
+
+    static Predicate<ItemStack> stuff(Stuff what) {
+        return s -> s != null && switch (what) {
+            case OBSIDIAN -> s.getId() == ItemRegistry.OBSIDIAN.id();
+            case FILLER -> filler(s);
+            case LIGHTER -> s.getId() == ItemRegistry.FLINT_AND_STEEL.id();
+            case PICKAXE -> (s.getId() == ItemRegistry.DIAMOND_PICKAXE.id() || s.getId() == ItemRegistry.NETHERITE_PICKAXE.id()) && Bag.left(s) > SOMETHING_LEFT;
+        };
+    }
+
+    /** What it has dug up counts as soon as it is in the bag. */
+    private Predicate<ItemStack> bestFiller() {
+        int best = Filler.NONE;
+        for (int i = 9; i < Bag.OFFHAND; i++) if (Bag.item(i) != null) best = Math.min(best, Filler.rank(name(Bag.item(i))));
+        if (best == Filler.NONE) return stuff(spare() > 0 ? Stuff.OBSIDIAN : Stuff.FILLER);
+        int rank = best;
+        return s -> s != null && Filler.rank(name(s)) == rank;
+    }
+
+    private static String name(ItemStack s) {
+        var item = ItemRegistry.REGISTRY.get(s.getId());
+        return item == null ? "" : item.name();
+    }
+
+    @Override public boolean hold(Stuff what) {
+        if (what == null) return true;
+        var want = what == Stuff.FILLER ? bestFiller() : stuff(what);
+        if (want.test(Bag.item(Bag.held()))) return true;
+        if (moving) return false;
+        int slot = Bag.fetchHand(want);
+        if (slot >= 0) Bag.select(slot);
+        return false;
+    }
+
+    @Override public double[] middle(Cell c) {
+        var boxes = World.getBlockState(c.x(), c.y(), c.z()).getLocalizedInteractionBoxes();
+        if (boxes.isEmpty()) return Game.super.middle(c);
+        var b = boxes.getFirst();
+        return new double[]{(b.minX() + b.maxX()) / 2, (b.minY() + b.maxY()) / 2, (b.minZ() + b.maxZ()) / 2};
+    }
+
+    @Override public void click(Reach.Spot spot, Cell put, Kind as) {
+        int sequence;
+        Cell on = spot.on();
+        String name = name(Bag.item(Bag.held()));
+        try (var prediction = CACHE.getChunkCache().getBlockStatePredictionHandler().startPredicting()) {
+            sequence = prediction.currentSequence();
+            // Like the game: it stands on what it puts at once, and takes it back if the server says so.
+            if (put != null) CACHE.getChunkCache().updateBlock(put.x(), put.y(), put.z(), block(name).minStateId());
+        }
+        Bag.send(new ServerboundUseItemOnPacket(on.x(), on.y(), on.z(), Direction.VALUES[spot.side().ordinal()], Hand.MAIN_HAND,
+            (float) (spot.x() - on.x()), (float) (spot.y() - on.y()), (float) (spot.z() - on.z()), false, false, sequence));
+        Bag.send(new ServerboundSwingPacket(Hand.MAIN_HAND));
+    }
+
+    private static Block block(String name) {
+        Block b = BlockRegistry.REGISTRY.get(name);
+        return b == null ? BlockRegistry.OBSIDIAN : b;
+    }
+
+    @Override public int sequence() { return CACHE.getChunkCache().getBlockStatePredictionHandler().currentSequence(); }
+    @Override public boolean answered(int sequence) { return answered >= sequence; }
+
+    // ---- packets ----
+
+    @Override
+    public PacketHandlerCodec registerClientPacketHandlerCodec() {
+        return PacketHandlerCodec.clientBuilder()
+            .setId("zenith-pilot-ground")
+            .setPriority(-101)
+            .state(ProtocolState.GAME, PacketHandlerStateCodec.clientBuilder()
+                .inbound(ClientboundBlockChangedAckPacket.class, (p, s) -> {
+                    s.executeInEventLoop(() -> answered = Math.max(answered, p.getSequence()));
+                    return p;
+                })
+                .inbound(ClientboundSetHealthPacket.class, (p, s) -> {
+                    healthKnown = true;
+                    if (p.getHealth() <= 0) s.executeInEventLoop(fly.tripWork()::died);
+                    return p;
+                })
+                .inbound(ClientboundLoginPacket.class, (p, s) -> {
+                    newWorld();
+                    s.executeInEventLoop(fly.tripWork()::again);
+                    return p;
+                })
+                .inbound(ClientboundRespawnPacket.class, (p, s) -> {
+                    s.executeInEventLoop(() -> {
+                        newWorld();
+                        forget();
+                        fly.tripWork().forget();
+                    });
+                    return p;
+                })
+                .inbound(ClientboundSetTimePacket.class, (p, s) -> {
+                    silent = 0;
+                    return p;
+                })
+                .build())
+            .build();
+    }
+
+    /** Zenith takes health and food to be full until the server tells. */
+    private void newWorld() {
+        healthKnown = false;
+        healthWait = answered = 0;
+    }
+}

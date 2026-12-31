@@ -1,0 +1,178 @@
+package dev.chxis.zenithpilot.ground;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.Random;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class BuilderTest {
+    private static final int RUNS = 2000 * Integer.getInteger("many", 1);
+
+    private static final class Result {
+        int ticks, cuts;
+        Builder.State state;
+        String why;
+    }
+
+    private World world(long seed) {
+        Random r = new Random(seed);
+        Flat f = new Flat();
+        World w = new World(f, r);
+        // Bumps and plants around, so that not every place fits.
+        for (int i = 0; i < r.nextInt(12); i++) f.set(r.nextInt(-7, 8), 64, r.nextInt(-7, 8), r.nextInt(4) == 0 ? Kind.GROUND : Kind.PLANT);
+        w.stand(r.nextDouble(-2, 2), 65, r.nextDouble(-2, 2));
+        w.yaw = r.nextInt(-3, 4) * 360;
+        for (int i = 0; i < 20; i++) w.run(Act.look(0, 0));
+        return w;
+    }
+
+    private Result build(World w, boolean inside, double cut, int longest) {
+        Result res = new Result();
+        w.frame = Frame.near(w, Walk.feet(w), 4);
+        if (w.frame == null) return null;
+        Builder b = new Builder(w.frame, inside, 6);
+        for (; res.ticks < longest && b.state() == Builder.State.WORKING; res.ticks++) {
+            if (w.random.nextInt(600) == 0) w.save();
+            if (cut > 0 && w.random.nextDouble() < cut) {
+                w.cut(w.random.nextInt(3) == 0);
+                b = new Builder(w.frame, inside, 6);
+                res.cuts++;
+            }
+            w.run(b.tick(w, w.alive()));
+        }
+        res.state = b.state();
+        res.why = b.why();
+        return res;
+    }
+
+    private static String map(World w) {
+        StringBuilder s = new StringBuilder();
+        for (int r = 4; r >= -1; r--) {
+            s.append('\n');
+            for (int c = -1; c < 5; c++) s.append(w.real(w.frame.cell(c, r)).name(), 0, 2).append(' ');
+        }
+        return s.toString();
+    }
+
+    private void check(World w, String at) {
+        assertEquals(30, w.bag.get(Stuff.OBSIDIAN) + w.count(Kind.OBSIDIAN), at);
+        assertTrue(w.worstFall < 3, at + " fell " + w.worstFall);
+    }
+
+    @Test void buildsOneWithoutTrouble() {
+        for (boolean inside : new boolean[]{false, true}) {
+            Flat f = new Flat();
+            World w = new World(f, new Random(5));
+            w.stand(0.5, 64, 0.5);
+            Result r = build(w, inside, 0, 5000);
+            assertEquals(Builder.State.DONE, r.state, r.why);
+            assertTrue(w.frame.lit(w));
+            assertEquals(20, w.has(Stuff.OBSIDIAN));
+            assertEquals(28, w.bag.get(Stuff.FILLER));
+            assertEquals(15, w.clicks);
+            assertEquals(!inside, w.frame.off(Walk.feet(w)) != 0);
+            System.out.println("portal, inside " + inside + ": " + r.ticks + " ticks");
+        }
+    }
+
+    @Test void goesOnAfterEverythingThatGoesWrong() {
+        int built = 0, gaveUp = 0, noPlace = 0, cuts = 0;
+        long ticks = 0;
+        for (int i = 0; i < RUNS; i++) {
+            World w = world(i);
+            w.delay = i % 4 == 0 ? 0 : w.random.nextInt(1, 41);
+            w.refuse = i % 3 == 0 ? 0.1 : 0;
+            w.silent = i % 5 == 0 ? 0.002 : 0;
+            Result r;
+            try {
+                r = build(w, i % 2 == 0, i % 4 == 1 ? 0 : 0.004, 40_000);
+            } catch (RuntimeException e) {
+                throw new AssertionError("run " + i + " " + w.frame + " at " + w.x + " " + w.y + " " + w.z, e);
+            }
+            if (r == null) {
+                noPlace++;
+                continue;
+            }
+            check(w, "run " + i);
+            cuts += r.cuts;
+            ticks += r.ticks;
+            if (r.state == Builder.State.DONE) built++;
+            else {
+                gaveUp++;
+                String text = "run " + i + ": " + r.state + " " + r.why + " after " + r.ticks + ", " + w.frame.done(w) + " blocks, at " + (w.x - w.frame.start().x()) + " " + w.y + " " + (w.z - w.frame.start().z()) + " along x " + w.frame.alongX() + map(w);
+                if (gaveUp < 12) System.out.println(text);
+                if (w.refuse == 0) fail(text);
+            }
+        }
+        System.out.printf("portals: %d built, %d gave up, %d without a place, %d cuts, %d ticks each%n", built, gaveUp, noPlace, cuts, ticks / Math.max(1, built + gaveUp));
+        assertTrue(built > (built + gaveUp) * 0.97);
+    }
+
+    /** With nothing but obsidian it builds as well, and leaves enough for the next one. */
+    @Test void obsidianForEverything() {
+        int built = 0, tried = 0, least = 99;
+        for (int i = 0; i < RUNS / 4; i++) {
+            World w = world(i);
+            w.bag.put(Stuff.FILLER, 0);
+            w.bag.put(Stuff.OBSIDIAN, i % 2 == 0 ? 64 : 24);
+            w.later = 1;
+            w.delay = i % 4 == 0 ? 0 : w.random.nextInt(1, 41);
+            Result r = build(w, i % 2 == 0, i % 4 == 1 ? 0 : 0.004, 60_000);
+            if (r == null) continue;
+            tried++;
+            if (r.state == Builder.State.DONE) built++;
+            else System.out.println("run " + i + " " + r.why + " after " + r.cuts + " cuts, " + w.bag + map(w));
+            if (i % 2 == 0) least = Math.min(least, w.bag.get(Stuff.OBSIDIAN));
+            assertTrue(w.bag.get(Stuff.OBSIDIAN) >= 10, "kept for the way out, " + w.bag);
+        }
+        System.out.printf("only obsidian: %d of %d built, at least %d of 64 left%n", built, tried, least);
+        assertEquals(tried, built);
+    }
+
+    @Test void getsOutOfFire() {
+        for (int side = 0; side < 8; side++) {
+            Flat f = new Flat();
+            for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) f.set(dx, 64, dz, Kind.FIRE);
+            f.set(2, 64, 0, Kind.LAVA);
+            World w = new World(f, new Random(side));
+            w.stand(w.random.nextDouble(), 64, w.random.nextDouble());
+            int t = 0;
+            for (; Walk.inTrouble(w); t++) {
+                assertTrue(t < 40, "still in it");
+                Act a = Walk.out(w);
+                assertNotNull(a);
+                w.run(a);
+                assertNotEquals(Kind.LAVA, f.at(Walk.feet(w)), "not into the lava");
+            }
+        }
+        Flat all = new Flat();
+        for (int dx = -9; dx <= 9; dx++) for (int dz = -9; dz <= 9; dz++) all.set(dx, 64, dz, Kind.LAVA);
+        World w = new World(all, new Random(1));
+        w.stand(0.5, 64, 0.5);
+        assertNull(Walk.out(w));
+    }
+
+    /** One run is cut at every single tick in turn. */
+    @Test void goesOnAfterACutAtAnyTick() {
+        for (int at = 0; at < 700; at++) for (int way = 0; way < 4; way++) {
+            World w = new World(new Flat(), new Random(at * 4L + way));
+            w.stand(0.5, 64, 0.5);
+            w.delay = 4;
+            w.frame = Frame.near(w, Walk.feet(w), 4);
+            boolean inside = way % 2 == 0;
+            Builder b = new Builder(w.frame, inside, 6);
+            for (int t = 0; b.state() == Builder.State.WORKING; t++) {
+                assertTrue(t < 5000, "cut at " + at);
+                if (t == Math.max(0, at - 60)) w.save();
+                if (t == at) {
+                    w.cut(way > 1);
+                    b = new Builder(w.frame, inside, 6);
+                }
+                w.run(b.tick(w, true));
+            }
+            assertEquals(Builder.State.DONE, b.state(), "cut at " + at + ": " + b.why());
+            check(w, "cut at " + at);
+        }
+    }
+}

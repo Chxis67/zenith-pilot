@@ -48,32 +48,46 @@ class SafetyTest {
     }
 
     @Test void sinkingTooLow() {
-        assertNull(safety.checkHeight(460, 300, 460, true));
-        assertNull(safety.checkHeight(301, 300, 460, true));
-        assertEquals("it sank to Y 299", safety.checkHeight(299, 300, 460, true));
+        assertNull(safety.checkHeight(460, 300, 460, true, false));
+        assertNull(safety.checkHeight(301, 300, 460, true, false));
+        assertEquals("it sank to Y 299", safety.checkHeight(299, 300, 460, true, false));
     }
 
     @Test void takingOffFromBelow() {
-        for (int y = 64; y < 340; y++) assertNull(safety.checkHeight(y, 300, 460, true));
-        assertNull(safety.checkHeight(290, 300, 460, true));
-        assertNull(safety.checkHeight(341, 300, 460, true));
-        assertNotNull(safety.checkHeight(290, 300, 460, true));
+        for (int y = 64; y < 340; y++) assertNull(safety.checkHeight(y, 300, 460, true, false));
+        assertNull(safety.checkHeight(290, 300, 460, true, false));
+        assertNull(safety.checkHeight(341, 300, 460, true, false));
+        assertNotNull(safety.checkHeight(290, 300, 460, true, false));
     }
 
     @Test void landingStartsOver() {
-        assertNull(safety.checkHeight(460, 300, 460, true));
-        assertNull(safety.checkHeight(64, 300, 460, false));
-        assertNull(safety.checkHeight(80, 300, 460, true));
+        assertNull(safety.checkHeight(460, 300, 460, true, false));
+        assertNull(safety.checkHeight(64, 300, 460, false, false));
+        assertNull(safety.checkHeight(80, 300, 460, true, false));
     }
 
     @Test void flyingLowOnPurpose() {
-        assertNull(safety.checkHeight(210, 300, 200, true));
-        assertNull(safety.checkHeight(141, 300, 200, true));
-        assertNotNull(safety.checkHeight(139, 300, 200, true));
+        assertNull(safety.checkHeight(210, 300, 200, true, false));
+        assertNull(safety.checkHeight(141, 300, 200, true, false));
+        assertNotNull(safety.checkHeight(139, 300, 200, true, false));
+    }
+
+    @Test void climbingInDips() {
+        for (int y : new int[]{64, 240, 200, 352, 274, 352, 265, 420, 290, 459, 310})
+            assertNull(safety.checkHeight(y, 300, 460, true, true), "at " + y);
+        assertNull(safety.checkHeight(460, 300, 460, true, true));
+        assertNull(safety.checkHeight(301, 300, 460, true, true));
+        assertNotNull(safety.checkHeight(299, 300, 460, true, true), "from up there it counts as always");
+    }
+
+    @Test void fallingOutOfAClimb() {
+        assertNull(safety.checkHeight(400, 300, 460, true, true));
+        assertNull(safety.checkHeight(251, 300, 460, true, true));
+        assertNotNull(safety.checkHeight(249, 300, 460, true, true));
     }
 
     @Test void heightCanBeTurnedOff() {
-        assertNull(safety.checkHeight(460, 0, 460, true));
-        assertNull(safety.checkHeight(-60, 0, 460, true));
+        assertNull(safety.checkHeight(460, 0, 460, true, false));
+        assertNull(safety.checkHeight(-60, 0, 460, true, false));
     }
 }
