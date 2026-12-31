@@ -1021,7 +1021,7 @@ public final class GroundWork extends Module implements Sky {
     /** What makes this a bad place because of what shoots there, or null. */
     private String shot() {
         boolean hangs = sky.hangs(order.frame);
-        if (!hangs && !(config.coverPortals && nether())) return null;
+        if (!hangs && !nether()) return null;
         boolean quiet = sky.quiet();
         watched |= !quiet;
         if (quiet) return null;

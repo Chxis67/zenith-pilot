@@ -182,6 +182,38 @@ class DangerTest {
         assertEquals(List.of(0), c.outs, c.warning());
     }
 
+    /** On the ground of the nether, at the second portal. */
+    private void second() {
+        c.world(true);
+        c.leg(Trip.Leg.LAST);
+        c.saved().x = c.saved().z = 64;
+        c.tick(60);
+        assertTrue(c.doing().contains("Building a portal"), c.doing());
+        c.monster(EntityType.GHAST, 8.5, FakeClient.FLOOR + 12, 45);
+        c.tick(20);
+        assertTrue(c.doing().contains("Building a portal"), "it hasn't shot yet: " + c.doing());
+    }
+
+    @Test void givesAPlaceOnTheGroundUpWhenAGhastShootsAtIt() {
+        second();
+        c.health = 14;
+        c.tick(3);
+        assertEquals(List.of(), c.outs, c.warning());
+        assertFalse(c.doing().contains("Building a portal"), c.doing());
+        assertTrue(c.saved().failed > 0, "it looks somewhere else");
+    }
+
+    /** With all of the frame there it is through sooner than it is somewhere else. */
+    @Test void finishesAPortalOnTheGroundThatIsNearlyDone() {
+        second();
+        var frame = (dev.chxis.zenithpilot.ground.Frame) FakeClient.get(FakeClient.get(c.fly.ground(), "order"), "frame");
+        for (int i = 0; i < 4; i++) for (int j = 0; j < 5; j++) if ((i == 0 || i == 3) != (j == 0 || j == 4)) c.block(frame.cell(i, j).x(), frame.cell(i, j).y(), frame.cell(i, j).z(), "obsidian");
+        c.health = 14;
+        c.tick(3);
+        assertEquals(List.of(), c.outs, c.warning());
+        assertEquals(0, c.saved().failed, c.doing());
+    }
+
     @Test void hitsBackAtAnAngryEnderman() {
         c.put(31, "netherite_sword", 1);
         c.monster(EntityType.ENDERMAN, 5, 8.5, FakeClient.FLOOR, 11, true);
