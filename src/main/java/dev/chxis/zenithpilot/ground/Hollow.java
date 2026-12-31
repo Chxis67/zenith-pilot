@@ -18,10 +18,10 @@ public final class Hollow {
     // numbers, so that they can be put right.
     /** Blocks across that count as wide, and how wide the way there has to be. */
     static final int ROOM = 7, WAY = 3;
-    /** From this many blocks to the next wide place on it is narrow, and with no more than so many free blocks of height it is low. */
-    static final int NARROW = 13, LOW = 4;
-    /** The longest tunnel, and the longest that is better than just trying to fly. */
-    static final int LONG = 12, SHORT = 4;
+    /** From this many blocks to the next wide place on it is narrow. */
+    static final int NARROW = 13;
+    /** The longest tunnel. */
+    static final int LONG = 12;
     /** So far from where it came out it has got away, and that may take so many ticks. */
     static final int AWAY = 30, TIME = 300;
     /** A wide place only counts when something as wide as {@link #WAY} gets this far away from there. */
@@ -75,13 +75,11 @@ public final class Hollow {
         }
 
         public boolean narrow() { return steps < 0 || steps >= NARROW; }
-        public boolean low() { return high <= LOW; }
 
         /** @param stuck whether it has tried to fly out already */
         public Do next(boolean stuck) {
-            if (!stuck && !narrow()) return Do.FLY;
-            if (stuck || low() || shut) return way != null ? Do.DIG : Do.BACK;
-            return way != null && way.dug <= SHORT ? Do.DIG : Do.FLY;
+            // The flight says itself when it is too tight, before it takes off. A tunnel is quicker than another portal.
+            return !stuck && !shut ? Do.FLY : way != null ? Do.DIG : Do.BACK;
         }
 
         @Override public String toString() {

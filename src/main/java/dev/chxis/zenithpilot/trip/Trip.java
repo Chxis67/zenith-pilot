@@ -561,7 +561,7 @@ public final class Trip {
             return new Do(What.TUNNEL, hollow.way().start(), 0, 0, "Digging to where there is room to fly");
         }
         // After digging has failed, too.
-        if (now != Hollow.Do.FLY && (stuck || hollow.low() || hollow.shut()) && saved.beside != null && saved.hollows < Hollow.BACKS && s.obsidian() >= OBSIDIAN) {
+        if (now != Hollow.Do.FLY && saved.beside != null && saved.hollows < Hollow.BACKS && s.obsidian() >= OBSIDIAN) {
             saved.hollows++;
             save.run();
             return new Do(What.BACK, saved.beside, 0, 0, "Going back, because the way out is too narrow to fly");

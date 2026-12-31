@@ -63,7 +63,7 @@ class HollowTest {
     @Test void digsToTheWidePlace() {
         for (int rock = 1; rock <= Hollow.LONG; rock++) {
             var v = look(nest(rock));
-            assertTrue(v.narrow() && v.low(), v.toString());
+            assertTrue(v.narrow() && v.shut(), v.toString());
             assertEquals(rock, v.way().dug());
             assertEquals(Hollow.Do.DIG, v.next(false));
             World w = world(nest(rock), new Random(rock), 5);
@@ -86,15 +86,16 @@ class HollowTest {
         assertEquals(Hollow.Do.FLY, look(n).next(false));
     }
 
-    /** Narrow, but with height over it: that went well so far, so only a tunnel of a few blocks is better. */
-    @Test void onlyDigsAFewBlocksWhenItIsJustNarrow() {
+    /** The flight tries it first, and that costs a few seconds. */
+    @Test void digsOnlyWhenItCannotFlyOut() {
         for (int rock = 1; rock <= 6; rock++) {
             Nest n = nest(rock);
             n.box(-3, 64, -3, 3, 70, -1, Kind.AIR);
             n.box(4, 68, -2, 3 + rock, 69, -1, Kind.AIR);
+            n.box(4 + rock, 50, -WIDE, WIDE, 75, WIDE, Kind.AIR);
             var v = look(n);
-            assertTrue(v.narrow() && !v.low(), v.toString());
-            assertEquals(rock <= Hollow.SHORT ? Hollow.Do.DIG : Hollow.Do.FLY, v.next(false));
+            assertFalse(v.shut(), v.toString());
+            assertEquals(Hollow.Do.FLY, v.next(false));
             assertEquals(Hollow.Do.DIG, v.next(true), "after it couldn't fly out");
         }
     }
@@ -116,7 +117,7 @@ class HollowTest {
             n.box(-12, 60, -12, 12, 74, 12, Kind.AIR);
             n.box(13 + rock, 50, -10, WIDE, 75, 10, Kind.AIR);
             var v = look(n);
-            assertTrue(v.shut() && !v.low(), v.toString());
+            assertTrue(v.shut(), v.toString());
             assertEquals(rock, v.way().dug());
             assertEquals(Hollow.Do.DIG, v.next(false));
             // A gap of two blocks: it may fly out there, but not for long.
