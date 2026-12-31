@@ -646,11 +646,12 @@ public final class FlyModule extends Module implements Pilot {
         missingTicks = 0;
         // Without an order a hop or a step down is no flight: AntiAFK walks about, and a glide right above the ground is moved back.
         stood = !airborne || stood && !flying && floorBelow();
-        if (!airborne || stood && !ordered && !afterTrip) {
+        if (!airborne || stood && !ordered && !afterTrip || hangs()) {
             boolean landed = flying;
             steady.tick(false, config.restartTicks, false, false, 0, 0, BOT.getYaw(), BOT.getPitch());
             stop();
             launching = false;
+            if (!airborne) hung = 0;
             ordered |= afterTrip; // the connection can go in between
             if (ordered) fromGround();
             else {
@@ -684,6 +685,26 @@ public final class FlyModule extends Module implements Pilot {
         return true;
     }
     private static final int NOWHERE_MINUTES = 2;
+
+    private double hungX, hungY, hungZ;
+    private int hung;
+    private static final int HANGS = 1200;
+
+    /** A minute of flying in one place. Whatever it hangs on, it stands there until it moves. Waits don't come this far. */
+    private boolean hangs() {
+        double x = BOT.getX(), y = BOT.getY(), z = BOT.getZ();
+        if (Math.abs(x - hungX) + Math.abs(y - hungY) + Math.abs(z - hungZ) > 0.5) {
+            hungX = x;
+            hungY = y;
+            hungZ = z;
+            hung = 0;
+        }
+        if (++hung == HANGS) {
+            ordered = false;
+            afterTrip(false);
+        }
+        return hung >= HANGS;
+    }
 
     /** Whether there is something to stand on close below. Lava and water are not. */
     private static boolean floorBelow() {
