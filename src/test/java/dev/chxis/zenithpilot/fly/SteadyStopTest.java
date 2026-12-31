@@ -45,6 +45,37 @@ class SteadyStopTest {
         assertFalse(Steady.gliding());
     }
 
+    /** A "no glide" right behind the start is passed over. Whether it was true shows by the answer to the start. */
+    @Test void asksAgainWhenTheStartIsNotAnswered() throws Exception {
+        for (boolean glides : new boolean[] {true, false}) {
+            CACHE.getPlayerCache().setThePlayer((EntityPlayer) new EntityPlayer(true).setEntityId(1));
+            steady.told(false);
+            set("afterStop", true);
+            set("clear", 1);
+            set("sinceStart", 1);
+            glide(false);
+            lost();
+            assertTrue(Steady.gliding());
+            steady.told(glides);
+            set("sinceStart", 26);
+            assertFalse(noGlide());
+            set("sinceStart", 27);
+            assertEquals(!glides, noGlide());
+        }
+    }
+
+    private void lost() throws Exception {
+        var method = Steady.class.getDeclaredMethod("lost", float.class, float.class);
+        method.setAccessible(true);
+        method.invoke(steady, 0F, 0F);
+    }
+
+    private boolean noGlide() throws Exception {
+        var method = Steady.class.getDeclaredMethod("noGlide");
+        method.setAccessible(true);
+        return (boolean) method.invoke(steady);
+    }
+
     @Test void noGlideIsLeftAfterTouchingTheGround() throws Exception {
         inARound(true);
         steady.tick(false, 8, false, false, 0, 0, 0, 0);

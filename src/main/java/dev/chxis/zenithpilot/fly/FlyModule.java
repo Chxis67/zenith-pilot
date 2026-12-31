@@ -1178,7 +1178,9 @@ public final class FlyModule extends Module implements Pilot {
                 })
                 .inbound(ClientboundSetEntityDataPacket.class, (p, s) -> {
                     wings.heard();
-                    if (p.getEntityId() != CACHE.getPlayerCache().getEntityId() || !endsGlide(p)) return p;
+                    if (p.getEntityId() != CACHE.getPlayerCache().getEntityId() || glide(p) == null) return p;
+                    steady.told(glide(p));
+                    if (glide(p)) return p;
                     pongs.glideEnded();
                     if (config.recordMoveBacks) recorder.glideEnded();
                     return p;
@@ -1228,9 +1230,10 @@ public final class FlyModule extends Module implements Pilot {
             .build();
     }
 
-    private static boolean endsGlide(ClientboundSetEntityDataPacket p) {
-        for (var m : p.getMetadata()) if (m.getId() == 0 && m.getValue() instanceof Byte b && (b & 0x80) == 0) return true;
-        return false;
+    /** Whether we glide, or null when it isn't about that. */
+    private static Boolean glide(ClientboundSetEntityDataPacket p) {
+        for (var m : p.getMetadata()) if (m.getId() == 0 && m.getValue() instanceof Byte b) return (b & 0x80) != 0;
+        return null;
     }
 
     /** The server moved us back. */
