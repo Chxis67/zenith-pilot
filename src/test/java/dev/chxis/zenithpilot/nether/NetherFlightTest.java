@@ -49,6 +49,36 @@ class NetherFlightTest {
         }
     }
 
+    /** Its effect takes a health each second for 40 seconds, also over a logout. Something to eat is there, but only enchanted apples. */
+    @Test void eatsAfterASkullInsteadOfLeavingForGood() {
+        for (long seed = 1; seed <= 4; seed++) {
+            var g = new FakeGame(caves(seed), NetherSim.faults("normal"), seed, new RouteSearch(), 128.5, 66, 24.5, 128, 1230, 30);
+            g.skullAt = 200;
+            g.apples = 0;
+            g.enchanted = 64;
+            assertFalse(NetherSim.fly(g));
+            assertTrue(g.flight.arrived(), "seed " + seed + ": " + g.end + ", ate " + g.ateEnchanted);
+        }
+    }
+
+    /** The server stands still for one to five seconds, several times on the way, and then puts it back by up to a hundred blocks. */
+    @Test void livesThroughAServerThatStopsAndPutsItFarBack() {
+        double farthest = 0;
+        int backs = 0;
+        for (long seed = 1; seed <= 6; seed++) {
+            var stops = NetherSim.faults("2b2t");
+            stops.stall = 1 / 300.0;
+            stops.farBack = true;
+            stops.loseGlide = 0.5;
+            var g = new FakeGame(caves(seed), stops, seed, new RouteSearch(), 128.5, 66, 24.5, 128, 1230, 30);
+            assertFalse(NetherSim.fly(g));
+            assertFalse(g.dead, "seed " + seed + ": " + g.end);
+            farthest = Math.max(farthest, g.farthest);
+            backs += g.farBacks;
+        }
+        assertTrue(backs > 10 && farthest > 60, backs + " times, " + farthest + " blocks");
+    }
+
     /** Corridors as in a fortress, 3 by 3 blocks, from a dead end round three corners into the open. */
     private static Terrain corridors(int wide, boolean out) {
         return Terrain.made(16, 48, (x, y, z) -> {
