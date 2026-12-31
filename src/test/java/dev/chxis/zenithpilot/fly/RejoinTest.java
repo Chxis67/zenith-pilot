@@ -195,6 +195,8 @@ class RejoinTest {
         assertTrue(why.keySet().stream().allMatch(k -> k.equals("portal") || !nether && k.startsWith("too late") && k.contains("Waiting for the world")), why.toString());
     }
 
+    /** It lands a bit closer to the bad place than the one it chose, and once came down on the same block forever. */
+    @Test void doesNotComeDownOnTheSameBlockForever() throws Exception { for (int i = 0; i < 8; i++) chaos(true, 1, 1033); }
     @Test void chaosNether() throws Exception { chaos(true, 40, 1000); }
     @Test void chaosOverworld() throws Exception { chaos(false, 25, 1000); }
 }

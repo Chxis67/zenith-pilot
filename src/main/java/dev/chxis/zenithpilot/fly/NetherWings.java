@@ -6,9 +6,11 @@ import com.zenith.cache.data.entity.EntityLiving;
 import com.zenith.mc.item.ItemRegistry;
 import dev.chxis.zenithpilot.ground.Care;
 import dev.chxis.zenithpilot.ground.Cell;
+import dev.chxis.zenithpilot.ground.Choice;
 import dev.chxis.zenithpilot.nether.BlockKinds;
 import dev.chxis.zenithpilot.nether.Land;
 import dev.chxis.zenithpilot.nether.NetherFlight;
+import dev.chxis.zenithpilot.nether.Traps;
 import dev.chxis.zenithpilot.trip.Trip.Work;
 import dev.chxis.zenithpilot.trip.Wings;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.MetadataTypes;
@@ -50,11 +52,15 @@ final class NetherWings implements Wings {
     private BlockKinds kinds;
     /** What it has seen of the nether, also in the flights before. */
     private Land land = new Land();
+    private Traps traps = new Traps();
     /** Whether the land has everything Zenith has, and gets the news. */
     private boolean fed;
     private NetherFlight flight;
     private double goalX, goalZ, floor;
     private boolean movedBack;
+    /** When it logged in or came through a portal, and how many ms after that counts as right after it. */
+    private long cameIn;
+    private static final int JUST = 5000;
     private boolean quiet;
     /** Ticks since anything came from the server. */
     private volatile int silent;
@@ -106,8 +112,9 @@ final class NetherWings implements Wings {
         if (!fed) feed();
         if (flight == null || x != goalX || z != goalZ || lowest != floor) {
             stop();
-            flight = new NetherFlight(land, goalX = x, goalZ = z, near);
+            flight = new NetherFlight(land, traps, goalX = x, goalZ = z, near);
             tight = false;
+            if (System.currentTimeMillis() - cameIn < JUST) flight.justJoined();
             flight.between(floor = lowest, highest);
             // Too few left means landing, and the trip looks after that. After every one means leaving at once.
             flight.keepTotems(fly.totemLimit() == Integer.MAX_VALUE ? Integer.MAX_VALUE : 0);
@@ -118,6 +125,7 @@ final class NetherWings implements Wings {
         flight.quiet(quiet);
         flight.silent(silent++);
         flight.shooters(shooters());
+        flight.monsters(onFoot());
         var order = flight.tick(now());
         movedBack = false;
         return carryOut(order);
@@ -133,6 +141,10 @@ final class NetherWings implements Wings {
             all.add(new NetherFlight.Shooter(e.getX(), e.getY() + a.eye, e.getZ(), a.range));
         }
         return all;
+    }
+
+    private static List<double[]> onFoot() {
+        return GroundWork.dangers().stream().filter(m -> m.what() == Choice.Mob.OTHER || m.what() == Choice.Mob.ANGRY).map(m -> new double[]{m.x(), m.y(), m.z()}).toList();
     }
 
     private static boolean crossbow(Entity e) {
@@ -275,6 +287,9 @@ final class NetherWings implements Wings {
 
     @Override public String why() { return why; }
     @Override public boolean tight() { return tight; }
+    @Override public boolean bad(double x, double z) { return traps.near(x, z); }
+    @Override public List<double[]> badPlaces() { return traps.all(); }
+    @Override public void badPlaces(List<double[]> all) { traps.set(all); }
     @Override public String low() { return flight == null ? null : flight.mustLand(); }
     @Override public void waits() { sinceFired++; }
     @Override public boolean pushed() { return sinceFired < Glider.pingTicks() + ROCKET_COMES || rocketBurns(); }
@@ -291,6 +306,7 @@ final class NetherWings implements Wings {
 
     @Override public void joined() {
         fed = false;
+        cameIn = System.currentTimeMillis();
         balls.forget();
         // One that ended for good begins anew. Otherwise it remembers how often it had to join again.
         if (flight != null && flight.over() != null) stop();
@@ -302,5 +318,6 @@ final class NetherWings implements Wings {
         stop();
         fed = false;
         land = new Land();
+        traps = new Traps();
     }
 }

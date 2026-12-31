@@ -102,6 +102,7 @@ final class SkyWork {
         base = null;
         low = falling = slow = false;
         quick = 0;
+        push = shot = noWay = 0;
         held = searched = builds = looked = climbs = climbing = looking = 0;
     }
 
@@ -202,6 +203,11 @@ final class SkyWork {
         return false;
     }
 
+    /** Why it didn't go down, in ticks. */
+    private int push, shot, noWay;
+    /** While something shoots there it doesn't begin, so it goes on sooner. */
+    private static final int IN_SIGHT = 3;
+
     /**
      * One tick in the air in the nether.
      * @param going whether it is on its way to one of the places
@@ -214,12 +220,17 @@ final class SkyWork {
         down.around(x, z);
         down.pushed(!may && Steady.gliding() && (coming() || quiet()));
         Lander.Look look = tick(true, may, allowed);
+        if (look == null) {
+            if (!may) push++;
+            else if (!quiet) shot++;
+            else noWay++;
+        }
         boolean none = look == null && down.found().stream().noneMatch(allowed);
         if (none) searched++;
         // Nothing more comes from waiting when it has seen all of it, or when the ground will do as well.
-        if (look == null && wanted() && (none && complete() || searched > (onGround ? SHORT : SEARCH) || !going && ++looking > (onGround ? ABOVE_ONE : LONGEST))) {
+        if (look == null && wanted() && (none && complete() || searched > (onGround ? SHORT : SEARCH) || !going && (looking += quiet ? 1 : IN_SIGHT) > (onGround ? ABOVE_ONE : LONGEST))) {
             places = SkyDown.PLACES;
-            fly.info("No place for a portal in the air here, so it looks for one on the ground");
+            fly.info("No place for a portal in the air here, so it looks for one on the ground. Ticks with a rocket {}, in sight of something that shoots {}, without a way down {}", push, shot, noWay);
         }
         return look;
     }

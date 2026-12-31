@@ -41,6 +41,22 @@ final class Steer {
     private double keptYaw, keptPitch, keptTurn;
     private boolean kept, touching;
 
+    /**
+     * The server flies along with a speed of its own, each tick from where we said we are, and only what that loses at a wall hurts.
+     * Mostly it is the same as ours. But it pushes from the tick we use a rocket in, and we see that rocket a whole ping later.
+     * This is that speed, and whether a rocket pushes there.
+     */
+    final Glide theirs = new Glide();
+    boolean theirPush;
+    private final Glide after = new Glide(), along = new Glide();
+    private int watch, watchFired, watchLeft, left0;
+    private boolean pushes, pushes0;
+    /** Losing less than this at a wall doesn't hurt. */
+    private static final double HURTS = 0.3;
+    private static final double SAME = 0.15, NEAR_WALL = 0.05;
+    /** Ticks after a rocket has shown up until both are as fast again. */
+    private static final int LEVELS = 4;
+
     /** Where it looked in the tick before. */
     double lookedAt;
     /** The answer. */
@@ -68,7 +84,11 @@ final class Steer {
         double dx = tx - now.x, dy = ty - now.y, dz = tz - now.z, flat = Math.sqrt(dx * dx + dz * dz), far = Math.max(1, Math.sqrt(flat * flat + dy * dy));
         double yaw0 = Math.toDegrees(Math.atan2(-dx, dz)), pitch0 = -Math.toDegrees(Math.atan2(dy, Math.max(1, flat)));
         double speed = now.speed();
+        ahead = yaw0;
+        height = ty;
         int need = need(wait);
+        watchFired = wait + LEVELS;
+        watch = theirPush != burning || coming || Math.abs(theirs.vx - now.vx) + Math.abs(theirs.vz - now.vz) > SAME ? watchFired : theirPush ? LEVELS : 0;
         boolean low = (rocket && speed < FIRE_BELOW || early && calm) && land.below(now.x, now.y, now.z, need) < need;
         boolean want = low || rocket && speed < FIRE_BELOW && (calm ? now.y < ty - 5 : ty > now.y - 6 || speed < FIRE_LOW);
         follow(fireballs);
@@ -76,6 +96,7 @@ final class Steer {
         for (double dYaw : YAWS) for (double dPitch : PITCHES) {
             Glide.Look look = looks[n].at(yaw0 + dYaw, Math.max(-80, Math.min(60, pitch0 + dPitch)));
             a.set(now);
+            beside(theirs, theirPush || want, want ? watchFired : watch);
             int free = roll(look, burning, TICKS, MARGINS[0], true);
             double x = a.x - now.x, y = a.y - now.y, z = a.z - now.z, on = (x * dx + y * dy + z * dz) / far, end = a.speed();
             double score = free * 1.5 - ballCost;
@@ -117,15 +138,157 @@ final class Steer {
     private boolean safely(Glide now, boolean burning, boolean coming, boolean rocket, boolean want, int wait) {
         int ticks = ENOUGH + Math.min(WAIT_MOST, wait);
         // One rocket may fail, and still be missed only after a while.
+        strict = true;
         if (take(now, MARGINS[0], ticks + Math.min(WAIT_MOST, wait) + AGAIN, burning, coming, want)) return true;
         want |= rocket && !burning;
+        for (double margin : MARGINS) if (take(now, margin, ticks, burning, coming, want)) return true;
+        strict = false;
         for (double margin : MARGINS) {
             if (take(now, margin, ticks, burning, coming, want)) return true;
             // Without a rocket there is nothing left, but with one there is.
             if (margin < MARGINS[0] && rocket && !burning && push(now, margin)) return true;
         }
+        strict = true;
+        // Without a rocket it only sinks like that, and one on its way may have failed. Down on a floor that is fine right after the start.
+        boolean room = land.overLava(now.x, now.y, now.z, HIGH) == HIGH && (begins || land.below(now.x, now.y, now.z, need(wait)) == need(wait));
+        if ((burning || coming && room) && brakes(now, burning)) return true;
+        strict = false;
         if (!touching) return false;
         return take(now, TOUCHING, ticks, burning, coming, want) || rocket && !burning && push(now, TOUCHING);
+    }
+
+    /** From here on the next flight ahead looks after the server's speed too, for so many ticks. */
+    private void beside(Glide from, boolean push, int ticks) {
+        along.set(from);
+        pushes = push;
+        watchLeft = ticks;
+    }
+
+    /** Whether the server hits nothing in the tick that takes us to b, with or without a rocket used in it. What follows goes on from there. */
+    private boolean first(Glide.Look look, boolean fired) {
+        pushes0 = theirPush || fired;
+        left0 = fired ? watchFired : watch;
+        after.set(theirs);
+        if (left0 > 0 && bumps(look, pushes0, after, b.x, b.y, b.z)) return false;
+        if (!strict) return true;
+        // What we say comes a little late now and then, and it flies on for one more tick from the same place.
+        along.set(left0 > 0 ? after : theirs);
+        if (left0 == 0) bumps(look, pushes0, along, b.x, b.y, b.z);
+        return !bumps(look, pushes0, along, b.x, b.y, b.z);
+    }
+    private final Glide late = new Glide();
+    private boolean strict;
+
+    /** Its rocket is over a ping before ours, and nobody says so. Then it flies on as it was, whatever we do to stop. */
+    private boolean over(Glide.Look look, boolean burning, double margin) {
+        if (!theirEnd) return true;
+        after.set(theirs);
+        pushes0 = false;
+        left0 = watchFired;
+        return !bumps(look, false, after, b.x, b.y, b.z) && out(burning, watchFired, margin);
+    }
+    private final Glide.Look bent = new Glide.Look();
+    /** Whether it took off from the ground only a moment ago. */
+    boolean begins;
+    /** Whether that rocket may be over there by now. */
+    boolean theirEnd;
+
+    /** Whether the server gets through the next tick with a direction from somewhere else. */
+    boolean unhurt(Glide now, float yaw, float pitch, boolean burning, boolean fire) {
+        b.set(now);
+        b.step(bent.at(yaw, pitch));
+        strict = true;
+        Glide.Look look = bent.at(yaw, pitch);
+        if (!first(look, fire)) return false;
+        if (burning) b.push(look);
+        return out(burning, LEVELS, MARGINS[2]) && over(look, burning, MARGINS[2]);
+    }
+
+    /** One tick of the server from where we are then. Returns whether it hurts. */
+    boolean bumps(Glide.Look look, boolean push, Glide their, double x, double y, double z) {
+        if (push) their.push(look);
+        their.step(look);
+        double fast = Math.hypot(their.vx, their.vz);
+        if (fast < HURTS || land.clear(x, y, z, x + their.vx, y + their.vy, z + their.vz, NEAR_WALL)) return false;
+        // Up and down come first in the game, then the faster of the two others.
+        double ny = land.clear(x, y, z, x, y + their.vy, z, 0) ? y + their.vy : y, nx = x, nz = z;
+        boolean xFirst = Math.abs(their.vx) >= Math.abs(their.vz);
+        for (int i = 0; i < 2; i++) {
+            if (xFirst == (i == 0)) {
+                if (land.clear(nx, ny, nz, nx + their.vx, ny, nz, NEAR_WALL)) nx += their.vx;
+                else their.vx = 0;
+            } else if (land.clear(nx, ny, nz, nx, ny, nz + their.vz, NEAR_WALL)) nz += their.vz;
+            else their.vz = 0;
+        }
+        return fast - Math.hypot(their.vx, their.vz) > HURTS;
+    }
+
+    /**
+     * Looking nearly straight up or down takes away the speed to the sides within some ticks, and only losing that hurts. Changing
+     * between the two keeps the height, and what is left to the side is slower than what hurts. So with a rocket on it gets on
+     * also where it is too narrow for anything else.
+     */
+    private boolean brakes(Glide now, boolean burning) {
+        if (!theirPush && watch == 0) return false;
+        int up = 1;
+        for (; up <= UP; up++) {
+            int x = (int) Math.floor(now.x), y = (int) Math.floor(now.y) + up, z = (int) Math.floor(now.z);
+            if (land.lava(x, y, z)) return false;
+            if (!land.swims(x, y, z)) break;
+        }
+        boolean dry = land.overLava(now.x, now.y, now.z, HIGH) == HIGH, down = dry && now.y + now.vy > height && land.below(now.x, now.y, now.z, DOWN) == DOWN;
+        // Best without touching the roof or the floor, which only stops it.
+        for (int k = 0; k < 4; k++) {
+            boolean dives = down == (k % 2 == 0);
+            if (dives && !dry) continue;
+            for (double turned : YAWS) {
+                turning.at(ahead + turned, dives ? -CREEP : CREEP);
+                if (land.clear(now.x, now.y, now.z, now.x + turning.x * CREEPS, now.y, now.z + turning.z * CREEPS, MARGINS[2]) && braked(now, burning, k < 2)) return true;
+            }
+        }
+        turning.at(now.yaw(), -88);
+        return braked(now, burning, false);
+    }
+    private static final double CREEP = -80, CREEPS = 5;
+    private static final int DOWN = 4;
+    private double ahead, height;
+
+    private boolean braked(Glide now, boolean burning, boolean free) {
+        b.set(now);
+        if (bumps(turning, false, b, now.x, now.y, now.z)) return false;
+        b.set(now);
+        b.step(turning);
+        boolean clear = land.clear(now.x, now.y, now.z, b.x, b.y, b.z, 0);
+        if (free) {
+            // Where it looks now shows in the tick after this one.
+            if (!clear) return false;
+            a.set(b);
+            if (burning) a.push(turning);
+            if (!land.clear(b.x, b.y, b.z, b.x + a.vx, b.y + a.vy, b.z + a.vz, 0)) return false;
+        }
+        if (!clear) b.set(now);
+        if (!first(turning, false)) return false;
+        answer(turning, false, true);
+        return true;
+    }
+    private static final int UP = 8;
+
+    /** With no way out: a rocket used now must not throw the server's side into a wall. Above lava it is worth that. */
+    private void fires(Glide now) {
+        strict = true;
+        turning.at(yaw, pitch);
+        b.set(now);
+        b.step(turning);
+        if (first(turning, true) && rolls(now) >= Math.min(watchFired, left)) return;
+        fire = land.overLava(now.x, now.y, now.z, HIGH) < HIGH;
+        if (fire) up(now, true);
+    }
+
+    /** Ticks the server's side gets on without hurting when a rocket is used now, before we see it. */
+    private int rolls(Glide now) {
+        a.set(now);
+        beside(theirs, true, watchFired);
+        return turn(yaw, pitch, keptTurn, false, watchFired, MARGINS[2]);
     }
 
     /** Room below for some rockets that fail, one after the other. */
@@ -138,10 +301,11 @@ final class Steer {
             b.set(now);
             b.step(look);
             if (!land.clear(now.x, now.y, now.z, b.x, b.y, b.z, margin)) continue;
+            if (!first(look, false)) continue;
             if (burning) b.push(look);
             tried++;
-            if (!out(false, ticks, margin) || (burning || coming) && !out(true, ENOUGH, margin)) continue;
-            if (!want || out(true, ENOUGH, margin)) {
+            if (!out(false, ticks, margin) || (burning || coming) && !out(true, ENOUGH, margin) || strict && !over(look, burning, margin)) continue;
+            if (!want || first(look, true) && out(false, watchFired, margin) && out(true, ENOUGH, margin)) {
                 answer(look, want, true);
                 return true;
             }
@@ -158,7 +322,7 @@ final class Steer {
             Glide.Look look = looks[order[k]];
             b.set(now);
             b.step(look);
-            if (!land.clear(now.x, now.y, now.z, b.x, b.y, b.z, margin) || !out(true, ENOUGH, margin)) continue;
+            if (!land.clear(now.x, now.y, now.z, b.x, b.y, b.z, margin) || !first(look, true) || !out(true, ENOUGH, margin)) continue;
             answer(look, true, false);
             return true;
         }
@@ -171,6 +335,7 @@ final class Steer {
         double margin = touching ? TOUCHING : MARGINS[MARGINS.length - 1];
         if (kept) {
             a.set(now);
+            beside(theirs, theirPush, watch);
             most = turn(keptYaw, keptPitch, keptTurn, burning, ENOUGH, margin) + 0.5;
             yaw = (float) keptYaw;
             pitch = (float) keptPitch;
@@ -178,6 +343,7 @@ final class Steer {
         double heading = now.yaw();
         for (double[] way : burning ? PUSHED : FREE) {
             a.set(now);
+            beside(theirs, theirPush, watch);
             int free = turn(heading + way[0], way[1], way[2], burning, ENOUGH, margin);
             if (free <= most) continue;
             most = free;
@@ -187,6 +353,7 @@ final class Steer {
         }
         for (Glide.Look look : looks) {
             a.set(now);
+            beside(theirs, theirPush, watch);
             int free = roll(look, burning, ENOUGH, margin, false);
             if (free <= most) continue;
             most = free;
@@ -198,7 +365,29 @@ final class Steer {
         left = (int) most;
         fire = rocket && !burning;
         wayOut = false;
+        if (fire) fires(now);
+        else if (theirPush && hurts(now, false)) up(now, false);
     }
+
+    /** Whether the server's side is thrown into a wall in this tick, looking where it does. */
+    private boolean hurts(Glide now, boolean fired) {
+        strict = true;
+        turning.at(yaw, pitch);
+        b.set(now);
+        b.step(turning);
+        return !first(turning, fired);
+    }
+
+    /** Nothing to the side is free, and a rocket pushes there. Upwards it hurts nobody. */
+    private void up(Glide now, boolean fired) {
+        float y = yaw, p = pitch;
+        pitch = UPWARDS;
+        if (hurts(now, fired)) {
+            yaw = y;
+            pitch = p;
+        }
+    }
+    private static final float UPWARDS = -88;
 
     private void answer(Glide.Look look, boolean fire, boolean wayOut) {
         yaw = look.yaw;
@@ -224,6 +413,7 @@ final class Steer {
             int k = i < 0 ? first : i;
             double[] way = ways[k];
             a.set(b);
+            beside(after, pushes0, left0);
             if (turn(heading + way[0], way[1], way[2], pushed, ticks, margin) < ticks) continue;
             if (pushed) lastPushed = k;
             else {
@@ -277,6 +467,10 @@ final class Steer {
             if (watchBalls) for (double[] ball : balls) {
                 double bx = ball[t * 3] - a.x, by = ball[t * 3 + 1] - a.y, bz = ball[t * 3 + 2] - a.z, d = Math.sqrt(bx * bx + by * by + bz * bz);
                 if (d < BALL_NEAR) ballCost = Math.max(ballCost, (BALL_NEAR - d) * 10);
+            }
+            if (watchLeft > 0) {
+                watchLeft--;
+                if (bumps(look, pushes, along, a.x, a.y, a.z) || strict && bumps(look, pushes, late.set(along), a.x, a.y, a.z)) return t;
             }
             if (pushed) a.push(look);
         }

@@ -821,7 +821,9 @@ public final class Trip {
             return new Do(What.LAND, null, goal().x, goal().z, "Looking for a place for the second portal");
         }
         // The second happens when the server went back in time.
-        if (!did(What.PORTAL) && (goal().away(s.x(), s.z()) > TOO_FAR || spoiled(s.x(), s.z()))) {
+        if (!did(What.PORTAL) && (goal().away(s.x(), s.z()) > TOO_FAR || spoiled(s.x(), s.z(), DRIFTS))) {
+            // It counts, or it could come down on the same block forever.
+            if (++saved.failed >= PLACES && !settle()) return stop("there is no place to land in the nether");
             leg(Leg.FLY);
             return flying(s, Work.BUSY);
         }
@@ -933,9 +935,12 @@ public final class Trip {
     private static final int LINKS = 14;
 
     /** Whether it built too near to there in the nether, and it was bad. */
-    boolean spoiled(double x, double z) {
+    boolean spoiled(double x, double z) { return spoiled(x, z, 0); }
+    /** How far from the place it chose it may come to stand. */
+    private static final int DRIFTS = 7;
+    private boolean spoiled(double x, double z, int drift) {
         int apart = above(x, z) == Coast.Is.LAND ? CLOSE : APART;
-        return saved.spoiledNether.stream().anyMatch(p -> p.away(x, z) < apart) || apart != CLOSE && !links(x, z) && saved.seas.stream().anyMatch(p -> p.away(x, z) < SEA);
+        return saved.spoiledNether.stream().anyMatch(p -> p.away(x, z) < apart - drift) || apart != CLOSE && !links(x, z) && saved.seas.stream().anyMatch(p -> p.away(x, z) < SEA - drift);
     }
 
     /** Whether to build there in the nether. Under the sea only when nothing else worked. */
