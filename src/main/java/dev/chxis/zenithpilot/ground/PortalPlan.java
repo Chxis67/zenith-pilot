@@ -6,7 +6,10 @@ package dev.chxis.zenithpilot.ground;
  */
 final class PortalPlan {
     enum What {
-        WALK, PUT,
+        WALK,
+        /** All that is missing, from one place in front of it. */
+        ALL,
+        PUT,
         /** Jump and put it below. */
         STEP,
         /** Jump and put it from up there. */
@@ -26,19 +29,23 @@ final class PortalPlan {
     private final Blocks b;
     private final Frame f;
     private final Cell feet, low, high;
-    private final boolean inside;
+    private final boolean inside, quick;
 
-    private PortalPlan(Blocks b, Frame f, Cell feet, boolean inside) {
+    private PortalPlan(Blocks b, Frame f, Cell feet, boolean inside, boolean quick) {
         this.b = b;
         this.f = f;
         this.feet = feet;
         this.inside = inside;
+        this.quick = quick;
         low = f.cell(2, 1);
         high = f.cell(2, 2);
     }
 
-    /** @param inside whether it goes through at once, so it stays in the portal */
-    static Job next(Blocks b, Frame f, Cell feet, boolean inside) { return new PortalPlan(b, f, feet, inside).next(); }
+    /**
+     * @param inside whether it goes through at once, so it stays in the portal
+     * @param quick  whether it is built from one place in front of it, also into the air, instead of with corners and steps
+     */
+    static Job next(Blocks b, Frame f, Cell feet, boolean inside, boolean quick) { return new PortalPlan(b, f, feet, inside, quick).next(); }
 
     private Job next() {
         if (f.lit(b)) {
@@ -61,6 +68,17 @@ final class PortalPlan {
             Kind k = b.at(f.cell(o));
             if (k != Kind.AIR && k != Kind.OBSIDIAN) return clear(f.cell(o));
         }
+        for (int[] i : Frame.INSIDE) if (b.at(f.cell(i)) == Kind.PLANT) return clear(f.cell(i));
+        // With a step in it, the other way has begun already.
+        if (quick && column()) {
+            Cell front = front();
+            if (front != null && front.equals(feet)) {
+                Cell plant = hides();
+                Job dig = plant == null || !bare(feet, plant) ? null : dig(plant);
+                return dig != null ? dig : new Job(What.ALL, feet, Stuff.OBSIDIAN, null, null);
+            }
+            if (front != null) return walk(front);
+        }
         for (int c = 0; c < Frame.WIDE; c++) for (int r = 0; r < Frame.HIGH; r++) if (b.at(f.cell(c, r)) == Kind.PLANT) return clear(f.cell(c, r));
         if (feet.equals(f.cell(2, 0))) return column() ? new Job(What.STEP, feet, Stuff.OBSIDIAN, null, null) : clear(blocking());
         if (b.at(f.cell(2, 0)) == Kind.AIR && !ours(feet)) {
@@ -76,6 +94,35 @@ final class PortalPlan {
         }
         return stuck("the rest of the portal can't be reached");
     }
+
+    /** The nearest place in front of it that can be walked to, or null. */
+    private Cell front() {
+        Cell best = null;
+        for (int off = -1; off <= 1; off += 2) for (int column = 2; column >= 1; column--) {
+            Cell c = f.before(column, 0, off);
+            if ((best == null || c.distance(feet) < best.distance(feet)) && Walk.next(b, feet, c) != null) best = c;
+        }
+        return best;
+    }
+
+    /** A plant between us and the portal, or null. */
+    private Cell hides() {
+        double x = x(feet), y = feet.y() + EYES, z = z(feet);
+        for (int[] o : Frame.OBSIDIAN) {
+            Cell c = f.cell(o);
+            if (b.at(c) != Kind.AIR) continue;
+            var hit = Reach.ray(b, x, y, z, c.middleX() - x, c.y() + 0.5 - y, c.middleZ() - z);
+            if (hit != null && b.at(hit.on()) == Kind.PLANT && Reach.distance(hit, x, y, z) < Math.sqrt(sq(c.middleX() - x) + sq(c.y() + 0.5 - y) + sq(c.middleZ() - z))) return hit.on();
+        }
+        return null;
+    }
+
+    /** Where it would stand. A little beside the middle, something that can only just be seen from there may be hidden. */
+    private double x(Cell stand) { return here(stand) ? ((Game) b).x() : stand.middleX(); }
+    private double z(Cell stand) { return here(stand) ? ((Game) b).z() : stand.middleZ(); }
+    private boolean here(Cell stand) { return stand.equals(feet) && b instanceof Game g && Walk.inMiddle(g, feet); }
+
+    private static double sq(double v) { return v * v; }
 
     private boolean ours(Cell c) { return c.equals(low) || c.equals(high) || c.equals(f.cell(1, 1)); }
 
@@ -99,18 +146,29 @@ final class PortalPlan {
     /** Removes something, from here or from in front. */
     private Job clear(Cell c) {
         Job dig = dig(c);
-        if (dig != null) return dig;
-        for (int off = -1; off <= 1; off += 2) for (int column = 2; column >= 1; column--) {
-            Cell to = f.before(column, 0, off);
-            if (to.equals(feet) || Reach.any(b, to.middleX(), to.y() + EYES, to.middleZ(), c) == null) continue;
-            Job walk = walk(to);
-            if (walk != null) return walk;
+        if (dig != null && bare(feet, c)) return dig;
+        for (int pass = 0; pass < 2; pass++) {
+            for (int off = -1; off <= 1; off += 2) for (int column : new int[]{2, 1, 3, 0}) {
+                Cell to = f.before(column, 0, off);
+                if (to.equals(feet) || Reach.any(b, to.middleX(), to.y() + EYES, to.middleZ(), c) == null || pass == 0 && !bare(to, c)) continue;
+                Job walk = walk(to);
+                if (walk != null) return walk;
+            }
+            if (dig != null) return dig;
         }
         return feet.equals(high) ? dig(low) : stuck("something is in the way of the portal");
     }
 
+    /** A plant can be as flat as snow, and then something beside it hides it. Other plants don't, they go first. */
+    private boolean bare(Cell stand, Cell c) {
+        if (b.at(c) != Kind.PLANT) return true;
+        double x = x(stand), y = stand.y() + EYES, z = z(stand);
+        var hit = Reach.ray(b, x, y, z, c.middleX() - x, c.y() + 0.06 - y, c.middleZ() - z);
+        return hit != null && (hit.on().equals(c) || b.at(hit.on()) == Kind.PLANT);
+    }
+
     private Job dig(Cell c) {
-        Reach.Spot spot = Reach.any(b, feet.middleX(), feet.y() + EYES, feet.middleZ(), c);
+        Reach.Spot spot = Reach.any(b, x(feet), feet.y() + EYES, z(feet), c);
         return spot == null ? null : new Job(What.DIG, c, b.at(c) == Kind.PLANT || b.at(c) == Kind.FIRE ? null : Stuff.PICKAXE, spot, null);
     }
 
@@ -122,7 +180,7 @@ final class PortalPlan {
             @Override public int top(int x, int z) { return PortalPlan.this.b.top(x, z); }
         };
         if (!Walk.standable(b, stand)) return null;
-        double x = stand.middleX(), y = stand.y(), z = stand.middleZ();
+        double x = x(stand), y = stand.y(), z = z(stand);
         for (int[] at : CORNERS) {
             Cell corner = f.cell(at), above = corner.up(1);
             if (b.at(corner) != Kind.AIR || b.at(above) == Kind.OBSIDIAN) continue;
@@ -152,7 +210,10 @@ final class PortalPlan {
             if (k != Kind.AIR && k != Kind.PORTAL) return clear(f.cell(i));
         }
         Cell on = f.cell(1, 0);
-        Cell[] from = inside ? new Cell[]{low} : new Cell[]{f.before(2, 0, 1), f.before(2, 0, -1), f.before(1, 0, 1), f.before(1, 0, -1)};
+        Cell[] front = {f.before(2, 0, 1), f.before(2, 0, -1), f.before(1, 0, 1), f.before(1, 0, -1)};
+        // From in front when it is there anyway, and otherwise from where it is carried through.
+        boolean there = quick && java.util.Arrays.asList(front).contains(feet);
+        Cell[] from = inside && !there ? new Cell[]{low} : front;
         for (Cell c : from) if (c.equals(feet)) {
             Reach.Spot spot = Reach.side(b, feet.middleX(), feet.y() + EYES, feet.middleZ(), on, Side.UP);
             if (spot != null) return new Job(What.LIGHT, on, Stuff.LIGHTER, spot, null);

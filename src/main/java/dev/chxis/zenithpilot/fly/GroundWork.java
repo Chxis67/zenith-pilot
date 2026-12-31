@@ -631,14 +631,18 @@ public final class GroundWork extends Module implements Game {
             }
             String missing = order.frame.lit(this) ? null : Builder.missing(this, order.frame);
             if (missing != null) return finished(Work.NEVER, "The portal can't be built. " + missing + ".");
-            builder = new Builder(order.frame, order.through, config.groundPace);
+            builder = new Builder(order.frame, order.through, config.groundPace, config.portalPace);
         }
         // Before it lights it, and before it walks into one that burns already.
         boolean inside = at(Cell.at(x(), y() + 0.01, z())) == Kind.PORTAL;
         if (order.through && (builder.lights() || !inside && builder.calm() && BOT.isOnGround() && order.frame.lit(this)) && precaution()) return true;
         if (order.through && inside && !fly.good(Bag.worn()) && wings()) return still("Putting the elytra on in the portal");
         fly.doing("Building a portal, " + order.frame.done(this) + " of 10 obsidian");
+        int before = builder.took();
+        boolean quick = builder.quick();
         input(builder.tick(this, silent < ALIVE), false);
+        if (quick && !builder.quick()) fly.info("No blocks in the air here, so it builds the portal with corners and steps");
+        if (before < 0 && builder.took() >= 0) fly.info("The portal burns {} ticks after its first block", builder.took());
         return switch (builder.state()) {
             case WORKING -> true;
             case FAILED -> finished(Work.FAILED, "The portal isn't finished: " + builder.why() + ".");

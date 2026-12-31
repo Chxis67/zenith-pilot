@@ -27,6 +27,9 @@ final class World implements Game {
     private final Blocks base;
     int delay, tick, clicks, refused;
     double refuse, silent;
+    /** Ticks from one block of a portal to the next, or 0 for the way with corners and steps, and whether an anti-cheat takes no blocks in the air. */
+    int quick, inAir;
+    boolean noAir;
     private int silence;
     double x, y, z, vx, vy, vz, fell, worstFall;
     float yaw, pitch;
@@ -127,6 +130,22 @@ final class World implements Game {
         boolean refuses = random.nextDouble() < refuse;
         // The world may have changed under us only when an earlier click was refused.
         boolean fits = hit != null && hit.on().equals(spot.on()) && hit.side() == spot.side();
+        // On an empty place it ends up in that place itself. So does what was meant to go beside a block that never came.
+        boolean air = put != null && real(spot.on()).free();
+        if (air && !put.equals(spot.on()) && refused == 0) throw new Wrong("clicked on nothing: " + spot);
+        if (air) {
+            double[] to = {spot.x() - px, spot.y() - ey, spot.z() - pz};
+            double off = Math.abs(Math.toDegrees(-Math.atan2(to[1], Math.hypot(to[0], to[2]))) - p) + Math.abs(Math.IEEEremainder(Math.toDegrees(Math.atan2(-to[0], to[2])) - a, 360));
+            if (off > 0.7 && refused == 0) throw new Wrong("looks past " + spot + " by " + off);
+            var first = Reach.ray(world, px, ey, pz, to[0], to[1], to[2]);
+            if (first != null && refused == 0 && Reach.distance(first, px, ey, pz) < Reach.distance(spot, px, ey, pz)) throw new Wrong("something is before " + spot);
+            boolean seen = spot.side() == Side.SOUTH && pz > spot.on().z() + 1 || spot.side() == Side.NORTH && pz < spot.on().z() || spot.side() == Side.EAST && px > spot.on().x() + 1 || spot.side() == Side.WEST && px < spot.on().x();
+            if (!seen && put.equals(spot.on()) && refused == 0) throw new Wrong("clicks the far side of " + spot);
+            inAir++;
+            if (noAir) refuses = true;
+            put = spot.on();
+            fits = true;
+        }
         if (!fits && refused == 0) throw new Wrong("clicked " + spot + " but looks at " + hit);
         if (Reach.distance(spot, px, ey, pz) > 4.5) throw new Wrong("too far: " + spot);
         if (refuses) refused++;
@@ -136,7 +155,7 @@ final class World implements Game {
                 light(spot.on().to(spot.side()));
             } else {
                 if (with != Stuff.OBSIDIAN && with != Stuff.FILLER) throw new Wrong("puts " + with);
-                if (!put.equals(spot.on().to(spot.side()))) throw new Wrong("would end up elsewhere: " + put);
+                if (!air && !put.equals(spot.on().to(spot.side()))) throw new Wrong("would end up elsewhere: " + put);
                 if (real(put) != Kind.AIR && real(put) != Kind.PLANT) throw new Wrong("not free: " + put);
                 if (Reach.overlaps(put, px, py, pz)) throw new Wrong("in its own way: " + put + " from " + px + " " + py + " " + pz);
                 bag.merge(with, -1, Integer::sum);
@@ -324,10 +343,9 @@ final class World implements Game {
 
     /** The connection is gone and comes back. What was on its way to the server may or may not get there. */
     void cut(boolean rollback) {
-        while (!toServer.isEmpty()) {
-            var r = toServer.remove();
-            if (random.nextBoolean()) r.run();
-        }
+        // Everything up to some point does, and nothing after it.
+        for (int n = random.nextInt(toServer.size() + 1); n > 0; n--) toServer.remove().run();
+        toServer.clear();
         toServerAt.clear();
         toClient.clear();
         toClientAt.clear();

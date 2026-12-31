@@ -44,7 +44,7 @@ class WildPortalTest {
                 continue;
             }
             w.delay = r.nextInt(12);
-            Builder b = new Builder(w.frame, start % 2 == 0, 6);
+            Builder b = new Builder(w.frame, start % 2 == 0, 6, start % 5);
             for (int i = 0; i < 6000 && b.state() == Builder.State.WORKING; i++) w.run(b.tick(w, w.alive()));
             if (b.state() == Builder.State.DONE) built++;
             else if (failed.size() < 9) {
@@ -60,7 +60,7 @@ class WildPortalTest {
     }
 
     private static String map(World w) {
-        StringBuilder s = new StringBuilder("feet " + Walk.feet(w) + " frame " + w.frame + " job " + PortalPlan.next(w, w.frame, Walk.feet(w), false));
+        StringBuilder s = new StringBuilder("feet " + Walk.feet(w) + " frame " + w.frame + " job " + PortalPlan.next(w, w.frame, Walk.feet(w), false, false));
         for (int off = -1; off <= 1; off++) {
             s.append(" || off ").append(off).append(": ");
             for (int r = 4; r >= -1; r--) {

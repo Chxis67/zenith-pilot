@@ -32,6 +32,8 @@ public class Config {
         public boolean ground = false;
         /** Ticks from one block to the next on the ground, at least. */
         public int groundPace = 6;
+        /** Ticks from one block of a portal to the next. It puts them all from one place then, some into the air. 0 builds it with corners and steps instead. */
+        public int portalPace = 2;
         /** In the nether it goes on after a totem went off while at least this many are left. -1 leaves after every one. */
         public int netherTotems = 2;
         /** Overworld blocks from which on it takes a trip through the nether. Lower is only for tests. */
