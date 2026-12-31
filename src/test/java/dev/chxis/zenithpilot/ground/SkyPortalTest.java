@@ -104,7 +104,7 @@ class SkyPortalTest {
         for (String t : new String[]{"0", "1", "5", "9", "g", "h"}) {
             SkyTries all = new SkyTries();
             String name = SkyTries.TROUBLES.keySet().stream().filter(k -> k.startsWith(t)).findFirst().orElseThrow();
-            for (int i = 0; i < RUNS / 3; i++) {
+            for (int i = 0; i < RUNS; i++) {
                 Halls halls = new Halls(i);
                 SkySim w = SkyTries.world(halls, i * 31L + t.charAt(0), name);
                 SkyRun run = new SkyRun(w, true, 10, r -> circle(r, w, halls));
@@ -189,5 +189,17 @@ class SkyPortalTest {
             assertFalse(SkyBase.high(level, 0.5, k == Kind.LOW ? 62.875 : 63, 0.5), k.name());
         }
         assertTrue(SkyBase.high(SEA, 0.5, 100, 0.5));
+    }
+
+    @Test void goesAsideRatherThanLow() {
+        Blocks halls = new Blocks() {
+            @Override public Kind at(int x, int y, int z) { return y > 40 && y < (Math.abs(x - 72) < 15 ? 125 : Math.abs(x) < 30 ? 95 : 0) ? Kind.AIR : Kind.GROUND; }
+            @Override public int top(int x, int z) { return 128; }
+        };
+        SkySites sites = new SkySites(SkyDown.BELOW);
+        while (sites.rounds() < 1) sites.look(halls, 0, 0);
+        Cell first = sites.found().getFirst();
+        assertTrue(first.y() >= 105 && first.x() > 50, first + " in " + sites.found());
+        assertTrue(sites.found().stream().allMatch(c -> c.y() >= SkySites.GOOD || Math.abs(c.x()) < 30));
     }
 }

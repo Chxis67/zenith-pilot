@@ -17,6 +17,7 @@ import dev.chxis.zenithpilot.ground.Kind;
 import dev.chxis.zenithpilot.ground.NetherSites;
 import dev.chxis.zenithpilot.ground.SkyBase;
 import dev.chxis.zenithpilot.ground.SkyDown;
+import dev.chxis.zenithpilot.ground.SkySites;
 import dev.chxis.zenithpilot.ground.Stuff;
 import dev.chxis.zenithpilot.ground.Walk;
 import dev.chxis.zenithpilot.task.Disk;
@@ -64,6 +65,8 @@ final class TripWork {
     private static final int AT_ONCE = 80;
     /** Places it gives up on before low ones will do as well. */
     private static final int CHOOSY = 6;
+    /** Ticks at the goal without open space high up, so that a lower one will do. */
+    private static final int LOW_AIR = 200;
     /** Ticks at the goal without higher ground, after there was no open space either. */
     private static final int LOWER = 60;
     /** A jump or a step down is shorter. */
@@ -607,10 +610,12 @@ final class TripWork {
         // The portal it came in through is on the ground, and may still burn.
         boolean home = trip.goesHome(), air = !settles && !home && sky.wanted();
         // Rather a place further from the goal than none.
-        int near = air && sky.found().stream().noneMatch(c -> suits(c, to) && !tried.contains(c)) ? SKY_NEAR : NEAR;
+        int near = air && sky.found().stream().noneMatch(c -> c.y() >= SkySites.GOOD && suits(c, to) && !tried.contains(c)) ? SKY_NEAR : NEAR;
+        // And one further aside rather than a low one.
+        int lowest = circled < LOW_AIR ? SkySites.GOOD : 0;
         if (air) {
             boolean came = sky.coming();
-            var look = sky.nether(!wings.pushed(), going, c -> suits(c, to, near) && Choice.may(c, mobs, ground::sees, false) && !wings.lavaComes(c.x(), c.y(), c.z()));
+            var look = sky.nether(!wings.pushed(), going, c -> c.y() >= lowest && suits(c, to, near) && Choice.may(c, mobs, ground::sees, false) && !wings.lavaComes(c.x(), c.y(), c.z()));
             if (look != null) {
                 if (!came) {
                     wings.stop();
@@ -650,7 +655,7 @@ final class TripWork {
         g.yaw = BOT.getYaw();
         g.pitch = BOT.getPitch();
         boolean was = chute.site() != null;
-        var places = Choice.of((high ? sky.found() : sites.found()).stream().filter(c -> (settles || suits(c, to, near)) && !tried.contains(c) && !wings.lavaComes(c.x(), c.y(), c.z())).toList(), mobs, ground::sees, late);
+        var places = Choice.of((high ? sky.found() : sites.found()).stream().filter(c -> (!high || c.y() >= lowest) && (settles || suits(c, to, near)) && !tried.contains(c) && !wings.lavaComes(c.x(), c.y(), c.z())).toList(), mobs, ground::sees, late);
         if (home) {
             var in = trip.saved().entered;
             var old = places.stream().filter(c -> in.away(c.x(), c.z()) < BESIDE).toList();
