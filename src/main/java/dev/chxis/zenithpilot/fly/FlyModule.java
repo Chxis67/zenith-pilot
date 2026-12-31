@@ -633,7 +633,8 @@ public final class FlyModule extends Module implements Pilot {
         boolean level = BOT.getY() == lastY;
         lastY = BOT.getY();
         groundTicks = (BOT.isOnGround() || level) && standing() ? groundTicks + 1 : 0;
-        boolean airborne = groundTicks < 3 && !BOT.isTouchingWater() && !BOT.isTouchingLava();
+        // Whoever comes back standing on something hasn't been up yet.
+        boolean airborne = groundTicks < (inAir || flying ? 3 : 1) && !BOT.isTouchingWater() && !BOT.isTouchingLava();
         inAir = airborne;
         steady.early(airborne);
         steady.atEdge(!landAround(0));

@@ -1261,10 +1261,19 @@ public final class GroundWork extends Module implements Sky {
         // What one with a bow does heals again while it works.
         if (able && archers == 1 && bow && body.health() + body.extra() >= WELL) archer = Double.POSITIVE_INFINITY;
         // Nothing gets up to a platform in the air, also in the dark. In a cave it is always dark, and beside a portal it is gone before that matters.
-        boolean sky = World.getCurrentDimension().name().contains("overworld") && (config.skyByDay || !this.sky.hangs(order.frame))
+        boolean sky = World.getCurrentDimension().name().contains("overworld") && !shaft() && (config.skyByDay || !this.sky.hangs(order.frame))
             && blocks.top((int) Math.floor(x()), (int) Math.floor(z())) <= y() + ROOF && !(order.trip && lit());
         return new Danger.Seen(creeper, archer, other, wither, blows, body.hurting(), silent, timeOfDay(), thunder(), sky);
     }
+
+    /** In the rock, on its way up out of a cave. Only from there on does the dark matter, and coming back it would be in the same place. */
+    private boolean shaft() {
+        if (order.what != What.UP) return false;
+        Cell feet = Walk.at(this, x(), y(), z());
+        for (int up = 0; up < 2; up++) for (int d = -1; d <= 1; d += 2) if (!full(feet, d, up, 0) || !full(feet, 0, up, d)) return false;
+        return full(feet, 0, 2, 0) || full(feet, 0, 3, 0);
+    }
+    private boolean full(Cell from, int dx, int dy, int dz) { return blocks.at(from.add(dx, dy, dz)).full(); }
 
     boolean visible(double x, double y, double z) { return visible(x(), eye(), z(), x, y, z); }
 
