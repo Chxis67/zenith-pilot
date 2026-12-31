@@ -345,6 +345,16 @@ class PiglinsTest {
         assertEquals(List.of(), c.outs, c.warning());
     }
 
+    /** Two hits come within a second, and the four blocks take two. After one it is still well enough for coming back. */
+    @Test void leavesForFiveMinutesAfterTheFirstHitWhenSeveralStandThere() {
+        cave();
+        threeBeside();
+        assertTrue(until(60, () -> c.doing().contains("Closing")), c.doing() + c.outs);
+        c.health = 12;
+        assertTrue(until(4, () -> !c.outs.isEmpty()), c.doing());
+        assertEquals(List.of(5), c.outs, c.warning());
+    }
+
     /** The fake client puts nothing itself. */
     private void walled() {
         assertTrue(until(60, () -> c.doing().contains("Closing")), c.doing() + c.outs);
