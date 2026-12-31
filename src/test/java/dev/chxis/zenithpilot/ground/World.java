@@ -140,7 +140,7 @@ final class World implements Game {
     /** Whoever stands in a portal sees through it. */
     private static Blocks through(Blocks b) {
         return new Blocks() {
-            @Override public Kind at(int x, int y, int z) { return b.at(x, y, z) == Kind.PORTAL ? Kind.AIR : b.at(x, y, z); }
+            @Override public Kind at(int x, int y, int z) { return b.at(x, y, z) == Kind.PORTAL || b.at(x, y, z) == Kind.LAVA || b.at(x, y, z) == Kind.WATER ? Kind.AIR : b.at(x, y, z); }
             @Override public int top(int x, int z) { return b.top(x, z); }
         };
     }
@@ -191,7 +191,7 @@ final class World implements Game {
             } else {
                 if (with != Stuff.OBSIDIAN && with != Stuff.FILLER && with != Stuff.HARD) throw new Wrong("puts " + with);
                 if (!air && !put.equals(spot.on().to(spot.side()))) throw new Wrong("would end up elsewhere: " + put);
-                if (real(put) != Kind.AIR && real(put) != Kind.PLANT) throw new Wrong("not free: " + put);
+                if (real(put) != Kind.AIR && real(put) != Kind.PLANT && real(put) != Kind.LAVA && real(put) != Kind.WATER) throw new Wrong("not free: " + put);
                 if (Reach.overlaps(put, px, py, pz)) throw new Wrong("in its own way: " + put + " from " + px + " " + py + " " + pz);
                 bag.merge(with, -1, Integer::sum);
                 set(put, with != Stuff.FILLER ? Kind.OBSIDIAN : Kind.BLOCK);
