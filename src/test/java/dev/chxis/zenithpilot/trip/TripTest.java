@@ -42,6 +42,9 @@ class TripTest {
         Coast coast = Coast.NOTHING;
         java.util.function.BiPredicate<Double, Double> under = (ox, oz) -> false;
         int obsidian = 30, join, busy, inside, crossings;
+        /** What has nearly run out, and whether there is a place to land for it. */
+        String low;
+        boolean place = true;
         Pair at;
         Trip trip;
         String file;
@@ -79,6 +82,8 @@ class TripTest {
             f.x = x;
             f.z = z;
             f.obsidian = obsidian;
+            f.low = low;
+            f.place = place;
             f.closed = closed;
             f.wanders = wanders;
             f.coast = coast;
@@ -137,7 +142,7 @@ class TripTest {
             Verdict v = air || at == null ? air ? null : new Verdict(How.GOOD, new Cell(3, 65, 3), "") : nether ? at.nether : at.here;
             // What is near comes and goes.
             if (v != null && v.how() == How.COMPANY && join % 1000 > 700) v = new Verdict(How.GOOD, new Cell(3, 65, 3), "");
-            Do d = trip.tick(new Seen(nether, ready, air, x, z, work, why, v, obsidian, inPortal));
+            Do d = trip.tick(new Seen(nether, ready, air, x, z, work, why, v, obsidian, inPortal, low));
             if (!d.equals(doing)) {
                 doing = d;
                 busy = 0;
@@ -240,6 +245,12 @@ class TripTest {
                     x = nx;
                     z = nz;
                     air = false;
+                }
+                case SETTLE -> {
+                    assertTrue(nether && air);
+                    assertNotNull(trip.saved().low);
+                    if (place && busy > 200) air = false;
+                    else if (busy > 1150) end(Work.FAILED, "no good place was found");
                 }
                 case FINISH -> assertFalse(nether, "it would fall in the nether");
                 case STOP -> { }
@@ -369,6 +380,65 @@ class TripTest {
         for (int i = 1; i < 10; i++) assertTrue(f.trip.leaves(100 * i, 0), "it gets on in between");
     }
 
+    /** It lands and stays out, a start without more of it changes nothing, and with more it goes on to the end. Also when it is cut off on the way. */
+    @Test void landsWhenSomethingRunsOut() {
+        for (int run = 0; run < 600; run++) {
+            Fake f = new Fake(new Random(run), 0, 0);
+            f.obsidian = 60;
+            double cuts = run % 3 == 0 ? 1.0 / 500 : 0;
+            while (!f.nether || !f.air) assertNull(f.tick());
+            for (int t = run * 7 % 900; t > 0 && f.nether && f.air; t--) f.tick();
+            if (!f.nether || !f.air) continue;
+            f.place = run % 2 == 0;
+            f.low = "only 24 rockets left";
+            Do d = run(f, cuts, 200_000);
+            assertNotNull(d, "run " + run + " " + f.file);
+            assertEquals(What.STOP, d.what(), d.text());
+            assertTrue(f.nether && d.text().contains("24 rockets") && d.text().contains(f.place ? "stands on the ground" : "in the air"), d.text());
+            assertEquals(f.air, !f.trip.saved().stands);
+            f.cut(null);
+            assertEquals(What.STOP, f.tick().what(), "it comes back by itself");
+            // With nothing more in the bag.
+            f.place = true;
+            f.trip.again();
+            f.cut(null);
+            d = run(f, cuts, 20_000);
+            assertEquals(What.STOP, d.what());
+            assertFalse(f.air);
+            f.trip.again();
+            f.cut(null);
+            d = run(f, 0, 20_000);
+            assertTrue(d.what() == What.STOP && d.text().contains("still low"), d.text());
+            f.low = null;
+            f.trip.again();
+            f.cut(null);
+            d = run(f, cuts, 100_000);
+            assertEquals(What.FINISH, d.what(), "run " + run + " " + d.text());
+            assertEquals(Leg.OUT, f.trip.saved().leg);
+        }
+    }
+
+    /** On the ground whatever took the totem is near, so it leaves at once. And only an order makes it look again. */
+    @Test void leavesAtOnceOnTheGround() {
+        Fake f = new Fake(new Random(4), 0, 0);
+        f.trip.saved().leg = Leg.LAST;
+        var few = new Seen(true, true, false, 12_500, -5000, Work.BUSY, null, null, 30, false, "a totem was used and only 1 is left");
+        Do d = f.trip.tick(few);
+        assertEquals(What.STOP, d.what());
+        assertTrue(f.trip.saved().stands);
+        var full = new Seen(true, true, false, 12_500, -5000, Work.BUSY, null, null, 30, false, null);
+        assertEquals(What.STOP, f.trip.tick(full).what());
+        f.trip.again();
+        assertEquals(What.PORTAL, f.trip.tick(full).what());
+    }
+
+    /** In the overworld the usual flight looks after that. */
+    @Test void onlyInTheNether() {
+        Fake f = new Fake(new Random(5), 0, 0);
+        assertEquals(What.PORTAL, f.trip.tick(new Seen(false, true, true, 0, 0, Work.BUSY, null, null, 30, false, "only 3 rockets left")).what());
+        assertNull(f.trip.saved().low);
+    }
+
     @Test void startsAgainAfterItStopped() {
         Fake f = new Fake(new Random(2), 0, 1);
         f.nether = true;
@@ -381,6 +451,6 @@ class TripTest {
         f.cut(null);
         assertEquals(What.STOP, f.tick().what(), "also after a restart");
         f.trip.again();
-        assertNotEquals(What.STOP, f.trip.tick(new Seen(true, true, true, f.x, f.z, Work.BUSY, null, null, 30, false)).what());
+        assertNotEquals(What.STOP, f.trip.tick(new Seen(true, true, true, f.x, f.z, Work.BUSY, null, null, 30, false, null)).what());
     }
 }

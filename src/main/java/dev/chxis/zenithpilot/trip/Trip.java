@@ -34,6 +34,8 @@ public final class Trip {
         FLY,
         /** Looks for a building place in the nether around x and z, and lands there. */
         LAND,
+        /** Lands as soon as it can, around x and z, and builds nothing there. */
+        SETTLE,
         /** The usual flight takes over for good. */
         FINISH,
         /** Logs out and tells. It goes on when someone starts it. */
@@ -52,8 +54,9 @@ public final class Trip {
      * @param why     when that failed
      * @param verdict about the place it stands at, or null in the air
      * @param obsidian that it carries
+     * @param low     what has nearly run out, or null
      */
-    public record Seen(boolean nether, boolean ready, boolean airborne, double x, double z, Work work, String why, Verdict verdict, int obsidian, boolean inPortal) { }
+    public record Seen(boolean nether, boolean ready, boolean airborne, double x, double z, Work work, String why, Verdict verdict, int obsidian, boolean inPortal, String low) { }
 
     public record Spot(double x, double z) {
         double away(double ox, double oz) { return Math.hypot(ox - x, oz - z); }
@@ -86,6 +89,12 @@ public final class Trip {
         public int settled;
         /** Where it shouldn't build again, for each side in its own blocks. */
         public List<Spot> spoiledHere = new ArrayList<>(), spoiledNether = new ArrayList<>();
+        /** Where it flies over first so that it doesn't follow a highway, and the goal that was for. */
+        public Spot by, byFor;
+        /** What had nearly run out in the nether, or null. Then it lands there and waits for more. */
+        public String low;
+        /** Whether someone started it again since, so that it has to look what is in the bag now. */
+        public boolean recheck;
         /** Why it stopped, or null. */
         public String stopped;
         /** Whether it stood on the ground then. */
@@ -138,6 +147,8 @@ public final class Trip {
 
     /** Someone starts it again after it stopped. They know why it did, so it gets every try again. */
     public void again() {
+        saved.outs = 0;
+        saved.recheck = saved.low != null;
         if (saved.stopped == null) return;
         saved.stopped = null;
         saved.failed = saved.badArrivals = saved.badExits = 0;
@@ -176,7 +187,8 @@ public final class Trip {
         }
         Work work = last == null ? Work.BUSY : s.work();
         if (s.airborne()) saved.leave = false;
-        Do next = saved.leave ? leave(s, work) : null;
+        Do next = low(s, work);
+        if (next == null && saved.leave) next = leave(s, work);
         if (next == null) {
             if (did(What.STEP_OUT) && work == Work.DONE && saved.leave) {
                 saved.leave = false;
@@ -203,6 +215,45 @@ public final class Trip {
         }
         return last = next;
     }
+
+    /** Running out of something in the nether: down to the ground, out, and staying there until someone has put more in the bag. */
+    private Do low(Seen s, Work work) {
+        if (saved.low == null) {
+            if (s.low() == null || !s.nether() || saved.leg == Leg.GOING || saved.leg == Leg.OUT) return null;
+            saved.low = s.low();
+            if (saved.leg == Leg.IN && s.airborne()) leg(Leg.FLY);
+            // Whatever took it may still be there.
+            standing = s.airborne() ? 0 : STANDS;
+            if (s.airborne()) news = "It is running low in the nether, " + saved.low + ". It lands and logs out there.";
+            save.run();
+        }
+        boolean over = !s.nether();
+        if (!over && saved.recheck && s.ready()) {
+            saved.recheck = false;
+            if (s.low() == null) over = true;
+            else {
+                saved.low = s.low();
+                if (!s.airborne()) return stop("it is still low, " + saved.low + ". " + MORE);
+            }
+        }
+        if (over) {
+            saved.low = null;
+            saved.recheck = false;
+            last = null;
+            save.run();
+            return null;
+        }
+        if (s.airborne()) {
+            standing = 0;
+            if (did(What.SETTLE) && failed(work)) return stop("it is running low, " + saved.low + ", and it found no place to land in time. It left in the air in the nether, and the trip is kept. When you start it, it tries to land again");
+            return did(What.SETTLE) ? last : new Do(What.SETTLE, null, s.x(), s.z(), "Running low, so it lands");
+        }
+        if (saved.recheck || ++standing < STANDS) return plain(What.WAIT, "Running low, so it logs out here");
+        return stop("it is running low, " + saved.low + ". " + MORE);
+    }
+    private int standing;
+    private static final int STANDS = 30;
+    private static final String MORE = "It stands on the ground in the nether, and the trip is kept. Join the account and put more in its bag, and then start it";
 
     /** Where it is overrules what it was doing, also when the server went back in time. */
     private boolean cross(boolean nether) {
@@ -337,6 +388,11 @@ public final class Trip {
                 work = Work.FAILED;
             }
         }
+        // Only a detour, so it goes straight on from there.
+        if (did(What.FLY) && saved.by != null && (work == Work.DONE || work == Work.FAILED)) {
+            over();
+            work = Work.BUSY;
+        }
         if (did(What.FLY) && work == Work.NEVER) return stop("the flight through the nether ended: " + s.why());
         if (did(What.FLY) && work == Work.FAILED) {
             // Looking for a way takes minutes each time.
@@ -350,7 +406,8 @@ public final class Trip {
             leg(Leg.LAST);
             return last(s, Work.BUSY);
         }
-        return new Do(What.FLY, null, g.x, g.z, "Flying through the nether");
+        Spot to = over(s);
+        return new Do(What.FLY, null, to.x, to.z, "Flying through the nether");
     }
 
     private Do last(Seen s, Work work) {
@@ -377,7 +434,7 @@ public final class Trip {
             return flying(s, Work.BUSY);
         }
         if (did(What.PORTAL) && failed(work)) {
-            if (work == Work.NEVER) return stop("the second portal can't be built. " + s.why());
+            if (work == Work.NEVER) return stop(s.why() + ". " + MORE);
             spoil(s);
             if (++saved.failed < PLACES) elsewhere(s);
             else if (!settle()) return stop("building the second portal failed too often, the last time because " + s.why());
@@ -449,6 +506,28 @@ public final class Trip {
 
     private void spoil(Seen s) { (s.nether() ? saved.spoiledNether : saved.spoiledHere).add(new Spot(s.x(), s.z())); }
 
+    /** What it knows about highways. */
+    public void roads(Roads r) { roads = r; }
+    private Roads roads = Roads.NONE;
+    /** Too near to a highway to land and build there. Not when that is where it is meant to go. */
+    private boolean road(double x, double z) { return roads.near(x, z) && !roads.near(mark().x, mark().z); }
+
+    /** Where to fly now on the way to the goal. */
+    private Spot over(Seen s) {
+        Spot g = goal();
+        if (saved.byFor == null || saved.byFor.away(g.x, g.z) > TOO_FAR) {
+            saved.byFor = g;
+            saved.by = roads.by(s.x(), s.z(), g.x, g.z);
+            save.run();
+        } else if (saved.by != null && s.airborne() && saved.by.away(s.x(), s.z()) < PASSED) over();
+        return saved.by != null ? saved.by : g;
+    }
+    private void over() {
+        saved.by = null;
+        save.run();
+    }
+    private static final int PASSED = 64;
+
     private Coast.Is above(double x, double z) { return coast.at(x * SCALE, z * SCALE); }
     private boolean sea(double x, double z) { return above(x, z) == Coast.Is.SEA; }
 
@@ -459,14 +538,14 @@ public final class Trip {
     }
 
     /** Whether to build there in the nether. Under the sea only when nothing else worked. */
-    public boolean fits(double x, double z) { return !spoiled(x, z) && (saved.failed >= PLACES / 2 || !sea(x, z)); }
+    public boolean fits(double x, double z) { return !spoiled(x, z) && (saved.failed >= PLACES / 2 || !sea(x, z) && (!road(x, z) || road(goal().x, goal().z))); }
 
     /** Another place around there, away from here and from all bad ones: known land if there is any, or in rings that get wider. */
     private void elsewhere(Seen s) {
         var land = new ArrayList<Spot>();
         for (int far = 0; far <= COAST; far += BETWEEN) for (int i = 0, n = Math.max(1, far / 2); i < n; i++) {
             Spot p = new Spot(around().x + Math.sin(2 * Math.PI * i / n) * far, around().z + Math.cos(2 * Math.PI * i / n) * far);
-            if (above(p.x, p.z) == Coast.Is.LAND && !spoiled(p.x, p.z) && p.away(s.x(), s.z()) >= CLOSE && land.stream().noneMatch(o -> o.away(p.x, p.z) < CLOSE)) land.add(p);
+            if (above(p.x, p.z) == Coast.Is.LAND && !spoiled(p.x, p.z) && !road(p.x, p.z) && p.away(s.x(), s.z()) >= CLOSE && land.stream().noneMatch(o -> o.away(p.x, p.z) < CLOSE)) land.add(p);
         }
         // The nearest first, and another one after each that didn't work.
         if (!land.isEmpty()) {
@@ -476,7 +555,7 @@ public final class Trip {
         for (int i = 0; ; i++) {
             double far = 1.5 * APART * (1 + i / 8), a = Math.PI / 4 * i + saved.failed;
             Spot p = new Spot(around().x + Math.sin(a) * far, around().z + Math.cos(a) * far);
-            if (p.away(s.x(), s.z()) < APART || spoiled(p.x, p.z) || i < 24 && sea(p.x, p.z)) continue;
+            if (p.away(s.x(), s.z()) < APART || spoiled(p.x, p.z) || i < 24 && (sea(p.x, p.z) || road(p.x, p.z))) continue;
             saved.goal = p;
             return;
         }

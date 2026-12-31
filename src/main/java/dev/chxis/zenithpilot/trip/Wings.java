@@ -15,6 +15,8 @@ public interface Wings {
      */
     Trip.Work above(double x, double y, double z, boolean calm);
     String why();
+    /** What has nearly run out for flying, or null. */
+    String low();
     /** Whether a rocket pushes or may do so soon. Nobody can take over before that is done. */
     boolean pushed();
     /** Someone else flies or walks from here on. */

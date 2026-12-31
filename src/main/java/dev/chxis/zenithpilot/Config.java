@@ -36,6 +36,9 @@ public class Config {
         public int netherTotems = 2;
         /** Overworld blocks from which on it takes a trip through the nether. Lower is only for tests. */
         public int netherFrom = 30_000;
+        /** Blocks of the nether to keep between a landing place and a highway, and around spawn. 0 turns it off. */
+        public int highwayBlocks = 300;
+        public int spawnBlocks = 2000;
         /** One line about the flight every second, for finding out what went wrong. */
         public boolean logFlight = false;
         /** Writes the last seconds before each move back to a file, without coordinates. */

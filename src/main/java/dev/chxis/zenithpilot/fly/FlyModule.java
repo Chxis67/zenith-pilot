@@ -348,6 +348,7 @@ public final class FlyModule extends Module implements Pilot {
     @Override public Answer stopTrip() { return trip.stop(); }
     @Override public String trip() { return trip.part(); }
     @Override public boolean inTheNether() { return trip.deep(); }
+    @Override public String stillLow() { return trip.stillLow(); }
     @Override public boolean canPause() { return trip.canPause(); }
     @Override public Answer land() { return ground.land(); }
     @Override public Answer portal(boolean through) { return ground.portal(through); }
@@ -374,7 +375,7 @@ public final class FlyModule extends Module implements Pilot {
         ticks++;
         measure();
         changeElytra();
-        float yaw = Angles.yaw(look.yaw(), BOT.getYaw()), pitch = Angles.pitch(look.pitch());
+        float from = BOT.getYaw(), yaw = Angles.yaw(from + wrap(look.yaw() - from), from), pitch = Angles.pitch(look.pitch());
         steady.tick(false, config.restartTicks, true, false, 0, -BOT.getVelocity().getY(), yaw, pitch);
         INPUTS.submit(InputRequest.builder().owner(this).priority(INPUT_PRIORITY).yaw(yaw).pitch(pitch)
             .input(Input.builder().jumping(steady.jump()).clickTarget(ClickTarget.None.INSTANCE).build()).build());
@@ -449,8 +450,11 @@ public final class FlyModule extends Module implements Pilot {
 
     /** Whether a totem went off since the last tick. */
     boolean popped() { return popped; }
-    /** With fewer than this left after one went off, it leaves. */
+    /** With fewer than this left after one went off, it doesn't go on. */
     int totemLimit() { return config.netherTotems == Totems.ALWAYS ? Integer.MAX_VALUE : config.netherTotems; }
+    /** That there are fewer now, or null. */
+    String fewTotems() { return totems.few() ? totems.out() : null; }
+    void forgetTotems() { totems.reset(); }
     int fireTicks() { return ground.fireTicks(); }
 
     /** Whether it goes on after a totem went off a moment ago, and its health is still low from that. */
@@ -469,7 +473,8 @@ public final class FlyModule extends Module implements Pilot {
 
     boolean totemLeave() {
         String why = totems.out();
-        if (why == null) return false;
+        // Too few left is no danger by itself. In the air it lands first.
+        if (why == null || totems.few() && trip.landsFirst()) return false;
         totems.reset();
         dangerOut(why);
         return true;

@@ -349,10 +349,17 @@ public final class FlightTasks implements Tasks {
                 : "Paused, and the trip waits too. It circles in the air, or stands beside the portal when it has landed already, until you resume.");
     }
 
+    /** A trip that landed because something ran out only goes on with more of it. */
+    private Answer low() {
+        String low = pilot.stillLow();
+        return low == null ? null : no("It is still low in the nether, " + low + ". It stays there. Put more in its bag, and then start it again");
+    }
+
     @Override public synchronized Answer resume() {
         paused = false;
         pilot.pause(false);
         if (pilot.trip() == null) pilot.takeOff();
+        else if (low() != null) return low();
         else pilot.startAgain();
         save();
         return yes("Going on. " + describe() + "." + offline());
@@ -378,6 +385,7 @@ public final class FlightTasks implements Tasks {
 
     @Override public synchronized Answer start() {
         PilotState s = pilot.state();
+        if (low() != null) return low();
         loggedOut = false;
         backAt = 0;
         pilot.startAgain();

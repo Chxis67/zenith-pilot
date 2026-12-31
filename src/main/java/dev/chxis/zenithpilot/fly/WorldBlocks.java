@@ -65,6 +65,11 @@ final class WorldBlocks implements Blocks {
         return name.contains("brick") || name.contains("polished") || name.endsWith("_planks") || name.endsWith("concrete");
     }
 
+    static boolean forest(int x, int y, int z) {
+        Block b = com.zenith.feature.player.World.getBlock(x, y, z);
+        return b != null && b.name().endsWith("_nylium");
+    }
+
     @Override public Kind at(int x, int y, int z) {
         var chunk = CACHE.getChunkCache().get(x >> 4, z >> 4);
         if (chunk == null) return Kind.UNKNOWN;

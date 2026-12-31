@@ -86,6 +86,8 @@ public final class GroundWork extends Module implements Game {
     private static final int STIR = 900;
     private static final float FIT = 16;
     private static final double SLOWEST_TPS = 8;
+    /** Blocks from a landing place in the nether to monsters, to a ghast that sees it, and to a wither. */
+    private static final int GUARDED = 24, GHAST = 64, WITHER = 100, FOLLOWS = 40, WITHER_MINUTES = 5;
     private static final int SOMETHING_LEFT = 20, FOR_PORTALS = 200;
 
     private static final Set<EntityType> ARCHERS = EnumSet.of(EntityType.SKELETON, EntityType.STRAY, EntityType.BOGGED, EntityType.PILLAGER, EntityType.WITCH, EntityType.BLAZE, EntityType.GHAST,
@@ -718,6 +720,11 @@ public final class GroundWork extends Module implements Game {
         double creeper = Double.POSITIVE_INFINITY, archer = creeper, other = creeper;
         for (var e : CACHE.getEntityCache().getEntities().values()) {
             boolean shoots = ARCHERS.contains(e.getEntityType());
+            if (e.getEntityType() == EntityType.WITHER) {
+                double far = Math.hypot(Math.hypot(e.getX() - x(), e.getZ() - z()), e.getY() - y());
+                // It breaks what is in between.
+                if (far < FOLLOWS || far < WITHER && visible(e.getX(), e.getY() + 2, e.getZ())) return leave("a wither is near", WITHER_MINUTES);
+            }
             if (e.getEntityType() != EntityType.CREEPER && !shoots && !MONSTERS.contains(e.getEntityType())) continue;
             double d = Math.hypot(Math.hypot(e.getX() - x(), e.getZ() - z()), e.getY() - y());
             if (d > 24 || !visible(e.getX(), e.getY() + 1.4, e.getZ())) continue;
@@ -743,6 +750,36 @@ public final class GroundWork extends Module implements Game {
         boolean comesBack = minutes > 0 && (order.trip ? fly.tripWork().leaves() : order.what != What.STAND && ++order.outs <= OUTS_MAX);
         save();
         fly.out(why, comesBack ? minutes : 0);
+        return true;
+    }
+
+    /** Whether something dangerous is so near to a place that it would be waiting there, or a ghast can see it. */
+    boolean guarded(Cell place) {
+        for (var e : CACHE.getEntityCache().getEntities().values()) {
+            var t = e.getEntityType();
+            double far = Math.hypot(Math.hypot(e.getX() - place.middleX(), e.getZ() - place.middleZ()), e.getY() - place.y());
+            if (t == EntityType.WITHER ? far < WITHER : t == EntityType.GHAST ? far < GHAST && sees(e.getX(), e.getY() + 2.6, e.getZ(), place) : far < GUARDED && (t == EntityType.CREEPER || ARCHERS.contains(t) || MONSTERS.contains(t))) return true;
+        }
+        return false;
+    }
+
+    /** The nearest wither within that many blocks, or null. */
+    Site.Thing wither(double within) {
+        Site.Thing nearest = null;
+        for (var e : CACHE.getEntityCache().getEntities().values()) {
+            if (e.getEntityType() != EntityType.WITHER) continue;
+            double far = Math.hypot(Math.hypot(e.getX() - BOT.getX(), e.getZ() - BOT.getZ()), e.getY() - BOT.getY());
+            if (far >= within) continue;
+            within = far;
+            nearest = new Site.Thing(e.getX(), e.getY(), e.getZ());
+        }
+        return nearest;
+    }
+
+    private boolean sees(double x, double y, double z, Cell place) {
+        double dx = place.middleX() - x, dy = place.y() + 1.5 - y, dz = place.middleZ() - z;
+        int steps = (int) Math.ceil(2 * Math.sqrt(dx * dx + dy * dy + dz * dz));
+        for (int i = 1; i < steps; i++) if (blocks.at(Cell.at(x + dx * i / steps, y + dy * i / steps, z + dz * i / steps)).full()) return false;
         return true;
     }
 

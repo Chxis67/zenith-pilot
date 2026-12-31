@@ -12,7 +12,7 @@ public final class Totems {
     public record Decision(int left, String out) { }
 
     private long last = Long.MIN_VALUE / 2, settles;
-    private boolean pending, twice, stranger;
+    private boolean pending, twice, stranger, few;
     private String out;
 
     /** How many it should have at the start, so that the first one that goes off doesn't end the trip. */
@@ -31,13 +31,16 @@ public final class Totems {
     public Decision tick(long now, int left, int limit) {
         if (!pending || now < settles) return null;
         pending = false;
+        few = false;
         if (stranger) out = "a totem was used with a stranger near";
         else if (twice) out = "two totems were used within two minutes";
         else if (limit == ALWAYS) out = "a totem was used";
-        else if (left < limit) out = "a totem was used and only " + left + (left == 1 ? " is" : " are") + " left";
+        else if (few = left < limit) out = "a totem was used and only " + left + (left == 1 ? " is" : " are") + " left";
         return new Decision(left, out);
     }
 
+    /** Whether it only has too few left, and nothing else is wrong. */
+    public boolean few() { return few && out != null; }
     /** Why it has to leave as soon as that is safe, or null. */
     public String out() { return out; }
     /** Shortly after one went off its health is low, and that alone is no reason to leave. */
@@ -45,7 +48,7 @@ public final class Totems {
 
     /** It has left. */
     public void reset() {
-        pending = twice = stranger = false;
+        pending = twice = stranger = few = false;
         out = null;
     }
 }
