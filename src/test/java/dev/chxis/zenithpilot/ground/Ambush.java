@@ -103,6 +103,8 @@ final class Ambush {
         }
     }
 
+    private double away(Mob m) { return Math.hypot(Math.hypot(m.x - w.x, m.z - w.z), m.y - w.y); }
+
     private static boolean flies(Mob m) { return m.who == Who.GHAST || m.who == Who.BLAZE; }
 
     Ambush run() {
@@ -149,8 +151,8 @@ final class Ambush {
         }
         getting = 0;
         var body = new Care.Body((float) now.health, (float) now.extra, food, now.burning, false, !w.onGround, sinceHurt < HURT_TICKS, proof > 0);
-        var next = Foot.next(new Foot.Now(body, new Care.Carried(20, apples, enchanted, 0), seen(), working, sinceJoin >= JOIN_WAIT, flees, w.onGround && (builder == null || builder.calm()),
-            meal != Care.Do.NOTHING, true, OUT_AT, sinceApple, proof, count.shaken(ms), 0, true, false, sinceHurt, sinceTotem));
+        var next = Foot.next(new Foot.Now(body, new Care.Carried(20, apples, enchanted, 0), seen(), working, sinceJoin >= JOIN_WAIT, flees, w.onGround, builder == null || builder.calm(),
+            (now.burning && proof == 0 || wither > 0) && mobs.stream().noneMatch(m -> away(m) < 16 || away(m) < Danger.SHOOTS && visible(m)), meal != Care.Do.NOTHING, true, OUT_AT, sinceApple, proof, count.shaken(ms), 0, true, false, sinceHurt, sinceTotem));
         switch (next.what()) {
             case LEAVE -> { return leave(next.why(), next.minutes()); }
             case WAIT -> { return Act.still(w); }
@@ -159,7 +161,7 @@ final class Ambush {
                     if (builder != null) builder.again();
                     return Act.still(w);
                 }
-                if (next.heals()) return Act.still(w);
+                if (next.heals() || sinceJoin < JOIN_WAIT) return Act.still(w);
             }
             default -> { }
         }

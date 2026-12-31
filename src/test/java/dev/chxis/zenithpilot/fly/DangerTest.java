@@ -80,4 +80,27 @@ class DangerTest {
         c.tick(3);
         assertEquals(List.of(), c.outs);
     }
+
+    /** The fire is still there at the next login. */
+    @Test void eatsInsteadOfLeavingWhenItOnlyBurns() {
+        c.burn();
+        c.health = 7;
+        c.tick(6);
+        assertEquals(List.of(), c.outs, c.doing());
+        assertTrue(c.doing().endsWith("Eating"), c.doing());
+        c.monster(8.5, FakeClient.FLOOR, 14.5);
+        c.tick(2);
+        assertEquals(1, c.outs.size(), "unless something is there");
+    }
+
+    @Test void eatsRightAfterTheLoginWhenItBurns() {
+        c.joinAgain();
+        c.burn();
+        c.health = 5;
+        c.tick(3);
+        c.health = 4;
+        c.tick(3);
+        assertTrue(c.doing().endsWith("Eating"), c.doing());
+        assertEquals(List.of(), c.outs);
+    }
 }

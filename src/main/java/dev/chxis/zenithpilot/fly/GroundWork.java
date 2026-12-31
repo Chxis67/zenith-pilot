@@ -79,6 +79,7 @@ public final class GroundWork extends Module implements Game {
     private static final int STAND_STILL = 10, DRESS_TRIES = 3, WINGS_EVERY = 10;
     /** Blocks. No step or jump goes down as far. */
     private static final double OFF_THE_EDGE = 3.2;
+    private static final int NEAR = 16;
     private static final int SPOILED_MAX = 3, OUTS_MAX = 3, FALLEN = 8, PORTAL_WAIT = 600;
     /** Whoever comes out of a portal, or logs in inside one, may have to leave it before it carries them. */
     private static final int CARRIED = 140;
@@ -434,7 +435,7 @@ public final class GroundWork extends Module implements Game {
         if (stranger()) return true;
         boolean ground = !airborne && BOT.isOnGround(), calm = builder == null || builder.calm();
         var next = Foot.next(new Foot.Now(body(), Eat.carried(), monsters(), order.what == What.STAND && !order.trip ? -1 : working, ready, order.trip && fly.tripWork().back() && sinceJoin < BACK_TICKS,
-            (ground || BOT.isTouchingLava()) && calm, eat.eating(), nether(), config.logOutHealth, sinceApple, fireTicks(), fly.shaken(), eat.failed(), healthKnown, floorY - y() > OFF_THE_EDGE, sinceHurt, sinceTotem));
+            ground || BOT.isTouchingLava(), calm, harmed(), eat.eating(), nether(), config.logOutHealth, sinceApple, fireTicks(), fly.shaken(), eat.failed(), healthKnown, floorY - y() > OFF_THE_EDGE, sinceHurt, sinceTotem));
         if (next.what() == Foot.What.LEAVE) {
             if (next.mob() && order.trip) fly.tripWork().fled();
             return leave(next.why(), next.minutes());
@@ -443,6 +444,7 @@ public final class GroundWork extends Module implements Game {
         if (next.what() == Foot.What.MEAL) {
             if (meal(next.meal())) return true;
             if (next.heals()) return still("Healing after a totem");
+            if (!ready) return still("Waiting for the world");
             if (World.getCurrentDimension().name().contains("overworld") && order.what != What.OUT && !winged && dress()) return still("Putting the chestplate on");
         }
         if (order.what == What.PORTAL) return hold && order.trip ? held() : portal();
@@ -595,6 +597,14 @@ public final class GroundWork extends Module implements Game {
         Byte flags = me.getMetadataValue(0, MetadataTypes.BYTE, Byte.class);
         return new Care.Body(me.getHealth(), extra == null ? 0 : extra, me.getFood(), flags != null && (flags & 1) != 0, BOT.isTouchingLava(), !BOT.isOnGround(),
             sinceHurt < HURT_TICKS, me.getPotionEffectMap().containsKey(Effect.FIRE_RESISTANCE));
+    }
+
+    /** Fire and effects stay with the account when it logs out. With something near, that is the danger. */
+    private boolean harmed() {
+        var effects = CACHE.getPlayerCache().getThePlayer().getPotionEffectMap();
+        var body = body();
+        return (body.burning() && !body.fireproof() || effects.containsKey(Effect.WITHER) || effects.containsKey(Effect.POISON))
+            && mobs().stream().noneMatch(m -> { double d = Math.hypot(Math.hypot(m.x() - x(), m.z() - z()), m.y() - y()); return d < NEAR || d < Danger.SHOOTS && visible(m.x(), m.y() + 1.4, m.z()); });
     }
 
     /** The chestplate, once it stands still. */

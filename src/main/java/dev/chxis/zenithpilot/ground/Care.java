@@ -36,12 +36,20 @@ public final class Care {
      * @param outAt      health to leave at, or 0
      * @param sinceApple ticks since the last apple
      */
-    public static Do choose(Body b, Carried c, int outAt, int sinceApple) {
+    public static Do choose(Body b, Carried c, int outAt, int sinceApple) { return choose(b, c, outAt, sinceApple, b.burning && !b.fireproof); }
+
+    /** @param harmed only fire, or an effect, takes its health. That goes on after the next login, so leaving doesn't help */
+    static Do choose(Body b, Carried c, int outAt, int sinceApple, boolean harmed) {
         // Leaving doesn't put out the fire, and it would come back in the lava.
         if (b.inLava && !b.fireproof) return c.enchanted > 0 ? Do.ENCHANTED : c.firePotions > 0 ? Do.FIRE_POTION : b.extra <= 0 && c.apples > 0 ? Do.APPLE : Do.OUT;
         // A meal takes longer than the next hits.
-        if (b.health <= outAt && b.hurting && !b.falling) return Do.OUT;
         boolean fresh = sinceApple < APPLE_WAIT;
+        if (b.health <= outAt && b.hurting && !b.falling) {
+            if (!harmed) return Do.OUT;
+            if (b.burning && !b.fireproof && c.firePotions > 0) return Do.FIRE_POTION;
+            if (!fresh && c.enchanted + c.apples > 0) return c.enchanted > 0 ? Do.ENCHANTED : Do.APPLE;
+            return b.food < 20 && c.food > 0 ? Do.FOOD : Do.NOTHING;
+        }
         // The enchanted ones are for lava, and for when something keeps hitting it.
         if (b.health <= BAD && b.hurting && b.extra <= 0 && !fresh && c.enchanted > 0) return Do.ENCHANTED;
         if (b.burning && !b.fireproof && c.firePotions > 0) return Do.FIRE_POTION;
@@ -50,8 +58,10 @@ public final class Care {
     }
 
     /** The same in the nether, where it stays at full health and food, because the next thing there can take all of it. */
-    public static Do nether(Body b, Carried c, int outAt, int sinceApple, int fireTicks) {
-        Do first = choose(b, c, outAt, sinceApple);
+    public static Do nether(Body b, Carried c, int outAt, int sinceApple, int fireTicks) { return nether(b, c, outAt, sinceApple, fireTicks, b.burning && !b.fireproof); }
+
+    static Do nether(Body b, Carried c, int outAt, int sinceApple, int fireTicks, boolean harmed) {
+        Do first = choose(b, c, outAt, sinceApple, harmed);
         // With full food it heals fast, so an apple is only for when that takes too long.
         if (b.food < 20 && c.food > 0 && (first == Do.NOTHING || (first == Do.APPLE || first == Do.ENCHANTED) && b.health > BAD && !b.burning && !b.inLava)) return Do.FOOD;
         return first == Do.NOTHING && fireTicks < RENEW && c.firePotions > 0 ? Do.FIRE_POTION : first;

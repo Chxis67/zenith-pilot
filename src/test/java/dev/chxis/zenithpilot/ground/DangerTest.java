@@ -50,4 +50,13 @@ class DangerTest {
         for (int i = 0; i < 10_000 && s.rounds() == 0; i++) s.look(b, 0.5, 0.5, true);
         return s;
     }
+
+    /** Danger is asked first, so nothing it knows is near. Logging out keeps the fire, and each login costs more health. */
+    @Test void eatsWhenOnlyTheFireHurts() {
+        for (int health = 1; health <= 8; health++) {
+            var body = new Care.Body(health, 0, 20, true, false, false, true, false);
+            assertNotEquals(Care.Do.OUT, Care.nether(body, new Care.Carried(10, 4, 4, 0), 8, 1000, 0), "at " + health);
+            assertNotEquals(Care.Do.OUT, Care.nether(body, new Care.Carried(10, 0, 0, 1), 8, 1000, 0), "a potion at " + health);
+        }
+    }
 }
