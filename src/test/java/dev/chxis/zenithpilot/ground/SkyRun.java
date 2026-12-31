@@ -26,6 +26,7 @@ final class SkyRun {
     static final int QUICK = Integer.getInteger("quick", 2);
     private boolean slow = QUICK == 0;
     int slowed;
+    private int beside;
     private int quicks;
     int places, falls, joined = 1000, downTicks, baseTicks, frameTicks, stood = -1, builders;
     double off, cut, startY = Double.NaN, lowest = Double.POSITIVE_INFINITY;
@@ -190,7 +191,9 @@ final class SkyRun {
             }
         }
         if (builder.state() == Builder.State.DONE) {
-            if (frame.lit(w)) {
+            // Put back beside it in the last step, it goes in again like the plugin.
+            beside = w.at(Walk.feet(w)) != Kind.PORTAL && w.onGround() ? beside + 1 : 0;
+            if (frame.lit(w) && beside <= 20) {
                 w.run(Act.still(w));
                 return;
             }

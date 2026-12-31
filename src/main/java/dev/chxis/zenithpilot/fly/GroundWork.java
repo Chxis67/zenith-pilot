@@ -158,6 +158,9 @@ public final class GroundWork extends Module implements Sky {
     private int still, dressed, waitFull;
     /** It has the elytra on for the other side, so the chestplate stays off. */
     private boolean winged;
+    /** Ticks beside a portal that burns, while it should stand inside. */
+    private int beside;
+    private static final int BESIDE = 20;
     private int sinceJoin, sinceHurt = 1000, sinceApple = 1000, working, waitInPortal, stir, getting;
     private float lastHealth = -1, lastExtra;
     private int sinceTotem = 1000;
@@ -820,6 +823,13 @@ public final class GroundWork extends Module implements Sky {
                     // A fireball has put it out. So it lights it again.
                     builder = null;
                     waitInPortal = 0;
+                    yield true;
+                }
+                // The server may have put it back beside it in the last step.
+                beside = !inside && BOT.isOnGround() ? beside + 1 : 0;
+                if (beside > BESIDE) {
+                    beside = 0;
+                    builder = null;
                     yield true;
                 }
                 fly.doing("Waiting in the portal");
