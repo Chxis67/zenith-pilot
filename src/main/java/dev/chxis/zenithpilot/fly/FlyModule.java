@@ -158,6 +158,7 @@ public final class FlyModule extends Module implements Pilot {
     private volatile boolean ordered;
     /** Whether everything it needs was there since the order or the last landing. */
     private volatile boolean checked;
+    private volatile boolean afterTrip;
     private boolean launching;
     private float launchYaw;
     private double launchFrom;
@@ -231,7 +232,14 @@ public final class FlyModule extends Module implements Pilot {
         else client.executeInEventLoop(work);
     }
 
+    /** At the end of a trip nobody is watching, so it doesn't just stand there when that doesn't work. */
+    void takeOffAfterTrip() {
+        order();
+        afterTrip = config.ground;
+    }
+
     void order() {
+        afterTrip = false;
         checked = false;
         tries = 0;
         ordered = true;
@@ -490,6 +498,7 @@ public final class FlyModule extends Module implements Pilot {
         CACHE.getPlayerCache().setVelX(v.getX()).setVelY(v.getY()).setVelZ(v.getZ());
         guestUntil = 0;
         if (Proxy.getInstance().hasActivePlayer()) {
+            afterTrip = false;
             trip.cancel();
             ground.cancel();
         }
@@ -560,6 +569,7 @@ public final class FlyModule extends Module implements Pilot {
             steady.tick(false, config.restartTicks, false, false, 0, 0, BOT.getYaw(), BOT.getPitch());
             stop();
             launching = false;
+            ordered |= afterTrip; // the connection can go in between
             if (ordered) fromGround();
             else {
                 doing = "On the ground. It takes off when you start or resume it";
@@ -719,7 +729,7 @@ public final class FlyModule extends Module implements Pilot {
         // It is up, so the order is carried out. Landing later needs a new one.
         if (!launching && Steady.gliding()) {
             if (ordered) warning = "";
-            ordered = false;
+            ordered = afterTrip = false;
         }
         ticks++;
         measure();
@@ -779,7 +789,9 @@ public final class FlyModule extends Module implements Pilot {
             String wrong = tries >= TRIES ? "it landed again " + TRIES + " times" : missing();
             if (wrong != null) {
                 ordered = false;
-                tell("Can't take off: " + wrong + ".");
+                tell("Can't take off: " + wrong + "." + (afterTrip ? " It stays there and looks after itself. Try again with: pilot resume" : ""));
+                if (afterTrip) ground.stand("On the ground after the trip", false);
+                afterTrip = false;
                 return;
             }
             checked = true;

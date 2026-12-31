@@ -263,7 +263,7 @@ final class TripWork {
             case FINISH -> {
                 end();
                 fly.say(next.text() + ".");
-                fly.takeOff();
+                fly.takeOffAfterTrip();
                 yield false;
             }
             case STOP -> {

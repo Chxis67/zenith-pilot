@@ -136,4 +136,26 @@ class HandoverTest {
         c.tick(20);
         assertEquals(List.of(0), c.outs);
     }
+
+    @Test void isLookedAfterWhenItCannotTakeOffAfterTheTrip() {
+        trip();
+        c.put(20, "obsidian", 5); // not enough to get out again, so it goes on through the overworld
+        c.joinAgain();
+        for (int x = -40; x <= 40; x++) for (int z = -40; z <= 40; z++) c.block(x, FakeClient.FLOOR + 3, z, "stone");
+        c.tick(100);
+        assertNull(c.fly.trip());
+        assertTrue(c.fly.ground().onFoot(), c.doing());
+        assertEquals(List.of(), c.outs);
+    }
+
+    @Test void takesOffAfterTheTripAlsoWhenTheConnectionGoes() {
+        trip();
+        c.put(20, "obsidian", 5);
+        c.joinAgain();
+        c.tick(5);
+        assertNull(c.fly.trip());
+        c.joinAgain();
+        c.tick(5);
+        assertEquals("Getting ready to take off", c.doing());
+    }
 }
