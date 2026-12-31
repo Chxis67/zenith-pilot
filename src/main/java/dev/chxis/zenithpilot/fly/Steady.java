@@ -8,7 +8,6 @@ import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.level.Serve
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundMovePlayerRotPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundPlayerCommandPacket;
 
-import static com.zenith.Globals.BOT;
 import static com.zenith.Globals.CACHE;
 
 /**
@@ -67,8 +66,6 @@ final class Steady {
     private boolean jump;
     /** Whether Zenith has jump pressed, as far as it knows. It only sends what differs from that. */
     private boolean zenithJump;
-    /** Whether it was only told to the server that jump is down. */
-    private boolean onlyTold;
     /** The server's message has been applied here, and undone. */
     private boolean ended;
     /** Started again without that message, so one that still comes is about the glide before. */
@@ -237,7 +234,6 @@ final class Steady {
         if (plate) pongs.tick();
         if (airborne) glide(save, interval, usingItem, room, fall, yaw, pitch);
         else landed(yaw, pitch);
-        onlyTell();
         zenithJump = jump;
     }
 
@@ -318,34 +314,7 @@ final class Steady {
         if (!ended) pongs.flush();
     }
 
-    /**
-     * Not on the ground: there the server refuses, and an anti-cheat moves us back for the jump. In the air it never waits
-     * for that, because each move-back ends the glide, and only a start with the next move ends the move-backs.
-     */
-    private boolean canStart() { return sinceStart >= MIN_ROUND && !jumpDown && !zenithJump && !(BOT.isOnGround() && FlyModule.standing()); }
-
-    /**
-     * After a teleport Zenith takes us to be on the ground until we have moved, also in the air. Pressing jump would be a
-     * real jump then, which nobody can do there. So it only tells the server.
-     */
-    private void onlyTell() {
-        if (!jump || !BOT.isOnGround()) return;
-        jump = false;
-        onlyTold = true;
-        press(true);
-    }
-
-    /** Starts the glide right after a teleport, for someone who flies without {@link #tick}. */
-    void startInAir() {
-        sendStart();
-        onlyTell();
-    }
-
-    /** Before each tick of whoever flies without {@link #tick}. */
-    void release() {
-        if (onlyTold && jumpDown) press(false);
-        onlyTold = false;
-    }
+    private boolean canStart() { return sinceStart >= MIN_ROUND && !jumpDown && !zenithJump; }
 
     private void plate(boolean want, int interval, float yaw, float pitch) {
         seenBack = Bag.elytra(Bag.worn()) ? seenBack + 1 : 0;

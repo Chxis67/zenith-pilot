@@ -184,8 +184,15 @@ final class NetherWings implements Wings {
                 sinceFired = 0;
             } else flight.notUsed();
         }
+        // After a login and after each move-back Zenith takes us to be on the ground for a tick. A jump would be a real one then,
+        // in the middle of the air, and doesn't open the elytra.
+        boolean jump = o.jump();
+        if (jump && BOT.isOnGround() && !FlyModule.standing() && !BOT.isTouchingLava()) {
+            jump = false;
+            flight.notJumped();
+        }
         if (hold) fly.freeze();
-        else fly.wing(yaw, pitch, o.jump() && !fetch, use);
+        else fly.wing(yaw, pitch, jump && !fetch, use);
         return flight.arrived() ? Work.DONE : Work.BUSY;
     }
 

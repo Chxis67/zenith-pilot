@@ -388,15 +388,7 @@ public final class FlyModule extends Module implements Pilot {
     /** One tick of the flight through the nether, which looks after everything itself. */
     void wing(float yaw, float pitch, boolean jump, boolean use) {
         missingTicks = 0;
-        steady.release();
         steady.moved();
-        // After a login and after each move-back Zenith takes us to be on the ground for a tick. A jump would be a real one then,
-        // in the middle of the air, and doesn't open the elytra. Waiting for the next tick is no way out: with a move-back in
-        // every one it would never end.
-        if (jump && BOT.isOnGround() && !standing() && !BOT.isTouchingLava()) {
-            jump = false;
-            steady.startInAir();
-        }
         flying = true;
         ticks++;
         measure();
