@@ -182,7 +182,8 @@ public final class Fight {
             Kind k = b.at(c);
             int down = 0;
             while (k.free() && down++ < DOWN + 1) k = b.at(c.up(-down));
-            if (!k.floor() && k != Kind.PART) return false;
+            // On ice it slides four times as far.
+            if (!k.floor() && k != Kind.PART || k == Kind.ICE) return false;
         }
         return true;
     }

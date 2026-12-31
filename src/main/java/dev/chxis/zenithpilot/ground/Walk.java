@@ -15,7 +15,7 @@ public final class Walk {
     /** Close enough to the middle of a block for standing on a pillar and for jumping. */
     static final double MIDDLE = 0.12;
     /** How many ticks of the current speed it still slides. */
-    private static final double SLIDE = 2.2, SLIDE_IN_AIR = 5;
+    private static final double SLIDE = 2.2, SLIDE_IN_AIR = 5, SLIDE_ON_ICE = 9.2;
 
     private Walk() { }
 
@@ -153,7 +153,7 @@ public final class Walk {
     /** Goes to the middle of a block right next to it, or of the one it is on. */
     static Act to(Game g, Cell c, Cell feet) {
         boolean air = !g.onGround();
-        double slide = air ? SLIDE_IN_AIR : SLIDE;
+        double slide = air ? SLIDE_IN_AIR : g.at(feet.up(-1)) == Kind.ICE ? SLIDE_ON_ICE : SLIDE;
         double dx = c.middleX() - g.x() - g.vx() * slide, dz = c.middleZ() - g.z() - g.vz() * slide, d = Math.hypot(dx, dz);
         boolean up = c.y() > feet.y() && !air;
         // Straight at it, or a corner could catch on the block beside it.
@@ -181,7 +181,7 @@ public final class Walk {
 
     static boolean stands(Game g) {
         Kind on = g.at(feet(g).up(-1));
-        return on == Kind.LOW || on.firm() && g.y() - Math.floor(g.y() + 0.01) < 0.01;
+        return on == Kind.LOW || on.floor() && g.y() - Math.floor(g.y() + 0.01) < 0.01;
     }
 
     /** The block it stands in. On an edge, the one that holds it. */

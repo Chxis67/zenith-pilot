@@ -23,9 +23,12 @@ final class WorldBlocks implements Blocks {
         "brown_terracotta", "red_terracotta", "light_gray_terracotta", "snow_block", "clay", "netherrack", "soul_soil", "crimson_nylium", "warped_nylium", "basalt", "blackstone", "end_stone");
     /** They hurt, trap, slide or blow up, or a click on them does something. */
     private static final Set<String> HARM = Set.of("cactus", "sweet_berry_bush", "magma_block", "powder_snow", "pointed_dripstone", "wither_rose", "cobweb", "campfire", "soul_campfire",
-        "ice", "packed_ice", "blue_ice", "frosted_ice", "slime_block", "honey_block", "tnt", "end_portal", "end_gateway", "tripwire", "sculk_shrieker", "sculk_sensor",
+        "frosted_ice", "slime_block", "honey_block", "tnt", "end_portal", "end_gateway", "tripwire", "sculk_shrieker", "sculk_sensor",
         "crafting_table", "note_block", "jukebox", "respawn_anchor", "loom", "cartography_table", "smithing_table", "fletching_table", "beehive", "bee_nest", "observer", "redstone_block",
         "furnace", "blast_furnace", "smoker", "dispenser", "dropper", "barrel", "crafter", "beacon", "command_block", "decorated_pot", "redstone_lamp", "target", "spawner", "trial_spawner");
+
+    /** Not the frosted one, which melts under whoever stands there. */
+    private static final Set<String> ICE = Set.of("ice", "packed_ice", "blue_ice");
 
     /** What isn't a full block and nobody misses. */
     private static final Set<String> SCRAP = Set.of("snow", "iron_bars", "lantern", "soul_lantern", "chain", "vine", "cave_vines", "cave_vines_plant", "glow_lichen", "bamboo", "big_dripleaf", "azalea",
@@ -56,6 +59,7 @@ final class WorldBlocks implements Blocks {
         if (name.equals("nether_portal")) return Kind.PORTAL;
         if (name.equals("fire") || name.equals("soul_fire")) return Kind.FIRE;
         if (name.contains("lava")) return Kind.LAVA;
+        if (ICE.contains(name)) return Kind.ICE;
         if (HARM.contains(name) || name.endsWith("shulker_box") || name.startsWith("infested_")) return Kind.HARM;
         if (BLOCK_DATA.getFluidState(state) != null) return Kind.WATER;
         var boxes = BLOCK_DATA.getCollisionBoxesFromBlockStateId(state);

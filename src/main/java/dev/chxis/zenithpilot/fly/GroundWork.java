@@ -95,7 +95,7 @@ public final class GroundWork extends Module implements Sky {
     private static final int CARRIED = 140;
     private static final float FULL = 19.5f;
     private static final int FULL_WAIT = 600;
-    private static final int REACH_BACK = 5;
+    private static final int REACH_BACK = 5, REACH_THERE = 9;
     private static final int STRANGER = 64;
     private static final int FAR_WITHOUT = 10_000;
     /** Turns a little now and then, so that the server doesn't kick it for doing nothing. */
@@ -790,6 +790,7 @@ public final class GroundWork extends Module implements Sky {
             if (order.frame != null && order.frame.left(this, feet)) order.frame = null; // the server went back in time, or something pushed it far away
             if (order.frame == null) {
                 if (order.through) order.frame = Frame.burning(this, feet, REACH_BACK);
+                if (order.frame == null && order.through && nether()) order.frame = Frame.there(this, feet, REACH_THERE);
                 if (order.frame == null) order.frame = Frame.near(this, feet, Frame.REACH);
                 // A hit can have thrown it into the air, and from up there it finds no place that it could walk to.
                 if (order.frame == null && ++looks < LOOKS) return still("Looking for a place for the portal");

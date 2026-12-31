@@ -96,6 +96,12 @@ class FightTest {
         assertTrue(hits.getLast() < 1300, "still at it after " + hits.getLast() + " ticks");
     }
 
+    @Test void doesNotFightOnIce() {
+        w.stand(0.5, 64, 0.5);
+        for (int x = -9; x <= 9; x++) for (int z = -9; z <= 9; z++) flat.set(x, 63, z, Kind.ICE);
+        assertFalse(Fight.able(w, List.of(foe(0.5, 3))));
+    }
+
     @Test void doesNotFightWithLavaBehindIt() {
         for (int x = -9; x <= 9; x++) for (int z = -9; z < -1; z++) flat.set(x, 63, z, Kind.LAVA);
         for (int x = -9; x <= 9; x++) for (int z = 2; z < 9; z++) flat.set(x, 63, z, Kind.LAVA);

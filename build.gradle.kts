@@ -58,6 +58,8 @@ tasks {
         useJUnitPlatform()
         // -Pmany=<n>: how many times as much the tests with made-up worlds do
         systemProperty("many", findProperty("many") ?: "1")
+        // -Parrivals=<folder>: portals saved from a server
+        findProperty("arrivals")?.let { systemProperty("arrivals", it) }
     }
     shadowJar {
         /**

@@ -355,7 +355,8 @@ final class World implements Game {
     /** Close to the game's own movement, in small steps so that nothing is passed through. */
     private void move(Act a) {
         if (a.jump() && onGround) vy = 0.42;
-        double push = (onGround ? 0.1 : 0.02) * 0.98 * (a.forward() ? a.sneak() ? 0.3 : 1 : 0), r = Math.toRadians(a.yaw());
+        boolean ice = onGround && at(Cell.at(x, y - 0.5, z)) == Kind.ICE;
+        double push = (ice ? 0.023 : onGround ? 0.1 : 0.02) * 0.98 * (a.forward() ? a.sneak() ? 0.3 : 1 : 0), r = Math.toRadians(a.yaw());
         vx -= Math.sin(r) * push;
         vz += Math.cos(r) * push;
         if (a.sneak() && onGround && vy <= 0) {
@@ -386,7 +387,7 @@ final class World implements Game {
             if (free(x, y, z + vz / 8) || step(x, z + vz / 8)) z += vz / 8; else vz = 0;
         }
         vy = (vy - 0.08) * 0.98;
-        double drag = was ? 0.546 : 0.91;
+        double drag = ice ? 0.892 : was ? 0.546 : 0.91;
         vx *= drag;
         vz *= drag;
     }

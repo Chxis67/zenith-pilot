@@ -69,7 +69,7 @@ public record Frame(Cell start, boolean alongX) {
         if (!open(b, -1) && !open(b, 1)) return "no room in front of it";
         for (int c = -SPARE; c < WIDE + SPARE; c++) for (int off = -SPARE; off <= SPARE; off++) for (int r = -2; r <= HIGH + SPARE; r++) {
             Kind k = b.at(before(c, r, off));
-            if (k == Kind.LAVA || k == Kind.FIRE || k == Kind.HARM) return "lava or something else that hurts is close";
+            if (k == Kind.LAVA || k == Kind.FIRE || k == Kind.HARM || k == Kind.ICE) return "lava or something else that hurts is close";
             if (k == Kind.WATER && r >= 0 && Math.abs(off) < 2 && c >= -1 && c <= WIDE) return "water would run into it";
         }
         return null;
@@ -125,6 +125,16 @@ public record Frame(Cell start, boolean alongX) {
         double d = Double.POSITIVE_INFINITY;
         for (int off = -1; off <= 1; off += 2) for (int column = 1; column <= 2; column++) d = Math.min(d, before(column, 0, off).distance(feet));
         return d;
+    }
+
+    /** One that burns, or that only has to be lit again, that it can walk to, or null. */
+    public static Frame there(Blocks b, Cell feet, int reach) {
+        Frame f = burning(b, feet, reach);
+        if (f == null) f = out(b, feet, reach);
+        if (f == null) return null;
+        for (int column = 1; column <= 2; column++) for (int side = -1; side <= 1; side += 2) for (int up = 1; up >= 0; up--)
+            if (Walk.next(b, feet, f.before(column, up, side)) != null) return f;
+        return null;
     }
 
     /** The nearest place around someone standing there, or null. */

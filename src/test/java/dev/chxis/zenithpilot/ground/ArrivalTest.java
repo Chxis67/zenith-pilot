@@ -137,6 +137,33 @@ class ArrivalTest {
     }
 
     /** The ones it builds itself stand on the ground, so it is a step down. */
+    /** The surface is 16 blocks of water above it, frozen or not. */
+    @Test void inACaveUnderTheSea() {
+        for (Kind top : new Kind[]{Kind.WATER, Kind.ICE, Kind.GROUND}) {
+            Made m = new Made(Kind.GROUND);
+            m.fill(-6, 65, -9, 9, 69, 9, Kind.AIR);
+            m.fill(-30, 80, -30, 30, 95, 30, Kind.WATER);
+            m.fill(-30, 96, -30, 30, 96, 30, top);
+            m.fill(-30, 97, -30, 30, 127, 30, Kind.AIR);
+            var v = judge(m.portal(), true);
+            assertEquals(Arrival.How.CAVE, v.how(), v.why());
+            assertEquals(top != Kind.GROUND, v.sea());
+        }
+    }
+
+    /** Back at a portal that it built in the air over the sea: two blocks in front of it, and nothing else. */
+    @Test void backAtOneInTheAir() {
+        for (int side = -1; side <= 1; side += 2) {
+            Made m = new Made(Kind.AIR);
+            m.fill(-60, 0, -60, 60, 40, 60, Kind.WATER);
+            m.portal();
+            m.fill(1, 64, side, 2, 64, side, Kind.GROUND);
+            var v = judge(m, true);
+            assertEquals(Arrival.How.GOOD, v.how(), v.why());
+            walk(m, v.out());
+        }
+    }
+
     @Test void standingOnTheGround() {
         for (int seed = 0; seed < 60; seed++) {
             Random r = new Random(seed);
