@@ -11,18 +11,18 @@ import dev.chxis.zenithpilot.nether.NetherFlight.Use;
 final class Care {
     /** Ticks eating takes, and how long to wait for the news of it on top of the ping before trying again. */
     static final int EATS = 32, EATS_SURELY = 35, EAT_LATE = 20;
-    private static final int FULL = 20, FOOD_KEPT = 18, HURT = 3, HURT_MUCH = 8, BADLY = 8, LAST = 4, STILL_HURT = 60;
+    private static final int FULL = 20, FOOD_KEPT = 18, HURT = 3, HURT_MUCH = 8, LOW = 10, BADLY = 8, LAST = 4, STILL_HURT = 60;
     /** Fireproof for less than this isn't worth counting on, and eaten less than this much is worth stopping for. */
     private static final int SOON_OVER = 60, HARDLY_BEGUN = 16;
     /** Below this food heals a health only every 4 seconds. */
     private static final double SATED = 1.5;
-    private static final int TOTEM_AGAIN = 6, POP_KNOWN = 10, POPS_APART = 2400, LEAVE_ANYWAY = 600, BACK_IN = 60, NEWS_APART = 5, RECOVER_MOST = 2400;
+    private static final int TOTEM_AGAIN = 6, POP_KNOWN = 10, POPS_APART = 2400, LEAVE_ANYWAY = 600, BACK_IN = 60, NEWS_APART = 5, GET_AWAY = 100, RECOVER_MOST = 2400;
 
     private final int totemLimit;
     private Use eating = Use.NOTHING;
-    private int since, had, ticks, totemAsked = -99, poppedAt = -9999, hurtAt = -999, recoverSince, lavaAt = -999, sinksUntil, lowSince, inHandAt = -999;
-    private double lastHealth = FULL;
-    private boolean judged = true;
+    private int since, had, ticks, totemAsked = -99, poppedAt = -9999, hurtAt = -999, recoverSince, lavaAt = -999, sinksUntil, inHandAt = -999, burntAt = -999;
+    private double lastHealth, lastExtra;
+    private boolean judged = true, gaveUp;
     /** Why it is going to log out as soon as it is out of danger, or null. */
     String leaving;
     /** Eating until it is well again, and not flying on before. */
@@ -36,10 +36,12 @@ final class Care {
     /** Once per tick, before anything else. */
     void look(Now now) {
         ticks++;
-        double health = now.body().health() + now.body().extra();
-        if (health < lastHealth - 0.01) hurtAt = ticks;
+        double health = now.body().health(), extra = now.body().extra();
+        // Health that is low from before, as after a login, isn't something that hurts us now. Neither is what an apple put on top when its time is over.
+        if (health < lastHealth - 0.01 || extra > 0 && extra < lastExtra - 0.01) hurtAt = ticks;
         if (now.bag().totemInHand()) inHandAt = ticks;
         lastHealth = health;
+        lastExtra = extra;
         if (now.popped()) {
             pops++;
             if (ticks - poppedAt < POPS_APART) leaving = "Two totems went off within two minutes";
@@ -59,8 +61,15 @@ final class Care {
             lavaAt = ticks;
         }
         if (now.inLava() && !urgent) stop();
-        if (now.inLava()) recover();
-        else if (recovering && (now.body().health() >= FULL - 1 && !now.body().burning() || ticks - recoverSince > RECOVER_MOST)) recovering = false;
+        if (now.inLava() || now.body().burning()) burntAt = ticks;
+        if (hurtAt == ticks) gaveUp = false;
+        if (now.inLava() || now.body().health() <= LOW && !gaveUp) recover();
+        else if (recovering && now.body().health() >= FULL - 1 && !now.body().burning()) recovering = false;
+        // Nothing to get well with, so waiting for it doesn't help.
+        if (recovering && !now.inLava() && !now.body().burning() && (ticks - recoverSince > RECOVER_MOST || ticks - poppedAt > LEAVE_ANYWAY && !heals(now))) {
+            recovering = false;
+            gaveUp = true;
+        }
     }
 
     private void recover() {
@@ -68,20 +77,45 @@ final class Care {
         recovering = true;
     }
 
-    /** What to tell when it is time to go, or null. In lava that is the very last thing to do: whoever joins again is still in it. */
-    String out(Now now, int healthOut) {
+    /** What to tell when it is time to go for good, or null. That is only after a totem, and never in lava as long as it can still get out. */
+    String out(Now now) {
+        var body = now.body();
+        boolean proof = body.fireproof() > 0;
+        return leaving != null && (!now.inLava() && (!body.burning() || proof && body.fireproof() < SOON_OVER) || ticks - poppedAt > LEAVE_ANYWAY && ticks - poppedAt < POPS_APART) ? leaving : null;
+    }
+
+    /**
+     * What to tell when it is safer to be away for a while, or null: something hurts us now, and no totem is left. Being low
+     * alone is no reason. That heals in the air, and logging out doesn't make it better.
+     */
+    String away(Now now) {
         var body = now.body();
         double health = body.health() + body.extra();
-        boolean fire = now.inLava() || body.burning(), proof = body.fireproof() > 0;
-        if (fire && !proof && health <= LAST && now.bag().totems() == 0) return "Only " + (int) Math.ceil(body.health()) + " health left" + (now.inLava() ? ", and it is in lava" : ", and it is burning");
-        if (leaving != null && (!now.inLava() && (!body.burning() || proof && body.fireproof() < SOON_OVER) || ticks - poppedAt > LEAVE_ANYWAY && ticks - poppedAt < POPS_APART)) return leaving;
-        if (fire || recovering && (proof || ticks - poppedAt < LEAVE_ANYWAY)) {
-            lowSince = ticks;
-            return null;
-        }
-        if (body.health() > healthOut) lowSince = ticks;
-        // The news that a totem went off may come right after that of the health it left us with. One in the hand gives us the time.
-        return ticks - lowSince > (ticks - inHandAt <= NEWS_APART ? NEWS_APART : 0) ? "Only " + (int) Math.ceil(body.health()) + " health left" : null;
+        if (ticks - hurtAt > STILL_HURT || now.bag().totems() > 0) return null;
+        String left = "Only " + (int) Math.ceil(body.health()) + " health left";
+        // In lava and on fire that is the very last thing to do: whoever joins again is still in it.
+        if (now.inLava() || body.burning()) return health <= LAST && body.fireproof() == 0 ? left + (now.inLava() ? ", and it is in lava" : ", and it is burning") : null;
+        // The fire is out, so it is over. And the news that a totem went off may come right after that of the health it left us with.
+        return ticks - burntAt <= STILL_HURT || ticks - inHandAt <= NEWS_APART || ticks - poppedAt < LEAVE_ANYWAY || body.health() > LOW ? null : left + ", and no totem";
+    }
+
+    /** Something just hit us, and it wasn't fire. Then it gets away before it stops to eat. */
+    boolean flees() { return ticks - hurtAt < GET_AWAY && ticks - burntAt > STILL_HURT; }
+
+    /** Whether it is worth coming back into the fire. */
+    boolean canStopFire(Now now) { return now.bag().potions() > 0 || now.bag().enchanted() > 0 || now.bag().apples() > 0; }
+
+    private static boolean heals(Now now) {
+        return now.body().food() >= FOOD_KEPT || now.bag().food() > 0 || now.bag().apples() > 0 || now.bag().enchanted() > 0;
+    }
+
+    /** After a login nothing hurts us until something does, and it has to begin eating again. */
+    void rejoined() {
+        lastHealth = lastExtra = 0;
+        hurtAt = lavaAt = burntAt = inHandAt = -999;
+        sinksUntil = 0;
+        gaveUp = urgent = false;
+        eating = Use.NOTHING;
     }
 
     /** It came out of lava and fell back in, as when rockets fail. Then nothing but what makes it fireproof helps. */
@@ -140,7 +174,10 @@ final class Care {
         double missing = FULL - body.health();
         boolean hungry = body.food() < FULL && bag.food() > 0;
         // An apple only where food can't do it soon.
-        if (missing > HURT_MUCH && body.extra() == 0 && body.saturation() < SATED && bag.apples() > 0) return Use.GOLDEN_APPLE;
+        boolean low = body.health() <= LOW && ticks - poppedAt > LEAVE_ANYWAY;
+        if (missing > HURT_MUCH && body.extra() == 0 && (low || body.saturation() < SATED) && bag.apples() > 0) return Use.GOLDEN_APPLE;
+        // One of the good ones only when nothing else gets it well again.
+        if (low && body.extra() == 0 && body.food() < FOOD_KEPT && bag.food() == 0 && bag.enchanted() > 0) return Use.ENCHANTED_APPLE;
         return hungry && (body.food() < FOOD_KEPT || missing > HURT) ? Use.FOOD : Use.NOTHING;
     }
 

@@ -272,6 +272,11 @@ final class FakeGame {
         worstNanos = Math.max(worstNanos, took);
         if ((t & 15) == 0) tickMicros.add((int) (took / 1000));
         movedBack = popped = false;
+        // In the plugin someone else lands it then.
+        if (flight.mustLand() != null) {
+            end = "Asks to be landed: " + flight.mustLand();
+            return false;
+        }
         if (order.kind() != NetherFlight.Kind.LOG_OUT && !flight.wayOut() && !onGround) noWayOut++;
         if (flight.waiting()) waits++;
         if (keepLog) {
