@@ -348,6 +348,27 @@ class DangerTest {
         assertNotNull(c.saved().low);
     }
 
+    /** A carrot does nothing against fire, and wanting an apple isn't having eaten one. */
+    @Test void dropsTheCarrotForAnAppleWhenItBurns() {
+        across();
+        c.put(36, "golden_carrot", 64);
+        c.put(37, "enchanted_golden_apple", 64);
+        c.put(38, "netherrack", 64);
+        Bag.select(38);
+        CACHE.getPlayerCache().getThePlayer().setFood(15);
+        c.health = 19;
+        c.tick(4);
+        assertEquals(36, Bag.held(), c.doing());
+        c.burn();
+        c.tick(2);
+        assertEquals(36, Bag.held(), "the fire is out before it matters");
+        c.health = 16;
+        c.tick(4);
+        assertEquals(37, Bag.held(), c.doing());
+        assertTrue(c.doing().endsWith("Eating"), c.doing());
+        assertEquals(List.of(), c.outs);
+    }
+
     @Test void eatsRightAfterTheLoginWhenItBurns() {
         c.joinAgain();
         c.burn();

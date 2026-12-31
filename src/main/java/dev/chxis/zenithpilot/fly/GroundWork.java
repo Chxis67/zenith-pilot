@@ -32,6 +32,7 @@ import dev.chxis.zenithpilot.ground.Danger;
 import dev.chxis.zenithpilot.ground.Descent;
 import dev.chxis.zenithpilot.ground.DigUp;
 import dev.chxis.zenithpilot.ground.Fight;
+import dev.chxis.zenithpilot.ground.Fire;
 import dev.chxis.zenithpilot.ground.Foot;
 import dev.chxis.zenithpilot.ground.Frame;
 import dev.chxis.zenithpilot.ground.Kind;
@@ -147,6 +148,7 @@ public final class GroundWork extends Module implements Sky {
     private final Gson gson = new Gson();
     private final WorldBlocks blocks = new WorldBlocks();
     private final Eat eat = new Eat();
+    private final Fire burns = new Fire();
     private final Fight fight = new Fight();
     private final SiteSearch search = new SiteSearch();
     private final SkyWork sky;
@@ -401,6 +403,7 @@ public final class GroundWork extends Module implements Sky {
     void count() {
         sinceJoin++;
         silent++;
+        burns.tick(BOT.isTouchingLava(), at(Walk.at(this, x(), y(), z())) == Kind.FIRE, body().burning());
         health();
         fireTicks();
     }
@@ -702,8 +705,8 @@ public final class GroundWork extends Module implements Sky {
             input(Act.look(BOT.getYaw(), BOT.getPitch()), false);
             return true;
         }
-        boolean was = eat.eating(), click = eat.tick(want);
-        if (!was && eat.eating() && (want == Care.Do.APPLE || want == Care.Do.ENCHANTED)) sinceApple = 0;
+        boolean click = eat.tick(want);
+        if (eat.heals()) sinceApple = 0;
         // Up meanwhile, but not forward: Zenith is slowed down by eating at another moment than the server thinks.
         Act out = eat.eating() ? new Act(BOT.getYaw(), BOT.getPitch(), false, true, false, null) : Walk.out(this);
         input(out != null ? out : swim.tick(this), click);
@@ -714,7 +717,8 @@ public final class GroundWork extends Module implements Sky {
         if (moving && !eat.eating() && want != Care.Do.NOTHING) return still("Stopping to eat");
         boolean was = eat.eating(), click = eat.tick(want);
         if (!was && !eat.eating()) return false;
-        if (want == Care.Do.APPLE || want == Care.Do.ENCHANTED) sinceApple = 0;
+        // Not for one that it only wants, or it would wait for the next as if it had eaten it.
+        if (eat.heals()) sinceApple = 0;
         if (builder != null) builder.again();
         input(Act.look(BOT.getYaw(), BOT.getPitch()), click);
         fly.doing("Eating");
@@ -726,7 +730,7 @@ public final class GroundWork extends Module implements Sky {
         Float extra = me.getMetadataValue(15, MetadataTypes.FLOAT, Float.class);
         Byte flags = me.getMetadataValue(0, MetadataTypes.BYTE, Byte.class);
         return new Care.Body(me.getHealth(), extra == null ? 0 : extra, me.getFood(), flags != null && (flags & 1) != 0, BOT.isTouchingLava(), !BOT.isOnGround(),
-            sinceHurt < HURT_TICKS, me.getPotionEffectMap().containsKey(Effect.FIRE_RESISTANCE));
+            sinceHurt < HURT_TICKS, me.getPotionEffectMap().containsKey(Effect.FIRE_RESISTANCE), burns.takes());
     }
 
     /** Fire and effects stay with the account when it logs out. With something near, that is the danger. */

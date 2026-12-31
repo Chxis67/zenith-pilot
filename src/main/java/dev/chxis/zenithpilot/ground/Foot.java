@@ -48,7 +48,7 @@ public final class Foot {
             if (!n.shaken && n.body.health() <= n.outAt) return weak(n);
         }
         // The fire of the last login doesn't wait for the world either.
-        boolean soon = n.known && n.harmed && n.body.health() <= n.outAt;
+        boolean soon = n.known && (n.harmed && n.body.health() <= n.outAt || Care.saves(n.body, n.carried));
         if (!n.ready && !soon) return n.fights ? FIGHT : WAIT;
         if (n.fights && !(n.stands && n.calm && n.settled)) return FIGHT;
         if (!n.eating && !(n.stands && (n.calm || soon))) return n.ready ? WORK : WAIT;
