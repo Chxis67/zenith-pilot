@@ -36,7 +36,7 @@ final class FakeGame {
         boolean startFalling;
         /** Real ghasts and withers: one in a square of so many blocks where there is room for it, or 0. And whether the bot is told of what they shoot. */
         int ghasts, withers;
-        boolean seesBalls = true;
+        boolean seesBalls = true, seesHunters = !Boolean.getBoolean("noFoes");
         /** Whether lava runs, how many flights go through land where it ran long ago, and in bundles of how many ticks we hear of it. */
         boolean flow = Boolean.parseBoolean(System.getProperty("flow", "true"));
         double oldLand = 0.25;
@@ -287,6 +287,11 @@ final class FakeGame {
         if (faults.seesBalls) for (Ball b : balls) if (b.age > oneWay()) seen.add(new NetherFlight.Fireball(b.x, b.y, b.z, b.vx, b.vy, b.vz));
         asked = 0;
         long began = System.nanoTime();
+        if (faults.seesHunters) {
+            List<NetherFlight.Foe> foes = new ArrayList<>();
+            for (Hunter h : hunters.values()) if (h.y > 0 && Math.hypot(h.x - x, h.z - z) < 128) foes.add(new NetherFlight.Foe(h.x, h.y, h.z, h.wither));
+            flight.foes(foes);
+        }
         var order = flight.tick(new NetherFlight.Now(x, y, z, vx, vy, vz, onGround, inLava, gliding, burning, heard.body, heard.bag, rockets, wear, spares, ping, movedBack, popped, seen));
         long took = System.nanoTime() - began;
         nanos += took -= asked;

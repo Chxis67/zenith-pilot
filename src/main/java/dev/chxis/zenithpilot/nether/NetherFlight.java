@@ -80,6 +80,10 @@ public final class NetherFlight {
     private static final int HANGS = 60, HANGS_NEAR = 10, SQUEEZED = 30;
     /** After so long there it looks for another way, and then it asks to be landed. The same when so many rockets went within so many blocks. */
     private static final int HANGS_LONG = 300, HANGS_MOST = 600, PLACE = 40, PLACE_MOST = 1200, PLACE_ROCKETS = 40;
+    /** Blocks from which it fears them when they see us, and a wither anyway, for how many ticks after it saw them last, and how far it flies away. */
+    private static final int WITHER_NEAR = 100, WITHER_ANYWAY = 60, GHAST_NEAR = 64, FEARS = 60, FLEES_BY = 110, FLEES_TO = 25, FLED_MOST = 3, CALM = 100, FLEES_MOST = 400;
+    private static final double EYES = 2.5;
+    private static final double[] FLEES = {0, 0.7, -0.7, 1.4, -1.4, 2.1, -2.1, 0};
     private static final int NO_PROGRESS = 1200, NO_NEARER = 24000, STRIKES = 3, NEARER = 8, NEW_LAND = 30;
     private static final int BOXED_IN = 1200, CLOSED = 600, BOXED_NEAR = 6;
     private static final int LOOK_AHEAD = 11, UNDER_CEILING = 5, SHORTEST_BURN = 40, FIRE_AGAIN = 6, STOP_BEFORE = 2, STOP_MOST = 60, SWAP_LATE = 4, SWAP_AGAIN = 6, TIDY_EVERY = 100;
@@ -138,11 +142,17 @@ public final class NetherFlight {
     private Care care = new Care(TOTEMS_KEPT);
     private final WayUp wayUp;
     private double[][] up;
+    private List<Foe> foes = List.of();
+    private Foe feared;
+    private int fearUntil, calmUntil, fled, fledAt;
+    /** Whether it flies to a place away from what it fears instead of to the goal, and where that is. */
+    private boolean fleeing, forFleeing;
+    private double fleeX, fleeZ;
     private double hangX, hangY, hangZ;
     private int hangsSince;
     private double placeX = 1e9, placeZ;
     private int placeSince, placeRockets;
-    private boolean bending;
+    private boolean bending, stays;
     private final Bends bends;
     private double stuckX, stuckY, stuckZ;
     private int stuckSince;
@@ -185,6 +195,12 @@ public final class NetherFlight {
         this.highest = highest;
     }
 
+    /** Something that shoots at us. A wither follows too, a ghast has to see us. */
+    public record Foe(double x, double y, double z, boolean wither) { }
+
+    /** The withers and ghasts around, before each tick. It doesn't circle, wait or get well near them, but flies on or away first. */
+    public void foes(List<Foe> foes) { this.foes = foes; }
+
     /** With fewer totems than this left after one went off, it logs out and stays out. */
     public void keepTotems(int limit) { care = new Care(limit); }
 
@@ -212,7 +228,8 @@ public final class NetherFlight {
     /** Joined again after a break, somewhere in the air. What was seen before is still known. */
     public void rejoined() {
         land.leftAll();
-        jumped = coming = waiting = false;
+        jumped = coming = waiting = fleeing = false;
+        fearUntil = 0;
         care.rejoined();
         joinedAt = hangsSince = ticks;
         bending = false;
@@ -248,7 +265,8 @@ public final class NetherFlight {
         if (ticks % TIDY_EVERY == 0) land.tidy(now.x, now.z);
         rockets(now);
         way(now);
-        if (!arrived && Math.hypot(now.x - goalX, now.z - goalZ) <= tolerance && now.y >= lowest - RouteSearch.CELL && now.y <= highest + RouteSearch.CELL) {
+        fear(now);
+        if (!arrived && !fleeing && Math.hypot(now.x - goalX, now.z - goalZ) <= tolerance && now.y >= lowest - RouteSearch.CELL && now.y <= highest + RouteSearch.CELL) {
             arrived = true;
             rest = null;
         }
@@ -259,6 +277,52 @@ public final class NetherFlight {
         if (deadlyFall(now)) return again("It fell and couldn't open the elytra again", ADVICE_FALL);
         if (waitedInAll > WAIT_MOST) return again("The land ahead doesn't load", ADVICE_WAIT);
         return fly(now);
+    }
+
+    /** Circling is where it gets hit: 100 times as often as when it flies straight on. */
+    private void fear(Now now) {
+        Foe near = null;
+        double least = Double.MAX_VALUE;
+        for (Foe f : foes) {
+            double d = Math.sqrt((f.x - now.x) * (f.x - now.x) + (f.y - now.y) * (f.y - now.y) + (f.z - now.z) * (f.z - now.z));
+            if (d >= least || d > (f.wither ? WITHER_NEAR : GHAST_NEAR) || (!f.wither || d > WITHER_ANYWAY) && !land.sees(now.x, now.y, now.z, f.x, f.y + EYES, f.z, 0)) continue;
+            least = d;
+            near = f;
+        }
+        if (near != null) {
+            feared = near;
+            fearUntil = ticks + FEARS;
+        }
+        if (!fleeing) {
+            if (ticks < fearUntil && ticks >= calmUntil && mustLand == null && !quiet && (arrived && (feared.wither || fled == 0) || waiting && closedSince == 0)) {
+                if (arrived) fled++;
+                arrived = false;
+                fledAt = ticks;
+                flee(now);
+            }
+        } else if (ticks >= fearUntil || ticks - fledAt > FLEES_MOST) {
+            fleeing = false;
+            calmUntil = ticks + CALM;
+            anew();
+        } else if (Math.hypot(now.x - fleeX, now.z - fleeZ) < FLEES_TO * 2) flee(now);
+    }
+
+    private void flee(Now now) {
+        double away = Math.atan2(now.z - feared.z, now.x - feared.x);
+        for (double turned : FLEES) {
+            fleeX = now.x + Math.cos(away + turned) * FLEES_BY;
+            fleeZ = now.z + Math.sin(away + turned) * FLEES_BY;
+            if (land.ready(fleeX, fleeZ)) break;
+        }
+        fleeing = true;
+        anew();
+    }
+
+    private void anew() {
+        way = new double[0][];
+        rest = null;
+        failedKinds = narrow = closedSince = 0;
+        sinceAsked = ROUTE_CALM;
     }
 
     /** Whether what it has left is only enough for landing. Near the goal it can just as well land there. */
@@ -344,6 +408,8 @@ public final class NetherFlight {
 
     private void way(Now now) {
         var found = router.take();
+        // Asked before it changed its mind.
+        if (found != null && forFleeing != fleeing) found = null;
         if (found != null) {
             newRest = found.rest();
             searchTook = (int) (found.nanos() / 1_000_000 * SEARCH_SHARE / 50);
@@ -390,7 +456,8 @@ public final class NetherFlight {
                 shut = false;
                 askedAt = land.count();
                 avoid.removeIf(p -> p[3] < ticks);
-                router.ask(new RouteSearch.Want(land, starts, goalX, goalZ, Math.max(6, tolerance - 3), List.copyOf(avoid), lowest, highest));
+                router.ask(fleeing ? new RouteSearch.Want(land, starts, fleeX, fleeZ, FLEES_TO, List.copyOf(avoid)) : new RouteSearch.Want(land, starts, goalX, goalZ, Math.max(6, tolerance - 3), List.copyOf(avoid), lowest, highest));
+                forFleeing = fleeing;
             } else {
                 sinceAsked = 0;
                 noWay(false);
@@ -423,6 +490,12 @@ public final class NetherFlight {
         }
         failedKinds = 0;
         way = new double[0][];
+        if (fleeing) {
+            // Then where it is will have to do for a while.
+            fleeing = false;
+            calmUntil = ticks + CALM;
+            return;
+        }
         // Everything it can get to is known. Unless one of the chunks that didn't come does now.
         if (closedSince == 0 && !cut) closedSince = ticks;
         lookAgain();
@@ -516,7 +589,7 @@ public final class NetherFlight {
         }
         // In front of a narrow bend it may turn back again and again. There getting on has to count for more.
         double off = Math.abs(now.x - hangX) + Math.abs(now.y - hangY) + Math.abs(now.z - hangZ);
-        if (waiting || now.onGround || off > (bending ? SQUEEZED : HANGS_NEAR)) {
+        if (waiting || stays || now.onGround || off > (bending ? SQUEEZED : HANGS_NEAR)) {
             hangX = now.x;
             hangY = now.y;
             hangZ = now.z;
@@ -531,6 +604,8 @@ public final class NetherFlight {
             }
         }
         String no = "Found no way to the goal. The nearest it came is " + (int) nearest + " blocks";
+        // Ghasts are everywhere, and hurt less. A wither follows whoever it saw.
+        if (fled > FLED_MOST) return "Found no way to the goal, a wither stays there. The nearest it came is " + (int) nearest + " blocks";
         if (closedSince > 0 && ticks - closedSince > CLOSED) return no;
         if (now.onGround && ticks - boxedSince > BOXED_IN) return "There is no room to take off";
         if (ticks - newLandAt <= NO_PROGRESS && ticks - nearerAt <= NO_NEARER) return null;
@@ -590,9 +665,10 @@ public final class NetherFlight {
     }
 
     private Order fly(Now now) {
-        boolean climbs = ticks < climbUntil && now.y < climbTo && !now.onGround && roomAbove(now), well = care.leaving == null && (!care.recovering || care.flees()) && mustLand == null;
+        boolean climbs = ticks < climbUntil && now.y < climbTo && !now.onGround && roomAbove(now), well = care.leaving == null && (!care.recovering || care.flees() || ticks < fearUntil) && mustLand == null;
         boolean stay = arrived || waiting || way.length == 0 || ticks < slowUntil || !well;
-        doing = climbs ? "Climbing away from lava" : care.leaving != null ? "Leaving: " + care.leaving : mustLand != null ? mustLand + ", it has to land" : care.recovering ? stay ? "Getting well again" : "Getting away from what hurt it" : arrived ? "Circling at the goal" : ticks < slowUntil ? "Going slowly, the server moved it back" : closedSince > 0 ? "Looking for a way" : stay ? "Waiting for land to load" : "Flying";
+        stays = stay;
+        doing = climbs ? "Climbing away from lava" : care.leaving != null ? "Leaving: " + care.leaving : mustLand != null ? mustLand + ", it has to land" : fleeing ? "Getting away from a " + (feared.wither ? "wither" : "ghast") : care.recovering ? stay ? "Getting well again" : "Getting away from what hurt it" : arrived ? "Circling at the goal" : ticks < slowUntil ? "Going slowly, the server moved it back" : closedSince > 0 ? "Looking for a way" : stay ? "Waiting for land to load" : "Flying";
         if (climbs) {
             tx = now.x + now.vx;
             ty = climbTo + UNDER_CEILING;
