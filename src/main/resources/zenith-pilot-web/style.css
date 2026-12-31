@@ -44,6 +44,7 @@ input[type=number] { width: 92px; }
 .swatch { width: 14px; height: 14px; border-radius: 4px; flex: none; }
 .swatch.fresh { background: #4f8cff; } .swatch.old { background: #e5343f; } .swatch.ancient { background: #4fb04a; }
 .swatch.route { height: 3px; background: #fff; } .swatch.plan { height: 0; border-radius: 0; border-top: 3px dashed var(--rose-soft); }
+.swatch.likely { height: 0; border-radius: 0; border-top: 2px dotted #ff6b74; }
 .swatch.leads { border-radius: 2px; background: #c084fc; transform: rotate(45deg) scale(.8); }
 .swatch.finds { border-radius: 50%; background: #facc15; }
 

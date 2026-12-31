@@ -4,6 +4,7 @@ import dev.chxis.zenithpilot.core.Course;
 import dev.chxis.zenithpilot.core.Finds;
 import dev.chxis.zenithpilot.core.Item;
 import dev.chxis.zenithpilot.core.Leads;
+import dev.chxis.zenithpilot.core.LikelyTrails;
 import dev.chxis.zenithpilot.core.Pilot;
 import dev.chxis.zenithpilot.core.PilotState;
 import dev.chxis.zenithpilot.core.Tasks;
@@ -185,6 +186,24 @@ class WebSiteTest {
         assertTrue(json(send(post("/api/do", "{\"do\":\"show-hidden\"}").header("Cookie", cookie))).path("ok").asBoolean());
         // It is still in the queue, so there is no distance.
         assertEquals(List.of("best overworld NaN", "best the_nether NaN", "hide a", "show"), asked);
+    }
+
+    @Test void likelyTrails() throws Exception {
+        String cookie = login(), at = "/api/likely?dimension=overworld&x1=-10&z1=-20&x2=30&z2=40&shortest=5";
+        assertEquals(404, send(to(at).header("Cookie", cookie)).statusCode());
+        site.foresee(new LikelyTrails() {
+            @Override public List<Piece> in(String dimension, double west, double north, double east, double south, double shortest, int most) {
+                asked.add(dimension + " " + west + " " + north + " " + east + " " + south + " " + shortest);
+                return List.of(new Piece(1, 2, 3, 4, Kind.LIKELY), new Piece(5, 6, 7, 8, Kind.GOES_ON));
+            }
+            @Override public boolean ready() { return false; }
+        });
+        JsonNode all = json(send(to(at).header("Cookie", cookie)));
+        assertFalse(all.path("ready").asBoolean());
+        assertEquals("[[1,2,3,4,\"LIKELY\"],[5,6,7,8,\"GOES_ON\"]]", all.path("trails").toString());
+        assertEquals(List.of("overworld -10.0 -20.0 30.0 40.0 5.0"), asked);
+        assertEquals(400, send(to("/api/likely?dimension=overworld&x1=a").header("Cookie", cookie)).statusCode());
+        assertEquals(401, send(to(at)).statusCode());
     }
 
     @Test void itemPicturesNeedALoginAndARealName() throws Exception {

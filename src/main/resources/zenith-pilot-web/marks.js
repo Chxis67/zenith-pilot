@@ -1,12 +1,13 @@
 'use strict';
 
 /**
- * The route, the plan, the finds and where to search. A long plan has thousands of dashes, which can take longer than a frame,
+ * The likely trails, the route, the plan, the finds and where to search. A long plan has thousands of dashes, which can take longer than a frame,
  * so this runs as a worker and the map only shows the picture it makes.
  */
 function drawMarks(g, view, marks) {
   g.setTransform(view.ratio, 0, 0, view.ratio, view.margin, view.margin);
   g.lineJoin = g.lineCap = 'round';
+  drawLikely(g, view, marks.likely);
   for (const line of marks.route) drawLine(g, view, line, '#ffffff', 2);
   drawLine(g, view, marks.plan, '#fda4af', 2.5, [8, 7]);
   for (const l of marks.leads) drawLead(g, view, l);
@@ -66,6 +67,29 @@ function partsInView(view, points) {
     [x1, y1] = [x2, y2];
   }
   return parts;
+}
+
+/** Trails nobody has seen there yet, so thin and dashed in the colour of old chunks. The less sure, the fainter. */
+function drawLikely(g, view, likely) {
+  const edge = view.margin / view.ratio + 10, sure = new Path2D(), maybe = new Path2D();
+  for (const [x1, z1, x2, z2, kind] of likely) {
+    const ax = markX(view, x1), ay = markY(view, z1), bx = markX(view, x2), by = markY(view, z2);
+    if (Math.max(ax, bx) < -edge || Math.max(ay, by) < -edge || Math.min(ax, bx) > view.width + edge || Math.min(ay, by) > view.height + edge) continue;
+    const path = kind === 'LIKELY' ? sure : maybe;
+    path.moveTo(ax, ay);
+    path.lineTo(bx, by);
+  }
+  g.save();
+  g.lineCap = 'butt';
+  g.strokeStyle = '#ff6b74';
+  g.lineWidth = 2;
+  g.setLineDash([6, 4]);
+  g.stroke(sure);
+  g.globalAlpha = .6;
+  g.lineWidth = 1.25;
+  g.setLineDash([2, 4]);
+  g.stroke(maybe);
+  g.restore();
 }
 
 function drawDot(g, view, x, z, radius, color) {
