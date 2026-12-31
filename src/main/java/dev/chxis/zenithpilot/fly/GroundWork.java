@@ -2,6 +2,8 @@ package dev.chxis.zenithpilot.fly;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
+import com.zenith.cache.data.entity.Entity;
+import com.zenith.mc.damage_type.DamageTypeRegistry;
 import com.zenith.Proxy;
 import com.zenith.cache.data.entity.EntityStandard;
 import com.zenith.cache.data.entity.PotionEffect;
@@ -52,6 +54,7 @@ import org.geysermc.mcprotocollib.protocol.data.game.entity.player.Hand;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.type.EntityType;
 import org.geysermc.mcprotocollib.protocol.data.game.item.ItemStack;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.ClientboundLoginPacket;
+import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.entity.ClientboundDamageEventPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.ClientboundRespawnPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.entity.player.ClientboundBlockChangedAckPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.entity.player.ClientboundSetHealthPacket;
@@ -1102,6 +1105,10 @@ public final class GroundWork extends Module implements Sky {
                     if (p.getHealth() <= 0) s.executeInEventLoop(fly.tripWork()::died);
                     return p;
                 })
+                .inbound(ClientboundDamageEventPacket.class, (p, s) -> {
+                    if (p.getEntityId() == CACHE.getPlayerCache().getEntityId()) s.executeInEventLoop(() -> hit(p));
+                    return p;
+                })
                 .inbound(ClientboundLoginPacket.class, (p, s) -> {
                     newWorld();
                     s.executeInEventLoop(fly.tripWork()::again);
@@ -1124,6 +1131,21 @@ public final class GroundWork extends Module implements Sky {
     }
 
     /** Zenith takes health and food to be full until the server tells. */
+    /** Tells what hurts it, but not every bit of fire. */
+    private void hit(ClientboundDamageEventPacket p) {
+        var type = DamageTypeRegistry.REGISTRY.get(p.getSourceTypeId());
+        Entity who = CACHE.getEntityCache().get(p.getSourceCauseId());
+        String what = (type == null ? "something" : type.name()) + (who == null ? "" : " from a " + who.getEntityType().name().toLowerCase(java.util.Locale.ROOT) + " "
+            + Math.round(Math.hypot(Math.hypot(who.getX() - x(), who.getZ() - z()), who.getY() - y())) + " blocks away");
+        long now = System.nanoTime();
+        if (type != null && type.name().equals(hitBy) && now - hitAt < 5_000_000_000L && who == null) return;
+        hitBy = type == null ? "" : type.name();
+        hitAt = now;
+        fly.info("Hurt by {}", what);
+    }
+    private String hitBy = "";
+    private long hitAt;
+
     private void newWorld() {
         healthKnown = false;
         healthWait = answered = 0;

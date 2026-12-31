@@ -49,7 +49,7 @@ final class TripWork {
     /** How near the wings have to get to the goal, and how near two places are the same. */
     private static final double GOAL = 36, SAME = 10;
     /** Ticks in all, to get to a place, above it, and at the goal without any. */
-    private static final int LONGEST_SEARCH = 4800, GETS_THERE = 600, ABOVE = 360, NOTHING = 300;
+    private static final int LONGEST_SEARCH = 4800, CIRCLES = 1200, GETS_THERE = 600, ABOVE = 360, NOTHING = 300;
     /** How far from the goal it may land, and how far it may go around to get to a place. */
     private static final int NEAR = 72, ASTRAY = 100;
     /** When something runs out: ticks to find a place, and blocks to move on when there is none. */
@@ -117,6 +117,8 @@ final class TripWork {
     /** Places it didn't get down to. */
     private final List<Cell> tried = new ArrayList<>();
     private double landX = Double.NaN, landZ;
+    /** Ticks over the goal without a way down, at all places since the last time it went far off. */
+    private int circled;
     private int looked, searching, up, down, starts;
     private boolean out;
     /** Whether it stands, or null right after another connection. */
@@ -325,7 +327,7 @@ final class TripWork {
         if (trip != null) trip.forget();
         now = null;
         verdict = null;
-        looked = searching = down = starts = 0;
+        looked = searching = down = starts = circled = 0;
         flown = Work.BUSY;
         out = false;
         stands = null;
@@ -590,7 +592,10 @@ final class TripWork {
             boolean came = sky.coming();
             var look = sky.nether(!wings.pushed(), c -> suits(c, to) && Choice.may(c, mobs, ground::sees, false) && !wings.lavaComes(c.x(), c.y(), c.z()));
             if (look != null) {
-                if (!came) wings.stop();
+                if (!came) {
+                    wings.stop();
+                    if (sky.coming()) fly.info("Down to a portal in the air after circling for {} s", circled / 20);
+                }
                 fly.glide(look);
                 fly.doing("Stopping in the air for the second portal, at Y " + Math.round(y));
                 return;
@@ -627,13 +632,20 @@ final class TripWork {
         if (look != null) {
             if (!was) {
                 wings.stop();
-                fly.info("Landing in the nether at Y {} after {} ticks, with {} places found", chute.site().y(), searching, places.size());
+                fly.info("Landing in the nether at Y {} after {} ticks, with {} places found, after circling for {} s", chute.site().y(), searching, places.size(), circled / 20);
             }
             fly.glide(look);
             fly.doing("Landing in the nether, " + Math.round(Math.max(0, y - chute.site().y())) + " blocks above the ground");
             return;
         }
         if (++searching > (settles ? LONGEST_SETTLE : LONGEST_SEARCH)) flown = Work.FAILED;
+        // Whatever shoots around here gets better at it, so there is no staying for long.
+        if (!settles && ++circled > CIRCLES) {
+            fly.info("No way down around here in {} s, so it looks far from here", circled / 20);
+            circled = 0;
+            trip.farOff();
+            flown = Work.FAILED;
+        }
         // Now those with a monster will do that it turned back from before.
         if (searching == (settles ? Choice.SHORT : Choice.LONG)) tried.clear();
         double toX = to.x(), toZ = to.z();

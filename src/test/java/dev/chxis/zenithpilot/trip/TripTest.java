@@ -26,6 +26,11 @@ class TripTest {
 
     /** Only as much of a world as the steps can tell apart. */
     private static final class Fake {
+        /** How often it is told that it circled for too long, and where that was the last time. */
+        int circles;
+        boolean left;
+        double leftX, leftZ;
+
         /** A pair of portals and what is around each. */
         record Pair(double hx, double hz, double nx, double nz, Verdict here, Verdict nether) { }
 
@@ -248,6 +253,16 @@ class TripTest {
                 case LAND -> {
                     assertTrue(nether && air);
                     if (busy < 200) return;
+                    if (circles > 0) {
+                        circles--;
+                        trip.farOff();
+                        leftX = x;
+                        leftZ = z;
+                        left = true;
+                        end(Work.FAILED, "there is no way down");
+                        return;
+                    }
+                    if (left) assertTrue(Math.hypot(d.x() - leftX, d.z() - leftZ) >= 130, "far from where it circled");
                     if (r.nextDouble() < failing) {
                         end(Work.FAILED, "there is no place");
                         return;
@@ -280,6 +295,18 @@ class TripTest {
                 x += dx / far * 10;
                 z += dz / far * 10;
             }
+        }
+    }
+
+    /** After circling for too long it goes out of sight, and the trip still ends as usual. */
+    @Test void looksFarAwayAfterCirclingForTooLong() {
+        for (int circles = 1; circles <= 4; circles++) for (int seed = 0; seed < 20; seed++) {
+            Fake f = new Fake(new Random(seed), 0, 0);
+            f.circles = circles;
+            Do d = run(f, 0, 200_000);
+            assertNotNull(d);
+            assertEquals(What.FINISH, f.done.containsKey(What.FINISH) ? What.FINISH : d.what(), d.text());
+            assertEquals(0, f.circles);
         }
     }
 

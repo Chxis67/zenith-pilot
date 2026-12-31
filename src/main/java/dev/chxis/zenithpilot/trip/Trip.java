@@ -609,12 +609,20 @@ public final class Trip {
     /** Whether to build there in the nether. Under the sea only when nothing else worked. */
     public boolean fits(double x, double z) { return !spoiled(x, z) && (saved.failed >= PLACES / 2 || !sea(x, z) && (!road(x, z) || road(goal().x, goal().z))); }
 
+    /** It was around here for too long, so the next place is out of sight of whatever shoots here. */
+    public void farOff() { apart = FAR_OFF; }
+    private static final int FAR_OFF = 130;
+    /** How far from here the next place is at least, when more than usual. */
+    private int apart;
+
     /** Another place around there, away from here and from all bad ones: known land if there is any, or in rings that get wider. */
     private void elsewhere(Seen s) {
+        int close = Math.max(CLOSE, apart), away = Math.max(APART, apart);
+        apart = 0;
         var land = new ArrayList<Spot>();
         for (int far = 0; far <= COAST; far += BETWEEN) for (int i = 0, n = Math.max(1, far / 2); i < n; i++) {
             Spot p = new Spot(around().x + Math.sin(2 * Math.PI * i / n) * far, around().z + Math.cos(2 * Math.PI * i / n) * far);
-            if (above(p.x, p.z) == Coast.Is.LAND && !spoiled(p.x, p.z) && !road(p.x, p.z) && p.away(s.x(), s.z()) >= CLOSE && land.stream().noneMatch(o -> o.away(p.x, p.z) < CLOSE)) land.add(p);
+            if (above(p.x, p.z) == Coast.Is.LAND && !spoiled(p.x, p.z) && !road(p.x, p.z) && p.away(s.x(), s.z()) >= close && land.stream().noneMatch(o -> o.away(p.x, p.z) < CLOSE)) land.add(p);
         }
         // The nearest first, and another one after each that didn't work.
         if (!land.isEmpty()) {
@@ -624,7 +632,7 @@ public final class Trip {
         for (int i = 0; ; i++) {
             double far = 1.5 * APART * (1 + i / 8), a = Math.PI / 4 * i + saved.failed;
             Spot p = new Spot(around().x + Math.sin(a) * far, around().z + Math.cos(a) * far);
-            if (p.away(s.x(), s.z()) < APART || spoiled(p.x, p.z) || i < 24 && (sea(p.x, p.z) || road(p.x, p.z))) continue;
+            if (p.away(s.x(), s.z()) < away || spoiled(p.x, p.z) || i < 24 && (sea(p.x, p.z) || road(p.x, p.z))) continue;
             saved.goal = p;
             return;
         }
