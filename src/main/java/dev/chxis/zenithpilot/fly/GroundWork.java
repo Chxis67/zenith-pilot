@@ -24,6 +24,7 @@ import dev.chxis.zenithpilot.ground.Ascent;
 import dev.chxis.zenithpilot.ground.Builder;
 import dev.chxis.zenithpilot.ground.Care;
 import dev.chxis.zenithpilot.ground.Cell;
+import dev.chxis.zenithpilot.ground.Cover;
 import dev.chxis.zenithpilot.ground.Danger;
 import dev.chxis.zenithpilot.ground.Descent;
 import dev.chxis.zenithpilot.ground.DigUp;
@@ -127,6 +128,9 @@ public final class GroundWork extends Module implements Sky {
     private int later;
     private Descent descent;
     private Builder builder;
+    private Cover cover;
+    /** Whether a ghast was in sight since it began here. */
+    private boolean watched;
     private StepOut stepOut;
     /** The height it began to dig at. */
     private double from;
@@ -224,6 +228,8 @@ public final class GroundWork extends Module implements Sky {
     }
 
     private void job(What what, Cell at, String text) {
+        cover = null;
+        watched = false;
         if (what != What.PORTAL) later = 0;
         var next = new Order();
         next.what = what;
@@ -284,6 +290,7 @@ public final class GroundWork extends Module implements Sky {
         winged = false;
         search.restart();
         sky.forget();
+        cover = null;
         blocks.forget();
         eat.reset();
         sinceJoin = working = waitInPortal = waitFull = 0;
@@ -583,6 +590,14 @@ public final class GroundWork extends Module implements Sky {
     }
 
     private boolean still(String text) {
+        if (order.what == What.STAND && ready() && shut()) {
+            Act dig = Cover.open(this);
+            if (dig != null) {
+                fly.doing("Digging out of the portal it closed in");
+                input(dig, false);
+                return true;
+            }
+        }
         fly.doing(text);
         // Also so that AntiAFK doesn't walk it around.
         input(Act.look(BOT.getYaw() + (++stir % STIR == 0 ? (stir / STIR % 2 == 0 ? 15 : -15) : 0), BOT.getPitch()), false);
@@ -618,7 +633,16 @@ public final class GroundWork extends Module implements Sky {
             }
             builder = new Builder(order.frame, order.through, config.groundPace);
         }
-        if (sky.hangs(order.frame) && !order.frame.lit(this) && sinceHurt < HURT_TICKS && !sky.quiet()) return finished(Work.FAILED, "Something shoots at it.");
+        String shot = order.frame.lit(this) ? null : shot();
+        if (shot != null) return finished(Work.FAILED, shot);
+        if (config.coverPortals && nether() && order.through && watched && builder.lights() && !order.frame.lit(this)) {
+            if (cover == null) cover = new Cover(order.frame, Math.min(Cover.CELLS, toSpare()), config.groundPace, config.skyPace);
+            if (!cover.done()) {
+                fly.doing("Closing the portal in against ghasts");
+                input(cover.tick(this), false);
+                return true;
+            }
+        }
         if (order.through && later > 0 && builder.lights() && sky.hangs(order.frame) && !sky.enough(later)) return finished(Work.NEVER, "There aren't enough blocks left for the way out.");
         // Before it lights it, and before it walks into one that burns already.
         boolean inside = at(Cell.at(x(), y() + 0.01, z())) == Kind.PORTAL;
@@ -635,6 +659,12 @@ public final class GroundWork extends Module implements Sky {
             }
             case DONE -> {
                 if (!order.through) yield finished(Work.DONE, "The portal is lit.");
+                if (!order.frame.lit(this)) {
+                    // A fireball has put it out. So it lights it again.
+                    builder = null;
+                    waitInPortal = 0;
+                    yield true;
+                }
                 fly.doing("Waiting in the portal");
                 if (++waitInPortal % CARRIED == 0) {
                     order.at = Arrival.aside(this, Cell.at(x(), y() + 0.01, z()));
@@ -644,6 +674,30 @@ public final class GroundWork extends Module implements Sky {
             }
         };
     }
+
+    /** What makes this a bad place because of what shoots there, or null. */
+    private String shot() {
+        boolean hangs = sky.hangs(order.frame);
+        if (!hangs && !(config.coverPortals && nether())) return null;
+        boolean quiet = sky.quiet();
+        watched |= !quiet;
+        if (quiet) return null;
+        if (sky.wither()) return "A wither is in sight.";
+        // With the frame complete it is through sooner than it is somewhere else.
+        if (order.frame.done(this) == Frame.PIECES) return null;
+        if (sinceHurt < HURT_TICKS) return "A ghast shoots at it.";
+        if (!config.coverPortals) return null;
+        return order.frame.done(this) == 0 ? "A ghast is near." : sky.fireball() ? "A ghast shoots at it." : null;
+    }
+
+    /** Hard blocks that no portal needs, with one more portal kept for a bad exit. */
+    private int toSpare() {
+        int each = Frame.PIECES + (config.skyPortal ? SkyBase.FILLER : 4);
+        return Math.min(has(Stuff.HARD), Bag.count(stuff(Stuff.OBSIDIAN)) + Bag.count(GroundWork::filler) - Math.max(1, later) * each);
+    }
+
+    /** Whether it has come back into a portal that it closed in. */
+    boolean shut() { return config.coverPortals && nether() && Cover.shut(this, Cell.at(x(), y() + 0.01, z())); }
 
     /** Once it burns, it is in the other world four seconds later, and that may be next to lava. */
     private boolean precaution() {
@@ -767,7 +821,7 @@ public final class GroundWork extends Module implements Sky {
     @Override public float pitch() { return BOT.getPitch(); }
     @Override public double eye() { return BOT.getEyeY(); }
     @Override public boolean onGround() { return BOT.isOnGround(); }
-    @Override public int has(Stuff what) { return what == Stuff.FILLER ? Bag.count(GroundWork::filler) + spare() : Bag.count(stuff(what)); }
+    @Override public int has(Stuff what) { return Bag.count(stuff(what)) + (what == Stuff.FILLER || what == Stuff.HARD ? spare() : 0); }
 
     static boolean filler(ItemStack s) { return s != null && Filler.is(name(s)); }
 
@@ -781,6 +835,7 @@ public final class GroundWork extends Module implements Sky {
         return s -> s != null && switch (what) {
             case OBSIDIAN -> s.getId() == ItemRegistry.OBSIDIAN.id();
             case FILLER -> filler(s);
+            case HARD -> Filler.hard(name(s));
             case LIGHTER -> s.getId() == ItemRegistry.FLINT_AND_STEEL.id();
             case PICKAXE -> (s.getId() == ItemRegistry.DIAMOND_PICKAXE.id() || s.getId() == ItemRegistry.NETHERITE_PICKAXE.id()) && Bag.left(s) > SOMETHING_LEFT;
         };
@@ -802,7 +857,7 @@ public final class GroundWork extends Module implements Sky {
 
     @Override public boolean hold(Stuff what) {
         if (what == null) return true;
-        var want = what == Stuff.FILLER ? bestFiller() : stuff(what);
+        var want = what == Stuff.FILLER ? bestFiller() : stuff(what == Stuff.HARD && Bag.count(stuff(what)) == 0 && spare() > 0 ? Stuff.OBSIDIAN : what);
         if (want.test(Bag.item(Bag.held()))) return true;
         if (moving) return false;
         int slot = Bag.fetchHand(want);

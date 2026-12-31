@@ -19,6 +19,9 @@ final class SkyRun {
     boolean landed, failed;
     /** How often it flew on because of a ghast, and how often it had to log out for a while. */
     int flownOn, outs;
+    boolean covers = Boolean.parseBoolean(System.getProperty("covers", "true"));
+    private boolean watched;
+    private Cover cover;
     int places, falls, joined = 1000, downTicks, baseTicks, frameTicks, stood = -1, builders;
     double off, cut, startY = Double.NaN, lowest = Double.POSITIVE_INFINITY;
     String why = "";
@@ -40,6 +43,8 @@ final class SkyRun {
         frame = w.frame = null;
         base = null;
         builder = null;
+        cover = null;
+        watched = false;
         down = new SkyDown(nether, places, pace, new Chute(new Random(w.random.nextLong())));
     }
 
@@ -161,7 +166,7 @@ final class SkyRun {
             if (base.state() == SkyBase.State.DONE) base = null;
             return;
         }
-        if (w.ghasts > 0 && !frame.lit(w) && w.ghast(64) && w.tick - w.lastHurt < 60) {
+        if (w.ghasts > 0 && !frame.lit(w) && frame.done(w) < Frame.PIECES && w.ghast(64) && w.tick - w.lastHurt < 60) {
             flownOn++;
             fly();
             wings.accept(this);
@@ -169,6 +174,14 @@ final class SkyRun {
         }
         frameTicks++;
         if (builder == null) builder = new Builder(frame, true, 6);
+        watched |= w.ghasts > 0 && w.ghast(64);
+        if (watched && covers && builder.lights()) {
+            if (cover == null) cover = new Cover(frame, Cover.CELLS, 6, pace);
+            if (!cover.done()) {
+                w.run(cover.tick(w));
+                return;
+            }
+        }
         if (builder.state() == Builder.State.DONE) {
             if (frame.lit(w)) {
                 w.run(Act.still(w));

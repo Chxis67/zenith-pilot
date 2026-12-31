@@ -386,6 +386,7 @@ final class TripWork {
     private boolean unsafe() { return !BOT.isTouchingLava() && (fly.hurt() || stranger()); }
 
     private Arrival.Verdict look(boolean nether) {
+        if (ground.shut()) return null; // it digs itself out first
         if (verdict == null || ++looked >= LOOK_EVERY) {
             looked = 0;
             Cell feet = Cell.at(BOT.getX(), BOT.getY() + 0.01, BOT.getZ());

@@ -36,6 +36,8 @@ public class Config {
         public boolean skyPortal = false;
         /** Ticks from one such block to the next, at least. Twice as long at each further place. */
         public int skyPace = 10;
+        /** With a ghast near it builds elsewhere in the nether, and with one that comes later it closes the portal in at eye height before it lights it. */
+        public boolean coverPortals = false;
         /** Only by day and without thunder, as on the ground. Only needed where there are phantoms: no other monster gets up there. */
         public boolean skyByDay = false;
         /** In the nether it goes on after a totem went off while at least this many are left. -1 leaves after every one. */

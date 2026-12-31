@@ -40,7 +40,7 @@ final class SkyWork {
     private SkyDown down;
     private SkyBase base;
     private int places, held, searched, builds, looked, falls;
-    private boolean low, quiet, falling;
+    private boolean low, quiet = true, falling;
     private String dimension = "";
 
     SkyWork(FlyModule fly, GroundWork ground, Config.Fly config) {
@@ -82,6 +82,14 @@ final class SkyWork {
     boolean quiet() {
         if (looked++ % LOOK_EVERY == 0) quiet = CACHE.getEntityCache().getEntities().values().stream().noneMatch(this::shoots);
         return quiet;
+    }
+
+    boolean wither() { return CACHE.getEntityCache().getEntities().values().stream().anyMatch(e -> e.getEntityType() == EntityType.WITHER && shoots(e)); }
+
+    /** Whether a fireball is in the air near it. */
+    boolean fireball() {
+        return CACHE.getEntityCache().getEntities().values().stream().anyMatch(e -> e.getEntityType() == EntityType.FIREBALL
+            && Math.hypot(Math.hypot(e.getX() - ground.x(), e.getZ() - ground.z()), e.getY() - ground.y()) < GHAST);
     }
 
     /** A ghast that is near enough, and any wither at all. */

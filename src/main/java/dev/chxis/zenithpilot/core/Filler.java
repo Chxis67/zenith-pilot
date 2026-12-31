@@ -27,6 +27,11 @@ public final class Filler {
 
     private Filler() { }
 
+    /** Too hard for the fireball of a ghast, unlike netherrack. */
+    private static final Set<String> HARD = Set.of("cobblestone", "stone", "andesite", "diorite", "granite", "tuff", "deepslate", "cobbled_deepslate", "blackstone", "basalt", "smooth_basalt", "end_stone");
+
+    public static boolean hard(String name) { return HARD.contains(name) && is(name); }
+
     /** The lowest is used first: cheap ones, then others, then those that burn, and the quickest to dig out again of each. */
     public static int rank(String name) {
         Block b = BlockRegistry.REGISTRY.get(name);

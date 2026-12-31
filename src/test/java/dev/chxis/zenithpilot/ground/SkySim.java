@@ -123,10 +123,11 @@ final class SkySim implements Sky {
     @Override public int answerTicks() { return (msUp + msDown) / TICK + 1; }
     @Override public int sequence() { return sequence; }
     @Override public boolean answered(int n) { return answered >= n; }
-    @Override public int has(Stuff what) { return bag.get(what) + (what == Stuff.FILLER ? spare() : 0); }
+    @Override public int has(Stuff what) { return bag.getOrDefault(what, 0) + (what == Stuff.FILLER || what == Stuff.HARD ? spare() : 0); }
     private int spare() { return Math.max(0, bag.get(Stuff.OBSIDIAN) - (frame == null ? Frame.PIECES : Frame.PIECES - frame.done(this)) - later * Frame.PIECES); }
 
     @Override public boolean hold(Stuff what) {
+        if (what == Stuff.HARD) what = Stuff.OBSIDIAN;
         if (what == Stuff.FILLER && bag.get(what) == 0 && spare() > 0) what = Stuff.OBSIDIAN;
         if (what == null || hand == what) return true;
         if (!moving && random.nextInt(3) == 0 && bag.get(what) > 0) hand = what;
@@ -310,9 +311,9 @@ final class SkySim implements Sky {
     private static final double ARMOUR = 0.25, RANGE = 64;
 
     boolean sees(double x, double y, double z) {
-        double dx = x - g.x, dy = y - g.y - 1, dz = z - g.z;
+        double up = eyes(gliding, sneak), dx = x - g.x, dy = y - g.y - up, dz = z - g.z;
         int n = (int) Math.ceil(Math.sqrt(dx * dx + dy * dy + dz * dz));
-        for (int i = 2; i < n; i++) if (base.at(Cell.at(g.x + dx * i / n, g.y + 1 + dy * i / n, g.z + dz * i / n)).full()) return false;
+        for (int i = 0; i < 2 * n; i++) if (real(Cell.at(g.x + dx * i / 2 / n, g.y + up + dy * i / 2 / n, g.z + dz * i / 2 / n)).full()) return false;
         return true;
     }
 

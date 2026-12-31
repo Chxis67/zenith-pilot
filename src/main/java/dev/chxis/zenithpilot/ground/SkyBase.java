@@ -53,16 +53,7 @@ public final class SkyBase {
 
     // ---- which portal ----
 
-    /** The one to build around this block, or null when something is in the way. */
-    public static Frame around(Blocks b, Cell first) {
-        for (int along = 0; along < 2; along++) {
-            Frame f = with(first, 2, 0, along == 0);
-            if (fits(b, f)) return f;
-        }
-        return null;
-    }
-
-    /** The one that somebody stands on who came back in the middle of the work, or null. Everything there has to be part of it. */
+    /** The one that belongs to the block somebody stands on, also when they come back in the middle of the work, or null. Everything there has to be part of it. */
     public static Frame at(Blocks b, Cell feet) {
         Cell on = feet.up(-1);
         if (!b.at(on).firm()) return null;
@@ -93,10 +84,11 @@ public final class SkyBase {
         List<Cell> ours = new ArrayList<>(), helpers = new ArrayList<>(List.of(f.cell(0, 4), f.cell(2, 1)));
         for (int[] o : Frame.OBSIDIAN) ours.add(f.cell(o));
         for (Piece p : pieces(f)) if (p.with == Stuff.FILLER) helpers.add(p.cell);
+        for (int column = 1; column <= 2; column++) for (int off = -1; off <= 1; off += 2) helpers.add(f.before(column, 2, off)); // see Cover
         for (int c = -1; c <= Frame.WIDE; c++) for (int r = 0; r <= Frame.HIGH; r++) for (int off = -1; off <= 1; off++) {
             Cell at = f.before(c, r, off);
             Kind k = b.at(at);
-            if (k == Kind.AIR || (k == Kind.PORTAL || k == Kind.FIRE) && off == 0) continue;
+            if (k == Kind.AIR || k == Kind.FIRE || k == Kind.PORTAL && off == 0) continue;
             if (!(k == Kind.OBSIDIAN && ours.contains(at)) && !(k.firm() && helpers.contains(at))) return false;
         }
         return true;
