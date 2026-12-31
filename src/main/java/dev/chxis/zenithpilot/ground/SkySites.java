@@ -10,8 +10,8 @@ import java.util.function.Predicate;
  * the height carries over to the overworld, and the way out of a high one is hardly ever a cave.
  */
 public final class SkySites {
-    /** Of the block it comes down on. */
-    static final int LOWEST = 80, HIGHEST = 110;
+    /** Of the block it comes down on. The higher ones are better. Where it circles below one it may hang down to LOWER, as long as that is free too. */
+    static final int LOWEST = 70, LOWER = 65, HIGHEST = 110;
     /** Free space around that: for turning on the spot, for the portal, and below for the tries that fail. */
     static final int WIDE = 5, ABOVE = 13;
     /** No lava or fire this close, also not under the free space, and none in the rock above it, where it could begin to run. */

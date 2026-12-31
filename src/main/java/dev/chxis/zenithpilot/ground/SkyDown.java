@@ -166,7 +166,7 @@ public final class SkyDown {
     /** Where it would be slow, above this place or lower in the same column, so that it can glide there from here. */
     private Cell below(Sky g, Cell c) {
         int y = Math.min(c.y(), (int) Math.floor(g.y()) - START - 2);
-        if (y < SkySites.LOWEST) return null;
+        if (y < SkySites.LOWER) return null;
         Cell lower = c.up(y - c.y());
         return y == c.y() || sites.good(g, lower) ? lower.up(START) : null;
     }

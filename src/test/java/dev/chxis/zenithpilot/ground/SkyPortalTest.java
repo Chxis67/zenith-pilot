@@ -112,7 +112,7 @@ class SkyPortalTest {
                 all.add(run, name, 40_000);
                 if (run.done()) {
                     int y = run.frame.start().y();
-                    assertTrue(y >= SkySites.LOWEST - SkyDown.NOT_LOWER && y <= SkySites.HIGHEST + 1, "at " + y);
+                    assertTrue(y >= SkySites.LOWER - SkyDown.NOT_LOWER && y <= SkySites.HIGHEST + 1, "at " + y);
                 }
             }
             System.out.println("nether, " + name + ": " + all);
