@@ -66,6 +66,12 @@ public record NetherTrip(double blocks, double seconds, double overworldSeconds,
     /** What is missing right before it goes into the nether, or null. */
     public static String missingAtPortal(double fromX, double fromZ, double toX, double toZ, List<Item> items, int totems) { return of(fromX, fromZ, toX, toZ, items, totems, true).missing(); }
 
+    /** Whether it is enough for so many nether blocks back to a portal, and for another one there. */
+    public static boolean back(double nether, List<Item> items) {
+        return count(items, named("firework_rocket")) >= nether * ROCKETS + ROCKETS_KEPT - 64 && items.stream().mapToDouble(NetherTrip::life).sum() >= (nether * SECONDS + LANDINGS) * DETOURS
+            && count(items, named("obsidian")) >= 10 && count(items, named("flint_and_steel")) > 0;
+    }
+
     /** @param built the first portal stands. What landing and building it took is gone by then, so less is enough */
     private static NetherTrip of(double fromX, double fromZ, double toX, double toZ, List<Item> items, int totems, boolean built) {
         double blocks = Math.hypot(toX - fromX, toZ - fromZ), nether = blocks / SCALE;

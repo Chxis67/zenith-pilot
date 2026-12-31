@@ -28,7 +28,7 @@ class WorldBlocksTest {
         // somebody's, or not to be dug
         "chest,PART", "ender_chest,PART", "oak_door,PART", "bedrock,PART", "enchanting_table,PART", "oak_fence_gate,PART",
         // dangerous
-        "honey_block,HARM", "magma_block,HARM", "powder_snow,HARM", "cactus,HARM", "sweet_berry_bush,HARM", "wither_rose,HARM", "cobweb,HARM", "fire,FIRE", "lava,LAVA",
+        "honey_block,HARM", "ice,ICE", "packed_ice,ICE", "blue_ice,ICE", "frosted_ice,HARM", "magma_block,HARM", "powder_snow,HARM", "cactus,HARM", "sweet_berry_bush,HARM", "wither_rose,HARM", "cobweb,HARM", "fire,FIRE", "lava,LAVA",
         // nothing
         "short_grass,PLANT", "crimson_roots,PLANT", "nether_sprouts,PLANT", "twisting_vines,PLANT"
     })

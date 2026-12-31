@@ -122,6 +122,22 @@ class WayOutTest {
         }
     }
 
+    /** A frozen sea. It slides there, and stops all the same. */
+    @Test void walksOutOnIce() {
+        for (int i = 0; i < 40; i++) {
+            World w = land(i, c -> c.y() < 0 ? Kind.ICE : Kind.AIR);
+            var v = Arrival.judge(w, Walk.feet(w), false, java.util.List.of(), c -> false);
+            assertEquals(Arrival.How.GOOD, v.how(), v.why());
+            Cell goal = new Cell(i % 2 == 0 ? 4 : -3, 64, i % 5 - 2);
+            StepOut out = new StepOut(goal);
+            int t = 0;
+            for (; t < 600 && !out.done() && !out.failed(); t++) w.run(out.tick(w));
+            assertTrue(out.done(), "run " + i + ", at " + w.x + " " + w.y + " " + w.z);
+            for (int k = 0; k < 40; k++) w.run(Act.still(w));
+            assertEquals(goal, Walk.feet(w), "it doesn't slide on");
+        }
+    }
+
     /** Full blocks and lower ones mixed, one up and down at a time. */
     @Test void walksOverMixedGround() {
         for (int i = 0; i < 10 * RUNS; i++) {
@@ -164,5 +180,19 @@ class WayOutTest {
         World w = portal(0, c -> c.y() < 0 ? Kind.GROUND : Kind.PART);
         assertEquals(WayOut.State.FAILED, run(w).state());
         assertEquals(Kind.PART, w.real(new Cell(1, 64, 0)));
+    }
+
+    /** It comes back to a portal the server made, some blocks away. A ghast may have put it out, or half of it is gone. */
+    @Test void findsThePortalAgain() {
+        World w = land(1, c -> c.y() < 0 ? Kind.GROUND : Kind.AIR);
+        Cell feet = new Cell(7, 64, 3);
+        assertEquals(w.frame, Frame.there(w, feet, 9));
+        for (int[] i : Frame.INSIDE) w.seen.put(w.frame.cell(i), Kind.AIR);
+        assertEquals(w.frame, Frame.there(w, feet, 9), "it only has to be lit");
+        assertNull(Builder.missing(w, w.frame));
+        w.seen.put(w.frame.cell(3, 2), Kind.AIR);
+        assertNull(Frame.there(w, feet, 9), "it builds another one");
+        World shut = land(1, c -> c.y() < 0 ? Kind.GROUND : Math.abs(c.x()) == 2 ? Kind.GROUND : Kind.AIR);
+        assertNull(Frame.there(shut, feet, 9), "behind a wall");
     }
 }

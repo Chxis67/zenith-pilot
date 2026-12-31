@@ -11,8 +11,10 @@ public final class Arrival {
     /**
      * @param out   where to stand for taking off, or when it isn't good, for a moment before going back in. Null without such a place
      * @param start where there would be room to take off although it isn't good, for when there is no way back, or null
+     * @param sea   whether it is somewhere under the sea. Then the next place has to be far from there
      */
-    public record Verdict(How how, Cell out, String why, Cell start) {
+    public record Verdict(How how, Cell out, String why, Cell start, boolean sea) {
+        public Verdict(How how, Cell out, String why, Cell start) { this(how, out, why, start, false); }
         public Verdict(How how, Cell out, String why) { this(how, out, why, null); }
     }
 
@@ -49,14 +51,26 @@ public final class Arrival {
             else if (sky ? runway.test(c) : roomy(b, c)) return new Verdict(How.GOOD, c, "");
         }
         Cell aside = aside(b, feet);
-        if (sky && aside != null && !hurts(b, aside, 1)) return new Verdict(How.CAVE, aside, "it came out in a cave");
-        return bad(b, feet, hurts ? "lava or fire is at the portal" : sky ? "it came out in a cave" : "there is no room to take off");
+        if (sky && aside != null && !hurts(b, aside, 1)) return new Verdict(How.CAVE, aside, sea(b, feet) ? "it came out in a cave under the sea" : "it came out in a cave", null, sea(b, feet));
+        return bad(b, feet, hurts ? "lava or fire is at the portal" : sky ? "it came out in a cave" : "there is no room to take off", sky && sea(b, feet));
     }
 
-    private static Verdict bad(Blocks b, Cell feet, String why) {
+    /** Whether most of what is above around there is water, also below ice. */
+    private static boolean sea(Blocks b, Cell feet) {
+        int wet = 0;
+        for (int dx = -LOOK; dx <= LOOK; dx += LOOK) for (int dz = -LOOK; dz <= LOOK; dz += LOOK) {
+            int x = feet.x() + dx, z = feet.z() + dz, y = b.top(x, z) - 1;
+            while (y > feet.y() && b.at(x, y, z) == Kind.ICE) y--;
+            if (y > feet.y() && b.at(x, y, z) == Kind.WATER) wet++;
+        }
+        return wet >= 5;
+    }
+
+    private static Verdict bad(Blocks b, Cell feet, String why) { return bad(b, feet, why, false); }
+    private static Verdict bad(Blocks b, Cell feet, String why, boolean sea) {
         Cell start = null;
         for (Cell c : Walk.around(b, Walk.exits(b, feet), STEPS)) if (start == null && !hurts(b, c, 1) && roomy(b, c)) start = c;
-        return new Verdict(How.BAD, aside(b, feet), why, start);
+        return new Verdict(How.BAD, aside(b, feet), why, start, sea);
     }
 
     /** Right beside the portal, for a moment. Lava level with the floor next to it is fine when there is nothing better. */

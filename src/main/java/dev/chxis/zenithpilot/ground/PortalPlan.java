@@ -63,7 +63,7 @@ final class PortalPlan {
         for (int[] o : Frame.OBSIDIAN) {
             Kind k = b.at(f.cell(o));
             if (k == Kind.UNKNOWN) return stuck("the world isn't loaded");
-            if (k == Kind.LAVA || k == Kind.WATER || k == Kind.HARM || k == Kind.LOW || k == Kind.SCRAP || k == Kind.PART) return stuck("something is in the way of the portal");
+            if (k == Kind.LAVA || k == Kind.WATER || k == Kind.HARM || k == Kind.LOW || k == Kind.ICE || k == Kind.SCRAP || k == Kind.PART) return stuck("something is in the way of the portal");
         }
         if (f.complete(b)) return light();
         for (int[] o : Frame.OBSIDIAN) {
