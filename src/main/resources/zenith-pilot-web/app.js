@@ -404,10 +404,10 @@ function goButton(text, body) {
 }
 
 const LIKELY = {
-  LIKELY: 'A trail of old chunks likely runs here. Nobody has looked yet.',
-  MAYBE: 'A trail of old chunks may run here. Nobody has looked yet.',
-  GOES_ON: 'A trail of old chunks goes out here, and this is where it leads if it stays straight.',
-  EITHER: 'A trail of old chunks goes one of two ways here, and both fit about as well.',
+  LIKELY: 'A trail of old chunks likely runs here. We haven\u2019t seen this land yet.',
+  MAYBE: 'Only a guess: a trail of old chunks may run here. About half of these are right.',
+  GOES_ON: 'Only a guess: a trail of old chunks goes out here, and leads this way if it stays straight.',
+  EITHER: 'Only a guess: a trail of old chunks goes one of two ways here, and both fit about as well.',
 };
 
 function place(x, z, find) {

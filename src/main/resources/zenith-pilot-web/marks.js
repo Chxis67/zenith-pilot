@@ -85,9 +85,9 @@ function drawLikely(g, view, likely) {
   g.lineWidth = 2;
   g.setLineDash([6, 4]);
   g.stroke(sure);
-  g.globalAlpha = .6;
+  g.globalAlpha = .55;
   g.lineWidth = 1.25;
-  g.setLineDash([2, 4]);
+  g.setLineDash([2, 5]);
   g.stroke(maybe);
   g.restore();
 }
