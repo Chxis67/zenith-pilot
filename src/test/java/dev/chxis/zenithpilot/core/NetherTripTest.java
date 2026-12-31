@@ -50,6 +50,15 @@ class NetherTripTest {
         }
     }
 
+    /** One more than needed is only advice. */
+    @Test void betterWithOneMoreElytra() {
+        var trip = NetherTrip.of(0, 0, 40_000, 0, all(700));
+        assertTrue(trip.enough());
+        assertEquals(5, trip.better().need());
+        assertEquals(7, NetherTrip.of(0, 0, 250_000, 0, all(700)).better().need());
+        assertEquals(2, trip.better().have());
+    }
+
     @Test void countsWhatElytrasAreWorth() {
         // Without Unbreaking an elytra is used up four times as fast, and one that is nearly worn out is no good at all.
         assertEquals(4, need(NetherTrip.of(0, 0, 1, 0, List.of(elytra(432, 3), elytra(432, 3), elytra(432, 3), elytra(432, 3))), "Elytras, counted").have());
