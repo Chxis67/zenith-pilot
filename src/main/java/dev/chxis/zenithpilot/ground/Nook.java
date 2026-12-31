@@ -29,6 +29,8 @@ public final class Nook {
 
     /** Where it can step out to. */
     public Cell front() { return front; }
+    /** Only the portal, because they stand where the step belongs. It has to stand outside for a moment before a portal takes it, so it can't stay like that. */
+    public boolean shell(Blocks b) { return b.at(front) == Kind.PORTAL; }
     public List<Cell> walls() { return walls; }
 
     /** @param feet where it stands in the portal, @param from where they come from, @return null when there is no place for that */
@@ -41,11 +43,17 @@ public final class Nook {
         Cell front = null;
         List<Cell> rock = List.of();
         int most = -1;
+        boolean kept = false;
         for (Side s : Side.FLAT) {
             Cell c = feet.to(s);
+            if (taken(c, from)) {
+                kept |= b.at(c) == Kind.AIR;
+                continue;
+            }
             if (b.at(c) != Kind.AIR || b.at(c.up(1)) != Kind.AIR || !b.at(c.up(-1)).firm() || !Hollow.safe(b, c) || !Hollow.safe(b, c.up(1))) continue;
             // With rock close by it takes the steps to that in as well: they stand all round it later, and then a tunnel can't begin.
             List<Cell> to = rock(b, c, s);
+            if (to.stream().anyMatch(t -> taken(t, from))) to = List.of();
             int high = free(b, c, top + HEAD) + (to.isEmpty() ? 0 : 100 - to.size());
             if (high > most) {
                 most = high;
@@ -53,14 +61,49 @@ public final class Nook {
                 rock = to;
             }
         }
-        if (front == null) return null;
-        List<Cell> inside = new ArrayList<>(List.of(feet));
-        for (int i = 0; i < inside.size() && i < 24; i++) for (Side s : Side.FLAT) {
-            Cell c = inside.get(i).to(s);
-            if (b.at(c) == Kind.PORTAL && !inside.contains(c)) inside.add(c);
-        }
+        if (front == null && !kept) return null;
+        List<Cell> portal = portal(b, feet);
+        List<Cell> shell = walls(b, portal, from);
+        if (front == null) return new Nook(feet, shell, top, List.of());
+        List<Cell> inside = new ArrayList<>(portal);
         inside.add(front);
         for (Cell c : rock) if (!inside.contains(c)) inside.add(c);
+        List<Cell> walls = walls(b, inside, from);
+        // No block goes where one of them stands. Then only the portal itself for now, when that is better.
+        if (walls.stream().filter(c -> taken(c.up(-1), from)).count() > shell.stream().filter(c -> taken(c.up(-1), from)).count()) return new Nook(feet, shell, top, List.of());
+        return new Nook(front, walls, top, rock);
+    }
+
+    /** Only the portal itself, which takes the fewest blocks. For when they are there already. */
+    public static Nook alone(Blocks b, Cell feet, List<Cell> from) { return new Nook(feet, walls(b, portal(b, feet), from), 0, List.of()); }
+
+    private static List<Cell> portal(Blocks b, Cell feet) {
+        List<Cell> portal = new ArrayList<>(List.of(feet));
+        for (int i = 0; i < portal.size() && i < 24; i++) for (Side s : Side.FLAT) {
+            Cell c = portal.get(i).to(s);
+            if (b.at(c) == Kind.PORTAL && !portal.contains(c)) portal.add(c);
+        }
+        return portal;
+    }
+
+    /** The blocks that something so wide stands in the way of, its own one first. */
+    public static List<Cell> stands(double x, double y, double z) {
+        List<Cell> all = new ArrayList<>(List.of(Cell.at(x, y + 0.5, z)));
+        for (int i = 0; i < 4; i++) {
+            Cell c = Cell.at(x + (i < 2 ? -HALF : HALF), y + 0.5, z + (i % 2 == 0 ? -HALF : HALF));
+            if (!all.contains(c)) all.add(c);
+        }
+        return all;
+    }
+    private static final double HALF = 0.31;
+
+    /** Whether one of them stands where a wall is still missing. */
+    public boolean blocked(Blocks b, List<Cell> from) { return walls.stream().anyMatch(c -> !b.at(c).full() && taken(c.up(-1), from)); }
+
+    /** Whether one of them stands there, or higher or lower by one. */
+    private static boolean taken(Cell c, List<Cell> from) { return from.stream().anyMatch(f -> f.x() == c.x() && f.z() == c.z() && Math.abs(f.y() - c.y()) < 2); }
+
+    private static List<Cell> walls(Blocks b, List<Cell> inside, List<Cell> from) {
         List<Cell> walls = new ArrayList<>();
         for (Cell in : inside) for (Side s : Side.FLAT) {
             Cell c = in.to(s);
@@ -70,7 +113,9 @@ public final class Nook {
             if (!b.at(c).full() && !b.at(c.up(-1)).floor() && !walls.contains(c)) walls.add(c);
         }
         walls.sort(Comparator.comparingDouble(c -> from.stream().mapToDouble(f -> Math.hypot(f.x() - c.x(), f.z() - c.z())).min().orElse(0)));
-        return new Nook(front, List.copyOf(walls), top, rock);
+        // No block goes there yet, and the others help already.
+        walls.sort(Comparator.comparing(c -> taken(c.up(-1), from)));
+        return List.copyOf(walls);
     }
 
     /** Whether something beside that step looks in there. */

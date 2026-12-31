@@ -196,6 +196,9 @@ public final class Walk {
         return false;
     }
 
+    /** Straight to a block close by, when a hit has pushed it away from there. */
+    public static Act back(Game g, Cell to) { return to(g, to, feet(g)); }
+
     /** The block in which someone's feet are who stands there. On soul sand that is the one above it, although they are a bit lower. */
     public static Cell at(Blocks b, double x, double y, double z) {
         Cell c = Cell.at(x, y + 0.01, z);

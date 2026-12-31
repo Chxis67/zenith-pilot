@@ -751,7 +751,11 @@ final class TripWork {
         return verdict;
     }
 
-    boolean arrives() { return trip.saved().leg == Trip.Leg.IN; }
+    boolean arrives() {
+        Trip t = trip;
+        // In the first tick it doesn't know yet that it is through.
+        return t != null && (t.saved().leg == Trip.Leg.IN || t.saved().leg == Trip.Leg.GOING && World.getCurrentDimension().name().contains("nether"));
+    }
     /** It has tried that already since it came out here. */
     private boolean tunnelled;
 

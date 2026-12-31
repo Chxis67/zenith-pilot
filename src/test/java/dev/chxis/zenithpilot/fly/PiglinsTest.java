@@ -5,6 +5,7 @@ import com.zenith.mc.block.BlockRegistry;
 import com.zenith.mc.item.ItemRegistry;
 import dev.chxis.zenithpilot.ground.Cell;
 import dev.chxis.zenithpilot.ground.Hollow;
+import dev.chxis.zenithpilot.ground.Nook;
 import dev.chxis.zenithpilot.trip.Trip;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.EquipmentSlot;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.type.EntityType;
@@ -179,7 +180,7 @@ class PiglinsTest {
         cave();
         c.monster(EntityType.PIGLIN_BRUTE, 5, 13.5, FLOOR, 10.5, false);
         until(400, () -> !c.outs.isEmpty()); // no wall ever gets there
-        assertEquals(List.of(0), c.outs, () -> c.warning() + c.doing() + see());
+        assertEquals(List.of(5), c.outs, () -> c.warning() + c.doing() + see());
         assertTrue(c.warning().contains("a piglin brute"), c.warning());
     }
 
@@ -188,7 +189,7 @@ class PiglinsTest {
         piglin(5, 13.5, FLOOR, 10.5, "crossbow");
         piglin(6, 12.5, FLOOR, 10.5, "crossbow");
         until(400, () -> !c.outs.isEmpty()); // no wall ever gets there
-        assertEquals(List.of(0), c.outs, () -> c.warning() + c.doing() + see());
+        assertEquals(List.of(5), c.outs, () -> c.warning() + c.doing() + see());
     }
 
     /** Once it has left because of one and is back in the portal, it doesn't walk out to it. */
@@ -307,5 +308,138 @@ class PiglinsTest {
         }
         assertEquals(1, c.outs.size(), c.warning());
         assertTrue(c.warning().contains("piglin"), c.warning());
+    }
+
+    private void threeBeside() {
+        piglin(5, 8.5, FLOOR, 6.3, "golden_sword");
+        piglin(6, 9.6, FLOOR, 6.2, "golden_sword");
+        piglin(7, 8.5, FLOOR, 10.6, "golden_sword");
+    }
+
+    /** They stand there when it comes through, and nothing has hit it yet. */
+    @Test void closesItselfInWithThreeBesideItInTheFirstTick() {
+        cave();
+        threeBeside();
+        c.leg(Trip.Leg.GOING);
+        c.joinAgain();
+        threeBeside();
+        for (int i = 0; i < 20 && !c.doing().contains("Closing"); i++) {
+            c.tick(1);
+            assertEquals(List.of(), c.outs, c.warning());
+        }
+        assertTrue(c.doing().contains("Closing"), c.doing());
+    }
+
+    /** One hit pushes it out of the portal, and the walls are what helps against the next one. */
+    @Test void stepsBackIntoThePortalWhenAHitPushesItOut() {
+        cave();
+        threeBeside();
+        assertTrue(until(60, () -> c.doing().contains("Closing")), c.doing() + c.outs);
+        c.at(8.5, FLOOR, 7.4);
+        for (int i = 0; i < 10; i++) {
+            c.fly.ground().count();
+            c.fly.ground().tick(false);
+        }
+        assertTrue(c.fly.ground().closes(), c.doing() + c.outs);
+        assertTrue(c.doing().contains("Back into the portal"), c.doing());
+        assertEquals(List.of(), c.outs, c.warning());
+    }
+
+    /** Two hits come within a second, and the four blocks take two. After one it is still well enough for coming back. */
+    @Test void leavesForFiveMinutesAfterTheFirstHitWhenSeveralStandThere() {
+        cave();
+        threeBeside();
+        assertTrue(until(60, () -> c.doing().contains("Closing")), c.doing() + c.outs);
+        c.health = 12;
+        assertTrue(until(4, () -> !c.outs.isEmpty()), c.doing());
+        assertEquals(List.of(5), c.outs, c.warning());
+    }
+
+    /** The fake client puts nothing itself. */
+    private void walled() {
+        assertTrue(until(60, () -> c.doing().contains("Closing")), c.doing() + c.outs);
+        for (Cell w : ((Nook) FakeClient.get(c.fly.ground(), "nook")).walls()) c.block(w.x(), w.y(), w.z(), "netherrack");
+    }
+
+    /** They have the only two steps there are, so it waits in the portal alone, and closes the step in when one goes. */
+    @Test void waitsInThePortalAloneAndOpensItWhenOneSideIsFree() {
+        cave();
+        threeBeside();
+        walled();
+        assertTrue(until(100, () -> c.fly.ground().closed()), c.doing() + c.outs);
+        Nook alone = (Nook) FakeClient.get(c.fly.ground(), "nook");
+        assertTrue(alone.shell(c.fly.ground()), alone.walls().toString());
+        c.tick(100);
+        assertEquals(List.of(), c.outs, c.warning());
+        assertTrue(alone.closed(c.fly.ground()), c.doing());
+        assertTrue(until(700, () -> !c.outs.isEmpty()), c.doing());
+        assertEquals(List.of(5), c.outs, c.warning());
+    }
+
+    @Test void closesTheStepInBeforeItOpensThePortal() {
+        cave();
+        threeBeside();
+        walled();
+        assertTrue(until(100, () -> c.fly.ground().closed()), c.doing() + c.outs);
+        piglin(7, 20.5, FLOOR, 8.5, "golden_sword"); // that side is free now
+        Nook alone = (Nook) FakeClient.get(c.fly.ground(), "nook");
+        assertTrue(until(100, () -> FakeClient.get(c.fly.ground(), "nook") != alone), c.doing() + c.outs);
+        assertFalse(c.doing().contains("Opening"), c.doing());
+        walled();
+        assertTrue(until(100, () -> c.doing().contains("Opening")), c.doing() + c.outs);
+        Nook now = (Nook) FakeClient.get(c.fly.ground(), "nook");
+        assertFalse(now.shell(c.fly.ground()));
+        assertTrue(now.closed(c.fly.ground()), now.walls().toString());
+        assertEquals(List.of(), c.outs, c.warning());
+    }
+
+    /** Another one can walk to where the walls of the step belong. The block in between is still there then. */
+    @Test void staysInTheClosedPortalWhenTheStepCannotBeClosed() {
+        cave();
+        threeBeside();
+        walled();
+        assertTrue(until(100, () -> c.fly.ground().closed()), c.doing() + c.outs);
+        piglin(7, 20.5, FLOOR, 8.5, "golden_sword");
+        Nook alone = (Nook) FakeClient.get(c.fly.ground(), "nook");
+        assertTrue(until(100, () -> FakeClient.get(c.fly.ground(), "nook") != alone), c.doing() + c.outs);
+        assertTrue(until(1000, () -> FakeClient.get(c.fly.ground(), "nook") == alone), c.doing() + c.outs); // the fake client puts none
+        assertTrue(alone.closed(c.fly.ground()), c.doing());
+        assertEquals(List.of(), c.outs, c.warning());
+    }
+
+    /** Trying the step again and again counts as well, or the trip gives up for good before that. */
+    @Test void leavesForFiveMinutesWhenTheStepNeverGetsClosed() {
+        cave();
+        threeBeside();
+        walled();
+        assertTrue(until(100, () -> c.fly.ground().closed()), c.doing() + c.outs);
+        piglin(7, 20.5, FLOOR, 8.5, "golden_sword");
+        assertTrue(until(700, () -> !c.outs.isEmpty()), c.doing());
+        assertEquals(List.of(5), c.outs, c.warning());
+    }
+
+    @Test void staysInTheClosedPortalWhenOneStepsInFrontOfIt() {
+        cave();
+        threeBeside();
+        walled();
+        assertTrue(until(100, () -> c.fly.ground().closed()), c.doing() + c.outs);
+        piglin(7, 20.5, FLOOR, 8.5, "golden_sword");
+        Nook alone = (Nook) FakeClient.get(c.fly.ground(), "nook");
+        assertTrue(until(100, () -> FakeClient.get(c.fly.ground(), "nook") != alone), c.doing() + c.outs);
+        Cell front = ((Nook) FakeClient.get(c.fly.ground(), "nook")).front();
+        piglin(7, front.x() + 0.5, FLOOR, front.z() + 0.5, "golden_sword");
+        c.tick(2);
+        assertSame(alone, FakeClient.get(c.fly.ground(), "nook"), c.doing());
+        assertEquals(List.of(), c.outs, c.warning());
+    }
+
+    /** With good health it may look again once they have calmed down. */
+    @Test void comesBackByItselfWhenItCouldNotCloseItselfInWithGoodHealth() {
+        cave();
+        for (int slot = 9; slot < 45; slot++) if (slot == 30) c.put(slot, "stone_sword", 1); // nothing to build with
+        c.put(20, "obsidian", 14);
+        threeBeside();
+        until(400, () -> !c.outs.isEmpty());
+        assertEquals(List.of(5), c.outs, c.warning() + c.doing());
     }
 }

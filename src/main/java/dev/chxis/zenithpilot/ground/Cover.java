@@ -132,6 +132,11 @@ public final class Cover {
     public static Act open(Game g) {
         Cell feet = Walk.feet(g), to = shut(g, feet) ? way(g, feet) : null;
         if (to == null) return null;
+        return dig(g, to);
+    }
+
+    /** One tick of digging that away, or null when it doesn't reach it. */
+    public static Act dig(Game g, Cell to) {
         Reach.Spot spot = Reach.any(g, g.x(), g.eye(), g.z(), to);
         if (spot == null) return null;
         Act look = Act.look(spot.yaw(g.x(), g.z()), spot.pitch(g.x(), g.eye(), g.z()));
