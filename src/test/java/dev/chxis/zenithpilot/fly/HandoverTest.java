@@ -66,4 +66,74 @@ class HandoverTest {
         while (!c.waiting.isEmpty()) c.waiting.remove().run();
         assertTrue(c.fly.inTheNether(), "it went through in between");
     }
+
+    @Test void getsOutOfThePortalBeforeItTakesOff() {
+        trip();
+        c.portal();
+        c.tick(5);
+        c.fly.takeOff();
+        c.settle();
+        c.tick(5);
+        assertNull(c.fly.trip());
+        assertTrue(c.fly.ground().busy(), c.doing());
+        assertEquals("Stepping out of the portal", c.doing());
+        c.at(8.5, FakeClient.FLOOR, 7.5);
+        c.tick(30);
+        assertFalse(c.fly.ground().busy());
+        assertEquals("Getting ready to take off", c.doing());
+    }
+
+    @Test void isLookedAfterWhenThePortalWasFaster() {
+        trip();
+        c.portal();
+        c.tick(5);
+        c.fly.takeOff();
+        c.settle();
+        c.tick(5);
+        c.world(true);
+        c.portal();
+        c.joinAgain();
+        c.tick(60);
+        assertTrue(c.fly.ground().onFoot(), c.doing());
+        assertEquals("On the ground. It takes off when you start or resume it", c.doing());
+        assertEquals(List.of(), c.outs);
+    }
+
+    @Test void theEndOfATripIsNotInThePortal() {
+        trip();
+        c.portal();
+        c.tick(5);
+        c.fly.stopTrip();
+        c.settle();
+        c.tick(5);
+        assertEquals("Stepping out of the portal", c.doing());
+        c.at(8.5, FakeClient.FLOOR, 7.5);
+        c.tick(30);
+        assertTrue(c.fly.ground().onFoot());
+        assertEquals("The trip is ended", c.doing());
+    }
+
+    /** Someone played on it and left there. */
+    @Test void isLookedAfterInTheNetherWithoutATrip() {
+        c.world(true);
+        c.joinAgain();
+        c.tick(60);
+        assertTrue(c.fly.ground().onFoot(), c.doing());
+        assertEquals(List.of(), c.outs);
+        c.fly.takeOff();
+        c.settle();
+        c.tick(60);
+        assertTrue(c.fly.ground().onFoot(), "it can't take off there, and then stands again");
+    }
+
+    @Test void leavesTheAirOfTheNetherWithoutATrip() {
+        c.world(true);
+        c.at(8.5, FakeClient.FLOOR + 3, 8.5);
+        c.joinAgain();
+        c.tick(20);
+        assertEquals(List.of(), c.outs, "that is only a jump");
+        c.at(8.5, FakeClient.FLOOR + 30, 8.5);
+        c.tick(20);
+        assertEquals(List.of(0), c.outs);
+    }
 }

@@ -116,6 +116,8 @@ public final class FlyModule extends Module implements Pilot {
     private static final int LONG_REST = 3 * SaverWatch.MINUTE;
     /** Health, items and where we are have to arrive first. */
     private static final int JOIN_WAIT = 40;
+    /** In the nether: ticks until it is clear that nobody flies it, and blocks that are more than a jump. */
+    private static final int LEFT_THERE = 5, HIGH = 6;
     private static final long GUEST_MS = 1200, GUEST_CHECK_MS = 25;
 
     private final Config.Fly config;
@@ -416,6 +418,9 @@ public final class FlyModule extends Module implements Pilot {
         return why != null;
     }
 
+    /** Long enough here to know where it is. */
+    boolean settled() { return sinceJoin >= JOIN_WAIT; }
+
     boolean offline() {
         var client = Proxy.getInstance().getClient();
         return client == null || !client.isConnected();
@@ -547,7 +552,7 @@ public final class FlyModule extends Module implements Pilot {
         steady.atEdge(atEdge());
         if (steady.silence() >= LONG) careful = Math.max(careful, CAREFUL_SILENCE);
         if (trip.busy() ? trip.tick(airborne) : ground.tick(airborne)) return;
-        if (danger(airborne)) return;
+        if (danger(airborne) || stranded(airborne)) return;
         if (airborne && flying && !mayMoveOn()) return;
         missingTicks = 0;
         if (!airborne) {
@@ -758,6 +763,13 @@ public final class FlyModule extends Module implements Pilot {
     /** Gets ready and jumps. Everything after that is flying. */
     private void fromGround() {
         doing = "Getting ready to take off";
+        // Nothing takes off inside a portal, and that would carry it to the nether meanwhile.
+        if (config.ground && ground.inPortal()) {
+            ordered = false;
+            ground.stand(doing, true);
+            stayPut();
+            return;
+        }
         boolean wet = BOT.isTouchingWater() || BOT.isTouchingLava();
         if (sinceJoin < JOIN_WAIT || groundTicks < SETTLED && !wet) {
             stayPut();
@@ -947,6 +959,29 @@ public final class FlyModule extends Module implements Pilot {
     }
 
     // ---- danger ----
+
+    /** In the nether without a trip, such as when someone played on it and left there. Nothing flies there or looks after it. */
+    private boolean stranded(boolean airborne) {
+        if (!inNether() || BOT.getY() >= 128) return false;
+        if (airborne) {
+            if (sinceJoin < LEFT_THERE || !high()) return false;
+            dangerOut("it is in the air in the nether without a trip, and it would fall. Join and land it");
+            return true;
+        }
+        if (!config.ground || ordered) return false;
+        ground.stand("On the ground in the nether, without a trip", false);
+        return true;
+    }
+
+    /** Whether there is nothing to stand on for some blocks. */
+    private static boolean high() {
+        for (int d = 0; d <= HIGH; d++) {
+            int state = World.getBlockStateId((int) Math.floor(BOT.getX()), (int) Math.floor(BOT.getY()) - d, (int) Math.floor(BOT.getZ()));
+            if (World.isFluid(state)) return true;
+            if (solid(state)) return false;
+        }
+        return true;
+    }
 
     private boolean danger(boolean airborne) {
         if (!BOT.isTouchingLava() && totemLeave()) return true;

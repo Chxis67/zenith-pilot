@@ -154,7 +154,7 @@ final class TripWork {
             if (deep() && !stood) return new Answer(false, "It logged out in the air in the nether, and it would fall without the trip. Start it, and it goes on.");
             boolean inside = deep();
             end();
-            if (inside) ground.stand("The trip is ended");
+            if (inside) ground.stand("The trip is ended", false);
             return new Answer(true, "The trip is ended. " + (inside ? "When you start it, it stands where it is in the nether." : "When you start it, it flies on through the overworld."));
         }
         boolean inside = deep(), stands = fly.canAct() && BOT.isOnGround();
@@ -164,7 +164,7 @@ final class TripWork {
         }
         FlyModule.onBot(() -> {
             end();
-            if (stands) ground.stand("The trip is ended");
+            if (stands) ground.stand("The trip is ended", false);
         });
         return new Answer(true, "The trip is ended. " + (stands ? "It stays where it stands." : "It flies on through the overworld."));
     }

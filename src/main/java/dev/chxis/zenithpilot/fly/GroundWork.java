@@ -102,6 +102,8 @@ public final class GroundWork extends Module implements Game {
     private static final class Order {
         What what = What.STAND;
         boolean landed, through;
+        /** Takes off once it isn't in a portal. */
+        boolean fly;
         String dimension;
         Frame frame;
         int spoiled, outs;
@@ -234,11 +236,16 @@ public final class GroundWork extends Module implements Game {
     }
 
     /** It stays where it stands, without a trip. */
-    void stand(String text) {
+    void stand(String text, boolean thenFly) {
         job(What.STAND, null, text);
         order.trip = false;
+        order.fly = thenFly;
+        // It may have to get out of a portal in time.
+        if (fly.settled()) sinceJoin = JOIN_WAIT;
         save();
     }
+
+    boolean inPortal() { return at(Cell.at(BOT.getX(), BOT.getY() + 0.01, BOT.getZ())) == Kind.PORTAL; }
 
     /** What a portal needs and isn't there. The same as {@link Builder#missing}, with everything new. */
     private String needs() {
@@ -411,10 +418,38 @@ public final class GroundWork extends Module implements Game {
             if (World.getCurrentDimension().name().contains("overworld") && order.what != What.OUT && dress()) return still("Putting the chestplate on");
         }
         if (order.what == What.PORTAL) return portal();
+        if (!order.trip) return standing();
         if (order.what == What.OUT) return outside(order.text) || done();
         if (order.what == What.BACK) return outside(order.text) || again();
         if (order.what == What.UP) return builder == null && outside(order.text) || up();
         return still(order.text != null ? order.text : "On the ground. It takes off when you start or resume it");
+    }
+
+    /** Without a trip it doesn't stay in a portal, because that would carry it away. */
+    private boolean standing() {
+        if (!World.getCurrentDimension().name().equals(order.dimension)) {
+            if (order.what == What.OUT) fly.say("The portal took it along before it got out. It stays there. Back again: pilot portal through");
+            order.what = What.STAND;
+            order.dimension = World.getCurrentDimension().name();
+            order.fly = false;
+            order.text = null;
+            save();
+        }
+        if (order.what == What.OUT && !outside("Stepping out of the portal")) {
+            order.what = What.STAND;
+            save();
+        } else if (order.what == What.OUT) return true;
+        if (work != Work.FAILED && !nether() && inPortal() && (order.at = Arrival.aside(this, Cell.at(x(), y() + 0.01, z()))) != null) {
+            order.what = What.OUT;
+            stepOut = null;
+            work = Work.BUSY;
+            save();
+            return outside("Stepping out of the portal");
+        }
+        if (!order.fly || work == Work.FAILED) return still(order.text != null ? order.text : "On the ground. It takes off when you start or resume it");
+        cancel();
+        fly.order();
+        return still("Getting ready to take off");
     }
 
     /** @return whether it is still on the way there */
