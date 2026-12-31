@@ -113,6 +113,7 @@ public final class NetherFlight {
     private static final double SEE_MARGIN = 0.4;
 
     private final Land land;
+    private final Traps traps;
     private final Router router;
     private final Steer steer;
     private final Squeeze squeeze;
@@ -194,10 +195,14 @@ public final class NetherFlight {
     private int lowFor, landSince, joinedAt;
 
     /** @param tolerance how near is near enough, in nether blocks, at least 8 */
-    public NetherFlight(Land land, double goalX, double goalZ, double tolerance) { this(land, goalX, goalZ, tolerance, new RouteThread()); }
+    public NetherFlight(Land land, double goalX, double goalZ, double tolerance) { this(land, new Traps(), goalX, goalZ, tolerance); }
+    /** @param traps what flights before this one found out, and those after it are to know */
+    public NetherFlight(Land land, Traps traps, double goalX, double goalZ, double tolerance) { this(land, traps, goalX, goalZ, tolerance, new RouteThread()); }
 
-    NetherFlight(Land land, double goalX, double goalZ, double tolerance, Router router) {
+    NetherFlight(Land land, double goalX, double goalZ, double tolerance, Router router) { this(land, new Traps(), goalX, goalZ, tolerance, router); }
+    NetherFlight(Land land, Traps traps, double goalX, double goalZ, double tolerance, Router router) {
         this.land = land;
+        this.traps = traps;
         this.router = router;
         this.goalX = goalX;
         this.goalZ = goalZ;
@@ -227,7 +232,7 @@ public final class NetherFlight {
 
     /** Right after the order: the rocket wasn't used, because it was still deep in the bag. */
     public void notUsed() {
-        coming = false;
+        coming = steer.theirPush = false;
         placeRockets--;
     }
 
@@ -236,6 +241,14 @@ public final class NetherFlight {
 
     /** Everything in sight that shoots, before each tick. It doesn't stand still where one of them sees it. */
     public void shooters(List<Shooter> all) { cover.shooters(all); }
+
+    /** Everything on foot near it that hits, as x, y and z, before each tick. It doesn't go down to a floor where one of them stands. */
+    public void monsters(List<double[]> all) { monsters = all; }
+    private List<double[]> monsters = List.of();
+    private static final int GUARDS = 24, GUARDS_UP = 3;
+    private boolean guarded(Now now) {
+        return monsters.stream().anyMatch(m -> Math.hypot(m[0] - now.x, m[2] - now.z) < GUARDS && m[1] < now.y + GUARDS_UP);
+    }
 
     /** For how many ticks nothing at all has come from the server, before each tick. */
     public void silent(int ticks) { silent = ticks; }
@@ -266,6 +279,9 @@ public final class NetherFlight {
     private boolean bent;
     double[][] way() { return way; }
 
+    /** For a flight that begins right after a login. */
+    public void justJoined() { joinedAt = 1; }
+
     /** Joined again after a break, somewhere in the air. What was seen before is still known. */
     public void rejoined() {
         land.leftAll();
@@ -289,6 +305,48 @@ public final class NetherFlight {
     public void close() { router.close(); }
 
     public Order tick(Now now) {
+        if (steer.theirPush && !coming && !now.rocket && ++theirOver > 1) {
+            steer.theirPush = false;
+            // It has been over there for a whole ping, so all of that went another way.
+            int late = Math.min(now.pingTicks + theirOver, sent.size());
+            var past = sent.toArray(new Sent[0]);
+            for (int i = past.length - late; i < past.length; i++) {
+                if (i == past.length - late) steer.theirs.set(past[i].theirs);
+                steer.bumps(past[i].look, false, steer.theirs, past[i].x, past[i].y, past[i].z);
+            }
+        }
+        if (!now.gliding || now.onGround || now.movedBack) {
+            steer.theirs.set(now.x, now.y, now.z, now.vx, now.vy, now.vz);
+            steer.theirPush &= now.gliding && !now.onGround;
+        }
+        theirBurn = steer.theirPush ? theirBurn + 1 : 0;
+        steer.theirEnd = theirBurn >= SHORTEST_BURN;
+        Order o = decide(now);
+        boolean stands = o.kind == Kind.HOLD;
+        if (!stands) said.at(o.yaw, o.pitch);
+        if (o.rocket) {
+            steer.theirPush = true;
+            theirOver = theirBurn = 0;
+        }
+        if (now.gliding && !now.onGround) {
+            here.set(now.x, now.y, now.z, now.vx, now.vy, now.vz);
+            if (!stands) here.step(said);
+            sent.add(new Sent(here.x, here.y, here.z, new Glide.Look().at(said.yaw, said.pitch), new Glide().set(steer.theirs)));
+            if (sent.size() > SENT) sent.poll();
+            steer.bumps(said, steer.theirPush, steer.theirs, here.x, here.y, here.z);
+        } else sent.clear();
+        return o;
+    }
+    /** What the server has heard last. */
+    private final Glide.Look said = new Glide.Look();
+    private final Glide here = new Glide();
+    /** The last ticks of a glide: where we said we were, where we looked, and the speed the server had for us before that. */
+    private record Sent(double x, double y, double z, Glide.Look look, Glide theirs) { }
+    private static final int SENT = 24;
+    private final ArrayDeque<Sent> sent = new ArrayDeque<>();
+    private int theirOver, theirBurn;
+
+    private Order decide(Now now) {
         if (over != null) return out(over, false);
         // The server hangs. Nothing we do comes to anything until it goes on, and then all of it at once: every rocket burns,
         // and all our steps in one go look too fast. It doesn't let us fall either, so we stop, and time with us.
@@ -324,7 +382,9 @@ public final class NetherFlight {
         }
         if (now.inLava) return leaveLava(now);
         starts(now);
-        if (tight && !arrived) return settle(now);
+        if (now.gliding && !backing) traps.came(land, now.x, now.y, now.z);
+        if (tight && !arrived && !turnsBack(now)) return settle(now);
+        if (backing) backs(now);
         wrong = progress(now);
         if (wrong != null) return out(wrong, false);
         if (glidesFor > now.pingTicks + GLIDE_SURE || now.onGround || now.inLava || fellFrom < now.y) fellFrom = now.y;
@@ -437,6 +497,14 @@ public final class NetherFlight {
 
     private void way(Now now) {
         var found = router.take();
+        // Nor is it too tight before all of it is there.
+        if (now.onGround && patient(now)) closedSince = tightFor = 0;
+        if (backing) {
+            nearestPoint(now);
+            lastReady = way.length - 1;
+            waiting = false;
+            return;
+        }
         if (found != null && kind >= ON_FOOT) {
             if (found.points().length > 0) {
                 room = found.points()[0];
@@ -496,7 +564,9 @@ public final class NetherFlight {
                 askedAt = land.count();
                 shutIn |= kind != CELLS && shutIn(now);
                 avoid.removeIf(p -> p[3] < ticks);
-                router.ask(new RouteSearch.Want(land, starts, goalX, goalZ, Math.max(6, tolerance - 3), List.copyOf(avoid), lowest, highest,
+                var all = new ArrayList<>(avoid);
+                all.addAll(traps.around(now.x, now.z, TRAPS_FAR));
+                router.ask(new RouteSearch.Want(land, starts, goalX, goalZ, Math.max(6, tolerance - 3), all, lowest, highest,
                     // The land that isn't known yet has no end, so around a goal it can't get to it would stray ever farther.
                     Math.max(STRAYS + STRAYS_TIMES * nearest, Math.hypot(now.x - goalX, now.z - goalZ) + RouteSearch.CELL)));
             } else {
@@ -570,8 +640,59 @@ public final class NetherFlight {
             + (Math.abs(down) < 3 ? "" : " and " + Math.abs(down) + (down > 0 ? " down" : " up")) + (roomKind == ON_FOOT ? ", through a gap that is too narrow to fly" : ", behind rock") + ". Walk or dig there, and start it again";
     }
 
+    /** Between walls a way that ends in land nobody has seen may be none, and up in the air it is too late for that. */
+    private boolean impatient;
+    private boolean patient(Now now) {
+        impatient |= care.hurt() || guarded(now);
+        return !impatient && ticks < PATIENCE && !wayArrives && !land.clear(now.x, now.y + 1, now.z, WIDE) && !land.readyAround(now.x, now.z, SURE);
+    }
+
+    /** Out of a tight place the way it came is open. That is known, and it is better than any floor. */
+    private boolean turnsBack(Now now) {
+        traps.add(now.x, now.y, now.z);
+        double[][] back = now.onGround || turned ? null : traps.back(now.x, now.y, now.z);
+        if (back == null) return false;
+        turned = backing = wayArrives = true;
+        backSince = ticks;
+        way = back;
+        narrow = back.length;
+        at = tightFor = tightSince = closedSince = 0;
+        tight = false;
+        room = null;
+        roomKind = 0;
+        return true;
+    }
+    private boolean turned, backing;
+    private int backSince;
+    /** Ticks for that, and how near its end is there. */
+    private static final int BACK_MOST = 300, BACK_THERE = 5;
+    /** Tight places farther away than this don't matter for the way. */
+    private static final int TRAPS_FAR = 300;
+    /** Ticks it waits on the ground for the land around it, how far around, and how much room makes that needless. */
+    private static final int PATIENCE = 300;
+    private static final double SURE = 56, WIDE = 2.5;
+    /** Ticks after a start from the ground in which it rather comes down again than hits a wall. */
+    private static final int BEGINS = 100;
+    private int stoodAt = -BEGINS;
+    /** Ticks it only sinks after a login, and the blocks it needs below for that. */
+    private static final int CALM = 200, CALM_ABOVE = 8;
+
+    private void backs(Now now) {
+        bending = true;
+        boolean there = distance(now, way[way.length - 1]) < BACK_THERE;
+        if (!there && ticks - backSince < BACK_MOST && !now.onGround) return;
+        backing = bending = wayArrives = false;
+        way = new double[0][];
+        narrow = 0;
+        sinceAsked = ROUTE_CALM;
+        // It is no way on either when it leads through the same place again.
+        if (!there) tight = true;
+    }
+
     /** Down to the floor without a rocket: looking back against the way it goes takes the speed, so that no wall hurts. */
     private Order settle(Now now) {
+        // Up here nothing on foot reaches it, and whoever goes on from here can put a block under it.
+        if (!now.onGround && guarded(now)) return out(tellTight(now) + ". It stays in the air, because there are monsters on the floor", false);
         if (tightSince == 0) tightSince = ticks;
         boolean lava = lavaBelow(now);
         boolean back = lava && floor != null && Math.hypot(now.x - floor[0], now.z - floor[2]) < FLOOR_WITHIN;
@@ -794,7 +915,7 @@ public final class NetherFlight {
         boolean edge = stands && (standing || land.atEdge(now.x, now.z));
         standing = false;
         if (stands && !edge && at < lastReady) stay = false;
-        doing = climbs ? "Climbing away from lava" : care.leaving != null ? "Leaving: " + care.leaving : mustLand != null ? mustLand + ", it has to land" : care.recovering ? stay ? "Getting well again" : "Getting away from what hurt it" : arrived ? "Circling at the goal" : ticks < slowUntil && !bending ? "Going slowly, the server moved it back" : closedSince > 0 ? "Looking for a way" : stay ? "Waiting for land to load" : "Flying";
+        doing = backing ? "Flying back out the way it came, it is too tight there" : climbs ? "Climbing away from lava" : care.leaving != null ? "Leaving: " + care.leaving : mustLand != null ? mustLand + ", it has to land" : care.recovering ? stay ? "Getting well again" : "Getting away from what hurt it" : arrived ? "Circling at the goal" : ticks < slowUntil && !bending ? "Going slowly, the server moved it back" : closedSince > 0 ? "Looking for a way" : stay ? "Waiting for land to load" : "Flying";
         if (climbs) {
             tx = now.x + now.vx;
             ty = climbTo + UNDER_CEILING;
@@ -807,21 +928,29 @@ public final class NetherFlight {
         boolean jump = !now.gliding && !jumped && !landed && !(now.onGround && (mustLand != null || way.length == 0 && !arrived));
         if (now.gliding) jumps = 0;
         if (now.onGround) {
+            if (patient(now)) {
+                doing = "Waiting for the land around it before it takes off";
+                jump = false;
+            }
             // A tunnel may go on into land that isn't there yet, and under a low roof a jump comes to nothing.
             if (jump && ++jumps > JUMPS || way.length == 0 && closedSince > 0 && ticks - closedSince > TIGHT_SOON) tightFor = TIGHT_SURE;
             steer.launch(glide, tx, tz);
             return order(now, jump, false, swap, true);
         }
+        if (now.onGround) stoodAt = ticks;
+        steer.begins = ticks - stoodAt < BEGINS;
         // When it gets tight it doesn't wait to hear that one failed. Two at once push no faster than one.
         boolean mayFire = mayFire(now);
         boolean early = now.gliding && burned > SHORTEST_BURN - now.pingTicks && !coming && now.rockets > 0 && care.done();
-        if (quiet && now.gliding) steer.choose(glide, tx, ty, tz, now.rocket, coming, false, false, true, now.pingTicks, now.fireballs);
-        if (!quiet || !now.gliding || !steer.wayOut) steer.choose(glide, tx, ty, tz, now.rocket, coming, mayFire, early, stay && !climbs, now.pingTicks, now.fireballs);
+        // Right after a login it knows little of the place, and has eaten nothing. So it sinks slowly first, which gives it the time for both.
+        boolean calm = joinedAt > 0 && ticks - joinedAt < CALM && (care.recovering || !land.readyAround(now.x, now.z, SURE)) && !shot && land.below(now.x, now.y, now.z, CALM_ABOVE) == CALM_ABOVE;
+        if ((quiet || calm) && now.gliding) steer.choose(glide, tx, ty, tz, now.rocket, coming, false, false, true, now.pingTicks, now.fireballs);
+        if (!(quiet || calm) || !now.gliding || !steer.wayOut) steer.choose(glide, tx, ty, tz, now.rocket, coming, mayFire, early, stay && !climbs, now.pingTicks, now.fireballs);
         if (bending && !stay && !quiet && now.gliding && now.rockets > 0) {
             // The next rocket has to push before this one is over.
             boolean more = mayFire || early;
             int comesIn = coming ? Math.max(1, now.pingTicks + 2 - sinceFired) : more ? now.pingTicks + 2 : Math.max(SHORTEST_BURN - burned, 1);
-            if (bent = bends.find(glide, way, at, now.rocket ? Math.max(1, SHORTEST_BURN - burned) : 0, comesIn)) {
+            if (bent = bends.find(glide, way, at, now.rocket ? Math.max(1, SHORTEST_BURN - burned) : 0, comesIn) && steer.unhurt(glide, bends.yaw, bends.pitch, now.rocket, more)) {
                 steer.yaw = bends.yaw;
                 steer.pitch = bends.pitch;
                 steer.fire = more;
@@ -830,6 +959,11 @@ public final class NetherFlight {
         } else bends.forget();
         // Right before hitting something it stops in the air until the rocket that is on its way pushes.
         boolean stop = mayStop && now.gliding && !steer.wayOut && steer.left <= STOP_BEFORE && (coming || steer.fire) && stopped < STOP_MOST;
+        // But where the server's side pushes against that very wall, standing in front of it is what hurts.
+        if (stop) {
+            here.set(steer.theirs);
+            stop = !steer.bumps(said, steer.theirPush || steer.fire, here, now.x, now.y, now.z);
+        }
         stopped = stop ? stopped + 1 : steer.wayOut ? 0 : stopped;
         if (edge && now.gliding && steer.wayOut) {
             standing = true;

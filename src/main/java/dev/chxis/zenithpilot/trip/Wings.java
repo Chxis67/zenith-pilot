@@ -1,5 +1,7 @@
 package dev.chxis.zenithpilot.trip;
 
+import java.util.List;
+
 /** Whoever flies in the nether. */
 public interface Wings {
         /** Logs out, and comes back by itself as long as that isn't too often. */
@@ -18,8 +20,16 @@ public interface Wings {
      */
     Trip.Work above(double x, double y, double z, boolean calm);
     String why();
-    /** Whether the last flight ended because it is too narrow there to fly. It is on the ground then, or nearly. */
+    /**
+     * Whether the last flight ended because it is too narrow there to fly. It is on the ground then, or nearly. With monsters on the
+     * floor it is still in the air, and wants a block under it out of their reach.
+     */
     default boolean tight() { return false; }
+    /** Whether it was too narrow to fly near there, so that it is no place to go to. */
+    default boolean bad(double x, double z) { return false; }
+    /** Those places, as x, y and z, to be kept with the trip. */
+    default List<double[]> badPlaces() { return List.of(); }
+    default void badPlaces(List<double[]> all) { }
     /** Once per tick while someone else flies who has to know {@link #pushed}. */
     default void waits() { }
     /** What has nearly run out for flying, or null. */

@@ -43,6 +43,11 @@ final class FakeGame {
         /** Chance to be moved back for each time it stands still in the air away from missing land, and for each change of elytra to fail. */
         double stopRefused, swapFails;
         boolean startFalling;
+        /** Monsters on every floor, that reach whoever comes within two blocks of it. */
+        boolean crowd;
+        /** Rows of chunks, by their z, that the server has only from a tick on, like land it has to make first. */
+        java.util.function.IntPredicate notYet = z -> false;
+        int notUntil;
         /** Real ghasts and withers: one in a square of so many blocks where there is room for it, or 0. And whether the bot is told of what they shoot. */
         int ghasts, withers;
         boolean seesBalls = true;
@@ -79,9 +84,10 @@ final class FakeGame {
     final Terrain terrain;
     final Faults faults;
     final Random random;
-    final double goalX, goalZ;
+    double goalX, goalZ;
     final Land land = new Land();
-    final NetherFlight flight;
+    NetherFlight flight;
+    final Traps traps = new Traps();
     private final PriorityQueue<Event> events = new PriorityQueue<>((a, b) -> a.tick != b.tick ? Integer.compare(a.tick, b.tick) : Long.compare(a.order, b.order));
     private long eventOrder;
     /** Lava as it is on the server when that hears where we are now, and as far as we have been told. */
@@ -186,7 +192,36 @@ final class FakeGame {
             newsAt = (newsAt + faults.bundle - 1) / faults.bundle * faults.bundle;
             events.add(new Event(newsAt, eventOrder++, () -> told(bx, by, bz, lava)));
         });
-        flight = new NetherFlight(land, goalX, goalZ, tolerance, new Router() {
+        this.search = search;
+        crowdPhase = (int) Math.floorMod(seed * 7, 20);
+        fly(goalX, goalZ, tolerance);
+        if (faults.poorly) {
+            health = 11 + r.nextInt(10);
+            food = 6 + r.nextInt(15);
+            saturation = r.nextInt(food);
+            totems = 1 + r.nextInt(6);
+        }
+        if (oldLand) {
+            runLava();
+            while (!events.isEmpty()) events.poll().what.run();
+        }
+        if (faults.startFalling) join();
+        else {
+            // Everything in sight is there already, and it glides.
+            gliding = true;
+            for (int i = 0; i < 4; i++) serve(true);
+        }
+    }
+
+    private final RouteSearch search;
+    /** When in each second they hit, another moment in each flight. */
+    private final int crowdPhase;
+
+    /** Another flight from where it is, with the same land, like the plugin begins one for each goal. */
+    void fly(double goalX, double goalZ, double tolerance) {
+        this.goalX = goalX;
+        this.goalZ = goalZ;
+        flight = new NetherFlight(land, traps, goalX, goalZ, tolerance, new Router() {
             private RouteSearch.Route found;
             private int at;
             private boolean busy;
@@ -213,22 +248,6 @@ final class FakeGame {
         flight.mayStop(!Boolean.getBoolean("neverStop"));
         flight.standsStill = !Boolean.getBoolean("circles");
         flight.keepTotems(Integer.getInteger("keep", NetherFlight.TOTEMS_KEPT));
-        if (faults.poorly) {
-            health = 11 + r.nextInt(10);
-            food = 6 + r.nextInt(15);
-            saturation = r.nextInt(food);
-            totems = 1 + r.nextInt(6);
-        }
-        if (oldLand) {
-            runLava();
-            while (!events.isEmpty()) events.poll().what.run();
-        }
-        if (faults.startFalling) join();
-        else {
-            // Everything in sight is there already, and it glides.
-            gliding = true;
-            for (int i = 0; i < 4; i++) serve(true);
-        }
     }
 
     private void told(int bx, int by, int bz, boolean lava) {
@@ -332,6 +351,7 @@ final class FakeGame {
         asked = 0;
         long began = System.nanoTime();
         if (faults.tellsSilence) flight.silent(t - heardAt);
+        if (faults.crowd) flight.monsters(List.of(new double[]{x, y - land.below(x, y, z, 40), z}));
         if (faults.seesShooters) flight.shooters(shooters());
         var order = flight.tick(new NetherFlight.Now(x, y, z, vx, vy, vz, onGround, inLava, gliding, burning, heard.body, heard.bag, rockets, wear, spares, ping, movedBack, popped, seen));
         long took = System.nanoTime() - began;
@@ -389,9 +409,13 @@ final class FakeGame {
                 if (random.nextDouble() < faults.stopRefused) later(ping + late(), () -> back(true));
             }
             stopping = stop;
+            theirs();
         } else {
             stopping = false;
             move(order);
+            theirYaw = order.yaw();
+            theirPitch = order.pitch();
+            theirs();
             if (dead) return false;
         }
         past.add(new double[]{x, y, z, vx, vy, vz});
@@ -494,6 +518,9 @@ final class FakeGame {
 
     // ---- the server ----
 
+    /** It has been standing there for so long already while the first land came. */
+    void stood(int ticks) { for (int i = 0; i < ticks; i++) serve(false); }
+
     private void serve(boolean atOnce) {
         double[] at = past.isEmpty() || past.size() < ping ? new double[]{x, y, z} : past.toArray(new double[0][])[past.size() - 1 - Math.min(past.size() - 1, oneWay())];
         int cx = Land.chunk(at[0]), cz = Land.chunk(at[2]);
@@ -510,7 +537,7 @@ final class FakeGame {
             if (Math.max(Math.abs(dx), Math.abs(dz)) != r || budget < 1) continue;
             int px = cx + dx, pz = cz + dz;
             long k = key(px, pz);
-            if (sent.containsKey(k)) continue;
+            if (sent.containsKey(k) || t < faults.notUntil && faults.notYet.test(pz)) continue;
             boolean close = r <= 1;
             if (refused.computeIfAbsent(k, q -> !close && random.nextDouble() < faults.never)) continue;
             budget--;
@@ -558,6 +585,10 @@ final class FakeGame {
         if (faults.withers > 0 && t >= stalledUntil) hunters(true, faults.withers);
         if (faults.archers > 0 && t >= stalledUntil) archers();
         did.merge(flight.doing(), 1, Integer::sum);
+        if (faults.crowd && (t + crowdPhase) % 20 == 0 && land.below(x, y, z, 3) < 3) {
+            crowdHits++;
+            hurt(6, "a piglin");
+        }
         if (faults.blow > 0 && random.nextDouble() < faults.blow) hurt(8 + random.nextInt(28), "a blow");
         if (gliding && t % 20 == 0 && random.nextDouble() < 0.3) {
             wornOff++;
@@ -602,6 +633,7 @@ final class FakeGame {
         vx = p[3] * keep;
         vy = p[4] * keep;
         vz = p[5] * keep;
+        theirGlide = false;
         fallen = 0;
         movedBack = synced = true;
         onGround = false;
@@ -681,6 +713,7 @@ final class FakeGame {
             if (++usedRockets % 64 == 0) atHand = false;
             burningUntil = Math.max(burningUntil, t + burns);
         });
+        if (!lost) theirRocket = Math.max(theirRocket, t + burns);
     }
 
     // ---- moving ----
@@ -701,7 +734,6 @@ final class FakeGame {
         else if (pressed && onGround) vy = 0.42;
         float p = order.pitch() * (float) (Math.PI / 180), a = -order.yaw() * (float) (Math.PI / 180);
         double lx = sin(a) * cos(p), ly = -sin(p), lz = cos(a) * cos(p);
-        double before = Math.hypot(vx, vz);
         double ox = x, oy = y, oz = z;
         boolean hit;
         if (inLava) {
@@ -719,8 +751,6 @@ final class FakeGame {
         } else if (gliding) {
             glide(lx, lz, p);
             hit = shift(vx, vy, vz);
-            double d = (before - Math.hypot(vx, vz)) * 10 - 3;
-            if (d > 0 && hit) hurt(d, "a wall");
         } else {
             hit = shift(vx, vy, vz);
             double drag = onGround ? 0.546 : 0.91;
@@ -765,6 +795,66 @@ final class FakeGame {
             z = oz;
             later(ping, () -> back(true));
         }
+    }
+
+    // The server flies along with its own speed, each tick from where we said we are, and only that hurts at a wall. It pushes from
+    // the tick we use a rocket in, and we see that rocket a whole ping later. Times are ours, since all we say is late by the same.
+    private double theirX, theirY, theirZ;
+    private float theirYaw, theirPitch;
+    private int theirRocket;
+    private boolean theirGlide;
+    private final Random between = new Random(5);
+    /** Hits at a wall that hurt, those of more than 3, and the worst. */
+    int walls, hardWalls, crowdHits;
+    double worstWall;
+
+    private void theirs() {
+        if (!gliding || pretends || inLava || onGround) {
+            theirGlide = false;
+            return;
+        }
+        if (!theirGlide) {
+            theirX = vx;
+            theirY = vy;
+            theirZ = vz;
+        }
+        theirGlide = true;
+        if (t < stalledUntil) return;
+        // What we say comes a little early or late, and then it goes on from the same place twice.
+        for (int i = faults.jitter > 0 && between.nextInt(10) == 0 ? 2 : 1; i > 0; i--) theirTick();
+    }
+
+    private void theirTick() {
+        double[] ours = {x, y, z, vx, vy, vz};
+        float p = theirPitch * (float) (Math.PI / 180), a = -theirYaw * (float) (Math.PI / 180);
+        double lx = sin(a) * cos(p), ly = -sin(p), lz = cos(a) * cos(p);
+        vx = theirX;
+        vy = theirY;
+        vz = theirZ;
+        if (t < theirRocket) {
+            vx += lx * 0.1 + (lx * 1.5 - vx) * 0.5;
+            vy += ly * 0.1 + (ly * 1.5 - vy) * 0.5;
+            vz += lz * 0.1 + (lz * 1.5 - vz) * 0.5;
+        }
+        double before = Math.hypot(vx, vz);
+        glide(lx, lz, p);
+        double d = shift(vx, vy, vz) ? (before - Math.hypot(vx, vz)) * 10 - 3 : 0;
+        theirX = vx;
+        theirY = vy;
+        theirZ = vz;
+        x = ours[0];
+        y = ours[1];
+        z = ours[2];
+        vx = ours[3];
+        vy = ours[4];
+        vz = ours[5];
+        onGround = false;
+        if (d <= 0) return;
+        walls++;
+        if (d > 3) hardWalls++;
+        worstWall = Math.max(worstWall, d);
+        if (keepLog) log.add(String.format("t%d THE SERVER HITS A WALL: %.1f, look %.0f %.0f, its speed %.2f %.2f %.2f, rocket %s", t, d, theirYaw, theirPitch, theirX, theirY, theirZ, t < theirRocket));
+        hurt(d, "a wall");
     }
 
     private static final float[] SINES = new float[65536];
