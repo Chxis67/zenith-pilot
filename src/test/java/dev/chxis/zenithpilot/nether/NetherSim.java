@@ -97,6 +97,12 @@ public final class NetherSim {
                 f.skull = true;
                 f.farBack = true;
             }
+            // Rockets that fail in a row and move-backs all the time, for how much room there has to be below.
+            case "duds" -> {
+                f = faults("all");
+                f.dudsInARow = 1 / 200.0;
+                f.moveBack = 0.006;
+            }
             case "slow" -> {
                 f.chunksFrom = 10;
                 f.chunksTo = 35;
@@ -198,6 +204,9 @@ public final class NetherSim {
 
     private static final class Sum {
         long wide, wideRockets, hung, hungRockets, waited, waitRockets;
+        final long[] lowOver = new long[3];
+        long flips;
+        int atStart, mostTurns;
         int longestWide, wides, longestHang, hangs, mostAMinute;
         final List<Integer> aMinute = new ArrayList<>();
         double net, flown, damage, least = 20, seconds;
@@ -227,6 +236,10 @@ public final class NetherSim {
             ran += g.ranTouches;
             lavaTicks += g.lavaTicks;
             rockets += g.usedRockets;
+            for (int i = 0; i < 3; i++) lowOver[i] += g.lowOver[i];
+            flips += g.flips;
+            mostTurns = Math.max(mostTurns, g.mostTurns);
+            if (g.lavaAtStart) atStart++;
             worn += g.wornOff;
             backs += g.backs;
             own += g.ownBacks;
@@ -276,6 +289,10 @@ public final class NetherSim {
         }
 
         synchronized void add(Sum o) {
+            for (int i = 0; i < 3; i++) lowOver[i] += o.lowOver[i];
+            flips += o.flips;
+            atStart += o.atStart;
+            mostTurns = Math.max(mostTurns, o.mostTurns);
             wide += o.wide; wideRockets += o.wideRockets; longestWide = Math.max(longestWide, o.longestWide); wides += o.wides; hung += o.hung; hungRockets += o.hungRockets; waited += o.waited; waitRockets += o.waitRockets; longestHang = Math.max(longestHang, o.longestHang); hangs += o.hangs; mostAMinute = Math.max(mostAMinute, o.mostAMinute); aMinute.addAll(o.aMinute);
             pages = Math.max(pages, o.pages); net += o.net; flown += o.flown; damage += o.damage; least = Math.min(least, o.least); flights += o.flights; arrived += o.arrived; dead += o.dead; gaveUp += o.gaveUp; late += o.late; still += o.still;
             touches += o.touches; soft += o.soft; landings += o.landings; lava += o.lava; ran += o.ran; lavaTicks += o.lavaTicks; rockets += o.rockets; worn += o.worn; backs += o.backs; own += o.own; holds += o.holds; stops += o.stops; waits += o.waits;
@@ -308,6 +325,7 @@ public final class NetherSim {
             Collections.sort(aMinute);
             System.out.printf("   within 10 blocks: on its way %.0f s in %d flights, the longest %.0f s, %d rockets | waiting %.0f s, %d rockets | most rockets in a minute: middle %d, 95%% %d, most %d%n", hung / 20.0, hangs, longestHang / 20.0, hungRockets, waited / 20.0, waitRockets, aMinute.get(aMinute.size() / 2), aMinute.get((int) (aMinute.size() * 0.95)), mostAMinute);
             System.out.printf("   within 40 blocks for over 30 s, whatever for: %.0f s in %d flights, the longest %.0f s, %d rockets%n", wide / 20.0, wides, longestWide / 20.0, wideRockets);
+            System.out.printf("   over the lava sea: %.2f s within 3 blocks, %.2f within 6, %.2f within 10 per 1000 blocks | lava at the start %d | turned around in %.2f%% of ticks, at most %d turns a second%n", lowOver[0] / 20.0 / km, lowOver[1] / 20.0 / km, lowOver[2] / 20.0 / km, atStart, 100.0 * flips / ticks, mostTurns);
             StringBuilder s = new StringBuilder("   km in");
             for (int i = 0; i < in.length; i++) if (in[i] > 0) s.append(String.format(" %s %.0f (%d touches)", Terrain.BIOMES[i], in[i] / 1000, touchesIn[i]));
             System.out.println(s);

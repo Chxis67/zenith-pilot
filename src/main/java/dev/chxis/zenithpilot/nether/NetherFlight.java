@@ -55,6 +55,13 @@ public final class NetherFlight {
     public record Fireball(double x, double y, double z, double vx, double vy, double vz) { }
 
     /**
+     * Something that can shoot at us.
+     * @param y     of its eyes
+     * @param range blocks from which it does
+     */
+    public record Shooter(double x, double y, double z, double range) { }
+
+    /**
      * @param use      what to eat or drink, never together with a rocket. It is held until this changes, and takes 32 ticks
      * @param totem    put another totem into the hand
      * @param swap     put on another elytra, from another place in the inventory than the last time
@@ -83,7 +90,7 @@ public final class NetherFlight {
     /** After so long there it looks for another way, and then it asks to be landed. The same when so many rockets went within so many blocks. */
     private static final int HANGS_LONG = 300, HANGS_MOST = 600, PLACE = 40, PLACE_MOST = 1200, PLACE_ROCKETS = 40;
     private static final int NO_PROGRESS = 1200, NO_NEARER = 24000, NO_NEARER_CLOSE = 3600, CLOSE = 60, STRIKES = 3, NEARER = 8, NEW_LAND = 30;
-    private static final int BOXED_IN = 1200, CLOSED = 600, BOXED_NEAR = 6;
+    private static final int BOXED_IN = 1200, CLOSED = 600, BOXED_NEAR = 6, GOAL_NEAR = 16;
     /** Searches in a row that find the goal closed in, and ticks without any way when it is near already. */
     private static final int CLOSED_IN = 4, CLOSED_SOON = 300, STRAYS = 150, STRAYS_TIMES = 5;
     private static final double[] OFF = {0, 0.06, -0.06};
@@ -107,6 +114,7 @@ public final class NetherFlight {
     private final Steer steer;
     private final Squeeze squeeze;
     private final double goalX, goalZ, tolerance;
+    private final Cover cover;
     private double lowest, highest = Land.HEIGHT;
     private final Glide glide = new Glide();
     private final Glide.Look look = new Glide.Look();
@@ -149,6 +157,8 @@ public final class NetherFlight {
     private double placeX = 1e9, placeZ;
     private int placeSince, placeRockets;
     private boolean bending, stays, standing;
+    /** It stays in one place, and something could shoot at it since it began to. */
+    private boolean hides;
     private int lastReady, closedIn;
     private double waitX = 1e9, waitZ;
     /** Only the simulator turns it off, to compare. */
@@ -177,6 +187,7 @@ public final class NetherFlight {
         squeeze = new Squeeze(land);
         bends = new Bends(land);
         wayUp = new WayUp(land);
+        cover = new Cover(land);
     }
 
     /**
@@ -203,6 +214,9 @@ public final class NetherFlight {
 
     /** Right after the order: the jump key wasn't pressed. */
     public void notJumped() { jumped = false; }
+
+    /** Everything in sight that shoots, before each tick. It doesn't stand still where one of them sees it. */
+    public void shooters(List<Shooter> all) { cover.shooters(all); }
 
     /** For how many ticks nothing at all has come from the server, before each tick. */
     public void silent(int ticks) { silent = ticks; }
@@ -263,6 +277,7 @@ public final class NetherFlight {
         sinceAsked++;
         glide.set(now.x, now.y, now.z, now.vx, now.vy, now.vz);
         care.look(now);
+        if (care.hit() || care.hurt() && cover.inSight(now.x, now.y, now.z)) cover.hit(now, ticks);
         String wrong = care.out(now);
         if (wrong != null) return out(wrong, false);
         wrong = care.away(now);
@@ -300,12 +315,6 @@ public final class NetherFlight {
         lowFor = low == null ? 0 : lowFor + 1;
         mustLand = lowFor > LAND_SURE ? low : null;
         landSince = mustLand == null ? 0 : landSince == 0 ? ticks : landSince;
-    }
-
-    /** Whether one of the chunks around isn't there. The server says nothing about whoever stands still in the air then. */
-    private boolean atEdge(Now now) {
-        for (int i = 0; i < 9; i++) if (!land.ready(now.x + (i % 3 - 1) * 16, now.z + (i / 3 - 1) * 16)) return true;
-        return false;
     }
 
     /** Whether it stays in one place although it tried other ways, or uses up its rockets there, whatever it is waiting for. */
@@ -611,6 +620,13 @@ public final class NetherFlight {
 
     private void aim(Now now, boolean stay) {
         if (stay) {
+            double[] safe = hides ? cover.place(now, ticks, arrived ? new double[]{goalX, goalZ, tolerance + GOAL_NEAR} : null) : null;
+            if (safe != null) {
+                tx = safe[0];
+                ty = safe[1];
+                tz = safe[2];
+                return;
+            }
             if (rest == null || !land.sees(now.x, now.y, now.z, rest[0], rest[1], rest[2], 0.1))
                 rest = newRest != null && land.sees(now.x, now.y, now.z, newRest[0], newRest[1], newRest[2], 0.1) ? newRest : rest != null ? rest : new double[]{now.x, now.y, now.z};
             tx = rest[0];
@@ -662,9 +678,12 @@ public final class NetherFlight {
         stays = arrived || !well;
         // Circling takes a rocket every few seconds and is where it gets hit. At the edge of the land it can stand still instead,
         // as in the overworld. So it flies on to there.
-        boolean stands = standsStill && stay && waiting && closedSince == 0 && well && !arrived && ticks >= slowUntil && !climbs && care.done() && !care.wants(now) && now.fireballs.isEmpty();
+        // But not where something shoots at it. Then it circles where that doesn't see it, or as far off as it gets.
+        boolean shot = stay && !climbs && cover.exposed(now.x, now.y, now.z, ticks);
+        hides = shot || stay && hides;
+        boolean stands = !shot && standsStill && stay && waiting && closedSince == 0 && well && !arrived && ticks >= slowUntil && !climbs && care.done() && !care.wants(now) && now.fireballs.isEmpty();
         // Once there it stays until there is enough of it. Going on with every bit is what costs the rockets.
-        boolean edge = stands && (standing || atEdge(now));
+        boolean edge = stands && (standing || land.atEdge(now.x, now.z));
         standing = false;
         if (stands && !edge && at < lastReady) stay = false;
         doing = climbs ? "Climbing away from lava" : care.leaving != null ? "Leaving: " + care.leaving : mustLand != null ? mustLand + ", it has to land" : care.recovering ? stay ? "Getting well again" : "Getting away from what hurt it" : arrived ? "Circling at the goal" : ticks < slowUntil && !bending ? "Going slowly, the server moved it back" : closedSince > 0 ? "Looking for a way" : stay ? "Waiting for land to load" : "Flying";

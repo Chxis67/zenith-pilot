@@ -183,6 +183,24 @@ class NetherFlightTest {
         assertEquals(0, g.touches + g.lavaTicks + g.ownBacks);
     }
 
+    /** Skeletons everywhere below. Standing still for the land above one it was shot down to half its health. */
+    @Test void doesntStandStillWhereSomethingShoots() {
+        for (boolean sees : new boolean[]{true, false}) {
+            int hits = 0;
+            for (long seed = 1; seed <= 3; seed++) {
+                var slow = NetherSim.faults("newland");
+                slow.fireball = 0;
+                slow.archers = 16;
+                slow.seesShooters = sees;
+                var g = new FakeGame(caves(seed), slow, seed, new RouteSearch(), 128.5, 66, 24.5, 128, 1230, 30);
+                assertFalse(NetherSim.fly(g));
+                assertTrue(g.flight.arrived(), g.end);
+                hits += g.arrowHits;
+            }
+            assertTrue(hits <= (sees ? 1 : 20), hits + " hits, told of them: " + sees);
+        }
+    }
+
     @Test void goesAroundLandThatNeverComes() {
         for (long seed = 1; seed <= 3; seed++) {
             var holes = NetherSim.faults("normal");

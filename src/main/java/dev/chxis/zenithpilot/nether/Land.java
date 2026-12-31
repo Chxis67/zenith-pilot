@@ -354,6 +354,12 @@ public final class Land {
         return c != null && c.ready;
     }
 
+    /** Whether one of the chunks around isn't there. The server says nothing about whoever stands still in the air then. */
+    boolean atEdge(double x, double z) {
+        for (int i = 0; i < 9; i++) if (!ready(x + (i % 3 - 1) * 16, z + (i / 3 - 1) * 16)) return true;
+        return false;
+    }
+
     /** Whether the whole player is in chunks that count, with this much to spare. */
     boolean readyAround(double x, double z, double spare) {
         return ready(x - spare, z - spare) && ready(x - spare, z + spare) && ready(x + spare, z - spare) && ready(x + spare, z + spare);
