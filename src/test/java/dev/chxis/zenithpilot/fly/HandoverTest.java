@@ -180,6 +180,20 @@ class HandoverTest {
         assertEquals(List.of(2), c.outs);
     }
 
+    @Test void whatHangsInOnePlaceStandsThere() {
+        c.wearElytra(400);
+        c.at(8.5, 400, 8.5);
+        c.glide(true);
+        c.tick(1190);
+        assertTrue(flies());
+        c.tick(50);
+        assertFalse(flies());
+        assertTrue(c.outs.isEmpty());
+        c.at(8.5, 398, 8.5);
+        c.tick(2);
+        assertTrue(flies(), "it falls again");
+    }
+
     private void waits(int ticks) {
         c.tick(ticks);
         assertTrue(c.outs.isEmpty(), c.doing());
