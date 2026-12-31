@@ -583,8 +583,9 @@ public final class FlyModule extends Module implements Pilot {
         totemUsed = false;
         ground.forget();
         trip.forget();
-        sinceJoin = groundTicks = missingTicks = alone = still = 0;
+        sinceJoin = groundTicks = missingTicks = alone = 0;
         stood = false;
+        nowhere.forget();
         waitsWith = 0;
         blocksPerSecond = 0;
         lastX = BOT.getX();
@@ -606,6 +607,7 @@ public final class FlyModule extends Module implements Pilot {
     }
 
     private void tick() {
+        if (getsNowhere()) return;
         if (!canAct()) {
             if (CACHE.getPlayerCache().getTeleportQueue().isEmpty()) inAir = false;
             stop();
@@ -657,31 +659,30 @@ public final class FlyModule extends Module implements Pilot {
             }
             return;
         }
-        if (stuck()) return;
         fly();
     }
 
     /** Whether it was on the ground last, and hasn't left it for good. */
     private boolean stood;
-    private double lastY, stuckX, stuckY, stuckZ;
-    private int still;
-    /** Ticks and blocks. Even at the slow top of a climb it gets further than that. */
-    private static final int STUCK = 100, GETS_ON = 2;
+    private double lastY;
+    private final Nowhere nowhere = new Nowhere();
+    /** Counted on the network thread. */
+    private volatile int movedBack;
+    private int movedBackSeen;
 
-    /** Whoever flies gets somewhere. If not, the server refuses each start, and going on with that could end in a kick. */
-    private boolean stuck() {
+    /** Joining again often helps. When it doesn't, it stays out. */
+    private boolean getsNowhere() {
+        int all = movedBack;
+        boolean back = all != movedBackSeen;
+        movedBackSeen = all;
         double x = BOT.getX(), y = BOT.getY(), z = BOT.getZ();
-        if (!flying || Math.abs(x - stuckX) + Math.abs(y - stuckY) + Math.abs(z - stuckZ) > GETS_ON) {
-            stuckX = x;
-            stuckY = y;
-            stuckZ = z;
-            still = 0;
-        }
-        if (++still < STUCK) return false;
-        still = 0;
-        dangerOut("it couldn't get away from where it is, and the server moved it back each time");
+        if (!nowhere.tick(back, x, y, z) || leaving()) return false;
+        // A trip in the nether has its own limit for coming back into the air there.
+        boolean stay = nowhere.again(x, y, z, System.currentTimeMillis()) || inNether() && !trip.leavesFlight();
+        out("the server moved it back " + Nowhere.MOST + " times in the same place", stay ? 0 : NOWHERE_MINUTES);
         return true;
     }
+    private static final int NOWHERE_MINUTES = 2;
 
     /** Whether there is something to stand on close below. Lava and water are not. */
     private static boolean floorBelow() {
@@ -1325,6 +1326,7 @@ public final class FlyModule extends Module implements Pilot {
                 .outbound(ServerboundAcceptTeleportationPacket.class, (p, s) -> {
                     trail.teleported();
                     steady.teleported();
+                    movedBack++;
                     pongs.teleportAnswered();
                     return p;
                 })
