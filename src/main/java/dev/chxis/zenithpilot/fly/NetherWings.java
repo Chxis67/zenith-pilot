@@ -164,7 +164,10 @@ final class NetherWings implements Wings {
                 stop();
                 return elsewhere ? Work.FAILED : Work.NEVER;
             }
-            fly.out(why, BACK_IN);
+            if (fly.leaving()) return Work.BUSY; // counted once, although some ticks still come
+            // The flight counts too, but with each new goal and each login there may be a new one.
+            if (fly.tripWork().leavesFlight()) fly.out(why, BACK_IN);
+            else fly.out(why + ", also after joining again a few times", 0);
             return Work.BUSY;
         }
         fly.doing(flight.doing() + ", " + Math.round(flight.left(BOT.getX(), BOT.getZ())) + " nether blocks to go");

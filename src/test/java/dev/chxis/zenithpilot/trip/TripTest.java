@@ -646,6 +646,30 @@ class TripTest {
         for (int i = 1; i < 10; i++) assertTrue(f.trip.leaves(100 * i, 0), "it gets on in between");
     }
 
+    /** In the air it circles, so another place some blocks away is no progress. */
+    @Test void comesBackToTheAirOnlyAFewTimesWithoutGettingOn() {
+        Fake f = new Fake(new Random(3), 0, 0);
+        Trip.Spot to = f.trip.goal();
+        for (int i = 0; i < 3; i++) {
+            assertTrue(f.trip.leavesFlight(to.x() + 90, to.z() - 80 + 80 * i));
+            f.load();
+        }
+        assertFalse(f.trip.leavesFlight(to.x() - 90, to.z()));
+        assertTrue(f.trip.leavesFlight(to.x() - 90, to.z()), "someone started it again");
+    }
+
+    @Test void forgetsLeavingTheFlightWhenItGetsOn() {
+        Fake f = new Fake(new Random(3), 0, 0);
+        Trip.Spot to = f.trip.goal();
+        for (int i = 20; i > 0; i--) {
+            assertTrue(f.trip.leavesFlight(to.x() + 600 * i, to.z()), "after " + (20 - i));
+            f.load();
+        }
+        // Back and forth is no way on.
+        for (int i = 0; i < 2; i++) assertTrue(f.trip.leavesFlight(to.x() + (i % 2 == 0 ? 2000 : 600), to.z()));
+        assertFalse(f.trip.leavesFlight(to.x() + 2000, to.z()));
+    }
+
     /** An explosion puts a portal out, or it was on its way up already. */
     @Test void digsUpWhenThereIsNoPortalToGoBackInto() {
         var cave = new Verdict(How.CAVE, new Cell(0, 64, 0), "it came out in a cave");

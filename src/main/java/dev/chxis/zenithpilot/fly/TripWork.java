@@ -331,6 +331,12 @@ final class TripWork {
         return returns = t != null && t.leaves(BOT.getX(), BOT.getZ(), mob);
     }
 
+    /** The same for the flight in the nether. */
+    boolean leavesFlight() {
+        Trip t = trip;
+        return returns = t != null && t.leavesFlight(BOT.getX(), BOT.getZ());
+    }
+
     /** On the other side of the second portal, before it has taken off. */
     boolean comesOut() {
         Trip t = trip;

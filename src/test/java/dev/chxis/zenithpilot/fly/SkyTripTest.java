@@ -298,4 +298,28 @@ class SkyTripTest {
         assertEquals(0, s.server.airClicks(), this::told);
         assertTrue(flights <= 12, flights + " times it forgot the way: " + told());
     }
+
+    /** Each login there begins a new flight, and that one knows nothing of the others. */
+    @Test void doesNotComeBackForEverToTheAirAtTheGoal() {
+        second(100, 8);
+        s.c.config.netherTotems = 0;
+        s.c.config.logOutOnTotem = false;
+        var outs = new java.util.ArrayList<Integer>();
+        for (int i = 0; i < 7 && !outs.contains(0); i++) {
+            for (int j = 0; j < 400 && s.c.outs.isEmpty(); j++) {
+                // On its way to a place that it has found.
+                if (FakeClient.get(s.c.fly.tripWork(), "over") != null) {
+                    s.c.health = Math.max(2, s.c.health - 6);
+                    for (int slot = 9; slot <= 45; slot++) if (Bag.totem(Bag.item(slot)) || slot == 21 || slot == 22 || slot == 42) s.c.put(slot, "netherrack", 0);
+                }
+                s.step();
+            }
+            assertEquals(1, s.c.outs.size(), this::told);
+            outs.addAll(s.c.outs);
+            s.c.outs.clear();
+            s.c.health = 20;
+            s.c.joinAgain();
+        }
+        assertEquals(java.util.List.of(2, 2, 2, 0), outs, () -> s.c.warning() + told());
+    }
 }

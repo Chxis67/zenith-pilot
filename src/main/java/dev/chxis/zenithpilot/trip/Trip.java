@@ -88,6 +88,10 @@ public final class Trip {
         /** It left because of a monster, and that is still there when it comes back. */
         public boolean fled;
         public Spot outAt;
+        /** How often it left from the flight, where it wanted to then, and how near it had been to that. */
+        public int flightOuts;
+        public Spot flightTo;
+        public double flightLeft;
         /** There is no way up out of this cave. */
         public boolean noWayUp;
         /** It came out where the way on is narrow and tries to fly out, and whether that didn't work. */
@@ -175,7 +179,7 @@ public final class Trip {
 
     /** Someone starts it again after it stopped. They know why it did, so it gets every try again. */
     public void again() {
-        saved.outs = saved.mobs = 0;
+        saved.outs = saved.mobs = saved.flightOuts = 0;
         saved.recheck = saved.low != null;
         if (saved.stopped == null) return;
         saved.stopped = null;
@@ -211,6 +215,24 @@ public final class Trip {
         saved.outAt = new Spot(x, z);
         boolean back = ++saved.outs <= OUTS;
         if (!back) saved.outs = saved.mobs = 0; // whoever starts it again wants it to try
+        save.run();
+        return back;
+    }
+
+    /** Nether blocks nearer to the goal after which the flight has got on. */
+    private static final int GOT_ON = 500;
+
+    /** The same for the flight. That circles, so it isn't about one place, but about getting nearer. */
+    public boolean leavesFlight(double x, double z) {
+        Spot to = goal();
+        double left = to.away(x, z);
+        // Such as on its way back. The next place to look at is never that far.
+        boolean other = saved.flightTo == null || saved.flightTo.away(to.x, to.z) > GOT_ON;
+        if (other || left < saved.flightLeft - GOT_ON) saved.flightOuts = 0;
+        if (other) saved.flightTo = to;
+        saved.flightLeft = other ? left : Math.min(saved.flightLeft, left);
+        boolean back = ++saved.flightOuts <= OUTS;
+        if (!back) saved.flightOuts = 0;
         save.run();
         return back;
     }
