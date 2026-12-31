@@ -10,9 +10,12 @@ public final class Foot {
      * @param free     it stands, and no step is half done
      * @param shaken   a totem went off a moment ago
      * @param failed   meals in a row that didn't work
+     * @param known    the health is known
+     * @param falling  it fell off something. Leaving doesn't help there
+     * @param sinceHurt,sinceTotem ticks
      */
     public record Now(Care.Body body, Care.Carried carried, Danger.Seen seen, int working, boolean ready, boolean back, boolean free, boolean eating, boolean nether,
-                      int outAt, int sinceApple, int fireTicks, boolean shaken, int failed) { }
+                      int outAt, int sinceApple, int fireTicks, boolean shaken, int failed, boolean known, boolean falling, int sinceHurt, int sinceTotem) { }
 
     /**
      * @param minutes to stay away, or 0 for until someone starts it again
@@ -22,6 +25,8 @@ public final class Foot {
     public record Next(What what, String why, int minutes, boolean mob, Care.Do meal, boolean heals) { }
 
     private static final int MEALS_MAX = 3;
+    /** Ticks in which the news of a totem comes, with the hit that set it off. */
+    private static final int TOTEM_NEWS = 10;
     private static final float FULL = 19.5f;
     private static final Next WAIT = new Next(What.WAIT, "", 0, false, Care.Do.NOTHING, false), WORK = new Next(What.WORK, "", 0, false, Care.Do.NOTHING, false);
 
@@ -31,6 +36,11 @@ public final class Foot {
         // Before the world is there only monsters count. They don't wait for it.
         var out = Danger.check(n.ready ? n.seen : n.seen.monsters(), n.ready ? n.working : 0, n.back);
         if (out != null) return new Next(What.LEAVE, out.why(), out.minutes(), out.mob(), Care.Do.NOTHING, false);
+        // In every tick, because a step can wait for the server for seconds. After a totem it is weak anyway and heals, but not while something goes on hitting it.
+        if (n.known && !n.body.inLava() && !n.falling && n.body.hurting()) {
+            if (n.shaken && n.sinceHurt < n.sinceTotem - TOTEM_NEWS) return new Next(What.LEAVE, "something still hit it after a totem", 0, true, Care.Do.NOTHING, false);
+            if (!n.shaken && n.body.health() <= n.outAt) return weak(n);
+        }
         if (!n.ready) return WAIT;
         if (!n.eating && !n.free) return WORK;
         var want = n.nether ? Care.nether(n.body, n.carried, n.outAt, n.sinceApple, n.fireTicks) : Care.choose(n.body, n.carried, n.outAt, n.sinceApple);

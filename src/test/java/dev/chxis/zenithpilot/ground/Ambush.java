@@ -73,7 +73,8 @@ final class Ambush {
     private int sinceJoin, sinceHurt = 1000, sinceApple = 1000, getting, eats, leavesAt = -1, minutes, working, waits, up;
     private boolean flees;
     private Care.Do meal = Care.Do.NOTHING;
-    private double known = 20;
+    private double known = 20, knownExtra;
+    private int sinceTotem = 1000;
     private boolean popped;
 
     Ambush(long seed, Fight f) {
@@ -130,7 +131,9 @@ final class Ambush {
         if (leavesAt >= 0) return Act.still(w);
         sinceJoin++;
         sinceApple++;
-        sinceHurt = now.health < known ? 0 : sinceHurt + 1;
+        sinceHurt = now.health < known || now.extra > 0 && now.extra < knownExtra ? 0 : sinceHurt + 1;
+        sinceTotem = popped ? 0 : sinceTotem + 1;
+        knownExtra = now.extra;
         known = now.health;
         long ms = tick * 50L;
         if (popped) count.pop(ms, false);
@@ -147,7 +150,7 @@ final class Ambush {
         getting = 0;
         var body = new Care.Body((float) now.health, (float) now.extra, food, now.burning, false, !w.onGround, sinceHurt < HURT_TICKS, proof > 0);
         var next = Foot.next(new Foot.Now(body, new Care.Carried(20, apples, enchanted, 0), seen(), working, sinceJoin >= JOIN_WAIT, flees, w.onGround && (builder == null || builder.calm()),
-            meal != Care.Do.NOTHING, true, OUT_AT, sinceApple, proof, count.shaken(ms), 0));
+            meal != Care.Do.NOTHING, true, OUT_AT, sinceApple, proof, count.shaken(ms), 0, true, false, sinceHurt, sinceTotem));
         switch (next.what()) {
             case LEAVE -> { return leave(next.why(), next.minutes()); }
             case WAIT -> { return Act.still(w); }

@@ -14,11 +14,24 @@ class DangerTest {
         return s;
     }
 
+    /** Danger doesn't know them, so only the health tells, and that has to be looked at while a block is on its way too. */
+    @Test void leavesBeforeAnEndermanTakesATotem() { assertEquals(0, fight(Ambush.Who.ENDERMAN, 1, Ambush.Gear.NETHERITE, 5).pops); }
+
+    @Test void leavesBeforeGhastsTakeATotem() { assertEquals(0, fight(Ambush.Who.GHAST, 2, Ambush.Gear.NETHERITE, 5).pops); }
+
     /** They stay where they were while nobody is there, and the first two seconds after the login it doesn't look. */
     @Test void isNotKilledRightAfterALogin() {
         Ambush one = new Ambush(1, new Ambush.Fight(Ambush.Who.WITHER_SKELETON, 4, Ambush.Gear.PLAIN, 1, 2)).run();
         assertFalse(one.dead, "seed 1, tick " + one.tick + ", after " + one.outs + " logins");
         assertEquals(0, fight(Ambush.Who.WITHER_SKELETON, 4, Ambush.Gear.PLAIN, 1).deaths);
+    }
+
+    /** With the last totem in the hand and no enchantments. */
+    @Test void losesNothingInAnyFight() {
+        for (Ambush.Who who : Ambush.Who.values()) for (int many = 1; many <= 4; many += 3) {
+            var s = Ambush.many(new Ambush.Fight(who, many, Ambush.Gear.PLAIN, 1, 2), RUNS / 3);
+            assertEquals(0, s.deaths + s.pops, many + " " + who + ": " + s);
+        }
     }
 
     /** A bridge of nether bricks, 5 wide and flat, high over the lava, and land beside it that is just as high. */

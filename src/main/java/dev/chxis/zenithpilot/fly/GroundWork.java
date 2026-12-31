@@ -77,6 +77,8 @@ public final class GroundWork extends Module implements Game {
     /** After a login. By then it has gone from where the monster was. */
     private static final int BACK_TICKS = 400;
     private static final int STAND_STILL = 10, DRESS_TRIES = 3, WINGS_EVERY = 10;
+    /** Blocks. No step or jump goes down as far. */
+    private static final double OFF_THE_EDGE = 3.2;
     private static final int SPOILED_MAX = 3, OUTS_MAX = 3, FALLEN = 8, PORTAL_WAIT = 600;
     /** Whoever comes out of a portal, or logs in inside one, may have to leave it before it carries them. */
     private static final int CARRIED = 140;
@@ -146,7 +148,10 @@ public final class GroundWork extends Module implements Game {
     /** It has the elytra on for the other side, so the chestplate stays off. */
     private boolean winged;
     private int sinceJoin, sinceHurt = 1000, sinceApple = 1000, working, waitInPortal, stir, getting;
-    private float lastHealth = -1;
+    private float lastHealth = -1, lastExtra;
+    private int sinceTotem = 1000;
+    /** Where it stood last. */
+    private double floorY = Double.NaN;
     private double searched, lastX, lastZ;
     private volatile boolean healthKnown;
     private volatile int healthWait, silent, answered;
@@ -295,6 +300,9 @@ public final class GroundWork extends Module implements Game {
         sinceJoin = working = waitInPortal = waitFull = 0;
         sinceHurt = 1000;
         lastHealth = -1;
+        lastExtra = 0;
+        sinceTotem = 1000;
+        floorY = Double.NaN;
         searched = 0;
         lastX = Double.NaN;
         silent = 0;
@@ -349,10 +357,15 @@ public final class GroundWork extends Module implements Game {
 
     private void health() {
         healthWait++;
+        sinceTotem = fly.popped() ? 0 : sinceTotem + 1;
+        if (BOT.isOnGround()) floorY = y();
         if (!healthKnown && healthWait < HEALTH_WAIT) return;
         float now = CACHE.getPlayerCache().getThePlayer().getHealth();
-        sinceHurt = lastHealth > 0 && now < lastHealth ? 0 : sinceHurt + 1;
+        // Golden hearts all go at once when their time is over. Otherwise something hit it.
+        float extra = body().extra();
+        sinceHurt = lastHealth > 0 && now < lastHealth || extra > 0 && extra < lastExtra ? 0 : sinceHurt + 1;
         lastHealth = now;
+        lastExtra = extra;
         sinceApple++;
     }
 
@@ -421,7 +434,7 @@ public final class GroundWork extends Module implements Game {
         if (stranger()) return true;
         boolean ground = !airborne && BOT.isOnGround(), calm = builder == null || builder.calm();
         var next = Foot.next(new Foot.Now(body(), Eat.carried(), monsters(), order.what == What.STAND && !order.trip ? -1 : working, ready, order.trip && fly.tripWork().back() && sinceJoin < BACK_TICKS,
-            (ground || BOT.isTouchingLava()) && calm, eat.eating(), nether(), config.logOutHealth, sinceApple, fireTicks(), fly.shaken(), eat.failed()));
+            (ground || BOT.isTouchingLava()) && calm, eat.eating(), nether(), config.logOutHealth, sinceApple, fireTicks(), fly.shaken(), eat.failed(), healthKnown, floorY - y() > OFF_THE_EDGE, sinceHurt, sinceTotem));
         if (next.what() == Foot.What.LEAVE) {
             if (next.mob() && order.trip) fly.tripWork().fled();
             return leave(next.why(), next.minutes());

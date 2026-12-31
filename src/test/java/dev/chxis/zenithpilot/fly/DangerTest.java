@@ -45,4 +45,39 @@ class DangerTest {
         assertEquals(List.of(5), c.outs, c.doing());
         assertFalse(c.fly.ground().busy(), "it takes off: " + c.doing());
     }
+
+    /** Beside the portal in the nether, looking round. */
+    private void across() {
+        c.world(true);
+        c.portal();
+        c.tick(60);
+        assertTrue(c.fly.inTheNether(), c.doing());
+    }
+
+    @Test void leavesInTheMiddleOfAStep() {
+        c.tick(30);
+        assertTrue(c.doing().contains("Building a portal"), c.doing());
+        c.health = 6;
+        c.tick(4);
+        assertEquals(List.of(0), c.outs, c.doing());
+    }
+
+    @Test void goesOnAfterATotemUnlessItIsHitAgain() {
+        across();
+        c.totem();
+        c.health = 9;
+        c.tick(30);
+        assertEquals(List.of(), c.outs, "it has time to heal");
+        c.health = 6;
+        c.tick(4);
+        assertEquals(List.of(0), c.outs, c.doing());
+    }
+
+    /** They are nearly everywhere, and still there after the next login. */
+    @Test void staysWithAGhastFarAway() {
+        across();
+        c.monster(EntityType.GHAST, 8.5, FakeClient.FLOOR + 3, 50.5);
+        c.tick(3);
+        assertEquals(List.of(), c.outs);
+    }
 }
