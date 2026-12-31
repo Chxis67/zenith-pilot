@@ -212,6 +212,7 @@ final class SkyWork {
     Lander.Look nether(boolean may, boolean going, double x, double z, boolean onGround, Predicate<Cell> allowed) {
         start(true);
         down.around(x, z);
+        down.pushed(!may && Steady.gliding() && (coming() || quiet()));
         Lander.Look look = tick(true, may, allowed);
         boolean none = look == null && down.found().stream().noneMatch(allowed);
         if (none) searched++;

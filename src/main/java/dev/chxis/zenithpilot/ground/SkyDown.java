@@ -145,7 +145,8 @@ public final class SkyDown {
     private Lander.Look toSite(Sky g, boolean may, Predicate<Cell> allowed) {
         if (Double.isNaN(aroundX)) sites.look(g, g.x(), g.z());
         else sites.look(g, aroundX, aroundZ);
-        if (!may && chute.site() == null) return null;
+        if (!may && chute.site() == null) return spin(g, allowed);
+        spun = 0;
         List<Cell> places = sites.found().stream().filter(c -> allowed.test(c) && (bad == null || bad.distance(c) > SAME)).toList();
         if (places.stream().anyMatch(liked)) places = places.stream().filter(liked).toList();
         if (chute.site() == null) {
@@ -176,6 +177,26 @@ public final class SkyDown {
         if (c.y() > SkySites.HIGHEST) c = c.up(SkySites.HIGHEST - c.y());
         if (c.y() < SkySites.LOWEST || !allowed.test(c) || bad != null && bad.distance(c) <= SAME || !sites.fine(g, c)) return;
         chute.brake(g, now, c.up(START));
+    }
+
+    /** @param now whether only a rocket that still pushes keeps it from braking */
+    public void pushed(boolean now) { pushed = now; }
+    private boolean pushed;
+    private int spun;
+    /** Longer than any rocket. How far it turns in a tick, and how many ticks ahead it looks for room. */
+    private static final int SPINS = 60, ON = 2;
+    private static final float QUARTER = 90;
+
+    /** A rocket pushes the way it looks. A quarter of a turn each tick keeps it on the spot, until the rocket is out and it can brake. */
+    private Lander.Look spin(Sky g, Predicate<Cell> allowed) {
+        if (!pushed || spun >= SPINS) return null;
+        if (spun == 0) {
+            Cell c = Cell.at(g.x() + g.vx() * ON, g.y() - START - 2, g.z() + g.vz() * ON);
+            if (c.y() > SkySites.HIGHEST) c = c.up(SkySites.HIGHEST - c.y());
+            if (c.y() < SkySites.LOWEST || !allowed.test(c) || bad != null && bad.distance(c) <= SAME || !sites.fine(g, c)) return null;
+        }
+        spun++;
+        return new Lander.Look(g.yaw() + QUARTER, 0);
     }
 
     /** Where it would be slow, above this place or lower in the same column, so that it can glide there from here. */

@@ -62,7 +62,7 @@ final class TripWork {
     /** How far from the goal it may land, and how far it may go around to get to a place. */
     private static final int NEAR = 72, ASTRAY = 100;
     /** The same for a portal in the air: open space is rarer than ground. Everything has to stay below what the trip takes for carried off. */
-    private static final int SKY_NEAR = 125, SKY_ASTRAY = 150;
+    private static final int SKY_NEAR = 185, SKY_ASTRAY = 210;
     /** It turns off to the last open place it knows this many blocks before it, rather than flying past. */
     private static final int PASSING = 20;
     /** When something runs out: ticks to find a place, and blocks to move on when there is none. */
@@ -818,8 +818,10 @@ final class TripWork {
     /** Blocks before the goal from which it remembers that, and how far back it goes. A bit far off is better than on the ground among monsters. */
     private static final int PASSES = 500, BACK = 250;
 
+    private double offMark(Cell c) { return Math.hypot(c.x() - trip.saved().x / Trip.SCALE, c.z() - trip.saved().z / Trip.SCALE); }
+
     private boolean hangs(Cell c, Do to, int near, List<Choice.Near> mobs) {
-        return c.y() >= SkySites.GOOD && suits(c, to, near) && !tried.contains(c) && Choice.may(c, mobs, ground::sees, false) && !wings.lavaComes(c.x(), c.y(), c.z());
+        return c.y() >= SkySites.GOOD && (trip.saved().failed >= FAR_AFTER || offMark(c) < SKY_NEAR || offMark(c) <= Math.hypot(to.x() - trip.saved().x / Trip.SCALE, to.z() - trip.saved().z / Trip.SCALE)) && suits(c, to, near) && !tried.contains(c) && Choice.may(c, mobs, ground::sees, false) && !wings.lavaComes(c.x(), c.y(), c.z());
     }
 
     /** How far from the goal it takes one now. */
@@ -827,6 +829,8 @@ final class TripWork {
         double off = sky.found().stream().filter(c -> hangs(c, to, SKY_NEAR, mobs)).mapToDouble(c -> Math.hypot(c.x() - to.x(), c.z() - to.z())).min().orElse(SKY_NEAR);
         return (int) Math.min(SKY_NEAR, off + ROUND_IT);
     }
+    /** Goals that have to fail before it goes back to what it passed or takes the ground, and before it goes further away than that. */
+    private static final int ASIDE = 2, FAR_AFTER = 4;
     /** Blocks around the open place that is nearest to the goal in which it takes any. */
     private static final int ROUND_IT = 36;
 
@@ -839,13 +843,17 @@ final class TripWork {
     private boolean further(SkyWork sky, List<Choice.Near> mobs, int most) {
         if (!config.skyPortal || sky.refuses()) return false;
         double x = BOT.getX(), z = BOT.getZ();
-        var best = java.util.stream.Stream.concat(sky.found().stream(), behind.stream()).filter(c -> c.y() >= SkySites.GOOD && trip.fits(c.x(), c.z()) && Math.hypot(c.x() - trip.saved().x / Trip.SCALE, c.z() - trip.saved().z / Trip.SCALE) < most && been.stream().noneMatch(b -> b.distance(c) < BEEN) && Choice.may(c, mobs, ground::sees, false) && !wings.lavaComes(c.x(), c.y(), c.z()))
+        var best = java.util.stream.Stream.concat(sky.found().stream(), behind.stream()).filter(c -> c.y() >= SkySites.GOOD && trip.fits(c.x(), c.z()) && offMark(c) < most && been.stream().noneMatch(b -> b.distance(c) < BEEN) && Choice.may(c, mobs, ground::sees, false) && !wings.lavaComes(c.x(), c.y(), c.z()))
             .min(Comparator.comparingDouble(c -> Math.hypot(c.x() - x, c.z() - z))).orElse(null);
         if (best == null) return false;
         been.add(best);
         fly.info("Nothing near the goal, so it goes to open space {} blocks away from it", Math.round(Math.hypot(best.x() - landX, best.z() - landZ)));
         trip.instead(best.middleX(), best.middleZ());
         return true;
+    }
+    /** Whether it has to get out of sight of something. */
+    private static boolean shoots(List<Choice.Near> mobs) {
+        return mobs.stream().anyMatch(m -> m.what() != Choice.Mob.OTHER && m.what() != Choice.Mob.ANGRY && Math.hypot(Math.hypot(m.x() - BOT.getX(), m.z() - BOT.getZ()), m.y() - BOT.getY()) < SHOOTS);
     }
     /** Blocks. A ghast further away than this doesn't shoot. */
     private static final int SHOOTS = 80;
@@ -874,6 +882,7 @@ final class TripWork {
                     wings.stop();
                     if (sky.coming()) fly.info("Down to a portal in the air after circling for {} s", circled / 20);
                 }
+                wings.waits();
                 fly.glide(look);
                 fly.doing("Stopping in the air for the second portal, at Y " + Math.round(y));
                 return;
@@ -892,8 +901,15 @@ final class TripWork {
         // Then the lower one, too, before it goes far away from the mark.
         boolean low = !settles && !home && !high && sites.rounds() > 0 && !stands(to, mobs);
         // On the ground things walk up to it, so open space a bit further from the mark goes first.
-        if (!settles && !home && !high && (further(sky, mobs, SKY_NEAR) || further(sky, mobs, BACK)) || low && further(sky, mobs, Integer.MAX_VALUE)) {
+        if (!settles && !home && !high && (further(sky, mobs, SKY_NEAR) || trip.saved().failed >= ASIDE && further(sky, mobs, BACK)) || low && trip.saved().failed >= FAR_AFTER && further(sky, mobs, Integer.MAX_VALUE)) {
             wings.tick(to.x(), to.z(), GOAL);
+            return;
+        }
+        // Beside the mark there may be some. On the ground things walk up to it.
+        if (!settles && !home && !high && config.skyPortal && !sky.refuses() && trip.saved().failed < ASIDE && chute.site() == null) {
+            wings.tick(to.x(), to.z(), GOAL);
+            if (shoots(mobs)) trip.farOff();
+            flown = Work.FAILED;
             return;
         }
         // Around the goal, so that it knows the land there however it circles.
@@ -942,7 +958,7 @@ final class TripWork {
         if (++searching > (settles ? LONGEST_SETTLE : LONGEST_SEARCH)) flown = Work.FAILED;
         // Whatever shoots around here gets better at it, so there is no staying for long.
         if (!settles && !going && ++circled > CIRCLES) {
-            boolean shoots = mobs.stream().anyMatch(m -> m.what() != Choice.Mob.OTHER && m.what() != Choice.Mob.ANGRY && Math.hypot(Math.hypot(m.x() - x, m.z() - z), m.y() - y) < SHOOTS);
+            boolean shoots = shoots(mobs);
             fly.info("No way down around here in {} s, so it looks {}", circled / 20, shoots ? "far from here, because something shoots" : "at the next place");
             circled = 0;
             if (shoots) trip.farOff();

@@ -16,9 +16,9 @@ public final class SkySites {
     static final int WIDE = 5, ABOVE = 13;
     /** No lava or fire this close, also not under the free space, and none in the rock above it, where it could begin to run. */
     private static final int LAVA = 9, LAVA_ABOVE = 16, UNDER = 4, STEP = 3, ROOF = 126;
-    private static final int REACH = 150, GRID = 6, LAYER = 5, PER_TICK = 32, MOST = 32;
+    private static final int REACH = 186, GRID = 6, LAYER = 5, PER_TICK = 48, MOST = 32;
     /** So far around it has seen all of it when {@link #complete}, but for land that isn't loaded further away than LOADED. */
-    private static final int INNER = 96, LOADED = 64;
+    private static final int INNER = 150, LOADED = 64;
     /** Every column, the nearest first. */
     private static final int[][] COLUMNS = columns();
     /** From here up the portal hardly ever leads into a cave. A lower place is only for when there is no such one. */

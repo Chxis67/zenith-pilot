@@ -276,6 +276,7 @@ final class NetherWings implements Wings {
     @Override public String why() { return why; }
     @Override public boolean tight() { return tight; }
     @Override public String low() { return flight == null ? null : flight.mustLand(); }
+    @Override public void waits() { sinceFired++; }
     @Override public boolean pushed() { return sinceFired < Glider.pingTicks() + ROCKET_COMES || rocketBurns(); }
 
     @Override public void stop() {
