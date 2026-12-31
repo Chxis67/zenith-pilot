@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import dev.chxis.zenithpilot.ground.Arrival.How;
 import dev.chxis.zenithpilot.ground.Arrival.Verdict;
 import dev.chxis.zenithpilot.ground.Cell;
+import dev.chxis.zenithpilot.ground.Hollow;
 import dev.chxis.zenithpilot.trip.Trip.Do;
 import dev.chxis.zenithpilot.trip.Trip.Leg;
 import dev.chxis.zenithpilot.trip.Trip.Seen;
@@ -70,6 +71,18 @@ class TripTest {
             load();
         }
 
+        /** How often the way on from the first exit is narrow, how that looks, and how often it couldn't fly out of there. */
+        double narrow;
+        Hollow.View hollow;
+        int traps, tunnels;
+        Pair came;
+
+        private Hollow.View view() {
+            if (r.nextDouble() >= narrow) return new Hollow.View(10, 3, null);
+            var way = r.nextInt(3) == 0 ? null : new Hollow.Way(List.of(new Cell(1, 65, 1), new Cell(2, 65, 1)), 1 + r.nextInt(12), 8);
+            return new Hollow.View(r.nextBoolean() ? 4 : 9, r.nextBoolean() ? -1 : 20, way);
+        }
+
         /** How often something is above it where it comes out, and for each such place whether walking (1), digging (2) or only going back helps, or nothing is there to fly with (5). */
         double walled;
         final Map<Double, Integer> needs = new java.util.HashMap<>();
@@ -97,6 +110,9 @@ class TripTest {
             f.wanders = wanders;
             f.coast = coast;
             f.under = under;
+            f.narrow = narrow;
+            f.hollow = hollow;
+            f.came = came;
             f.at = at;
             return f;
         }
@@ -135,6 +151,8 @@ class TripTest {
             inside = 0;
             join = 0;
             crossings++;
+            came = at;
+            hollow = view();
             trip.forget();
             doing = null;
             work = Work.BUSY;
@@ -146,6 +164,14 @@ class TripTest {
             if (inPortal && cooled && ++inside >= 80) {
                 through();
                 return null;
+            }
+            if (narrow > 0) trip.hollow(nether && !air && join > 60 ? hollow : null);
+            if (nether && air && trip.saved().tight && r.nextInt(300) == 0) {
+                if (r.nextInt(3) == 0) trip.away();
+                else if (!trip.saved().trapped) {
+                    trip.trapped();
+                    traps++;
+                }
             }
             boolean ready = join > 40 && (r.nextInt(10) > 0 || join > 60);
             Verdict v = air || at == null ? air ? null : new Verdict(How.GOOD, new Cell(3, 65, 3), "") : nether ? at.nether : at.here;
@@ -217,6 +243,15 @@ class TripTest {
                     }
                     else if (busy > 120) through();
                 }
+                case TUNNEL -> {
+                    assertTrue(nether && !air);
+                    assertEquals(hollow.way().start(), d.at());
+                    if (busy > 20) inPortal = false;
+                    if (busy == 40 && r.nextInt(3) == 0) end(Work.FAILED, "something ran into the tunnel");
+                    if (busy <= 200) return;
+                    tunnels++;
+                    end(Work.DONE, "");
+                }
                 case OPEN -> {
                     assertTrue(inPortal && !air);
                     Verdict v = nether ? at.nether : at.here;
@@ -285,6 +320,15 @@ class TripTest {
                 }
                 case SETTLE -> {
                     assertTrue(nether && air);
+                    if (d.at() != null) {
+                        assertTrue(trip.saved().trapped);
+                        if (busy > 100 && r.nextInt(100) == 0) {
+                            air = false;
+                            at = came;
+                        }
+                        if (busy >= 600) end(Work.FAILED, "no good place was found");
+                        return;
+                    }
                     assertNotNull(trip.saved().low);
                     if (place && busy > 200) air = false;
                     else if (busy > 1150) end(Work.FAILED, "no good place was found");
@@ -309,6 +353,25 @@ class TripTest {
                 z += dz / far * 10;
             }
         }
+    }
+
+    /** Out of narrow places it digs, goes back a few times or flies, and it always gets on. */
+    @Test void getsOutOfNarrowPlaces() {
+        Map<String, Integer> ends = new TreeMap<>();
+        int traps = 0, tunnels = 0;
+        for (int seed = 0; seed < 2000; seed++) {
+            Fake f = new Fake(new Random(seed), seed % 2 == 0 ? 0 : 0.2, 0);
+            f.narrow = 0.8;
+            f.obsidian = 40;
+            Do d = run(f, seed % 4 == 0 ? 0.0003 : 0, 200_000);
+            assertNotNull(d, "seed " + seed + " never ended");
+            assertTrue(f.trip.saved().hollows <= Hollow.BACKS);
+            traps += f.traps;
+            tunnels += f.tunnels;
+            ends.merge(d.what() == What.FINISH ? "finished" : d.text(), 1, Integer::sum);
+        }
+        System.out.println("narrow places: " + ends + ", " + traps + " times trapped, " + tunnels + " tunnels");
+        assertTrue(ends.get("finished") > 1900);
     }
 
     /** After circling for too long it goes out of sight, and the trip still ends as usual. */

@@ -4,6 +4,7 @@ import dev.chxis.zenithpilot.ground.Arrival;
 import dev.chxis.zenithpilot.ground.Arrival.How;
 import dev.chxis.zenithpilot.ground.Arrival.Verdict;
 import dev.chxis.zenithpilot.ground.Cell;
+import dev.chxis.zenithpilot.ground.Hollow;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -33,11 +34,13 @@ public final class Trip {
         OPEN,
         /** Walks to {@link Do#at} and digs up from there until it can take off. */
         DIG_UP,
+        /** Walks to {@link Do#at} and digs from there to where there is room to fly. */
+        TUNNEL,
         /** Through the nether to x and z, also from the ground. */
         FLY,
         /** Looks for a building place in the nether around x and z, and lands there. */
         LAND,
-        /** Lands as soon as it can, around x and z, and builds nothing there. */
+        /** Lands as soon as it can, around x and z, and builds nothing there. With {@link Do#at}, close to that. */
         SETTLE,
         /** The usual flight takes over for good. */
         FINISH,
@@ -85,6 +88,10 @@ public final class Trip {
         public Spot outAt;
         /** There is no way up out of this cave. */
         public boolean noWayUp;
+        /** It came out where the way on is narrow and tries to fly out, and whether that didn't work. */
+        public boolean tight, trapped;
+        /** How often it went back because of that. */
+        public int hollows;
         /** What it says at the end. It is over once it is in the air, and not before. */
         public String ends;
         /** Where it goes in the nether, when that isn't right at the mark. */
@@ -200,8 +207,9 @@ public final class Trip {
     public void forget() {
         last = null;
         walks = false;
-        stuck = opened = 0;
+        stuck = opened = looks = 0;
         bad = unknown = 0;
+        dug = false;
     }
 
     /** Once per tick. The same answer as before means going on with it. */
@@ -304,7 +312,8 @@ public final class Trip {
             }
         }
         if (saved.leg == now) return false;
-        saved.leave = saved.noWayUp = saved.fled = false;
+        saved.leave = saved.noWayUp = saved.fled = saved.tight = saved.trapped = false;
+        beside = null;
         saved.ends = null;
         stuck = 0;
         saved.outAt = null;
@@ -334,6 +343,10 @@ public final class Trip {
         if (saved.fled) {
             Do other = otherwise(s);
             if (other != null) return other;
+        }
+        if (saved.leg == Leg.FLY || saved.leg == Leg.LAST) {
+            Do again = trapped(s, work);
+            if (again != null) return again;
         }
         return switch (saved.leg) {
             case GOING -> going(s, work);
@@ -393,7 +406,8 @@ public final class Trip {
             leg(Leg.FLY);
             return flying(s, Work.BUSY);
         }
-        if (did(What.STEP_OUT) && work == Work.DONE) {
+        if (did(What.TUNNEL) && work == Work.DONE) saved.tight = saved.trapped = false;
+        if ((did(What.STEP_OUT) || did(What.TUNNEL)) && work == Work.DONE) {
             leg(Leg.FLY);
             return flying(s, Work.BUSY);
         }
@@ -456,12 +470,14 @@ public final class Trip {
     private Do judge(Seen s, Work work, String where) {
         if (did(What.BACK)) {
             if (!failed(work)) return last;
+            // The place is good, only narrow. So it goes on trying to fly out.
+            if (s.nether() && s.verdict() != null && s.verdict().how() == How.GOOD) return anyway(s.verdict());
             if (start(s)) return away(s);
             // It went out while it was on the way in, and there is no room to take off. The block is dry, and the way in isn't.
             if (soon(s) && s.verdict().out() != null && ++flooding < TRIES) return new Do(What.BACK, s.verdict().out(), 0, 0, "Getting away from the lava at the portal " + where);
             return stop("the place " + where + " was bad and it couldn't go back: " + s.why());
         }
-        if ((did(What.STEP_OUT) || did(What.OPEN)) && work == Work.BUSY) return last;
+        if ((did(What.STEP_OUT) || did(What.OPEN) || did(What.TUNNEL)) && work == Work.BUSY) return last;
         if (did(What.STEP_OUT) && failed(work)) return stop("it couldn't get out of the portal " + where);
         if (did(What.OPEN) && failed(work) && !soon(s)) return stop("the portal " + where + " is closed in, and it can't open it: " + s.why());
         Verdict v = s.verdict();
@@ -471,7 +487,8 @@ public final class Trip {
         unknown = 0;
         if (v.how() == How.GOOD) {
             bad = 0;
-            return new Do(What.STEP_OUT, v.out(), 0, 0, "Stepping out of the portal " + where);
+            Do other = s.nether() ? narrow(s, v) : null;
+            return other != null ? other : new Do(What.STEP_OUT, v.out(), 0, 0, "Stepping out of the portal " + where);
         }
         // The sea would come in.
         if (v.how() == How.CAVE && !v.sea() && !s.nether() && !saved.noWayUp && bad >= SURE - 1) {
@@ -495,7 +512,80 @@ public final class Trip {
             if (saved.entered == null || !enough.test(saved.entered.away(s.x() / SCALE, s.z() / SCALE))) return stop(bad + ". It doesn't have enough with it to go back to where it came in");
         }
         saved.sea = v.sea();
-        return new Do(What.BACK, v.out(), 0, 0, "Going back, because " + v.why());
+        // After another landing it stands somewhere else than beside the portal.
+        return new Do(What.BACK, saved.trapped && beside != null ? beside : v.out(), 0, 0, "Going back, because " + v.why());
+    }
+
+    /** How narrow it is where it came out, or null as long as that isn't known. */
+    public void hollow(Hollow.View now) {
+        hollow = now;
+        measures = true;
+    }
+    private Hollow.View hollow;
+    private boolean measures;
+    /** The flight out of there is over, one way or the other. */
+    public void away() {
+        saved.tight = saved.trapped = false;
+        save.run();
+    }
+    public void trapped() {
+        if (saved.trapped) return;
+        saved.trapped = true;
+        save.run();
+    }
+    private int looks;
+    private boolean dug;
+    /** Next to the portal it came out of. */
+    private Cell beside;
+    /** Ticks for the land around to arrive. */
+    private static final int LOOKS = 100;
+
+    /** What it does instead of just taking off, or null. */
+    private Do narrow(Seen s, Verdict v) {
+        if (hollow == null) return measures && ++looks <= LOOKS ? plain(What.WAIT, "Looking for the way out in the nether") : null;
+        if (beside == null) beside = v.out();
+        boolean stuck = saved.trapped;
+        Hollow.Do now = hollow.next(stuck);
+        if (now == Hollow.Do.DIG && !dug) {
+            dug = true;
+            return new Do(What.TUNNEL, hollow.way().start(), 0, 0, "Digging to where there is room to fly");
+        }
+        // After digging has failed, too.
+        if (now != Hollow.Do.FLY && (stuck || hollow.low()) && saved.hollows < Hollow.BACKS && s.obsidian() >= OBSIDIAN) {
+            saved.hollows++;
+            save.run();
+            return new Do(What.BACK, beside, 0, 0, "Going back, because the way out is too narrow to fly");
+        }
+        // Trying it a second time is all that is left then.
+        saved.tight = hollow.narrow() && !stuck;
+        saved.trapped = false;
+        save.run();
+        return null;
+    }
+
+    private Do anyway(Verdict v) {
+        saved.tight = saved.trapped = false;
+        save.run();
+        return new Do(What.STEP_OUT, v.out(), 0, 0, "Stepping out of the portal in the nether");
+    }
+
+    /** While it flies out of a narrow place. Null when that goes on. */
+    private Do trapped(Seen s, Work work) {
+        if (!saved.trapped) return null;
+        if (!s.airborne()) {
+            leg(Leg.IN);
+            return arrived(s, Work.BUSY);
+        }
+        if (did(What.SETTLE)) {
+            if (!failed(work)) return last;
+            away();
+            return null;
+        }
+        if (beside == null) {
+            away();
+            return null;
+        }
+        return new Do(What.SETTLE, beside, s.x(), s.z(), "It is too narrow to fly there, so it lands again");
     }
 
     /** Whether what it carries is enough for so many nether blocks and the way out there. */

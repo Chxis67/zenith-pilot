@@ -1,7 +1,7 @@
 package dev.chxis.zenithpilot.ground;
 
 /**
- * Builds and lights a portal, or digs a way up, one step after the other. A step only counts when the server has answered
+ * Builds and lights a portal, or digs a way up or to the side, one step after the other. A step only counts when the server has answered
  * and the world is like that, and then the plan looks at the world again for the next one.
  */
 public final class Builder {
@@ -53,9 +53,12 @@ public final class Builder {
         lightPace = Math.min(pace, quick);
     }
 
-    public Builder(DigUp up, int pace) {
+    public Builder(DigUp up, int pace) { this((Plan) up, pace); }
+
+    /** Anything that isn't about a portal. */
+    Builder(Plan plan, int pace) {
         frame = null;
-        plan = up;
+        this.plan = plan;
         this.pace = lightPace = pace;
     }
 
@@ -113,7 +116,7 @@ public final class Builder {
         if (++ticks > (job.what() != PortalPlan.What.DIG ? LONGEST_STEP : job.with() == null ? LONGEST_PLANT : LONGEST_DIG)) return failed(g, job.what() == PortalPlan.What.DIG ? "a block didn't break" : "a step took too long");
         return switch (job.what()) {
             case DONE -> {
-                // Up from a cave it takes off from there, and half a step before the middle there may be leaves above it.
+                // After digging it takes off from there, and half a step before the middle there may be something above it.
                 Act settle = frame == null ? settle(g) : null;
                 yield settle != null ? settle : end(g, State.DONE, "");
             }

@@ -109,6 +109,12 @@ final class Bag {
         return n;
     }
 
+    /** Whether more of this fits in. */
+    static boolean room(Predicate<ItemStack> what) {
+        for (int i = 9; i < OFFHAND; i++) if (item(i) == null || what.test(item(i)) && item(i).getAmount() < max(item(i))) return true;
+        return false;
+    }
+
     /** The offhand first, then the hotbar, or -1. */
     static int inReach(Predicate<ItemStack> what) {
         if (what.test(item(OFFHAND))) return OFFHAND;

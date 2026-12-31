@@ -97,6 +97,12 @@ final class WorldBlocks implements Blocks {
         return name.contains("brick") || name.contains("polished") || name.endsWith("_planks") || name.endsWith("concrete");
     }
 
+    /** Basalt and blackstone, and ore. */
+    static boolean slow(int x, int y, int z) {
+        Block b = com.zenith.feature.player.World.getBlock(x, y, z);
+        return b != null && b.destroySpeed() > 1;
+    }
+
     static boolean forest(int x, int y, int z) {
         Block b = com.zenith.feature.player.World.getBlock(x, y, z);
         return b != null && b.name().endsWith("_nylium");
