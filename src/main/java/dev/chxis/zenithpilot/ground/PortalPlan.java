@@ -159,11 +159,12 @@ final class PortalPlan {
         return feet.equals(high) ? dig(low) : stuck("something is in the way of the portal");
     }
 
-    /** A plant can be as flat as snow, and then something beside it hides it. Other plants don't, they go first. */
+    /** A plant can be as flat as snow, and a flower stands beside the middle. Then something next to it hides it. Other plants don't, they go first. */
     private boolean bare(Cell stand, Cell c) {
         if (b.at(c) != Kind.PLANT) return true;
         double x = x(stand), y = stand.y() + EYES, z = z(stand);
-        var hit = Reach.ray(b, x, y, z, c.middleX() - x, c.y() + 0.06 - y, c.middleZ() - z);
+        double[] m = b instanceof Game g ? g.middle(c) : new double[]{c.middleX(), c.y() + 0.06, c.middleZ()};
+        var hit = Reach.ray(b, x, y, z, m[0] - x, m[1] - y, m[2] - z);
         return hit != null && (hit.on().equals(c) || b.at(hit.on()) == Kind.PLANT);
     }
 

@@ -85,7 +85,12 @@ final class World implements Game {
     /** Obsidian that is left over when this portal and those after it are done. */
     private int spare() { return Math.max(0, bag.get(Stuff.OBSIDIAN) - (frame == null ? Frame.PIECES : Frame.PIECES - frame.done(this)) - later * Frame.PIECES); }
     int later;
-    @Override public double[] middle(Cell c) { return new double[]{c.middleX(), c.y() + (at(c) == Kind.PLANT ? 0.06 : 0.5), c.middleZ()}; }
+    @Override public double[] middle(Cell c) {
+        if (at(c) != Kind.PLANT) return new double[]{c.middleX(), c.y() + 0.5, c.middleZ()};
+        // As flat as snow, or a flower beside the middle.
+        int kind = Math.floorMod(c.x() * 31 + c.z() * 17, 9);
+        return kind == 0 ? new double[]{c.middleX(), c.y() + 0.06, c.middleZ()} : new double[]{c.middleX() + (kind % 3 - 1) * 0.25, c.y() + 0.2, c.middleZ() + (kind / 3 - 1) * 0.25};
+    }
     @Override public int sequence() { return sequence; }
     @Override public boolean answered(int sequence) { return answered >= sequence; }
 
