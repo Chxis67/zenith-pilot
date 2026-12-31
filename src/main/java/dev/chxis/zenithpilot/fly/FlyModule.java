@@ -557,6 +557,7 @@ public final class FlyModule extends Module implements Pilot {
 
     private void tick() {
         if (!canAct()) {
+            if (CACHE.getPlayerCache().getTeleportQueue().isEmpty()) inAir = false;
             stop();
             if (!CACHE.getPlayerCache().getThePlayer().isAlive()) {
                 ground.cancel(); // it would go on somewhere else, with nothing
@@ -671,7 +672,8 @@ public final class FlyModule extends Module implements Pilot {
         if (hidden != null) CACHE.getChunkCache().getCache().put(Chunk.chunkPosToLong(hidden.getX(), hidden.getZ()), hidden);
         hidden = null;
         double x = BOT.getX(), y = BOT.getY(), z = BOT.getZ();
-        steady.moved(x == movedX && y == movedY && z == movedZ ? Double.NaN : y - movedY);
+        if (!inAir) steady.notInAir();
+        else steady.moved(x == movedX && y == movedY && z == movedZ ? Double.NaN : y - movedY);
         movedX = x;
         movedY = y;
         movedZ = z;
