@@ -31,6 +31,7 @@ final class FakeGame {
         double stall, dudsInARow;
         /** Ticks each stop lasts, or 0 for 20 to 100. */
         int stallFor;
+        boolean longStalls, skull;
         /** Whether the bot knows how long nothing came. */
         boolean tellsSilence = !Boolean.getBoolean("noSilent");
         /** After such a stop the server gets all our steps at once, takes that for too fast and puts us back to 17 blocks after the first. */
@@ -176,7 +177,7 @@ final class FakeGame {
                 worstSearch = Math.max(worstSearch, found.nanos());
                 searchMicros.add((int) (found.nanos() / 1000));
                 // The flight leaves time between long searches. Told what a slow core takes, each seed gives the same flight every time.
-                found = new RouteSearch.Route(found.points(), found.arrives(), found.cut(), found.rest(), found.looked(), found.looked() * 1000L);
+                found = new RouteSearch.Route(found.points(), found.arrives(), found.cut(), found.rest(), found.closed(), found.looked(), found.looked() * 1000L);
                 at = t + 1 + random.nextInt(FakeGame.this.faults.routeTicks);
                 searches++;
             }
@@ -483,7 +484,7 @@ final class FakeGame {
 
     private void trouble() {
         if (t > stalledUntil && random.nextDouble() < faults.stall) {
-            stalledUntil = t + (faults.stallFor > 0 ? faults.stallFor : 20 + random.nextInt(80));
+            stalledUntil = t + (faults.stallFor > 0 ? faults.stallFor : faults.longStalls ? 40 + random.nextInt(360) : 20 + random.nextInt(80));
             stalls++;
             unheard.clear();
         }
@@ -637,6 +638,8 @@ final class FakeGame {
             vy = (vy - 0.08) * 0.98;
         }
         double far = Math.sqrt((x - ox) * (x - ox) + (y - oy) * (y - oy) + (z - oz) * (z - oz));
+        // Only standing on the floor is no touch.
+        if (onGround && !gliding && far == 0) hit = false;
         int biome = terrain.at(Land.chunk(x), Land.chunk(z)).biome();
         // Going round in circles while it waits is no distance.
         if (!flight.waiting() && !flight.arrived()) {

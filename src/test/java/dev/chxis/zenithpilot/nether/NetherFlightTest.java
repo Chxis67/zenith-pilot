@@ -130,6 +130,19 @@ class NetherFlightTest {
         }
     }
 
+    /** Around a goal in rock it once went for all the land that wasn't loaded yet, for minutes and 800 blocks away. */
+    @Test void doesntStrayAroundAGoalItCantGetTo() {
+        for (long seed = 1; seed <= 3; seed++) {
+            var g = new FakeGame(caves(seed).walled(128, 500, 40, 6, Double.NaN), NetherSim.faults("normal"), seed, new RouteSearch(), 128.5, 66, 200.5, 128, 500, 12);
+            assertFalse(NetherSim.fly(g), "took too long");
+            assertTrue(g.end.startsWith("Found no way"), g.end);
+            assertTrue(g.t < 1500, g.t + " ticks");
+            var in = new FakeGame(caves(seed).walled(128, 500, 40, 6, 1.6), NetherSim.faults("normal"), seed, new RouteSearch(), 128.5, 66, 200.5, 128, 500, 20);
+            assertFalse(NetherSim.fly(in), "took too long");
+            assertTrue(in.flight.arrived(), in.end);
+        }
+    }
+
     @Test void saysSoWhereItCantGetOut() {
         for (int wide = 2; wide <= 3; wide++) {
             // Of two blocks the way is known, but nothing flies round those corners.

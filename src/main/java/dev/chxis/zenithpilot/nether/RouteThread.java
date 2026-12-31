@@ -10,7 +10,7 @@ import java.util.concurrent.atomic.AtomicReference;
 /** One thread of its own with low priority. */
 final class RouteThread implements Router {
     private static final Logger LOG = LoggerFactory.getLogger("ZenithPilot");
-    private static final RouteSearch.Route NONE = new RouteSearch.Route(new double[0][], false, true, null, 0, 0);
+    private static final RouteSearch.Route NONE = new RouteSearch.Route(new double[0][], false, true, null, false, 0, 0);
 
     private final ExecutorService thread = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "zenith-pilot-nether-route");
