@@ -121,6 +121,7 @@ class PiglinsTest {
         assertTrue(until(400, () -> c.doing().contains("Stepping out")), c.doing());
         c.at(nook.front().middleX(), FLOOR, nook.front().middleZ());
         for (int id = 6; id < 9; id++) piglin(id, 9 + id, FLOOR + 1, 7.5, "golden_sword"); // it sees them over the wall
+        c.monster(EntityType.GHAST, 20, 18.5, FLOOR + 5, 8.5, false);
         assertTrue(until(400, () -> c.doing().contains("up out of reach") || c.doing().contains("back")), () -> c.doing() + see());
         assertTrue(c.doing().contains("up out of reach"), () -> c.doing() + see());
         assertEquals(0, c.outs.size(), c.warning());
@@ -253,5 +254,47 @@ class PiglinsTest {
         c.totem();
         c.tick(4);
         assertEquals(1, c.outs.size(), c.doing());
+    }
+
+    /** It doesn't get better while it is gone, so it doesn't come back to that by itself. */
+    @Test void leavesForGoodWithLittleHealthBesideOneAlsoRightAfterALogin() {
+        cave();
+        c.leg(Trip.Leg.IN);
+        c.health = 6;
+        c.joinAgain();
+        c.monster(EntityType.HOGLIN, 5, 12.5, FLOOR, 8.5, false);
+        c.tick(5);
+        assertEquals(List.of(0), c.outs, c.warning() + c.doing());
+        assertTrue(c.warning().contains("hoglin"), c.warning());
+    }
+
+    @Test void staysWithLittleHealthWhenNoneIsNear() {
+        cave();
+        c.leg(Trip.Leg.IN);
+        c.health = 6; // the login tells that, it isn't a hit
+        CACHE.getPlayerCache().getThePlayer().setHealth(6f);
+        c.joinAgain();
+        c.monster(EntityType.HOGLIN, 5, 60.5, FLOOR, 8.5, false);
+        c.tick(60);
+        assertEquals(List.of(), c.outs, c.warning());
+    }
+
+    @Test void leavesTheAirNearOneWhenItCameBackWithLittleHealth() {
+        glides(0.2);
+        c.health = 6;
+        c.joinAgain();
+        for (int i = 0; i < 60; i++) {
+            c.at(8.5, FLOOR + 6, 8.5);
+            c.tick(1);
+        }
+        int before = c.outs.size();
+        assertEquals(0, before, c.warning());
+        piglin(5, 10.5, FLOOR + 5, 8.5, "golden_sword");
+        for (int i = 0; i < 12; i++) {
+            c.at(8.5, FLOOR + 6, 8.5);
+            c.tick(1);
+        }
+        assertEquals(1, c.outs.size(), c.warning());
+        assertTrue(c.warning().contains("piglin"), c.warning());
     }
 }

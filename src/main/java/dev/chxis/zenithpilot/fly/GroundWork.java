@@ -633,9 +633,9 @@ public final class GroundWork extends Module implements Sky {
             return leave(names(many) + " are beside it" + beware(body), 0, true);
         }
         // What it is low from is still beside it. After a totem, too: the next hit would only cost another one.
-        Entity by = order.trip && nether() && healthKnown && body.hurting() && body.health() + body.extra() < Mauled.WELL ? hitter() : null;
+        Entity by = nether() && healthKnown && (!shelter || body.hurting()) && body.health() + body.extra() < Mauled.WELL ? hitter() : null;
         if (by != null) {
-            fly.tripWork().fled();
+            if (order.trip) fly.tripWork().fled();
             return leave("a " + name(by) + " is beside it" + beware(body), 0, true);
         }
         if (shelter && !walls.done()) {
@@ -791,7 +791,7 @@ public final class GroundWork extends Module implements Sky {
     /** It is about to close itself in. What it sees from there is different after that. */
     boolean closes() { return walls != null && !walls.done(); }
 
-    /** Those that walk don't get at it now, also while it goes up from there and sees them. */
+    /** Those that walk don't get at it now, also while it goes up from there and sees them. From those that shoot it is away sooner by going on. */
     private boolean sheltered;
 
     boolean closed() { return walls != null && walls.done(); }
@@ -1417,7 +1417,7 @@ public final class GroundWork extends Module implements Sky {
                 // It breaks what is in between.
                 if (far < Danger.WITHER || visible(e.getX(), e.getY() + 2, e.getZ())) wither = Math.min(wither, far);
             }
-            if (!monster(e) || below(e) || sheltered && fierce(e) || able && !shoots && e instanceof EntityLiving l && type(l) != null) continue;
+            if (!monster(e) || below(e) || sheltered && (shoots || fierce(e)) || able && !shoots && e instanceof EntityLiving l && type(l) != null) continue;
             double d = Math.hypot(Math.hypot(e.getX() - x(), e.getZ() - z()), e.getY() - y());
             if (d > SEES || !visible(e.getX(), e.getY() + 1.4, e.getZ())) continue;
             if (e.getEntityType() == EntityType.CREEPER) {

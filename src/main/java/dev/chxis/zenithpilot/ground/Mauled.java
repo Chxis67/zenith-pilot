@@ -14,7 +14,7 @@ public final class Mauled {
     private static final float HIT = 1.5f;
 
     private float last = -1, lost;
-    private int since = COUNTS;
+    private int since = COUNTS, beside;
 
     /**
      * Once per tick in the air, with the health that the server has told.
@@ -28,6 +28,9 @@ public final class Mauled {
             if (since >= COUNTS) since = 0;
             lost = takes;
         } else if (since < COUNTS) since++;
+        // With so little it doesn't wait for the next one, only for as long as it takes to fly past.
+        beside = near && health < WELL ? beside + 1 : 0;
+        if (beside > QUICK) return true;
         if (!near || since >= COUNTS) return false;
         return health < WELL || health - lost < WELL && since >= QUICK || since >= LONGEST;
     }
@@ -35,5 +38,6 @@ public final class Mauled {
     public void reset() {
         last = -1;
         since = COUNTS;
+        beside = 0;
     }
 }
