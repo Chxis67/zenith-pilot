@@ -24,6 +24,10 @@ final class FakeGame {
         /** Chance for each chunk to never come until we join again. */
         double never;
         double moveBack, loseGlide = 0.3, lateGlideOff = 0;
+        /** Chance after losing the glide that the server doesn't take the next 5 starts either, and that joining again doesn't help. */
+        double refuse, refuseStays;
+        /** And how many of the first starts after joining it doesn't take, at least one, or 0 for none. */
+        int joinRefuses;
         /** Chances for each rocket: nothing happens, or it bursts early. */
         double dud, burst = 0.02;
         double fireball, elytraBreaks, kick;
@@ -115,9 +119,9 @@ final class FakeGame {
     double lavaHurts = 4 * (1 - (12 - 4 / 4.25) / 25);
     private final ArrayDeque<double[]> past = new ArrayDeque<>();
     private final List<Ball> balls = new ArrayList<>();
-    private final int ping;
+    int ping;
     private final int view;
-    private final double chunksPerTick;
+    double chunksPerTick;
     private double budget;
     private int noChunksUntil, stalledUntil, dudsUntil;
     /** Our steps while the server stood still. */
@@ -149,6 +153,8 @@ final class FakeGame {
     private int touchedAt = -99, lavaAt = -999;
     /** Ticks with the lava sea at most 3, 6 and 10 blocks below, ticks it turned around in, and the most whole turns one way within a second. */
     final int[] lowOver = new int[3];
+    /** Ticks it stood still in the air less than 10 blocks above the lava sea. */
+    int stoodLow;
     int flips, mostTurns;
     private double lookedAt, turned;
     private final ArrayDeque<Double> turns = new ArrayDeque<>();
@@ -291,7 +297,9 @@ final class FakeGame {
         noChunksUntil = stalledUntil = 0;
         // How far it fell is saved by the server.
         vx = vy = vz = 0;
-        gliding = burning = jumpHeld = onGround = false;
+        gliding = burning = jumpHeld = onGround = pretends = false;
+        if (refuses > 0 && random.nextDouble() >= faults.refuseStays) refuses = 0;
+        if (faults.joinRefuses > 0) refuses = Math.max(refuses, 1 + random.nextInt(faults.joinRefuses));
         synced = true;
         burningUntil = 0;
     }
@@ -351,6 +359,7 @@ final class FakeGame {
             }
             rejoins++;
             how = order.why();
+            left.merge(how.replaceAll("[0-9]+", "#"), 1, Integer::sum);
             double[] p = past.isEmpty() ? new double[]{x, y, z} : past.peekFirst();
             x = p[0];
             y = p[1];
@@ -415,7 +424,11 @@ final class FakeGame {
             if (kind == Terrain.LAVA) for (int i = 0; i < 3; i++) if (down <= (i == 0 ? 3 : i == 1 ? 6 : 10)) lowOver[i]++;
             break;
         }
-        if (order.kind() == NetherFlight.Kind.HOLD) return;
+        if (order.kind() == NetherFlight.Kind.HOLD) {
+            if (flight.doing().startsWith("Standing")) for (int down = 1; down < 10 && terrain.block(floor(x), floor(y) - down + 1, floor(z)) == Terrain.AIR; down++)
+                if (terrain.block(floor(x), floor(y) - down, floor(z)) == Terrain.LAVA) stoodLow++;
+            return;
+        }
         double by = Math.IEEEremainder(order.yaw() - lookedAt, 360);
         lookedAt = order.yaw();
         if (t > 40 && Math.abs(by) > 120) flips++;
@@ -580,7 +593,7 @@ final class FakeGame {
         });
     }
 
-    private void back(double[] p) {
+    void back(double[] p) {
         backs++;
         x = p[0];
         y = p[1];
@@ -594,8 +607,47 @@ final class FakeGame {
         onGround = false;
         if (random.nextDouble() >= faults.loseGlide) return;
         gliding = false;
+        if (refuses == 0 && random.nextDouble() < faults.refuse) refuseStarts();
         // Sometimes the news about the old glide comes when the new one has begun.
         if (random.nextDouble() < faults.lateGlideOff) later(2 + random.nextInt(ping + 2), () -> gliding = false);
+    }
+
+    int refuses, refusedRows, refusedStarts;
+    /** Why it logged out to join again, and how often. */
+    final java.util.Map<String, Integer> left = new java.util.TreeMap<>();
+    private boolean pretends, keepsFall;
+    /** Where the server has us while we think we glide: x, y, z, how fast it falls and how far it fell. */
+    private double[] there;
+
+    void refuseStarts() {
+        refuses = 5;
+        refusedRows++;
+        keepsFall = random.nextBoolean();
+    }
+
+    /** We begin to glide, but for the server we go on falling, and it tells us so with its answer. */
+    private void pretend() {
+        refuses--;
+        refusedStarts++;
+        pretends = true;
+        there = new double[]{x, y, z, vy, fallen};
+        later(ping + late(), () -> {
+            pretends = gliding = false;
+            back(new double[]{there[0], there[1], there[2], 0, 0, 0});
+            gliding = false;
+            vy = keepsFall ? there[3] : 0;
+            fallen = there[4];
+        });
+    }
+
+    private void fallThere() {
+        there[3] = (there[3] - 0.08) * 0.98;
+        for (double left = -there[3]; left > 0; left -= 0.25) {
+            double step = Math.min(left, 0.25);
+            if (block(floor(there[0]), floor(there[1]), floor(there[2])) == Terrain.LAVA || !fits(there[0], there[1] - step, there[2], 0.6)) return;
+            there[1] -= step;
+            there[4] += step;
+        }
     }
 
     /** What NetherWings does with it: rockets have to be fetched from the bag first, and that only works with no key down. */
@@ -620,7 +672,7 @@ final class FakeGame {
     private void fire(double yaw) {
         usedWhile.merge(flight.doing(), 1, Integer::sum);
         double past = ((yaw % 90) + 90) % 90;
-        boolean lost = random.nextDouble() < faults.dud || t < dudsUntil;
+        boolean lost = random.nextDouble() < faults.dud || t < dudsUntil || pretends;
         boolean early = random.nextDouble() < faults.burst || past > 64 && past < 84 && Math.sqrt(vx * vx + vy * vy + vz * vz) > 1 && random.nextInt(3) > 0;
         int burns = early ? 2 + random.nextInt(5) : 40 + random.nextInt(6) + random.nextInt(7);
         later(ping + late(), () -> {
@@ -640,7 +692,11 @@ final class FakeGame {
         if (Math.abs(vz) < 0.003) vz = 0;
         boolean pressed = order.jump() && !jumpHeld;
         jumpHeld = order.jump();
-        if (pressed && !onGround && !gliding && wear > 1) gliding = true;
+        if (pressed && !onGround && !gliding && wear > 1) {
+            gliding = true;
+            if (refuses > 0) pretend();
+        }
+        if (pretends) fallThere();
         if (order.jump() && inLava) vy += 0.04;
         else if (pressed && onGround) vy = 0.42;
         float p = order.pitch() * (float) (Math.PI / 180), a = -order.yaw() * (float) (Math.PI / 180);

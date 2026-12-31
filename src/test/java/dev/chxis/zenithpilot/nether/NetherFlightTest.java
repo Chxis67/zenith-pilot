@@ -183,6 +183,18 @@ class NetherFlightTest {
         assertEquals(0, g.touches + g.lavaTicks + g.ownBacks);
     }
 
+    /** Looking back every tick keeps it in place with a rocket on, but it went nine times round in a second. */
+    @Test void doesntWhirlRound() {
+        int flips = 0, ticks = 0;
+        for (long seed = 1; seed <= 3; seed++) {
+            var g = fly(caves(seed), "normal", seed);
+            flips += g.flips;
+            ticks += g.t;
+            assertTrue(g.mostTurns <= 4, g.mostTurns + " turns in a second");
+        }
+        assertTrue(flips * 50 < ticks, flips + " of " + ticks);
+    }
+
     /** Skeletons everywhere below. Standing still for the land above one it was shot down to half its health. */
     @Test void doesntStandStillWhereSomethingShoots() {
         for (boolean sees : new boolean[]{true, false}) {
@@ -199,6 +211,19 @@ class NetherFlightTest {
             }
             assertTrue(hits <= (sees ? 1 : 20), hits + " hits, told of them: " + sees);
         }
+    }
+
+    /** Halls over the lava sea with low doors between them. It waited 2 blocks above the lava, and a fireball knocked it in. */
+    @Test void standsStillHighAboveLava() {
+        var halls = Terrain.made(16, 80, (x, y, z) -> y < 5 || y > (z % 96 < 16 ? 44 : 100) || x < 40 || x > 216 ? Terrain.SOLID : y < 32 ? Terrain.LAVA : Terrain.AIR);
+        int low = 0;
+        for (long seed = 1; seed <= 4; seed++) {
+            var g = new FakeGame(halls, NetherSim.faults("newland"), seed, new RouteSearch(), 128.5, 40, 24.5, 128, 1230, 30);
+            assertFalse(NetherSim.fly(g));
+            assertTrue(g.flight.arrived(), g.end);
+            low += g.stoodLow;
+        }
+        assertTrue(low < 150, low + " ticks");
     }
 
     @Test void goesAroundLandThatNeverComes() {

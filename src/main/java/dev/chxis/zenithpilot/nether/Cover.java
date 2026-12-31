@@ -18,6 +18,9 @@ final class Cover {
     /** Room around a place to circle in, and what makes a line of sight as thin as an arrow. */
     private static final double ROOM = 2.5, THIN = -0.28;
 
+    /** Closer than this above open lava it doesn't stand when it can go higher, nor this near to its edge. A fireball knocks it in from there. */
+    private static final int LOW = 10, KNOCKED = 4;
+
     private final Land land;
     private final List<double[]> hits = new ArrayList<>();
     private List<Shooter> shooters = List.of();
@@ -33,6 +36,12 @@ final class Cover {
         if (hits.size() == HITS_KEPT) hits.removeFirst();
         hits.add(new double[]{now.x(), now.y(), now.z(), ticks + HIT_LASTS});
         lookedAt = -99;
+    }
+
+    /** Whether it is low over open lava, or right beside such a place. */
+    boolean low(double x, double y, double z) {
+        for (int i = 0; i < 5; i++) if (land.overLava(x + (i == 1 ? KNOCKED : i == 2 ? -KNOCKED : 0), y, z + (i == 3 ? KNOCKED : i == 4 ? -KNOCKED : 0), LOW) < LOW) return true;
+        return false;
     }
 
     /** Whether something can shoot at this place, or did. */
@@ -69,6 +78,7 @@ final class Cover {
                 for (double[] h : hits) if (h[3] > ticks) good += Math.min(0, far(h[0], h[1], h[2], px, py, pz) - HIT_NEAR);
                 if (good + 40 <= most || !land.clear(px, py, pz, ROOM) || !land.sees(now.x(), now.y(), now.z(), px, py, pz, 0.2)) continue;
                 if (!exposed(px, py, pz, ticks)) good += land.atEdge(px, pz) ? 40 : 20;
+                if (low(px, py, pz)) good -= 30;
                 if (good <= most) continue;
                 most = good;
                 place = new double[]{px, py, pz};

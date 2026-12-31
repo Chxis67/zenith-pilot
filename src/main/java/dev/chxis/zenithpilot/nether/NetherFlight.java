@@ -275,6 +275,7 @@ public final class NetherFlight {
         }
         ticks++;
         sinceAsked++;
+        steer.lookedAt = steer.yaw;
         glide.set(now.x, now.y, now.z, now.vx, now.vy, now.vz);
         care.look(now);
         if (care.hit() || care.hurt() && cover.inSight(now.x, now.y, now.z)) cover.hit(now, ticks);
@@ -680,8 +681,14 @@ public final class NetherFlight {
         // as in the overworld. So it flies on to there.
         // But not where something shoots at it. Then it circles where that doesn't see it, or as far off as it gets.
         boolean shot = stay && !climbs && cover.exposed(now.x, now.y, now.z, ticks);
-        hides = shot || stay && hides;
-        boolean stands = !shot && standsStill && stay && waiting && closedSince == 0 && well && !arrived && ticks >= slowUntil && !climbs && care.done() && !care.wants(now) && now.fireballs.isEmpty();
+        boolean low = stay && !climbs && !arrived && cover.low(now.x, now.y, now.z);
+        if (low) {
+            // In a low cave there may be nothing better.
+            double[] higher = cover.place(now, ticks, null);
+            low = higher != null && !cover.low(higher[0], higher[1], higher[2]);
+        }
+        hides = shot || stay && (hides || low);
+        boolean stands = !shot && !low && standsStill && stay && waiting && closedSince == 0 && well && !arrived && ticks >= slowUntil && !climbs && care.done() && !care.wants(now) && now.fireballs.isEmpty();
         // Once there it stays until there is enough of it. Going on with every bit is what costs the rockets.
         boolean edge = stands && (standing || land.atEdge(now.x, now.z));
         standing = false;
