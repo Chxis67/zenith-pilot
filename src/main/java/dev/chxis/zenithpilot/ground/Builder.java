@@ -17,6 +17,9 @@ public final class Builder {
     /** Obsidian takes 9 seconds without Efficiency. */
     private static final int LONGEST_DIG = 600, LONGEST_PLANT = 150, LONGEST_WALK = 200, LONGEST_STEP = 400, LONGEST_JUMP = 40, LIGHT_WAIT = 40;
     private static final int IN_FRONT = 6;
+    /** Someone who stands where a block has to go mostly walks on. */
+    private static final int WALKS_ON = 400;
+    private static final float DOWN = 40;
     /** The portal comes with the fire, but gets here with the block updates. */
     private static final int AFTER_TRY = 20;
 
@@ -33,6 +36,7 @@ public final class Builder {
     /** The number of the click that is waited for, or -1. */
     private int waiting = -1;
     private int waited, since = 100, ticks, tries, stood, jumped = -1;
+    private int held;
     private boolean clicked;
     /** The step it is jumping up to. */
     private Cell up;
@@ -70,7 +74,7 @@ public final class Builder {
     /** Whether it still builds from one place. */
     public boolean quick() { return burst != null; }
     /** Nothing is half done, so there is time to eat. */
-    public boolean calm() { return waiting < 0 && jumped < 0 && (job == null || job.what() == PortalPlan.What.WALK); }
+    public boolean calm() { return state != State.WORKING || waiting < 0 && jumped < 0 && (job == null || job.what() == PortalPlan.What.WALK); }
 
     /** The next thing is the fire. */
     public boolean lights() { return waiting < 0 && job != null && job.what() == PortalPlan.What.LIGHT; }
@@ -117,7 +121,9 @@ public final class Builder {
         return switch (job.what()) {
             case DONE -> {
                 // After digging it takes off from there, and half a step before the middle there may be something above it.
-                Act settle = frame == null ? settle(g) : null;
+                // Pushed onto the edge of the frame, its feet count as inside while the middle isn't, and then nothing carries it over.
+                boolean edge = frame != null && g.at(Walk.feet(g)) == Kind.PORTAL && g.at(Walk.at(g, g.x(), g.y(), g.z())) != Kind.PORTAL;
+                Act settle = frame == null || edge ? settle(g) : null;
                 yield settle != null ? settle : end(g, State.DONE, "");
             }
             case WAIT -> {
@@ -149,6 +155,7 @@ public final class Builder {
         // Walking around never goes through a portal, so the last step is only taken on purpose.
         boolean enter = g.at(job.cell()) == Kind.PORTAL && feet.distance(job.cell()) < 2;
         Cell to = enter ? job.cell() : Walk.next(g, feet, job.cell());
+        if (to == null && job.cell().equals(Walk.off(g, feet))) to = job.cell();
         if (to == null) {
             job = null;
             return failed(g, "there is no way there");
@@ -194,6 +201,11 @@ public final class Builder {
         var spot = here != null ? here : job.spot();
         Act look = aim(g, spot, g.eye());
         if (!g.hold(job.with()) || since < (job.what() == PortalPlan.What.LIGHT ? lightPace : pace) || ticks < 3) return look; // so that lights() is seen before
+        if (job.what() == PortalPlan.What.PUT && g.taken(job.cell()) && held < WALKS_ON) {
+            held++;
+            ticks = 3;
+            return look;
+        }
         if (sees(g, spot)) {
             put(g);
             return look;
@@ -239,6 +251,12 @@ public final class Builder {
             spot = thin(g, first.on(), first.side());
         }
         Act look = aim(g, spot, g.eye());
+        // This one takes long, and an enderman mostly doesn't stay where it is.
+        if (held < WALKS_ON && g.stares(look.yaw(), look.pitch())) {
+            held++;
+            ticks--;
+            return Act.look(g.yaw(), DOWN);
+        }
         if (job.with() != null && !g.hold(job.with()) || since < pace) return look;
         var hit = Reach.looking(g, g.x(), g.eye(), g.z(), g.yaw(), g.pitch());
         boolean there = Math.abs(look.pitch() - g.pitch()) < 0.3 && Math.abs(Math.IEEEremainder(look.yaw() - g.yaw(), 360)) < 0.3;
@@ -310,7 +328,7 @@ public final class Builder {
             if (good) {
                 waiting = -1;
                 job = null;
-                tries = 0;
+                tries = held = 0;
                 failedStep = "";
                 return Act.still(g);
             }

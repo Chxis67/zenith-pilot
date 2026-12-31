@@ -52,7 +52,7 @@ final class Looks {
         var rocket = Bag.component(s, DataComponentTypes.FIREWORKS);
         return new Item.Look(called(s), shines == null ? enchanted : shines, rare, List.copyOf(enchantments),
             potion == null || potion.getPotionId() < 0 || potion.getPotionId() >= POTIONS.size() ? null : POTIONS.get(potion.getPotionId()), color(s), trim(s),
-            rocket == null ? 0 : rocket.getFlightDuration(), open ? inside(s) : List.of());
+            rocket == null ? 0 : rocket.getFlightDuration(), open ? inside(s) : List.of(), rocket != null && !rocket.getExplosions().isEmpty());
     }
 
     private static boolean add(ItemEnchantments from, List<Enchantment> to) {

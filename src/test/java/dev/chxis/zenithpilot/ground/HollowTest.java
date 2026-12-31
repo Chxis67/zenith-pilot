@@ -43,7 +43,7 @@ class HollowTest {
         return n;
     }
 
-    private static Hollow.View look(Blocks b) { return Hollow.look(b, PLAIN, HERE, true, true); }
+    private static Hollow.View look(Blocks b) { return Hollow.look(b, PLAIN, HERE, 999, true, false); }
 
     private static World world(Blocks b, Random r, int delay) {
         World w = new World(b, r);
@@ -180,11 +180,55 @@ class HollowTest {
         Nest n = nest(2);
         var straight = look(n).way();
         Cell first = straight.way().stream().filter(c -> c.x() == 4).findFirst().orElseThrow();
-        var round = Hollow.look(n, facts(null, first), HERE, true, true).way();
+        var round = Hollow.look(n, facts(null, first), HERE, 999, true, false).way();
         assertFalse(round.way().contains(first));
-        var past = Hollow.look(n, facts(first, null), HERE, true, true).way();
+        var past = Hollow.look(n, facts(first, null), HERE, 999, true, false).way();
         for (Cell c : past.way()) assertTrue(c.distance(first) > 1 && c.up(1).distance(first) > 1);
-        assertNull(Hollow.look(n, PLAIN, HERE, false, true).way(), "without a pickaxe");
+        assertNull(Hollow.look(n, PLAIN, HERE, 0, true, false).way(), "without a pickaxe");
+    }
+
+    /** Longer ones, also cut off in the middle: from there it goes on, or back on foot. */
+    @Test void goesOnOrBackFromTheMiddle() {
+        for (int rock : new int[]{15, 22, 28}) for (int cut = 3; cut < rock; cut += 6) {
+            Nest n = nest(rock);
+            var way = look(n).way();
+            assertNotNull(way, "rock " + rock);
+            assertEquals(rock, way.dug());
+            World w = world(n, new Random(cut), cut % 5);
+            Tunnel t = new Tunnel(way, 6);
+            for (int i = 0; i < 6000 && t.gone() < way.way().size() - rock + cut; i++) w.run(t.tick(w, true));
+            Cell feet = Walk.feet(w);
+            var back = Hollow.back(w, feet, way.start());
+            assertNotNull(back);
+            assertEquals(way.start(), back.end());
+            var on = Hollow.look(w, PLAIN, feet, 999, true, true).way();
+            assertNotNull(on);
+            assertTrue(on.dug() <= rock - cut + 1, on.toString());
+            Tunnel rest = new Tunnel(cut % 2 == 0 ? on : back, 6);
+            dig(w, rest);
+            assertEquals(Tunnel.State.DONE, rest.state(), rest.why());
+            assertEquals(cut % 2 == 0 ? on.end() : way.start(), Walk.feet(w));
+        }
+    }
+
+    @Test void onlyWhatThePickaxeCanDo() {
+        Nest n = nest(20);
+        int blocks = look(n).way().blocks();
+        assertNotNull(Hollow.look(n, PLAIN, HERE, blocks, true, false).way());
+        assertNull(Hollow.look(n, PLAIN, HERE, blocks - 1, true, false).way());
+    }
+
+    /** Someone has filled the wide place meanwhile. */
+    @Test void doesNotBreakThroughToWhereThereIsNoRoomAnyMore() {
+        Nest n = nest(16);
+        var way = look(n).way();
+        World w = world(n, new Random(1), 2);
+        Tunnel t = new Tunnel(way, 6);
+        for (int i = 0; i < 6000 && t.gone() < 10; i++) w.run(t.tick(w, true));
+        w.set(way.room().add(3, 3, 3), Kind.GROUND);
+        dig(w, t);
+        assertEquals(Tunnel.State.FAILED, t.state());
+        assertTrue(t.gone() < way.way().size() - 1);
     }
 
     @Test void waitsForTheLandAround() {
@@ -193,8 +237,8 @@ class HollowTest {
             @Override public Kind at(int x, int y, int z) { return x > 20 ? Kind.UNKNOWN : n.at(x, y, z); }
             @Override public int top(int x, int z) { return n.top(x, z); }
         };
-        assertNull(Hollow.look(part, PLAIN, HERE, true, false));
-        assertNotNull(Hollow.look(part, PLAIN, HERE, true, true));
+        assertNull(Hollow.look(part, PLAIN, HERE, 999, false, false));
+        assertNotNull(Hollow.look(part, PLAIN, HERE, 999, true, false));
     }
 
     /** From somewhere the server hadn't told about. It is closed in, and the way back stays free. */

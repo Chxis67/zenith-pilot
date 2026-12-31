@@ -89,13 +89,13 @@ class CareTest {
         assertNull(Danger.check(fine, 100));
         assertNotNull(Danger.check(new Danger.Seen(9, FAR, FAR, 0, 3000, false, true), 1));
         for (boolean back : new boolean[]{false, true}) {
-            var out = Danger.check(new Danger.Seen(FAR, FAR, FAR, 39, 0, 3000, false, false), 1, back);
+            var out = Danger.check(new Danger.Seen(FAR, FAR, FAR, 39, false, false, 0, 3000, false, false), 1, back ? Danger.Stay.BACK : Danger.Stay.NEW);
             assertEquals("a wither is near", out.why(), "also after it has come back");
             assertTrue(out.mob() && out.minutes() > 0);
         }
-        assertNotNull(Danger.check(new Danger.Seen(FAR, FAR, FAR, 60, 0, 3000, false, false), 1), "in sight");
-        assertNull(Danger.check(new Danger.Seen(FAR, FAR, FAR, 60, 0, 3000, false, false), 1, true), "it gets away from that one");
-        assertNotNull(Danger.check(new Danger.Seen(FAR, FAR, FAR, 39, 0, 3000, false, true).monsters(), 0), "before the world is there");
+        assertNotNull(Danger.check(new Danger.Seen(FAR, FAR, FAR, 60, false, false, 0, 3000, false, false), 1), "in sight");
+        assertNull(Danger.check(new Danger.Seen(FAR, FAR, FAR, 60, false, false, 0, 3000, false, false), 1, Danger.Stay.BACK), "it gets away from that one");
+        assertNotNull(Danger.check(new Danger.Seen(FAR, FAR, FAR, 39, false, false, 0, 3000, false, true).monsters(), 0), "before the world is there");
         assertNotNull(Danger.check(new Danger.Seen(FAR, 19, FAR, 0, 3000, false, true), 1));
         assertNotNull(Danger.check(new Danger.Seen(FAR, FAR, FAR, 1300, 3000, false, true), 1));
         assertEquals(0, Danger.check(fine, 13_000).minutes());
@@ -121,19 +121,57 @@ class CareTest {
         assertFalse(Ascent.tooLow(land, 500, 70, 0, 0, 1), "nothing is known there");
     }
 
+    private static Body burning(float health, float extra, int food, float fire) { return new Body(health, extra, food, true, false, false, true, false, fire); }
+
+    /** It once burned for 15 seconds and ate only carrots, with 64 of them in the bag. */
+    @Test void enchantedWhenTheFireTakesTooMuch() {
+        Carried only = new Carried(64, 0, 64, 0), last = new Carried(64, 0, 1, 0), both = new Carried(64, 9, 9, 0), all = new Carried(64, 9, 9, 1), none = new Carried(64, 0, 0, 0);
+        assertEquals(Do.ENCHANTED, Care.nether(burning(20, 0, 15, 15), only, 8, 1000, 0), "just out of lava");
+        assertEquals(Do.ENCHANTED, Care.nether(burning(20, 0, 15, 15), last, 8, 1000, 0), "also the last one");
+        assertEquals(Do.ENCHANTED, Care.nether(burning(17, 0, 20, 8), both, 8, 5, 0), "right after another one that did nothing against it");
+        assertEquals(Do.ENCHANTED, Care.choose(burning(9, 0, 20, 1), only, 8, 1000));
+        assertEquals(Do.ENCHANTED, Care.nether(burning(7, 0, 15, 1), only, 8, 5, 0));
+        assertEquals(Do.FIRE_POTION, Care.nether(burning(17, 0, 20, 8), all, 8, 1000, 0));
+        assertEquals(Do.FOOD, Care.nether(burning(19, 0, 15, 8), only, 8, 1000, 0), "the fire is out before it matters");
+        assertEquals(Do.APPLE, Care.nether(burning(19, 0, 15, 8), both, 8, 1000, 0));
+        assertEquals(Do.FOOD, Care.nether(burning(16, 4, 15, 8), only, 8, 1000, 0), "the golden hearts go first");
+        assertEquals(Do.FOOD, Care.nether(burning(17, 0, 15, 8), none, 8, 1000, 0));
+        assertEquals(Do.FOOD, Care.nether(new Body(12, 4, 15, true, false, false, false, true, 15), only, 8, 1000, 9999), "one still protects it");
+    }
+
+    @Test void countsHowLongItBurns() {
+        Fire fire = new Fire();
+        fire.tick(false, false, false);
+        assertEquals(0, fire.takes());
+        fire.tick(true, false, false);
+        for (int i = 0; i < 10; i++) fire.tick(false, false, false);
+        assertEquals(14.5, fire.takes(), 0.01, "the news that it burns comes later");
+        for (int i = 0; i < 90; i++) fire.tick(false, false, true);
+        assertEquals(10, fire.takes(), 0.01);
+        for (int i = 0; i < 30; i++) fire.tick(false, false, false);
+        assertEquals(0, fire.takes(), "out, as in water");
+        for (int i = 0; i < 50; i++) fire.tick(false, true, true);
+        assertEquals(8, fire.takes(), 0.01, "it stands in one");
+        for (int i = 0; i < 60; i++) fire.tick(false, false, true);
+        assertEquals(5, fire.takes(), 0.01);
+        for (int i = 0; i < 101; i++) fire.tick(false, false, true);
+        assertEquals(8, fire.takes(), 0.1, "something lit it again");
+    }
+
     /** Someone who only has enchanted ones. */
     @Test void enchantedInsteadOfNormal() {
-        Body hurt = new Body(12, 0, 20, false, false, false, false, false), burning = new Body(18, 0, 20, true, false, false, true, false), hungry = new Body(12, 0, 16, false, false, false, false, false);
+        Body hurt = new Body(12, 0, 20, false, false, false, false, false), low = new Body(8, 0, 20, false, false, false, false, false), hungry = new Body(12, 0, 16, false, false, false, false, false);
         Carried only = new Carried(9, 0, 64, 0), two = new Carried(9, 0, 2, 0), both = new Carried(9, 3, 64, 0);
-        for (Body b : new Body[]{hurt, burning}) {
-            assertEquals(Do.ENCHANTED, Care.nether(b, only, 8, 1000, 0));
-            assertEquals(Do.APPLE, Care.nether(b, both, 8, 1000, 0));
-            assertEquals(Do.NOTHING, Care.nether(b, two, 8, 1000, 0), "kept for lava");
-            assertEquals(Do.NOTHING, Care.nether(b, only, 8, 5, 0), "not one after the other");
-        }
+        assertEquals(Do.NOTHING, Care.nether(hurt, only, 8, 1000, 0), "it heals by itself");
+        assertEquals(Do.APPLE, Care.nether(hurt, both, 8, 1000, 0));
+        assertEquals(Do.ENCHANTED, Care.nether(low, only, 8, 1000, 0));
+        assertEquals(Do.APPLE, Care.nether(low, both, 8, 1000, 0));
+        assertEquals(Do.NOTHING, Care.nether(low, two, 8, 1000, 0), "kept for lava");
+        assertEquals(Do.NOTHING, Care.nether(low, only, 8, 5, 0), "not one after the other");
         assertEquals(Do.FOOD, Care.nether(hungry, only, 8, 1000, 0), "food first");
         assertEquals(Do.NOTHING, Care.nether(new Body(19, 0, 20, false, false, false, false, false), only, 8, 1000, 0));
-        assertEquals(Do.ENCHANTED, Care.before(hurt, only));
+        assertEquals(Do.NOTHING, Care.before(hurt, only));
+        assertEquals(Do.ENCHANTED, Care.before(low, only));
         assertEquals(Do.ENCHANTED, Care.nether(new Body(18, 0, 10, false, true, false, true, false), two, 8, 1000, 0), "in lava at once");
     }
 }

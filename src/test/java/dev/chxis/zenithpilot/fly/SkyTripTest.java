@@ -123,6 +123,7 @@ class SkyTripTest {
                 s.c.joinAgain();
                 staysUp("after a login", 1000);
             }
+            reaches(20, com.zenith.Globals.BOT::isOnGround); // in the air of the nether it would log out, and go on after a login
             s.c.fly.stopTrip();
             s.c.settle();
             staysUp("after the end of the trip", 1000);
@@ -253,5 +254,115 @@ class SkyTripTest {
         reaches(3000, () -> s.server.airClicks() > 0);
         double away = Math.hypot(Math.hypot(s.server.x() - 30, s.server.z() - 8), s.server.y() - 100);
         assertTrue(away > 60, away + " blocks from it " + told());
+    }
+
+    private int flights;
+    private Object flight;
+
+    /** It moves a bit all the time, and the flight has to keep what it knows. */
+    private boolean withWither(double x, double y, BooleanSupplier what) {
+        var w = CACHE.getEntityCache().get(77);
+        w.setX(x + 6 * Math.sin(s.ticks / 40.0)).setY(y).setZ(6 * Math.cos(s.ticks / 40.0));
+        Object now = FakeClient.get(FakeClient.get(s.c.fly, "wings"), "flight");
+        if (now != null && now != flight) flights++;
+        flight = now;
+        return what.getAsBoolean();
+    }
+
+    @Test void fliesPastAWitherLikeWithoutOne() {
+        first(8, 50);
+        s.c.config.highwayBlocks = s.c.config.spawnBlocks = 0;
+        s.c.saved().leg = Trip.Leg.FLY;
+        s.c.saved().x = 40_000;
+        s.world(true, 100, 8, 50);
+        s.c.monster(EntityType.WITHER, 40, 60, 0);
+        reaches(400, () -> withWither(40, 60, () -> s.server.x() > 90));
+        assertTrue(flights <= 2, flights + " times it forgot the way: " + told());
+        assertEquals("", s.server.wrong(), this::told);
+    }
+
+    /** It tries one place after the other. The land here ends before there is one, so it leaves in the end, but never near the wither. */
+    @Test void neverBuildsNearAWitherAndDoesNotCircleForever() {
+        second(100, 8);
+        s.c.monster(EntityType.WITHER, 60, 100, 0);
+        until(20_000, () -> withWither(60, 100, s::inPortal));
+        assertTrue(s.inPortal() || !s.c.outs.isEmpty(), this::told);
+        // Where it gives up it only has to be out of its reach.
+        assertTrue(Math.hypot(s.server.x() - 60, s.server.z()) > (s.inPortal() ? 90 : 50), this::told);
+        assertTrue(flights <= s.ticks / 100, flights + " times it forgot the way: " + told());
+    }
+
+    @Test void looksSomewhereElseWhenAWitherIsRightAtTheGoal() {
+        second(100, 8);
+        s.c.monster(EntityType.WITHER, 20, 100, 0);
+        reaches(2000, () -> withWither(20, 100, () -> s.c.saved().goal != null && s.c.saved().goal.away(20, 0) > 100));
+        assertEquals(0, s.server.airClicks(), this::told);
+        assertTrue(flights <= 12, flights + " times it forgot the way: " + told());
+    }
+
+    /** Each login there begins a new flight, and that one knows nothing of the others. */
+    @Test void doesNotComeBackForEverToTheAirAtTheGoal() {
+        second(100, 8);
+        s.c.config.netherTotems = 0;
+        s.c.config.logOutOnTotem = false;
+        var outs = new java.util.ArrayList<Integer>();
+        for (int i = 0; i < 7 && !outs.contains(0); i++) {
+            for (int j = 0; j < 400 && s.c.outs.isEmpty(); j++) {
+                // On its way to a place that it has found, or down to it.
+                if (s.server.gliding() && Math.hypot(s.server.x() - 20, s.server.z()) < 100) {
+                    s.c.health = Math.max(2, s.c.health - 6);
+                    for (int slot = 9; slot <= 45; slot++) if (Bag.totem(Bag.item(slot)) || slot == 21 || slot == 22 || slot == 42) s.c.put(slot, "netherrack", 0);
+                }
+                s.step();
+            }
+            assertEquals(1, s.c.outs.size(), this::told);
+            outs.addAll(s.c.outs);
+            s.c.outs.clear();
+            s.c.health = 20;
+            s.c.joinAgain();
+        }
+        assertEquals(java.util.List.of(2, 2, 2, 0), outs, () -> s.c.warning() + told());
+    }
+
+    /** Whoever joins there has to know, and what the message tells them to do has to work. */
+    @Test void tellsThatItIsInTheAirAndFliesOnWhenItIsStarted() {
+        for (int ms : new int[]{50, 100}) for (boolean lava : new boolean[]{false, true}) {
+            if (s != null) s.c.end();
+            first(8, ms);
+            s.c.config.highwayBlocks = s.c.config.spawnBlocks = 0;
+            s.c.saved().leg = Trip.Leg.FLY;
+            s.c.saved().x = 160;
+            s.world(true, 100, 8, ms);
+            if (lava) for (int x = -100; x <= 100; x++) for (int z = -60; z <= 60; z++) s.c.block(x, s.land, z, "lava");
+            for (int i = 0; i < 60; i++) s.step();
+            assertTrue(s.server.gliding(), this::told);
+            s.c.saved().flightOuts = 3;
+            s.c.saved().flightTo = new Trip.Spot(20, 0);
+            s.c.config.logOutOnTotem = false;
+            s.c.config.netherTotems = 0;
+            for (int i = 0; i < 100 && s.c.outs.isEmpty(); i++) {
+                s.c.health = Math.max(2, s.c.health - 6);
+                for (int slot = 9; slot <= 45; slot++) if (Bag.totem(Bag.item(slot)) || slot == 21 || slot == 22 || slot == 42) s.c.put(slot, "netherrack", 0);
+                s.step();
+            }
+            assertEquals(java.util.List.of(0), s.c.outs, this::told);
+            String said = s.c.warning();
+            assertTrue(said.contains("IN THE AIR OF THE NETHER") && said.contains("falls at once") && said.contains("pilot start") && said.contains(" 0 totems, ") && said.contains("without a totem is a risk"), said);
+            assertEquals(lava, said.contains("OVER LAVA"), said);
+            // The health it left with, and the same speed as before: none.
+            s.c.outs.clear();
+            s.world(true, s.server.y(), 8, ms);
+            if (lava) for (int x = -100; x <= 100; x++) for (int z = -60; z <= 60; z++) s.c.block(x, s.land, z, "lava");
+            s.c.health = 8;
+            s.c.fly.startAgain();
+            s.c.settle();
+            s.c.joinAgain();
+            for (int i = 0; i < 300; i++) {
+                s.step();
+                assertTrue(s.server.y() > 60, this::told);
+            }
+            assertEquals(java.util.List.of(), s.c.outs, () -> s.c.warning() + told());
+            assertTrue(s.server.gliding() || onBlock(), this::told);
+        }
     }
 }

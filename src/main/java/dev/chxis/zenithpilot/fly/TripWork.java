@@ -100,8 +100,6 @@ final class TripWork {
     private static final int TAKE_OFF = 1200, STARTS = 3;
     /** What it takes to go on after it landed because of that, a bit more than when it does land. */
     private static final int ROCKETS = 30, WEAR = 120, HUNGRY = 14;
-    /** Blocks. A wither starts shooting at 20, follows up to 40, and its other heads shoot up to 30. */
-    private static final int AWAY = 80, PAST = 110;
     /** For two portals, on the ground and in the air, and all it takes along for three in the air. */
     private static final int FILLER = 8, SKY_FILLER = 2 * SkyBase.FILLER, SKY_BLOCKS = 3 * (Frame.PIECES + SkyBase.FILLER);
     private static final Gson GSON = new Gson();
@@ -334,12 +332,41 @@ final class TripWork {
     boolean back() { return back && ground.sinceJoin() < BACK_TICKS; }
 
     /** @return whether it comes back by itself */
-    boolean leaves() {
+    boolean leaves(boolean mob) {
         Trip t = trip;
-        return t != null && t.leaves(BOT.getX(), BOT.getZ());
+        return returns = t != null && t.leaves(BOT.getX(), BOT.getZ(), mob);
     }
 
-    /** Someone wants it to go on, and that is also so when it connects again after it stopped: nobody else does that. */
+    /** The same for the flight in the nether. */
+    boolean leavesFlight() {
+        Trip t = trip;
+        return returns = t != null && t.leavesFlight(BOT.getX(), BOT.getZ());
+    }
+
+    /** On the other side of the second portal, before it has taken off. */
+    boolean comesOut() {
+        Trip t = trip;
+        return t != null && t.saved().leg == Trip.Leg.OUT;
+    }
+
+    /** Leaving because of monsters didn't help here. */
+    boolean cornered() {
+        Trip t = trip;
+        return t != null && t.cornered(BOT.getX(), BOT.getZ());
+    }
+
+    /** It left for a while and comes back by itself. */
+    private volatile boolean returns;
+
+    /** After it stopped, or waits for more of something, only someone who wants it to go on connects it again. Otherwise nothing is forgotten, or it would leave for the same thing for ever. */
+    void login() {
+        Trip t = trip;
+        if (t != null && (t.saved().stopped != null || t.saved().low != null)) again();
+        else if (t != null && !returns) fly.forgetTotems();
+        returns = false;
+    }
+
+    /** Someone wants it to go on. */
     void again() {
         Trip t = trip;
         if (t == null) return;
@@ -418,13 +445,15 @@ final class TripWork {
             return false;
         }
         Work work = now == null ? Work.BUSY : switch (now.what()) {
-            case PORTAL, STEP_OUT, BACK, OPEN, DIG_UP, TUNNEL -> ground.work();
+            case PORTAL, STEP_OUT, BACK, OPEN, DIG_UP, TUNNEL, RETURN -> ground.work();
             case FLY, LAND, SETTLE -> flown;
             case ONWARD -> fly.refused() != null ? fly.lacking() ? Work.NEVER : Work.FAILED : starts >= STARTS ? Work.FAILED : Work.BUSY;
             default -> Work.BUSY;
         };
         // It doesn't look the same after that.
         if (now != null && (now.what() == What.OPEN && work == Work.DONE || now.what() == What.BACK && work == Work.FAILED)) verdict = null;
+        // There may be another way from where it got to.
+        if (now != null && now.what() == What.TUNNEL && work == Work.FAILED) lookAgain();
         chart();
         trip.roads(roads());
         trip.enough(far -> NetherTrip.back(far, Bag.all()));
@@ -442,7 +471,7 @@ final class TripWork {
         now = next;
         fly.doing(next.text());
         return switch (next.what()) {
-            case WAIT, PORTAL, STEP_OUT, BACK, OPEN, DIG_UP, TUNNEL -> ground.tick(airborne);
+            case WAIT, PORTAL, STEP_OUT, BACK, OPEN, DIG_UP, TUNNEL, RETURN -> ground.tick(airborne);
             case ONWARD -> {
                 if (air) down = starts = 0;
                 else if (++down > TAKE_OFF) {
@@ -454,25 +483,26 @@ final class TripWork {
             case FLY -> {
                 // The flight looks after its health itself, and knows when it is worth staying for.
                 if (!BOT.isTouchingLava() && (fly.totemLeave() || stranger())) yield true;
-                var aside = aside(next);
-                flown = aside == null ? wings.tick(next.x(), next.z(), GOAL) : around(aside);
+                // Straight past a wither, too: a detour takes longer than it needs to be out of its reach.
+                flown = wings.tick(next.x(), next.z(), GOAL);
                 if (flown == Work.FAILED && wings.tight() && trip.tooTight()) {
                     flown = Work.BUSY;
                     lookAgain();
                 }
-                if (flown == Work.BUSY && aside == null && trip.saved().by == null && ahead(next)) flown = Work.DONE;
+                if (flown == Work.BUSY && trip.saved().by == null && ahead(next)) flown = Work.DONE;
                 yield true;
             }
             case LAND, SETTLE -> {
                 if (unsafe()) yield true;
+                if ((chute.site() != null || ground.sky().coming()) && ground.dying()) {
+                    wings.leave("Only " + (int) Math.ceil(CACHE.getPlayerCache().getThePlayer().getHealth()) + " health left on the way down, and no totem");
+                    yield true;
+                }
                 if (next.at() != null) {
                     landAgain(next);
                     yield true;
                 }
-                var aside = chute.site() == null && !ground.sky().trying() ? aside(next) : null;
-                if (aside != null) ground.sky().leave();
-                if (aside == null) land(next);
-                else if (around(aside) == Work.NEVER) flown = Work.NEVER;
+                land(next);
                 yield true;
             }
             case FINISH -> {
@@ -529,6 +559,7 @@ final class TripWork {
             case OPEN -> ground.open();
             case DIG_UP -> ground.digUp(next.at());
             case TUNNEL -> ground.tunnel(hollow.way());
+            case RETURN -> ground.comeBack(next.at());
             case ONWARD -> {
                 ground.cancel();
                 down = starts = 0;
@@ -583,21 +614,6 @@ final class TripWork {
 
     private boolean stranger() { return fly.strangerOut(Math.max(STRANGER, config.strangerBlocks)); }
 
-    /** Around a wither: past it on the side it is on already, too far off for it to shoot. Null without one. */
-    private Trip.Spot aside(Do to) {
-        var w = ground.wither(AWAY);
-        if (w == null) return null;
-        double gx = to.x() - w.x(), gz = to.z() - w.z(), far = Math.max(1, Math.hypot(gx, gz)), px = BOT.getX() - w.x(), pz = BOT.getZ() - w.z();
-        double side = gx * pz - gz * px >= 0 ? 1 : -1;
-        return new Trip.Spot(w.x() - gz / far * side * PAST, w.z() + gx / far * side * PAST);
-    }
-
-    private Work around(Trip.Spot aside) {
-        Work way = wings.tick(aside.x(), aside.z(), GOAL);
-        fly.doing("Flying around a wither");
-        return way == Work.NEVER ? way : Work.BUSY;
-    }
-
     /** In lava leaving is the last thing, and whoever has it there decides about that. */
     private boolean unsafe() { return !BOT.isTouchingLava() && (fly.totemLeave() || stranger()); }
 
@@ -622,9 +638,9 @@ final class TripWork {
     private Hollow.Watch watch;
     private String did;
     private long cameOut;
-    /** Ticks that it waits for the land around, and between two looks. */
+    /** Ticks that it waits for the land around, which can take 10 s and more, and between two looks. What is missing then counts as rock. */
     private int hollowFor;
-    private static final int WAIT_FOR_LAND = 80, LOOK_NEW = 20;
+    private static final int WAIT_FOR_LAND = 400, LOOK_NEW = 20;
     private static final Hollow.Facts FACTS = new Hollow.Facts() {
         @Override public boolean built(Cell c) { return WorldBlocks.built(c.x(), c.y(), c.z()); }
         @Override public boolean slow(Cell c) { return WorldBlocks.slow(c.x(), c.y(), c.z()); }
@@ -648,9 +664,10 @@ final class TripWork {
                 }
             }
             if (in && hollow == null && looking == null && ground.ready() && hollowFor++ % LOOK_NEW == 0) {
-                boolean digs = ground.digs(), late = hollowFor > WAIT_FOR_LAND;
+                int digs = ground.digs();
+                boolean late = hollowFor > WAIT_FOR_LAND, stuck = trip.saved().trapped || trip.saved().digging;
                 // That takes longer than a tick.
-                looking = CompletableFuture.supplyAsync(() -> Hollow.look(LAND, FACTS, feet, digs, late), EXECUTOR).exceptionally(e -> {
+                looking = CompletableFuture.supplyAsync(() -> Hollow.look(LAND, FACTS, feet, digs, late, stuck), EXECUTOR).exceptionally(e -> {
                     fly.error("It can't measure the place it came out at", e);
                     return null;
                 });
@@ -780,6 +797,8 @@ final class TripWork {
         trip.instead(best.middleX(), best.middleZ());
         return true;
     }
+    /** Blocks. A ghast further away than this doesn't shoot. */
+    private static final int SHOOTS = 80;
     /** Where it has been like that. */
     private final List<Cell> been = new ArrayList<>();
 
@@ -869,9 +888,10 @@ final class TripWork {
         if (++searching > (settles ? LONGEST_SETTLE : LONGEST_SEARCH)) flown = Work.FAILED;
         // Whatever shoots around here gets better at it, so there is no staying for long.
         if (!settles && !going && ++circled > CIRCLES) {
-            fly.info("No way down around here in {} s, so it looks far from here", circled / 20);
+            boolean shoots = mobs.stream().anyMatch(m -> m.what() != Choice.Mob.OTHER && m.what() != Choice.Mob.ANGRY && Math.hypot(Math.hypot(m.x() - x, m.z() - z), m.y() - y) < SHOOTS);
+            fly.info("No way down around here in {} s, so it looks {}", circled / 20, shoots ? "far from here, because something shoots" : "at the next place");
             circled = 0;
-            trip.farOff();
+            if (shoots) trip.farOff();
             flown = Work.FAILED;
         }
         // Now those with a monster will do that it turned back from before.

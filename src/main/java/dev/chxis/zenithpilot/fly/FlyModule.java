@@ -33,6 +33,7 @@ import dev.chxis.zenithpilot.core.PilotState;
 import dev.chxis.zenithpilot.core.Tasks.Answer;
 import dev.chxis.zenithpilot.ground.Ascent;
 import dev.chxis.zenithpilot.ground.Cell;
+import dev.chxis.zenithpilot.ground.Kind;
 import dev.chxis.zenithpilot.ground.Lander;
 import dev.chxis.zenithpilot.ground.Totems;
 import dev.chxis.zenithpilot.trip.Coast;
@@ -237,11 +238,16 @@ public final class FlyModule extends Module implements Pilot {
     /** At the end of a trip nobody is watching, so it doesn't just stand there when that doesn't work. */
     void takeOffAfterTrip() {
         order();
-        afterTrip = config.ground;
+        afterTrip(config.ground);
+    }
+
+    private void afterTrip(boolean on) {
+        afterTrip = on;
+        ground.takesOff(on);
     }
 
     void order() {
-        afterTrip = false;
+        afterTrip(false);
         refused = null;
         checked = false;
         tries = 0;
@@ -554,7 +560,7 @@ public final class FlyModule extends Module implements Pilot {
         CACHE.getPlayerCache().setVelX(v.getX()).setVelY(v.getY()).setVelZ(v.getZ());
         guestUntil = 0;
         if (Proxy.getInstance().hasActivePlayer()) {
-            afterTrip = false;
+            afterTrip(false);
             trip.cancel();
             ground.cancel();
         }
@@ -575,7 +581,8 @@ public final class FlyModule extends Module implements Pilot {
         totemUsed = false;
         ground.forget();
         trip.forget();
-        sinceJoin = groundTicks = missingTicks = 0;
+        sinceJoin = groundTicks = missingTicks = alone = 0;
+        waitsWith = 0;
         blocksPerSecond = 0;
         lastX = BOT.getX();
         lastZ = BOT.getZ();
@@ -611,9 +618,11 @@ public final class FlyModule extends Module implements Pilot {
         // The bot doesn't move there either.
         chunkMissing = !World.isChunkLoadedBlockPos((int) Math.floor(BOT.getX()), (int) Math.floor(BOT.getZ()));
         if (chunkMissing) {
-            waitForChunk(false, false);
+            if (!hitWhileWaiting()) waitForChunk(false, false);
             return;
         }
+        alone = 0;
+        waitsWith = 0;
         // After a teleport Zenith takes us to be on the ground, also in the air.
         groundTicks = BOT.isOnGround() && standing() ? groundTicks + 1 : 0;
         boolean airborne = groundTicks < 3 && !BOT.isTouchingWater() && !BOT.isTouchingLava();
@@ -641,6 +650,29 @@ public final class FlyModule extends Module implements Pilot {
             return;
         }
         fly();
+    }
+
+    /** Ticks without the chunk it is in, and the most health it had in that time. */
+    private int alone;
+    private float waitsWith;
+    private static final int HIT_FOR = 600, HIT_MINUTES = 2;
+
+    /**
+     * Without its own chunk it can't move away, eat or fight, so leaving is all that helps. Slow land alone is no reason, and
+     * neither is health that was low before: whoever looks after that goes on as soon as the land is there.
+     */
+    private boolean hitWhileWaiting() {
+        alone++;
+        if (leaving() || !BOT.isTouchingLava() && totemOut()) return true;
+        if (sinceJoin < JOIN_WAIT) return false;
+        if (strangerOut(inNether() ? Math.max(TOTEM_STRANGER, config.strangerBlocks) : config.strangerBlocks)) return true;
+        float health = CACHE.getPlayerCache().getThePlayer().getHealth();
+        if (!ground.knowsHealth()) return false;
+        waitsWith = Math.max(waitsWith, health);
+        if (health > waitsWith - Safety.WORSE) return false;
+        if (health <= config.logOutHealth) dangerOut("health was " + Math.round(health));
+        else if (inNether() && alone > HIT_FOR) out("something hits it where the world doesn't load", trip.leavesFlight() ? HIT_MINUTES : 0);
+        return leaving();
     }
 
     /**
@@ -787,7 +819,8 @@ public final class FlyModule extends Module implements Pilot {
         // It is up, so the order is carried out. Landing later needs a new one.
         if (!launching && Steady.gliding()) {
             if (ordered) warning = "";
-            ordered = afterTrip = false;
+            ordered = false;
+            afterTrip(false);
         }
         ticks++;
         measure();
@@ -851,7 +884,7 @@ public final class FlyModule extends Module implements Pilot {
                 refused = wrong;
                 if (!trip.busy()) tell("Can't take off: " + wrong + "." + (afterTrip ? " It stays there and looks after itself. Try again with: pilot resume" : ""));
                 if (afterTrip) ground.stand("On the ground after the trip", false);
-                afterTrip = false;
+                afterTrip(false);
                 return;
             }
             checked = true;
@@ -1112,7 +1145,28 @@ public final class FlyModule extends Module implements Pilot {
         dangerOut(status == Glider.Status.NO_ROCKET ? "too low to get back up without rockets" : "it fell and couldn't glide");
     }
 
-    private void dangerOut(String why) { leave(why, "It stays out until you start it again.", logOut); }
+    private void dangerOut(String why) { leave(why, "It stays out until you start it again." + falls(), logOut); }
+
+    /** What whoever joins has to know when it left in the air of the nether. */
+    private String falls() {
+        if (!inNether() || BOT.getY() >= 128 || !inAir && !Steady.gliding()) return "";
+        int totems = Bag.count(Bag::totem), elytras = goodElytras(), rockets = Bag.count(Bag::rocket);
+        return " IT IS IN THE AIR OF THE NETHER" + (overLava() ? ", OVER LAVA" : "") + ". Whoever joins falls at once, and has to open the elytra and use a rocket right away."
+            + (Bag.elytra(Bag.worn()) ? "" : " The elytra isn't on.")
+            + (trip.busy() ? " Safer is: pilot start. Then it joins by itself and flies on with the trip." : "")
+            + " It has " + totems + (totems == 1 ? " totem, " : " totems, ") + elytras + (elytras == 1 ? " good elytra and " : " good elytras and ") + rockets + (rockets == 1 ? " rocket" : " rockets") + " left."
+            + (totems == 0 ? " Flying on without a totem is a risk." : "");
+    }
+
+    /** Whether lava is the first thing below, or right beside that. */
+    private boolean overLava() {
+        for (int dx = -2; dx <= 2; dx += 2) for (int dz = -2; dz <= 2; dz += 2) {
+            int x = (int) Math.floor(BOT.getX()) + dx, y = (int) Math.floor(BOT.getY()), z = (int) Math.floor(BOT.getZ()) + dz;
+            while (y > 0 && !ground.at(x, y, z).full() && ground.at(x, y, z) != Kind.LAVA) y--;
+            if (ground.at(x, y, z) == Kind.LAVA) return true;
+        }
+        return false;
+    }
 
     private void leave(String why, String next, Runnable how) {
         if (!out.isEmpty()) return;

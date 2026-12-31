@@ -12,6 +12,8 @@ import static com.zenith.Globals.BOT;
 /** Eats or drinks one thing on the ground. Always with the main hand, because the other one is for the totem. */
 final class Eat {
     private static final int LONGEST = 80, START_WAIT = 15, REST = 10;
+    /** An apple that is eaten less than this much is worth stopping for a better one. */
+    private static final int HARDLY_BEGUN = 16;
     /** Numbers the game gives fire resistance, normal and long. */
     private static final int FIRE = 11, LONG_FIRE = 12;
 
@@ -20,6 +22,8 @@ final class Eat {
     private boolean begun;
 
     boolean eating() { return what != Care.Do.NOTHING; }
+    /** An apple is worth finishing, whatever comes. */
+    boolean heals() { return what == Care.Do.APPLE || what == Care.Do.ENCHANTED; }
     /** Meals in a row that didn't work. */
     int failed() { return failed; }
 
@@ -52,6 +56,10 @@ final class Eat {
             return false; // the hand first, then the click
         }
         ticks++;
+        if (makesWay(what, ticks, wanted)) {
+            what = Care.Do.NOTHING;
+            return false; // the key has to be let go in between
+        }
         begun |= BOT.isUsingItem();
         boolean gone = Bag.count(kind(what)) < before;
         if (gone || begun && !BOT.isUsingItem() || !begun && ticks > START_WAIT || ticks > LONGEST) {
@@ -61,6 +69,11 @@ final class Eat {
             return false;
         }
         return true;
+    }
+
+    /** For what saves it, everything else is dropped at once. */
+    static boolean makesWay(Care.Do what, int ticks, Care.Do wanted) {
+        return (wanted == Care.Do.ENCHANTED || wanted == Care.Do.FIRE_POTION) && (what == Care.Do.FOOD || what == Care.Do.APPLE && ticks < HARDLY_BEGUN);
     }
 
     private static Predicate<ItemStack> kind(Care.Do what) {

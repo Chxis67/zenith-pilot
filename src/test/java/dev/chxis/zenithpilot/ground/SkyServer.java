@@ -45,6 +45,17 @@ public final class SkyServer {
     public void stands() { sim.pass(); }
 
     /** Somebody pushed it off, or the server put it there. */
+    /** Something hits it: it goes that far, or until there is a block in the way. */
+    public void push(double dx, double dy, double dz) {
+        double x = x(), y = y(), z = z();
+        for (int i = 0; i < 40; i++) if (sim.room(x, y + dy / 40, z)) y += dy / 40;
+        for (int i = 0; i < 40; i++) {
+            if (sim.room(x + dx / 40, y, z)) x += dx / 40;
+            if (sim.room(x, y, z + dz / 40)) z += dz / 40;
+        }
+        put(x, y, z);
+    }
+
     public void put(double x, double y, double z) {
         sim.start(x, y, z, 0, 0, 0, 0);
         sim.onGround = false;

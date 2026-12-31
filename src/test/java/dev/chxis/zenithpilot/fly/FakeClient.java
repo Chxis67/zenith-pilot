@@ -17,6 +17,7 @@ import org.geysermc.mcprotocollib.network.tcp.TcpConnectionManager;
 import org.geysermc.mcprotocollib.protocol.MinecraftProtocol;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.MetadataTypes;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.type.ByteEntityMetadata;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.type.IntEntityMetadata;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.player.GameMode;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.type.EntityType;
 import org.geysermc.mcprotocollib.protocol.data.game.item.ItemStack;
@@ -51,7 +52,7 @@ final class FakeClient {
     final FlyModule fly;
 
     FakeClient(Path folder) {
-        config.ground = true;
+        config.ground = config.fightMonsters = true;
         set(Proxy.getInstance(), "client", new ClientSession("localhost", 1, "0.0.0.0", new MinecraftProtocol("Some_One"), new TcpConnectionManager()) {
             @Override public boolean isConnected() { return connected; }
             @Override public boolean isOnline() { return online; }
@@ -138,6 +139,21 @@ final class FakeClient {
         BOT.getVelocity().set(on ? 1.5 : 0, 0, 0);
     }
 
+    /** Whether the server has told the health since the last portal or login. */
+    void know(boolean health) {
+        set(fly.ground(), "healthKnown", health);
+        set(fly.ground(), "healthWait", 0);
+    }
+
+    /** As dark as at night, for the ones that come then. */
+    void thunder() {
+        set(CACHE.getChunkCache(), "isRaining", true);
+        set(CACHE.getChunkCache(), "thunderStrength", 1f);
+    }
+
+    /** Something a creeper tells before it goes off. */
+    void swell(int id) { ((EntityLiving) CACHE.getEntityCache().get(id)).getMetadata().put(16, new IntEntityMetadata(16, MetadataTypes.INT, 1)); }
+
     void burn() { CACHE.getPlayerCache().getThePlayer().getMetadata().put(0, new ByteEntityMetadata(0, MetadataTypes.BYTE, (byte) 1)); }
 
     /** As long as nothing moves it, it stays in there. */
@@ -147,9 +163,13 @@ final class FakeClient {
 
     void monster(double x, double y, double z) { monster(EntityType.HOGLIN, x, y, z); }
 
-    void monster(EntityType type, double x, double y, double z) {
+    void monster(EntityType type, double x, double y, double z) { monster(type, 77, x, y, z, false); }
+
+    /** @param angry after someone, as the server tells it */
+    void monster(EntityType type, int id, double x, double y, double z, boolean angry) {
         var e = new EntityLiving();
-        e.setEntityId(77).setEntityType(type).setX(x).setY(y).setZ(z);
+        e.setEntityId(id).setEntityType(type).setX(x).setY(y).setZ(z);
+        if (angry) e.getMetadata().put(15, new ByteEntityMetadata(15, MetadataTypes.BYTE, (byte) 4));
         CACHE.getEntityCache().add(e);
     }
 
@@ -180,6 +200,7 @@ final class FakeClient {
     /** Another connection, seen from the module. */
     void joinAgain() {
         call("handOver");
+        fly.tripWork().login();
         call("connected");
         call("takeOver");
         fly.ground().forget();
@@ -203,6 +224,8 @@ final class FakeClient {
     }
 
     String doing() { return fly.state().doing(); }
+
+    String warning() { return (String) get(fly, "warning"); }
 
     static Object get(Object of, String name) {
         try {

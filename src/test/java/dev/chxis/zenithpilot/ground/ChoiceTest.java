@@ -18,6 +18,8 @@ class ChoiceTest {
     @Test void keepsAwayFromMonsters() {
         for (Mob m : Mob.values()) for (var sight : new Choice.Sight[]{OPEN, WALL}) assertFalse(good(m, 23, sight), m + " waits there");
         assertTrue(good(Mob.OTHER, 25, OPEN));
+        assertFalse(good(Mob.ANGRY, 63, WALL), "it comes through walls");
+        assertTrue(good(Mob.ANGRY, 65, OPEN));
         assertFalse(good(Mob.GHAST, 63, OPEN));
         assertTrue(good(Mob.GHAST, 65, OPEN));
         assertTrue(good(Mob.GHAST, 30, WALL));

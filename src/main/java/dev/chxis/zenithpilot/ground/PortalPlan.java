@@ -47,7 +47,12 @@ final class PortalPlan {
      * @param inside whether it goes through at once, so it stays in the portal
      * @param quick  whether it is built from one place in front of it, also into the air, instead of with corners and steps
      */
-    static Job next(Blocks b, Frame f, Cell feet, boolean inside, boolean quick) { return new PortalPlan(b, f, feet, inside, quick).next(); }
+    static Job next(Blocks b, Frame f, Cell feet, boolean inside, boolean quick) {
+        Job job = new PortalPlan(b, f, feet, inside, quick).next();
+        if (job.what() != What.STUCK || feet.y() < f.cell(0, 2).y()) return job;
+        Cell off = Walk.off(b, feet);
+        return off == null ? job : new Job(What.WALK, off, null, null, null);
+    }
 
     private Job next() {
         if (f.lit(b)) {

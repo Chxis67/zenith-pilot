@@ -8,12 +8,12 @@ import java.util.List;
  * {@link SkySites}, and highways to the trip.
  */
 public final class Choice {
-    /** Blocks. A monster this near is waiting there, whether it sees the place or not. A wither digs through to it. */
-    static final double WAITS = 24, WITHER = 100;
+    /** Blocks. A monster this near is waiting there, whether it sees the place or not. A wither digs through to it, and an angry enderman comes from this far. */
+    static final double WAITS = 24, WITHER = 100, FOLLOWS = 64;
     /** Ticks without a good place after which the least bad one will do, and the same when something runs out. */
     public static final int LONG = 2400, SHORT = 600;
 
-    public enum Mob { WITHER, GHAST, BLAZE, OTHER }
+    public enum Mob { WITHER, GHAST, BLAZE, OTHER, ANGRY }
     public record Near(Mob what, double x, double y, double z) {
         double from(Cell c) { return Math.hypot(Math.hypot(x - c.middleX(), z - c.middleZ()), y - c.y()); }
     }
@@ -30,6 +30,7 @@ public final class Choice {
             if (m.what == Mob.WITHER) {
                 if (far < WITHER) return Double.POSITIVE_INFINITY;
             } else if (far < WAITS) sum += 2 - far / WAITS;
+            else if (m.what == Mob.ANGRY && far < FOLLOWS) sum += 2 - far / FOLLOWS;
             else if (far < shoots && sight.from(m, c)) sum += 2 - far / shoots;
         }
         return sum;

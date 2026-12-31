@@ -3,7 +3,7 @@ package dev.chxis.zenithpilot.fly;
 /** Decides when to log out. Knows nothing about the game, so it can be tested. */
 final class Safety {
     /** Low health from the start only counts once it gets this much lower, so the account can eat and heal after a start. */
-    private static final float WORSE = 1;
+    static final float WORSE = 1;
 
     /** The height only counts once it has been this far above, so a take-off or a climb isn't stopped. */
     static final int ABOVE = 40;

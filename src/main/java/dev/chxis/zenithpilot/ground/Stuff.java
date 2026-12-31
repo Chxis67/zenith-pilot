@@ -7,7 +7,9 @@ public enum Stuff {
     FILLER("blocks to build with"),
     /** The same, but only what a fireball doesn't break. */
     HARD("blocks that withstand a fireball"),
-    LIGHTER("flint and steel"), PICKAXE("diamond or netherite pickaxe");
+    LIGHTER("flint and steel"), PICKAXE("diamond or netherite pickaxe"),
+    /** Only for hitting back. */
+    SWORD("sword");
 
     public final String name;
 

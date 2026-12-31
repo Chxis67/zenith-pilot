@@ -100,6 +100,8 @@ final class SkySim implements Sky {
 
     // ---- what the account knows ----
 
+    /** Nothing gets up there. */
+    @Override public void hit(int id) { }
     @Override public Kind at(int x, int y, int z) {
         if (seen.isEmpty() && guess.isEmpty()) return base.at(x, y, z);
         Cell c = new Cell(x, y, z);
@@ -162,6 +164,14 @@ final class SkySim implements Sky {
     // ---- the server ----
 
     private Body body() { return new Body(sx, sy, sz, sglide ? 0.6 : ssneak ? 1.5 : 1.8); }
+
+    /** Whether a player fits there between the blocks as they really are. */
+    boolean room(double x, double y, double z) {
+        Body b = new Body(x, y + 1e-4, z, 1.8 - 2e-4);
+        for (int cx = (int) Math.floor(x - 0.3); cx <= Math.floor(x + 0.3); cx++) for (int cz = (int) Math.floor(z - 0.3); cz <= Math.floor(z + 0.3); cz++)
+            for (int cy = (int) Math.floor(y); cy <= Math.floor(y + 1.8); cy++) if (solid(real(new Cell(cx, cy, cz))) && touches(b, new Cell(cx, cy, cz))) return false;
+        return true;
+    }
 
     private static boolean touches(Body b, Cell c) {
         return b.x + 0.3 > c.x() && b.x - 0.3 < c.x() + 1 && b.z + 0.3 > c.z() && b.z - 0.3 < c.z() + 1 && b.y + b.tall > c.y() + 1e-7 && b.y < c.y() + 1 - 1e-7;

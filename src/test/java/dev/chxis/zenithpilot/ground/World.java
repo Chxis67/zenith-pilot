@@ -27,6 +27,12 @@ final class World implements Game {
     private final Blocks base;
     int delay, tick, clicks, refused;
     double refuse, silent;
+    /** Where someone stands. */
+    java.util.function.Predicate<Cell> taken = c -> false;
+    @Override public boolean taken(Cell c) { return taken.test(c); }
+    /** Pitch below which an enderman is, for a while. */
+    float eyes = -99;
+    @Override public boolean stares(float yaw, float pitch) { return tick < 250 && pitch < eyes; }
     /** Ticks from one block of a portal to the next, or 0 for the way with corners and steps, and whether an anti-cheat takes no blocks in the air. */
     int quick, inAir;
     boolean noAir;
@@ -51,6 +57,7 @@ final class World implements Game {
         bag.put(Stuff.FILLER, 32);
         bag.put(Stuff.LIGHTER, 1);
         bag.put(Stuff.PICKAXE, 1);
+        bag.put(Stuff.SWORD, 1);
     }
 
     void stand(double x, double y, double z) {
@@ -109,6 +116,14 @@ final class World implements Game {
         float a = yaw, p = pitch;
         Stuff with = hand;
         send(() -> clicked(spot, put, with, n, px, py, pz, ey, a, p));
+    }
+
+    /** What a hit does when it gets to the server. */
+    java.util.function.IntConsumer struck = id -> { };
+
+    @Override public void hit(int id) {
+        if (hand != Stuff.SWORD) throw new Wrong("hits with " + hand);
+        send(() -> struck.accept(id));
     }
 
     private void guess(Cell c, Kind k, int n) {
@@ -174,6 +189,7 @@ final class World implements Game {
             put = spot.on();
             fits = true;
         }
+        if (put != null && taken.test(put)) refuses = true;
         if (!fits && refused == 0 && !disturbed) throw new Wrong("clicked " + spot + " but looks at " + hit);
         if (Reach.distance(spot, px, ey, pz) > 4.5) throw new Wrong("too far: " + spot);
         if (refuses) refused++;

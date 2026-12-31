@@ -7,10 +7,12 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /** Short ways on foot: a few blocks over open ground, one up or down at a time. */
 public final class Walk {
-    private static final int FAR = 14, OUT = 4;
+    /** Farther than what a frame is given up for, or it couldn't get back to one that it still has. */
+    private static final int FAR = 20, OUT = 4;
     /** Close enough to the middle of a block for standing on a pillar and for jumping. */
     static final double MIDDLE = 0.12;
     /** How many ticks of the current speed it still slides. */
@@ -32,22 +34,49 @@ public final class Walk {
     /** The next step on the shortest way, the goal itself when already there, or null. */
     static Cell next(Blocks b, Cell from, Cell goal) {
         if (from.equals(goal)) return goal;
-        if (from.distance(goal) > FAR || !standable(b, goal)) return null;
+        var after = after(b, from, goal, FAR, c -> true);
+        return after == null ? null : after.get(from);
+    }
+
+    /** All of it, with both ends, or null. */
+    static List<Cell> way(Blocks b, Cell from, Cell goal, int far, Predicate<Cell> good) {
+        var after = after(b, from, goal, far, good);
+        if (after == null) return null;
+        List<Cell> all = new ArrayList<>(List.of(from));
+        while (!all.getLast().equals(goal)) all.add(after.get(all.getLast()));
+        return List.copyOf(all);
+    }
+
+    /** What comes after each place on the way to the goal, or null when there is no way. */
+    private static Map<Cell, Cell> after(Blocks b, Cell from, Cell goal, int far, Predicate<Cell> good) {
+        if (from.distance(goal) > far || !standable(b, goal)) return null;
         // Backwards, so that the step before the start is what is wanted.
         Map<Cell, Cell> after = new HashMap<>();
         ArrayDeque<Cell> open = new ArrayDeque<>();
         after.put(goal, goal);
         open.add(goal);
+        if (from.equals(goal)) return after;
         while (!open.isEmpty()) {
             Cell to = open.remove();
             for (Side s : Side.FLAT) for (int up = -1; up <= 1; up++) {
                 Cell c = to.add(s.x, up, s.z);
-                if (after.containsKey(c) || c.distance(goal) > FAR || !standable(b, c)) continue;
+                if (after.containsKey(c) || c.distance(goal) > far || !standable(b, c) || !good.test(c)) continue;
                 if (up < 0 && !open(b, c.up(2)) || up > 0 && !open(b, to.up(2))) continue; // no room for the head on a step
                 after.put(c, to);
-                if (c.equals(from)) return to;
+                if (c.equals(from)) return after;
                 open.add(c);
             }
+        }
+        return null;
+    }
+
+    /** The place below an edge beside it, for getting down from a frame that something threw it onto, or null. That costs two health at most. */
+    static Cell off(Blocks b, Cell feet) {
+        for (int down = 2; down <= Frame.HIGH; down++) for (Side s : Side.FLAT) {
+            Cell beside = feet.to(s), to = beside.up(-down);
+            boolean free = standable(b, to) && open(b, beside.up(1));
+            for (int i = 0; i < down && free; i++) free = open(b, beside.up(-i));
+            if (free) return to;
         }
         return null;
     }

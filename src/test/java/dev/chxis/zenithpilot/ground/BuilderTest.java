@@ -64,6 +64,86 @@ class BuilderTest {
         assertTrue(w.worstFall < 3, at + " fell " + w.worstFall);
     }
 
+    /** From the very middle of that block it sees the ground past the corner of the first obsidian, and from a hair beside it no more. */
+    @Test void aimsFromWhereItStands() {
+        World w = new World(new Flat(), new Random(5));
+        w.real.put(new Cell(0, 64, 0), Kind.OBSIDIAN);
+        w.seen.put(new Cell(0, 64, 0), Kind.OBSIDIAN);
+        w.stand(1.5072, 64, 1.4953);
+        w.frame = new Frame(new Cell(-2, 64, 0), true);
+        Builder b = new Builder(w.frame, true, 6, 0);
+        for (int i = 0; i < 5000 && b.state() == Builder.State.WORKING; i++) w.run(b.tick(w, w.alive()));
+        assertEquals(Builder.State.DONE, b.state(), b.why());
+    }
+
+    /** A hit can throw it onto the side or the top of the frame. That is too high for walking down, and it gave up there. */
+    @Test void getsDownFromTheFrame() {
+        for (int seed = 0; seed < RUNS / 4; seed++) {
+            Random r = new Random(seed);
+            World w = new World(new Flat(), r);
+            w.stand(0.5, 64, 0.5);
+            int quick = seed % 3;
+            w.frame = Frame.near(w, Walk.feet(w), 4);
+            Builder b = new Builder(w.frame, seed % 2 == 0, 6, quick);
+            int at = quick > 0 ? r.nextInt(8, 40) : r.nextInt(60, 260);
+            for (int i = 0; i < 6000 && b.state() == Builder.State.WORKING; i++) {
+                if (i == at) {
+                    Cell top = w.frame.cell(r.nextInt(Frame.WIDE), Frame.HIGH);
+                    while (top.y() > 64 && !w.real(top.up(-1)).full()) top = top.up(-1);
+                    if (w.real(top) == Kind.AIR) w.stand(top.middleX(), top.y(), top.middleZ());
+                    b = new Builder(w.frame, seed % 2 == 0, 6, quick);
+                }
+                w.run(b.tick(w, w.alive()));
+            }
+            assertEquals(Builder.State.DONE, b.state(), "seed " + seed + ": " + b.why() + map(w));
+        }
+    }
+
+    /** With the fast frame it stands in there when they come, and the last job kept it from eating. */
+    @Test void canEatWhenItIsFinished() {
+        World w = new World(new Flat(), new Random(1));
+        w.stand(0.5, 64, 0.5);
+        w.frame = Frame.near(w, Walk.feet(w), 4);
+        Builder b = new Builder(w.frame, true, 6, 2);
+        for (int i = 0; i < 1000 && b.state() == Builder.State.WORKING; i++) w.run(b.tick(w, w.alive()));
+        assertEquals(Builder.State.DONE, b.state());
+        assertTrue(b.calm());
+    }
+
+    private static boolean inTheWay(Frame f, int x, int z) {
+        for (int c = 0; c < Frame.WIDE; c++) if (f.cell(c, 0).distance(new Cell(x, 64, z)) < 1.5) return true;
+        return false;
+    }
+
+    /** What it could only just reach from the middle, it never got to click from beside that. */
+    @Test void reachesEverythingFromBesideTheMiddle() {
+        for (int x = -6; x <= 6; x++) for (int z = -6; z <= 6; z++) for (double off : new double[]{-0.094, 0.094}) for (int quick = 0; quick < 3; quick += 2) {
+            World w = new World(new Flat(), new Random(1));
+            w.frame = Frame.near(w, new Cell(0, 64, 0), 4);
+            if (inTheWay(w.frame, x, z)) continue;
+            w.set(w.frame.cell(2, 0), Kind.OBSIDIAN);
+            w.stand(x + 0.5 + off, 64, z + 0.5);
+            Builder b = new Builder(w.frame, false, 6, quick);
+            for (int i = 0; i < 6000 && b.state() == Builder.State.WORKING; i++) w.run(b.tick(w, w.alive()));
+            assertEquals(Builder.State.DONE, b.state(), x + " " + z + " " + off + ": " + b.why() + map(w));
+        }
+    }
+
+    /** Between those two limits it said that the rest can't be reached. */
+    @Test void comesBackToEveryFrameThatItKeeps() {
+        for (int x = -18; x <= 18; x++) for (int z = -18; z <= 18; z++) for (int quick = 0; quick < 3; quick += 2) {
+            World w = new World(new Flat(), new Random(1));
+            w.frame = Frame.near(w, new Cell(0, 64, 0), 4);
+            w.set(w.frame.cell(1, 0), Kind.OBSIDIAN);
+            w.stand(x + 0.5, 64, z + 0.5);
+            for (int i = 0; i < 40; i++) w.run(Act.look(0, 0));
+            if (inTheWay(w.frame, x, z) || w.frame.left(w, Walk.feet(w))) continue;
+            Builder b = new Builder(w.frame, false, 6, quick);
+            for (int i = 0; i < 6000 && b.state() == Builder.State.WORKING; i++) w.run(b.tick(w, w.alive()));
+            assertEquals(Builder.State.DONE, b.state(), x + " " + z + ": " + b.why());
+        }
+    }
+
     @Test void buildsOneWithoutTrouble() {
         for (boolean inside : new boolean[]{false, true}) {
             Flat f = new Flat();
@@ -98,6 +178,37 @@ class BuilderTest {
             assertEquals(!inside, w.frame.off(Walk.feet(w)) != 0);
             assertTrue(r.ticks < 120, "took " + r.ticks);
             System.out.println("all from one place, " + quick + " ticks each, answers after up to " + 2 * delay + ", inside " + inside + ": " + r.ticks + " ticks");
+        }
+    }
+
+    /** Digging needs a long look, so it waits until no enderman's eyes are behind the block. */
+    @Test void doesNotDigWhileThatIsIntoTheEyesOfAnEnderman() {
+        Flat f = new Flat();
+        World w = new World(f, new Random(5));
+        w.stand(0.5, 64, 0.5);
+        w.frame = Frame.near(w, Walk.feet(w), 4);
+        w.set(w.frame.cell(1, 1), Kind.GROUND);
+        w.eyes = 90;
+        Builder b = new Builder(w.frame, false, 6, 0);
+        for (int i = 0; i < 5000 && b.state() == Builder.State.WORKING; i++) {
+            assertTrue(w.tick >= 250 || w.real(w.frame.cell(1, 1)) == Kind.GROUND, "dug at " + w.tick);
+            w.run(b.tick(w, w.alive()));
+        }
+        assertEquals(Builder.State.DONE, b.state(), b.why());
+        assertNotEquals(Kind.GROUND, w.real(w.frame.cell(1, 1)));
+    }
+
+    /** A calm enderman once stood where the next block had to go, and it gave the whole portal up. */
+    @Test void waitsUntilWhoeverStandsInTheFrameWalksOn() {
+        for (int quick = 0; quick <= 1; quick++) {
+            World w = new World(new Flat(), new Random(5));
+            w.quick = quick;
+            w.delay = 2;
+            w.stand(0.5, 64, 0.5);
+            w.taken = c -> w.tick < 250 && w.frame != null && (c.equals(w.frame.cell(3, 1)) || c.equals(w.frame.cell(3, 2)));
+            Result r = build(w, false, 0, 5000);
+            assertEquals(Builder.State.DONE, r.state, r.why);
+            assertTrue(w.frame.lit(w));
         }
     }
 

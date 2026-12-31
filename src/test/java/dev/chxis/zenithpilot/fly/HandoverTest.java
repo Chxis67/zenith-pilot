@@ -4,6 +4,8 @@ import dev.chxis.zenithpilot.task.Disk;
 import dev.chxis.zenithpilot.task.FlightTasks;
 import dev.chxis.zenithpilot.task.Link;
 import dev.chxis.zenithpilot.trip.Trip;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.MetadataTypes;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.type.ByteEntityMetadata;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.inventory.ServerboundContainerClickPacket;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -195,6 +197,29 @@ class HandoverTest {
         assertEquals("Nether trip, at its end. Getting ready to take off", c.doing());
     }
 
+    /** The trip is over and it isn't in the air yet. Nothing else would look after it there. */
+    @Test void isLookedAfterWhenTheProxyRestartsBeforeTheTakeOff() {
+        trip();
+        c.put(20, "obsidian", 5);
+        c.joinAgain();
+        c.tick(5);
+        assertEquals("at its end", c.fly.trip());
+        c.end();
+        c = new FakeClient(folder);
+        c.pack();
+        c.tick(70);
+        assertEquals("at its end", c.fly.trip(), c.doing());
+        assertTrue(c.doing().endsWith("Getting ready to take off"), "it tries again: " + c.doing());
+        c.glide(true);
+        c.at(8.5, 500, 8.5);
+        c.tick(5);
+        assertNull(c.fly.trip());
+        c.end();
+        c = new FakeClient(folder);
+        assertNull(c.fly.trip());
+        assertFalse(c.fly.ground().busy(), "it is in the air");
+    }
+
     private FlightTasks tasks() throws IOException {
         return new FlightTasks(folder, c.fly, null, new Link() {
             @Override public void logOut() { }
@@ -249,6 +274,34 @@ class HandoverTest {
         assertFalse(tasks().pause().ok());
     }
 
+    /** On the way down to the second portal a fire is no reason to leave. That heals, and leaving there means coming back into the air. */
+    @Test void aFireDoesNotEndTheLanding() {
+        across();
+        c.saved().x = c.saved().z = 64;
+        c.leg(Trip.Leg.LAST);
+        c.at(8.5, 100, 8.5);
+        c.glide(true);
+        CACHE.getPlayerCache().getThePlayer().getMetadata().put(0, new ByteEntityMetadata(0, MetadataTypes.BYTE, (byte) 0x81));
+        c.health = 7;
+        c.tick(80);
+        assertEquals("to the second portal", c.fly.trip(), c.doing());
+        assertEquals(List.of(), c.outs, c.doing());
+    }
+
+    /** From up there no place could be walked to, and it said that a flat floor had none. */
+    @Test void comesDownBeforeItChoosesAPlace() {
+        assertTrue(c.fly.ground().portal(false).ok());
+        c.settle();
+        c.tick(3);
+        for (int i = 0; i < 70; i++) {
+            c.at(8.5, FakeClient.FLOOR + 1.3, 8.5);
+            c.tick(1);
+        }
+        c.at(8.5, FakeClient.FLOOR, 8.5);
+        c.tick(5);
+        assertTrue(c.doing().contains("Building a portal"), c.doing());
+    }
+
     @Test void stopsInTheQueue() {
         across();
         c.online = false;
@@ -274,11 +327,9 @@ class HandoverTest {
         for (int i = 0; i < 10; i++) {
             c.monster(10.5, FakeClient.FLOOR, 10.5); // too close for doing something else
             c.tick(60);
-            assertEquals(i + 1, c.outs.size(), c.doing());
-            if (c.outs.getLast() == 0) break;
             c.joinAgain();
         }
-        assertEquals(List.of(5, 5, 5, 0), c.outs);
+        assertEquals(List.of(5, 5), c.outs, "after two it goes on: " + c.doing());
     }
 
     /** AntiAFK may have been walking until then, and the server refuses clicks with a key down. */
