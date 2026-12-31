@@ -1,7 +1,7 @@
 package dev.chxis.zenithpilot.fly;
 
 /** Finds a direction with nothing in the way for a take-off. Knows nothing about Minecraft, so it can be tested. */
-final class Runway {
+public final class Runway {
     /** Steep, so that little around us matters, but not straight up. */
     static final float PITCH = -70;
     private static final double AWAY = Math.tan(Math.toRadians(90 + PITCH));
@@ -12,7 +12,7 @@ final class Runway {
     private static final double SPARE = 0.12;
     private static final int CLOSE_UP_TO = 3, TALL = 2;
 
-    interface Blocks {
+    public interface Blocks {
         /** Whether a player bumps into something there. Not for chunks that haven't arrived. */
         boolean solid(int x, int y, int z);
     }
@@ -29,7 +29,7 @@ final class Runway {
     }
 
     /** Whether there is one from anywhere near the middle of a block, wherever it wants to go by then. */
-    static boolean any(double x, double y, double z, int highest, Blocks blocks) { return !Float.isNaN(find(x, y, z, 0, highest, blocks, SPARE)); }
+    public static boolean any(double x, double y, double z, int highest, Blocks blocks) { return !Float.isNaN(find(x, y, z, 0, highest, blocks, SPARE)); }
 
     /** Always the same directions, or a place that was good a moment ago isn't when it wants to go somewhere else. */
     private static float find(double x, double y, double z, float want, int highest, Blocks blocks, double spare) {
