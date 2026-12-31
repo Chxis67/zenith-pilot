@@ -33,7 +33,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static com.zenith.Globals.*;
 
@@ -41,6 +44,8 @@ import static com.zenith.Globals.*;
 final class TripWork {
     /** Looking around costs something, and little changes in a few ticks. */
     private static final int LOOK_EVERY = 5;
+    /** With less of the way on the map than this it tells. */
+    private static final double SEEN = 0.8;
     /** How near the wings have to get to the goal, and how near two places are the same. */
     private static final double GOAL = 36, SAME = 10;
     /** Ticks in all, to get to a place, above it, and at the goal without any. */
@@ -93,7 +98,11 @@ final class TripWork {
     private volatile Trip trip;
     private final Wings wings;
     /** Land and sea around a place in the overworld, from the disk. */
-    interface Coasts { Coast around(double x, double z, int blocks); }
+    interface Coasts {
+        Coast around(double x, double z, int blocks);
+        /** How much of a way through the nether was ever seen, 0 to 1. */
+        default double seen(double x, double z, double toX, double toZ) { return 0; }
+    }
     private volatile Coasts coasts = (x, z, blocks) -> Coast.NOTHING;
     private volatile Coast coast = Coast.NOTHING;
     private final AtomicBoolean charting = new AtomicBoolean();
@@ -165,7 +174,10 @@ final class TripWork {
             case SEA -> "The map shows sea there. It aims for land close by if the map knows any, and otherwise it will probably come out in a cave under the sea. A mark on land is better.";
             case UNKNOWN -> "The map doesn't know the land there. If it is sea, it will probably come out in a cave under it.";
         };
-        return road == null ? sea : sea == null ? road : sea + " " + road;
+        String fresh = coasts.seen(BOT.getX() / Trip.SCALE, BOT.getZ() / Trip.SCALE, x / Trip.SCALE, z / Trip.SCALE) >= SEEN ? null
+            : "The map doesn't know the way there through the nether. That land has probably never been loaded, so it takes longer and more rockets. The numbers count with that.";
+        String all = Stream.of(sea, road, fresh).filter(Objects::nonNull).collect(Collectors.joining(" "));
+        return all.isEmpty() ? null : all;
     }
 
     private Roads roads() { return new Roads(config.highwayBlocks, config.spawnBlocks); }

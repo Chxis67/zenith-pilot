@@ -44,6 +44,8 @@ final class NetherWings implements Wings {
     private double goalX, goalZ, floor;
     private boolean movedBack;
     private boolean quiet;
+    /** Ticks since anything came from the server. */
+    private volatile int silent;
     private int lastSlot = -1, sinceDressed, sinceFired = 1000;
     private String why = "";
 
@@ -56,6 +58,9 @@ final class NetherWings implements Wings {
         Chunk c = CACHE.getChunkCache().get(x, z);
         if (c != null) kinds.came(land, x, z, c.getSections());
     }
+
+    /** Something came from the server, whatever it is. */
+    void heard() { silent = 0; }
 
     void left(int x, int z) { if (fed) land.left(x, z); }
 
@@ -97,6 +102,7 @@ final class NetherWings implements Wings {
         sinceFired++;
         if (!Bag.usable(Bag.worn()) && (BOT.isOnGround() || !Bag.elytra(Bag.worn()))) return dress();
         flight.quiet(quiet);
+        flight.silent(silent++);
         var order = flight.tick(now());
         movedBack = false;
         return carryOut(order);
@@ -135,7 +141,8 @@ final class NetherWings implements Wings {
         float from = BOT.getYaw(), yaw = hold ? from : Angles.yaw(from + FlyModule.wrap(o.yaw() - from), from), pitch = hold ? BOT.getPitch() : Angles.pitch(o.pitch());
         if (Math.abs(pitch - BOT.getPitch()) < 0.01f) pitch = BOT.getPitch();
         yaw = from + (yaw - from);
-        if (o.swap()) swap();
+        // Would the glide end with it, the look of FlyModule.freeze would start the count for floating. It is soon over.
+        if (o.swap() && !(hold && Steady.gliding() && fly.looksSoon())) swap();
         if (o.totem()) totem();
         boolean use = !o.rocket() && eats(o.use());
         // In lava the jump key is down all the time, so that has to go up for a moment when the rockets are deep in the bag.
@@ -147,10 +154,17 @@ final class NetherWings implements Wings {
             if (slot >= 0) {
                 Bag.use(slot, yaw, pitch);
                 sinceFired = 0;
-            }
+            } else flight.notUsed();
+        }
+        // After a login and after each move-back Zenith takes us to be on the ground for a tick. A jump would be a real one then,
+        // in the middle of the air, and doesn't open the elytra.
+        boolean jump = o.jump();
+        if (jump && BOT.isOnGround() && !FlyModule.standing() && !BOT.isTouchingLava()) {
+            jump = false;
+            flight.notJumped();
         }
         if (hold) fly.freeze();
-        else fly.wing(yaw, pitch, o.jump() && !fetch, use);
+        else fly.wing(yaw, pitch, jump && !fetch, use);
         return flight.arrived() ? Work.DONE : Work.BUSY;
     }
 

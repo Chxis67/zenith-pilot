@@ -11,7 +11,7 @@ import java.util.stream.Collectors;
 /**
  * What a trip through the nether takes, next to what the account has. It only counts, nothing flies.
  *
- * <p>The numbers for rockets and elytras come from a simulator with bad lag, and will be replaced when the flying is tested.
+ * <p>It always counts with land that nobody has loaded yet, because it can't know, and running out there is worse than having some left.
  *
  * @param blocks           overworld blocks to go
  * @param seconds          through the nether, with portals, landing and taking off
@@ -38,11 +38,16 @@ public record NetherTrip(double blocks, double seconds, double overworldSeconds,
     private static final int OBSIDIAN = 30, FILL = 12;
     /** Enchanted apples or fire potions that are kept for lava. */
     private static final int EMERGENCY = 2;
-    private static final double ROCKETS = 25 / 1000.0;
+    /**
+     * For each nether block, on a local server that had to make the land first: 33 rockets for 1000 blocks while it flew on, and
+     * 21 more and 90 to 120 seconds while it circled and waited for land. All about waiting is in these two numbers.
+     */
+    private static final double WAITING_ROCKETS = 25 / 1000.0, WAITING = 0.12;
+    private static final double ROCKETS = 35 / 1000.0 + WAITING_ROCKETS;
     /** Spare ones, and two take-offs. */
     private static final int ROCKETS_KEPT = 64 + 20;
-    /** Nether blocks a second. */
-    private static final double SPEED = 23.6;
+    /** For each nether block. */
+    private static final double SECONDS = 1 / 20.0 + WAITING;
     private static final double OVERWORLD_SPEED = 30, PORTALS = 8 * 60;
     /** Seconds one point of durability lasts without Unbreaking. Each level of it adds as much again. */
     private static final double POINT = 60 / 18.0 / 4;
@@ -69,7 +74,7 @@ public record NetherTrip(double blocks, double seconds, double overworldSeconds,
         double wings = items.stream().mapToDouble(NetherTrip::life).sum() / ELYTRA;
         var needs = new ArrayList<Need>();
         needs.add(need("Rockets", (int) Math.ceil(nether * ROCKETS) + (built ? ROCKETS_KEPT - 20 : ROCKETS_KEPT), items, named("firework_rocket")));
-        boolean last = built && wings * ELYTRA >= (nether / SPEED + LANDINGS) * DETOURS; // a bit worn by then, so not whole ones
+        boolean last = built && wings * ELYTRA >= (nether * SECONDS + LANDINGS) * DETOURS; // a bit worn by then, so not whole ones
         needs.add(new Need("Elytras, counted as new ones", elytras(nether), last ? elytras(nether) : (int) (wings + 1e-9), boxed(items, NetherTrip::good)));
         needs.add(new Need("Good elytras, with a spare", 2, count(items, NetherTrip::good), boxed(items, NetherTrip::good)));
         needs.add(need("Obsidian", built ? OBSIDIAN - 10 : OBSIDIAN, items, named("obsidian")));
@@ -80,8 +85,8 @@ public record NetherTrip(double blocks, double seconds, double overworldSeconds,
         needs.add(together("Golden apples", built ? 4 : 8, items, named("golden_apple"), named("enchanted_golden_apple"), EMERGENCY));
         needs.add(need("Enchanted golden apples or fire resistance", EMERGENCY, items, i -> i.name().equals("enchanted_golden_apple") || i.name().equals("potion") && String.valueOf(i.look().potion()).contains("fire_resistance")));
         needs.add(need("Food", built ? FOOD / 2 : FOOD, items, NetherTrip::food));
-        double byRockets = Math.max(0, rockets - ROCKETS_KEPT) / ROCKETS, byWings = Math.max(0, wings * ELYTRA / DETOURS - LANDINGS) * SPEED;
-        return new NetherTrip(blocks, nether / SPEED + PORTALS, blocks / OVERWORLD_SPEED, Math.min(byRockets, byWings) * SCALE, List.copyOf(needs));
+        double byRockets = Math.max(0, rockets - ROCKETS_KEPT) / ROCKETS, byWings = Math.max(0, wings * ELYTRA / DETOURS - LANDINGS) / SECONDS;
+        return new NetherTrip(blocks, nether * SECONDS + PORTALS, blocks / OVERWORLD_SPEED, Math.min(byRockets, byWings) * SCALE, List.copyOf(needs));
     }
 
     /** From where the account is, or null if it can't go from there. */
@@ -101,7 +106,7 @@ public record NetherTrip(double blocks, double seconds, double overworldSeconds,
     public boolean enough() { return needs.stream().allMatch(Need::enough); }
     public boolean worth() { return blocks >= WORTH; }
 
-    private static int elytras(double nether) { return (int) Math.ceil((nether / SPEED + LANDINGS) * DETOURS / ELYTRA); }
+    private static int elytras(double nether) { return (int) Math.ceil((nether * SECONDS + LANDINGS) * DETOURS / ELYTRA); }
 
     /** Seconds in the air until it has to be changed. */
     private static double life(Item i) { return i.name().equals("elytra") ? Math.max(0, i.left() - WORN) * (1 + unbreaking(i)) * POINT : 0; }

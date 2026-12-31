@@ -55,7 +55,7 @@ class CoverTest {
             assertEquals(Cover.CELLS, closed(w));
             assertFalse(Cover.shut(w, Walk.feet(w)), "it doesn't burn yet");
             // It can still light it, and that is all there is left to do.
-            Builder b = new Builder(w.frame, true, 6);
+            Builder b = new Builder(w.frame, true, 6, 0);
             for (int i = 0; i < 200 && b.state() == Builder.State.WORKING; i++) w.run(b.tick(w, true));
             assertEquals(Builder.State.DONE, b.state(), b.why());
             assertTrue(w.frame.lit(w.truth));

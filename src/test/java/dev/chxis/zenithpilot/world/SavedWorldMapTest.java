@@ -44,6 +44,17 @@ public class SavedWorldMapTest {
         }
     }
 
+    @Test void howMuchOfAWayWasSeen() {
+        SavedWorldMap map = map(state(true, false));
+        for (int x = -10; x < 10; x++) map.arrived(new SavedWorldMap.Look("the_nether", x, 0, new byte[64], Age.NEW, NOW));
+        map.close();
+        assertEquals(1, map.seen("the_nether", -150, 8, 150, 8));
+        assertEquals(0.5, map.seen("the_nether", 0, 8, 319, 8), 0.06);
+        assertEquals(0, map.seen("the_nether", 9000, 0, 14000, 0));
+        assertEquals(0, map.seen("overworld", 0, 8, 100, 8));
+        assertEquals(1, map.seen("the_nether", 5, 5, 5, 5));
+    }
+
     /** For the way out of the nether: a portal there comes out within 16 blocks. */
     @Test void knowsLandAndSea() {
         SavedWorldMap map = map(state(true, false));

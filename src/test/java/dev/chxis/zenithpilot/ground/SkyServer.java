@@ -41,6 +41,9 @@ public final class SkyServer {
         else sim.run(new Act(yaw, pitch, forward, jump, sneak, dig == null ? null : new Cell(dig[0], dig[1], dig[2])));
     }
 
+    /** A tick in which the account doesn't move, because the land isn't loaded for it. */
+    public void stands() { sim.pass(); }
+
     /** Somebody pushed it off, or the server put it there. */
     public void put(double x, double y, double z) {
         sim.start(x, y, z, 0, 0, 0, 0);

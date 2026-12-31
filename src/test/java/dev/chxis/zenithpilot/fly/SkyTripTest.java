@@ -30,7 +30,7 @@ class SkyTripTest {
     private void first(long seed, int ms) {
         s = new SkyClient(folder);
         s.world(false, 300, seed, ms);
-        s.c.fly.beginTrip(100_000, 0);
+        s.c.fly.beginTrip(40_000, 0);
         s.c.settle();
     }
 

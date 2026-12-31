@@ -98,6 +98,7 @@ public final class LavaSim {
         if (g.gliding && r.nextInt(3) == 0) g.burningUntil = 1 + r.nextInt(40);
         if (r.nextInt(10) == 0) g.wear = 1 + r.nextInt(3);
         g.inLava = true;
+        g.atHand = !Boolean.getBoolean("bag");
         proof[0] = r.nextInt(4) == 0;
         if (proof[0]) g.proofUntil = 100 + r.nextInt(6000);
         g.health = r.nextInt(3) == 0 ? 12 + r.nextInt(9) : 20;

@@ -173,7 +173,7 @@ final class SkyRun {
             return;
         }
         frameTicks++;
-        if (builder == null) builder = new Builder(frame, true, 6);
+        if (builder == null) builder = new Builder(frame, true, 6, 0);
         watched |= w.ghasts > 0 && w.ghast(64);
         if (watched && covers && builder.lights()) {
             if (cover == null) cover = new Cover(frame, Cover.CELLS, 6, pace);
@@ -187,7 +187,7 @@ final class SkyRun {
                 w.run(Act.still(w));
                 return;
             }
-            builder = new Builder(frame, true, 6);
+            builder = new Builder(frame, true, 6, 0);
         }
         w.run(builder.tick(w, w.alive()));
         if (builder.state() != Builder.State.FAILED) return;

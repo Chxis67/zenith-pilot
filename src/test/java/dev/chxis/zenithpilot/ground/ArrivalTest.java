@@ -184,7 +184,7 @@ class ArrivalTest {
             Frame f = Frame.burning(w, Walk.feet(w), 14);
             assertNotNull(f);
             assertNull(Builder.missing(w, f) == null ? null : "asks for things");
-            Builder b = new Builder(f, true, 6);
+            Builder b = new Builder(f, true, 6, 2);
             for (t = 0; b.state() == Builder.State.WORKING; t++) {
                 assertTrue(t < 600, "didn't get back in");
                 w.run(b.tick(w, true));

@@ -31,8 +31,8 @@ class HandoverTest {
 
     /** On the ground, on the way to the first portal. */
     private void trip() {
-        assertNull(c.fly.refuseTrip(100_000, 0));
-        c.fly.beginTrip(100_000, 0);
+        assertNull(c.fly.refuseTrip(40_000, 0));
+        c.fly.beginTrip(40_000, 0);
         c.settle();
         c.tick(5);
         assertEquals("to the first portal", c.fly.trip());
@@ -56,7 +56,7 @@ class HandoverTest {
         assertNull(c.fly.trip());
         // The task and the trip are two orders, one right after the other.
         c.fly.takeOff();
-        c.fly.beginTrip(100_000, 0);
+        c.fly.beginTrip(40_000, 0);
         c.settle();
         while (!c.waiting.isEmpty()) c.waiting.remove().run();
         assertNotNull(c.fly.trip());

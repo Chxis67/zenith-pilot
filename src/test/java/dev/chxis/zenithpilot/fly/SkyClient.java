@@ -65,6 +65,7 @@ final class SkyClient {
     void step() {
         ticks++;
         int from = c.sent.size();
+        ((NetherWings) FakeClient.get(c.fly, "wings")).heard();
         c.call("tick");
         if (FakeClient.get(c.fly.ground(), "order") instanceof Object o && FakeClient.get(o, "frame") instanceof Frame f) server.frame(f);
         for (var p : c.sent.subList(from, c.sent.size()).toArray()) {
@@ -75,11 +76,15 @@ final class SkyClient {
         var request = (InputRequest) FakeClient.get(INPUTS, "currentMovementInputRequest");
         FakeClient.set(INPUTS, "currentMovementInputRequest", FakeClient.get(INPUTS, "DEFAULT_MOVEMENT_INPUT_REQUEST"));
         var in = request == null ? null : request.input();
-        server.boost();
-        server.tick(request == null || request.yaw() == null ? BOT.getYaw() : request.yaw(), request == null || request.pitch() == null ? BOT.getPitch() : request.pitch(),
+        // The module takes the land away from Zenith for a tick to stand still.
+        boolean moves = CACHE.getChunkCache().get((int) Math.floor(server.x()) >> 4, (int) Math.floor(server.z()) >> 4) != null;
+        if (moves) server.boost();
+        if (!moves) server.stands();
+        else server.tick(request == null || request.yaw() == null ? BOT.getYaw() : request.yaw(), request == null || request.pitch() == null ? BOT.getPitch() : request.pitch(),
             in != null && in.isPressingForward(), in != null && in.isJumping(), in != null && in.isSneaking(),
             in != null && in.isLeftClick() && in.getClickTarget() instanceof ClickTarget.BlockPosition b ? new int[]{(int) FakeClient.get(b, "x"), (int) FakeClient.get(b, "y"), (int) FakeClient.get(b, "z")} : null, in != null && in.isJumping());
         see();
+        c.call("moved");
         c.call("look");
         CACHE.getPlayerCache().getThePlayer().setHealth(c.health);
     }
