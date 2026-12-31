@@ -580,7 +580,8 @@ public final class FlyModule extends Module implements Pilot {
         totemUsed = false;
         ground.forget();
         trip.forget();
-        sinceJoin = groundTicks = missingTicks = 0;
+        sinceJoin = groundTicks = missingTicks = alone = 0;
+        waitsWith = 0;
         blocksPerSecond = 0;
         lastX = BOT.getX();
         lastZ = BOT.getZ();
@@ -616,9 +617,11 @@ public final class FlyModule extends Module implements Pilot {
         // The bot doesn't move there either.
         chunkMissing = !World.isChunkLoadedBlockPos((int) Math.floor(BOT.getX()), (int) Math.floor(BOT.getZ()));
         if (chunkMissing) {
-            waitForChunk(false, false);
+            if (!hitWhileWaiting()) waitForChunk(false, false);
             return;
         }
+        alone = 0;
+        waitsWith = 0;
         // After a teleport Zenith takes us to be on the ground, also in the air.
         groundTicks = BOT.isOnGround() && standing() ? groundTicks + 1 : 0;
         boolean airborne = groundTicks < 3 && !BOT.isTouchingWater() && !BOT.isTouchingLava();
@@ -646,6 +649,29 @@ public final class FlyModule extends Module implements Pilot {
             return;
         }
         fly();
+    }
+
+    /** Ticks without the chunk it is in, and the most health it had in that time. */
+    private int alone;
+    private float waitsWith;
+    private static final int HIT_FOR = 600, HIT_MINUTES = 2;
+
+    /**
+     * Without its own chunk it can't move away, eat or fight, so leaving is all that helps. Slow land alone is no reason, and
+     * neither is health that was low before: whoever looks after that goes on as soon as the land is there.
+     */
+    private boolean hitWhileWaiting() {
+        alone++;
+        if (leaving() || !BOT.isTouchingLava() && totemOut()) return true;
+        if (sinceJoin < JOIN_WAIT) return false;
+        if (strangerOut(inNether() ? Math.max(TOTEM_STRANGER, config.strangerBlocks) : config.strangerBlocks)) return true;
+        float health = CACHE.getPlayerCache().getThePlayer().getHealth();
+        if (!ground.knowsHealth()) return false;
+        waitsWith = Math.max(waitsWith, health);
+        if (health > waitsWith - Safety.WORSE) return false;
+        if (health <= config.logOutHealth) dangerOut("health was " + Math.round(health));
+        else if (inNether() && alone > HIT_FOR) out("something hits it where the world doesn't load", trip.leavesFlight() ? HIT_MINUTES : 0);
+        return leaving();
     }
 
     /**

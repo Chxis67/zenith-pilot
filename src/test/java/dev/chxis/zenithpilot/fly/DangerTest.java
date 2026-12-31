@@ -123,6 +123,65 @@ class DangerTest {
         assertTrue(c.saved().hollows <= 1, "one way back at most for that: " + c.saved().hollows);
     }
 
+    /** Where it stands there is no land, as far as the server has told. */
+    private void nothingLoads() { CACHE.getChunkCache().getCache().clear(); }
+
+    /** Slow land alone changes nothing, also with little health from before or right after a login. */
+    @Test void slowLandIsNoReasonToLeave() {
+        c.health = 7;
+        c.tick(1);
+        nothingLoads();
+        c.tick(2000);
+        assertEquals(List.of(), c.outs, c.warning());
+        c.health = 20;
+        c.joinAgain();
+        nothingLoads();
+        c.tick(5);
+        c.health = 7;
+        c.tick(2000);
+        assertEquals(List.of(), c.outs, c.warning());
+    }
+
+    @Test void looksAtItsHealthWhileItsOwnLandIsMissing() {
+        nothingLoads();
+        c.tick(20);
+        c.health = 15;
+        c.tick(1000);
+        assertEquals(List.of(), c.outs, "in the overworld only at the limit: " + c.warning());
+        c.health = 7;
+        c.tick(3);
+        assertEquals(List.of(0), c.outs, c.warning());
+        assertTrue(c.warning().contains("health was 7"), c.warning());
+    }
+
+    @Test void leavesTheNetherWhenItIsHitWhereNothingLoads() {
+        across();
+        nothingLoads();
+        c.tick(1000);
+        assertEquals(List.of(), c.outs, "nothing hits it: " + c.warning());
+        c.joinAgain();
+        nothingLoads();
+        c.tick(100);
+        c.health = 15;
+        c.tick(400);
+        assertEquals(List.of(), c.outs, c.warning());
+        c.tick(120);
+        assertEquals(List.of(2), c.outs, c.warning());
+    }
+
+    @Test void looksAtTotemsWhileItsOwnLandIsMissing() throws InterruptedException {
+        across();
+        nothingLoads();
+        c.tick(50);
+        for (int i = 0; i < 2; i++) {
+            c.totem();
+            c.tick(5);
+        }
+        Thread.sleep(700); // what is left is only counted then
+        c.tick(3);
+        assertEquals(List.of(0), c.outs, c.warning());
+    }
+
     @Test void hitsBackAtAnAngryEnderman() {
         c.put(31, "netherite_sword", 1);
         c.monster(EntityType.ENDERMAN, 5, 8.5, FakeClient.FLOOR, 11, true);

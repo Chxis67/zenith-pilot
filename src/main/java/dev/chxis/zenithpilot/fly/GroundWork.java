@@ -262,6 +262,8 @@ public final class GroundWork extends Module implements Sky {
     SkyWork sky() { return sky; }
     /** Off a platform in the air, or it is gone. That goes before every wait. Digging up it may fall into a cave, but not far. */
     boolean falls() { return onFoot() && order.what != What.UP && sky.falls(order.frame); }
+    /** Whether the server has told it since the last portal or login. */
+    boolean knowsHealth() { return healthKnown; }
     boolean ready() { return sinceJoin >= JOIN_WAIT && (healthKnown || healthWait >= HEALTH_WAIT); }
 
     int sinceJoin() { return sinceJoin; }
