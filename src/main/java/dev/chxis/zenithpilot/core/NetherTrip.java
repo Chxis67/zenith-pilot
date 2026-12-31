@@ -17,8 +17,9 @@ import java.util.stream.Collectors;
  * @param seconds          through the nether, with portals, landing and taking off
  * @param overworldSeconds the usual way
  * @param reach            overworld blocks that the rockets and elytras it has are enough for
+ * @param better           what it does better with, but starts without
  */
-public record NetherTrip(double blocks, double seconds, double overworldSeconds, double reach, List<Need> needs) {
+public record NetherTrip(double blocks, double seconds, double overworldSeconds, double reach, List<Need> needs, Need better) {
     /**
      * @param have  within reach
      * @param boxed more of it in shulker boxes, which it can't take out by itself
@@ -52,6 +53,8 @@ public record NetherTrip(double blocks, double seconds, double overworldSeconds,
     /** Seconds one point of durability lasts without Unbreaking. Each level of it adds as much again. */
     private static final double POINT = 60 / 18.0 / 4;
     private static final int UNBREAKING = 3, NEW = 432, WORN = 40, SPARE = 100;
+    /** With one less, three to four times as many flights ran out in the tests, where everything that can go wrong did. */
+    private static final int ELYTRAS = 5;
     /** Landing twice, and something for a way that isn't straight. */
     private static final double LANDINGS = 120, DETOURS = 1.25;
     /** What a new elytra with Unbreaking III lasts. */
@@ -92,7 +95,8 @@ public record NetherTrip(double blocks, double seconds, double overworldSeconds,
         needs.add(need("Enchanted golden apples or fire resistance", EMERGENCY, items, i -> i.name().equals("enchanted_golden_apple") || i.name().equals("potion") && String.valueOf(i.look().potion()).contains("fire_resistance")));
         needs.add(need("Food", built ? FOOD / 2 : FOOD, items, NetherTrip::food));
         double byRockets = Math.max(0, rockets - ROCKETS_KEPT) / ROCKETS, byWings = Math.max(0, wings * ELYTRA / DETOURS - LANDINGS) / SECONDS;
-        return new NetherTrip(blocks, nether * SECONDS + PORTALS, blocks / OVERWORLD_SPEED, Math.min(byRockets, byWings) * SCALE, List.copyOf(needs));
+        return new NetherTrip(blocks, nether * SECONDS + PORTALS, blocks / OVERWORLD_SPEED, Math.min(byRockets, byWings) * SCALE, List.copyOf(needs),
+                new Need("Good elytras", Math.max(Math.max(elytras(nether), 2) + 1, ELYTRAS), count(items, NetherTrip::good), boxed(items, NetherTrip::good)));
     }
 
     /** From where the account is, or null if it can't go from there. */

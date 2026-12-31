@@ -906,7 +906,7 @@ final class FakeGame {
 
     // ---- what hurts ----
 
-    private void hurt(double d, String by) {
+    void hurt(double d, String by) {
         if (t < toughUntil) d *= 0.8;
         // For half a second only what hurts more than the last does, and only by that much.
         double full = d;

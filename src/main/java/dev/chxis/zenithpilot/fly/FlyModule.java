@@ -246,10 +246,17 @@ public final class FlyModule extends Module implements Pilot {
 
     void order() {
         afterTrip(false);
+        refused = null;
         checked = false;
         tries = 0;
         ordered = true;
     }
+
+    /** Why it couldn't take off since the last order, or null, and whether another place wouldn't help. */
+    String refused() { return refused; }
+    boolean lacking() { return lacking; }
+    private String refused;
+    private boolean lacking;
 
     @Override public void startAgain() {
         onBot(() -> {
@@ -387,18 +394,38 @@ public final class FlyModule extends Module implements Pilot {
         float from = BOT.getYaw(), yaw = Angles.yaw(from + wrap(look.yaw() - from), from), pitch = Angles.pitch(look.pitch());
         steady.tick(false, config.restartTicks, true, false, 0, -BOT.getVelocity().getY(), yaw, pitch);
         INPUTS.submit(InputRequest.builder().owner(this).priority(INPUT_PRIORITY).yaw(yaw).pitch(pitch)
-            .input(Input.builder().jumping(steady.jump()).clickTarget(ClickTarget.None.INSTANCE).build()).build());
+            .input(Input.builder().clickTarget(ClickTarget.None.INSTANCE).build()).build());
     }
 
     /** One tick of the flight through the nether, which looks after everything itself. */
     void wing(float yaw, float pitch, boolean jump, boolean use) {
         missingTicks = 0;
+        steady.release();
         steady.moved();
+        // After a login and after each move-back Zenith takes us to be on the ground for a tick. A jump would be a real one then,
+        // in the middle of the air, and doesn't open the elytra. Waiting for the next tick is no way out: with a move-back in
+        // every one it would never end.
+        if ((jump && BOT.isOnGround() || steady.movedBack()) && !standing() && !BOT.isTouchingLava()) {
+            jump = false;
+            if (steady.mayClick()) steady.startInAir();
+        }
         flying = true;
         ticks++;
         measure();
         INPUTS.submit(InputRequest.builder().owner(this).priority(INPUT_PRIORITY).yaw(yaw).pitch(pitch)
             .input(Input.builder().jumping(jump).rightClick(use).hand(Hand.MAIN_HAND).clickTarget(ClickTarget.None.INSTANCE).build()).build());
+    }
+
+    /** Hanging in a vine it only climbs. One hit from above and it is gone. */
+    void cut(Cell vine) {
+        missingTicks = 0;
+        steady.release();
+        steady.moved();
+        flying = true;
+        ticks++;
+        measure();
+        INPUTS.submit(InputRequest.builder().owner(this).priority(INPUT_PRIORITY).yaw(BOT.getYaw()).pitch(90)
+            .input(Input.builder().leftClick(true).hand(Hand.MAIN_HAND).clickTarget(new ClickTarget.BlockPosition(vine.x(), vine.y(), vine.z())).build()).build());
     }
 
     /** A tick in which nothing moves, like the game does it where the land isn't loaded. */
@@ -791,7 +818,7 @@ public final class FlyModule extends Module implements Pilot {
         if (!meal.eating()) glider.fire(gliding && !steady.plate(), steady.mayClick(), yaw, pitch);
 
         INPUTS.submit(InputRequest.builder().owner(this).priority(INPUT_PRIORITY).yaw(yaw).pitch(pitch)
-            .input(Input.builder().jumping(steady.jump()).rightClick(eat).hand(meal.hand())
+            .input(Input.builder().rightClick(eat).hand(meal.hand())
                 .clickTarget(ClickTarget.None.INSTANCE).clickRequiresRotation(false).build())
             .build());
 
@@ -822,7 +849,8 @@ public final class FlyModule extends Module implements Pilot {
             String wrong = tries >= TRIES ? "it landed again " + TRIES + " times" : missing();
             if (wrong != null) {
                 ordered = false;
-                tell("Can't take off: " + wrong + "." + (afterTrip ? " It stays there and looks after itself. Try again with: pilot resume" : ""));
+                refused = wrong;
+                if (!trip.busy()) tell("Can't take off: " + wrong + "." + (afterTrip ? " It stays there and looks after itself. Try again with: pilot resume" : ""));
                 if (afterTrip) ground.stand("On the ground after the trip", false);
                 afterTrip(false);
                 return;
@@ -867,6 +895,7 @@ public final class FlyModule extends Module implements Pilot {
         if (elytras < Math.max(1, config.fewestElytras)) wrong.add(elytras == 0 ? "no good elytra" : "only " + elytras + " good elytras");
         if (rockets < needed) wrong.add("only " + rockets + " rockets without stars, and it needs " + needed);
         if (config.saveElytra && Bag.count(Bag::chestplate) == 0 && !Bag.chestplate(Bag.worn())) wrong.add("no chestplate for saving the elytra");
+        lacking = !wrong.isEmpty() && !wrong.getFirst().startsWith("it isn't on");
         if (World.getCurrentDimension().name().contains("nether") && BOT.getY() < 128) wrong.add("it is under the Nether roof");
         else {
             launchYaw = runway();
@@ -876,14 +905,16 @@ public final class FlyModule extends Module implements Pilot {
     }
 
     /** Whether it can take off from there. */
-    boolean runway(Cell c) { return !Float.isNaN(runway(c.x() + 0.5, c.y(), c.z() + 0.5)); }
+    boolean runway(Cell c) { return Runway.any(c.x() + 0.5, c.y(), c.z() + 0.5, World.getCurrentDimension().buildHeight(), FlyModule::wall); }
 
     private float runway() { return runway(BOT.getX(), BOT.getY(), BOT.getZ()); }
 
     private float runway(double from, double feet, double at) {
         return Runway.find(from, feet, at, wanted(BOT.getYaw()), World.getCurrentDimension().buildHeight(),
-            (x, y, z) -> World.isChunkLoadedBlockPos(x, z) && solid(World.getBlockStateId(x, y, z)));
+            FlyModule::wall);
     }
+
+    private static boolean wall(int x, int y, int z) { return World.isChunkLoadedBlockPos(x, z) && solid(World.getBlockStateId(x, y, z)); }
 
     static boolean standing() {
         for (int i = 0; i < 4; i++) {

@@ -43,6 +43,8 @@ import static com.zenith.Globals.*;
 final class TripWork {
     /** Looking around costs something, and little changes in a few ticks. */
     private static final int LOOK_EVERY = 5;
+    /** Taking off it leans to one side, so from deep down it needs to know that far. */
+    private static final int AROUND = 48;
     /** With less of the way on the map than this it tells. */
     private static final double SEEN = 0.8;
     /** How near the wings have to get to the goal, and how near two places are the same. */
@@ -211,7 +213,7 @@ final class TripWork {
     /** Which part it is on, or null without a trip. */
     String part() {
         Trip t = trip;
-        return t == null ? null : switch (t.saved().leg) {
+        return t == null ? null : t.saved().ends != null ? "at its end" : switch (t.saved().leg) {
             case GOING -> "to the first portal";
             case IN -> "arriving in the nether";
             case FLY -> "in the nether";
@@ -421,6 +423,7 @@ final class TripWork {
         Work work = now == null ? Work.BUSY : switch (now.what()) {
             case PORTAL, STEP_OUT, BACK, OPEN, DIG_UP -> ground.work();
             case FLY, LAND, SETTLE -> flown;
+            case ONWARD -> fly.refused() != null ? fly.lacking() ? Work.NEVER : Work.FAILED : starts >= STARTS ? Work.FAILED : Work.BUSY;
             default -> Work.BUSY;
         };
         // It doesn't look the same after that.
@@ -430,7 +433,7 @@ final class TripWork {
         trip.enough(far -> NetherTrip.back(far, Bag.all()));
         boolean fled = trip.saved().fled;
         back |= fled;
-        String why = now != null && flies(now) ? now.what() == What.FLY ? wings.why() : "no good place was found" : ground.why();
+        String why = now != null && flies(now) ? now.what() == What.FLY ? wings.why() : "no good place was found" : now == null || now.what() != What.ONWARD ? ground.why() : fly.refused() != null ? fly.refused() : "it always landed again";
         Cell feet = Walk.at(ground, BOT.getX(), BOT.getY(), BOT.getZ());
         Do next = trip.tick(new Trip.Seen(nether, ground.ready(), air, BOT.getX(), BOT.getZ(), work, why, air ? null : look(nether), obsidian(),
             ground.at(feet) == Kind.PORTAL, nether ? low(air) : null, fled && Frame.burning(ground, feet, REACH_BACK) != null));
@@ -446,8 +449,7 @@ final class TripWork {
                 if (air) down = starts = 0;
                 else if (++down > TAKE_OFF) {
                     down = 0;
-                    if (++starts >= STARTS) trip.halt("it can't take off");
-                    else fly.order();
+                    if (++starts < STARTS) fly.order();
                 }
                 yield false;
             }
@@ -524,6 +526,7 @@ final class TripWork {
             case DIG_UP -> ground.digUp(next.at());
             case ONWARD -> {
                 ground.cancel();
+                down = starts = 0;
                 fly.order();
             }
             default -> ground.cancel();
@@ -598,9 +601,16 @@ final class TripWork {
         if (verdict == null || ++looked >= LOOK_EVERY) {
             looked = 0;
             Cell feet = Walk.at(ground, BOT.getX(), BOT.getY(), BOT.getZ());
-            verdict = Arrival.judge(ground, feet, !nether, back() ? List.of() : ground.seen(), c -> WorldBlocks.built(c.x(), c.y(), c.z()), fly::runway);
+            // In a cave the rest of the rock arrives later than the block it stands on, and until then there seems to be nothing above.
+            verdict = !nether && !loaded(feet) ? new Arrival.Verdict(Arrival.How.UNKNOWN, null, "the world isn't loaded") : Arrival.judge(ground, feet, !nether, back() ? List.of() : ground.seen(), c -> WorldBlocks.built(c.x(), c.y(), c.z()), fly::runway);
         }
         return verdict;
+    }
+
+    private static boolean loaded(Cell c) {
+        for (int dx = -AROUND; dx <= AROUND; dx += 16) for (int dz = -AROUND; dz <= AROUND; dz += 16)
+            if (!World.isChunkLoadedBlockPos(c.x() + dx, c.z() + dz)) return false;
+        return true;
     }
 
     /** Nothing in between, a bit above the place. */

@@ -65,6 +65,10 @@ class TripTest {
             load();
         }
 
+        /** How often something is above it where it comes out, and for each such place whether walking (1), digging (2) or only going back helps, or nothing is there to fly with (5). */
+        double walled;
+        final Map<Double, Integer> needs = new java.util.HashMap<>();
+
         void load() {
             trip = new Trip(GSON.fromJson(file, Trip.Saved.class), () -> file = GSON.toJson(trip.saved()));
             trip.coast((ox, oz) -> coast.at(ox, oz));
@@ -165,7 +169,9 @@ class TripTest {
                 case ONWARD -> {
                     assertFalse(nether, "the usual flight in the nether");
                     assertFalse(inPortal, "it can't take off inside a portal");
-                    onward();
+                    if (at != null && !air && needs.computeIfAbsent(at.hx, k -> r.nextDouble() < walled ? 1 + r.nextInt(5) : 0) > 0) {
+                        if (busy > 40) end(needs.get(at.hx) == 5 ? Work.NEVER : Work.FAILED, "something is above it");
+                    } else onward();
                 }
                 case PORTAL -> {
                     if (air) {
@@ -200,7 +206,10 @@ class TripTest {
                     if (busy > 20) inPortal = false;
                     if (busy < 40) return;
                     if (r.nextDouble() < failing / 30) end(Work.FAILED, "it got stuck");
-                    else if (d.what() == What.STEP_OUT) end(Work.DONE, "");
+                    else if (d.what() == What.STEP_OUT) {
+                        if (!nether && at != null) needs.computeIfPresent(at.hx, (k, n) -> d.text().startsWith("Walking") && n == 1 ? 0 : n);
+                        end(Work.DONE, "");
+                    }
                     else if (busy > 120) through();
                 }
                 case OPEN -> {
@@ -222,6 +231,7 @@ class TripTest {
                     if (busy > 20) inPortal = false;
                     // Often it knows at once that there is no way, and sometimes only further up.
                     if (busy == 40 && r.nextInt(4) == 0) end(Work.FAILED, "there is no safe way up");
+                    if (busy > 400 && at != null) needs.computeIfPresent(at.hx, (k, n) -> n <= 2 ? 0 : n);
                     if (busy > 400) end(r.nextInt(20) == 0 ? Work.FAILED : Work.DONE, "the way up kept changing");
                 }
                 case FLY -> {
@@ -235,7 +245,7 @@ class TripTest {
                     double wall = Math.hypot(x - trip.saved().x / 8, z - trip.saved().z / 8);
                     if (closed > 0 && Math.hypot(d.x() - trip.saved().x / 8, d.z() - trip.saved().z / 8) < closed && wall < closed + 10) {
                         if (!wanders && busy > 600) end(Work.FAILED, "Found no way");
-                        if (wanders) x += 5;
+                        if (wanders) x -= 5;
                         return;
                     }
                     if (far < 20) end(Work.DONE, "");
@@ -264,7 +274,10 @@ class TripTest {
                     if (place && busy > 200) air = false;
                     else if (busy > 1150) end(Work.FAILED, "no good place was found");
                 }
-                case FINISH -> assertFalse(nether, "it would fall in the nether");
+                case FINISH -> {
+                    assertFalse(nether, "it would fall in the nether");
+                    assertTrue(air, "it is over before it flies");
+                }
                 case STOP -> { }
             }
         }
@@ -294,6 +307,43 @@ class TripTest {
         return null;
     }
 
+    /** It must not stand there for good when it can't take off where it came out. */
+    @Test void getsAwayWhereItCantTakeOff() {
+        int through = 0, stopped = 0, needless = 0;
+        for (int run = 0; run < 2000; run++) {
+            Fake f = new Fake(new Random(run), 0, 0);
+            f.walled = 0.6;
+            Do d = run(f, run % 2 == 0 ? 0 : 0.0003, 200_000);
+            assertNotNull(d, "run " + run + " never ends: " + f.doing + " " + f.file);
+            if (d.what() == What.FINISH) through++;
+            else {
+                assertTrue(d.text().endsWith("it can't take off: something is above it"), "run " + run + " " + d.text());
+                stopped++;
+            }
+            // Digging fails now and then, and after three exits it stays there.
+            if (d.what() == What.STOP && f.needs.values().stream().noneMatch(n -> n > 2)) needless++;
+        }
+        System.out.println(through + " through, " + stopped + " stopped, of those " + needless + " that could have gone on");
+        assertTrue(through > 1500, through + " through");
+        assertTrue(needless < 60, needless + " that could have gone on");
+    }
+
+    /** The last bit costs more in here than outside, so it doesn't look for a way there for minutes. */
+    @Test void givesUpSoonCloseToTheMark() {
+        Fake f = new Fake(new Random(3), 0, 0);
+        f.closed = 120;
+        f.wanders = true;
+        int looked = 0;
+        for (int t = 0; t < 100_000 && f.trip.saved().settled == 0; t++) {
+            assertNull(f.tick());
+            if (f.air && f.nether && Math.hypot(f.x - 12_500, f.z + 5000) < 140) looked++;
+        }
+        assertEquals(1, f.trip.saved().settled);
+        assertTrue(looked < 1200, looked + " ticks");
+        assertTrue(f.trip.goal().away(12_500, -5000) < 140, "not where it was nearest");
+        assertEquals(What.FINISH, run(f, 0, 60_000).what());
+    }
+
     @Test void withoutTrouble() {
         Fake f = new Fake(new Random(1), 0, 0);
         Do d = run(f, 0, 60_000);
@@ -302,7 +352,7 @@ class TripTest {
         assertEquals(2, f.crossings);
         assertEquals(10, f.obsidian);
         assertTrue(Math.hypot(f.x - 100_000, f.z + 40_000) < 1000);
-        assertEquals(Map.of(What.PORTAL, 2, What.WAIT, 2, What.STEP_OUT, 2, What.FLY, 1, What.LAND, 1, What.FINISH, 1), f.done);
+        assertEquals(Map.of(What.PORTAL, 2, What.WAIT, 2, What.STEP_OUT, 2, What.FLY, 1, What.LAND, 1, What.ONWARD, 1, What.FINISH, 1), f.done);
     }
 
     /** No way to the mark: it comes out where it was nearest, or where it came in when that was hardly nearer. */

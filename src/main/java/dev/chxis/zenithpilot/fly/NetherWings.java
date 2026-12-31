@@ -5,6 +5,7 @@ import com.zenith.cache.data.entity.Entity;
 import com.zenith.cache.data.entity.EntityLiving;
 import com.zenith.mc.item.ItemRegistry;
 import dev.chxis.zenithpilot.ground.Care;
+import dev.chxis.zenithpilot.ground.Cell;
 import dev.chxis.zenithpilot.nether.BlockKinds;
 import dev.chxis.zenithpilot.nether.Land;
 import dev.chxis.zenithpilot.nether.NetherFlight;
@@ -184,14 +185,12 @@ final class NetherWings implements Wings {
                 sinceFired = 0;
             } else flight.notUsed();
         }
-        // After a login and after each move-back Zenith takes us to be on the ground for a tick. A jump would be a real one then,
-        // in the middle of the air, and doesn't open the elytra.
         boolean jump = o.jump();
-        if (jump && BOT.isOnGround() && !FlyModule.standing() && !BOT.isTouchingLava()) {
-            jump = false;
-            flight.notJumped();
-        }
-        if (hold) fly.freeze();
+        Cell vine = hold || Steady.gliding() || BOT.isTouchingLava() ? null : WorldBlocks.climbs();
+        if (vine != null) {
+            if (jump) flight.notJumped();
+            fly.cut(vine);
+        } else if (hold) fly.freeze();
         else fly.wing(yaw, pitch, jump && !fetch, use);
         return flight.arrived() ? Work.DONE : Work.BUSY;
     }
