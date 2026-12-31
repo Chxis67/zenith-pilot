@@ -73,7 +73,14 @@ public final class NetherSim {
                 f.startFalling = true;
                 f.routeTicks = 8;
             }
-            // As the one before, but now and then something hits hard.
+            // Land nobody was at, which a slow server has to make first.
+            case "newland" -> {
+                f = faults("2b2t");
+                f.viewTo = 10;
+                f.chunksFrom = Double.parseDouble(System.getProperty("land", "6"));
+                f.chunksTo = Double.parseDouble(System.getProperty("land", "20"));
+            }
+            // As on 2b2t, but now and then something hits hard.
             case "blows" -> {
                 f = faults("2b2t");
                 f.blow = 1 / 4000.0;
@@ -177,7 +184,7 @@ public final class NetherSim {
         long ticks, nanos, worst, searches, searchNanos, worstSearch;
         final double[] in = new double[Terrain.BIOMES.length];
         final int[] touchesIn = new int[Terrain.BIOMES.length];
-        final Map<String, Integer> why = new TreeMap<>(), after = new TreeMap<>();
+        final Map<String, Integer> why = new TreeMap<>(), after = new TreeMap<>(), did = new TreeMap<>(), usedWhile = new TreeMap<>();
         final List<Integer> search = new ArrayList<>(), tick = new ArrayList<>();
 
         synchronized void add(FakeGame g, double net, boolean late) {
@@ -237,6 +244,8 @@ public final class NetherSim {
             searches += g.searches;
             searchNanos += g.searchNanos;
             worstSearch = Math.max(worstSearch, g.worstSearch);
+            g.did.forEach((k, v) -> did.merge(k.replaceAll("[0-9]+", "#"), v, Integer::sum));
+            g.usedWhile.forEach((k, v) -> usedWhile.merge(k.replaceAll("[0-9]+", "#"), v, Integer::sum));
             for (int i = 0; i < in.length; i++) {
                 in[i] += g.flownIn[i];
                 touchesIn[i] += g.touchesIn[i];
@@ -255,6 +264,8 @@ public final class NetherSim {
                 in[i] += o.in[i];
                 touchesIn[i] += o.touchesIn[i];
             }
+            o.did.forEach((k, v) -> did.merge(k, v, Integer::sum));
+            o.usedWhile.forEach((k, v) -> usedWhile.merge(k, v, Integer::sum));
             o.why.forEach((k, v) -> why.merge(k, v, Integer::sum));
             if (search.size() < 400_000) search.addAll(o.search);
             if (tick.size() < 400_000) tick.addAll(o.tick);
@@ -279,6 +290,9 @@ public final class NetherSim {
             StringBuilder s = new StringBuilder("   km in");
             for (int i = 0; i < in.length; i++) if (in[i] > 0) s.append(String.format(" %s %.0f (%d touches)", Terrain.BIOMES[i], in[i] / 1000, touchesIn[i]));
             System.out.println(s);
+            System.out.printf("   per 1000 blocks nearer to the goal: %.1f rockets, %.0f s |", rockets / net * 1000, ticks / 20.0 / net * 1000);
+            did.forEach((k, v) -> { if (v > ticks / 200) System.out.printf(" %s %.0f%% with %.1f rockets a minute,", k, 100.0 * v / ticks, usedWhile.getOrDefault(k, 0) * 1200.0 / v); });
+            System.out.println();
             if (!why.isEmpty()) System.out.println("   ended: " + why);
         }
     }
