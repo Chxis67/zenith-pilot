@@ -179,7 +179,7 @@ class PiglinsTest {
         cave();
         c.monster(EntityType.PIGLIN_BRUTE, 5, 13.5, FLOOR, 10.5, false);
         until(400, () -> !c.outs.isEmpty()); // no wall ever gets there
-        assertEquals(List.of(0), c.outs, () -> c.warning() + c.doing() + see());
+        assertEquals(List.of(5), c.outs, () -> c.warning() + c.doing() + see());
         assertTrue(c.warning().contains("a piglin brute"), c.warning());
     }
 
@@ -188,7 +188,7 @@ class PiglinsTest {
         piglin(5, 13.5, FLOOR, 10.5, "crossbow");
         piglin(6, 12.5, FLOOR, 10.5, "crossbow");
         until(400, () -> !c.outs.isEmpty()); // no wall ever gets there
-        assertEquals(List.of(0), c.outs, () -> c.warning() + c.doing() + see());
+        assertEquals(List.of(5), c.outs, () -> c.warning() + c.doing() + see());
     }
 
     /** Once it has left because of one and is back in the portal, it doesn't walk out to it. */
@@ -307,5 +307,35 @@ class PiglinsTest {
         }
         assertEquals(1, c.outs.size(), c.warning());
         assertTrue(c.warning().contains("piglin"), c.warning());
+    }
+
+    private void threeBeside() {
+        piglin(5, 8.5, FLOOR, 6.3, "golden_sword");
+        piglin(6, 9.6, FLOOR, 6.2, "golden_sword");
+        piglin(7, 8.5, FLOOR, 10.6, "golden_sword");
+    }
+
+    /** They stand there when it comes through, and nothing has hit it yet. */
+    @Test void closesItselfInWithThreeBesideItInTheFirstTick() {
+        cave();
+        threeBeside();
+        c.leg(Trip.Leg.GOING);
+        c.joinAgain();
+        threeBeside();
+        for (int i = 0; i < 20 && !c.doing().contains("Closing"); i++) {
+            c.tick(1);
+            assertEquals(List.of(), c.outs, c.warning());
+        }
+        assertTrue(c.doing().contains("Closing"), c.doing());
+    }
+
+    /** With good health it may look again once they have calmed down. */
+    @Test void comesBackByItselfWhenItCouldNotCloseItselfInWithGoodHealth() {
+        cave();
+        for (int slot = 9; slot < 45; slot++) if (slot == 30) c.put(slot, "stone_sword", 1); // nothing to build with
+        c.put(20, "obsidian", 14);
+        threeBeside();
+        until(400, () -> !c.outs.isEmpty());
+        assertEquals(List.of(5), c.outs, c.warning() + c.doing());
     }
 }

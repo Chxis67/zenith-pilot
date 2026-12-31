@@ -453,6 +453,7 @@ public final class GroundWork extends Module implements Sky {
             sinceNook = 0;
         }
         lowers = null;
+        soon = cannot = false;
         floorY = Double.NaN;
         searched = 0;
         lastX = Double.NaN;
@@ -631,10 +632,12 @@ public final class GroundWork extends Module implements Sky {
         boolean creeper = foes.stream().anyMatch(f -> f.type() == Fight.Type.CREEPER);
         var stay = staying();
         // Each login beside those costs about 5 health, so it doesn't come back to them by itself. Into the portal beside it is quicker, unless they already hit it.
-        var many = shelter || stay == Danger.Stay.PORTAL && !body.hurting() ? List.<Fight.Foe>of() : Fight.tooHard(this, foes);
+        var many = shelter || soon || stay == Danger.Stay.PORTAL && !body.hurting() ? List.<Fight.Foe>of() : Fight.tooHard(this, foes);
         if (!many.isEmpty()) {
             if (order.trip) fly.tripWork().fled();
-            return leave(names(many) + " are beside it" + beware(body), 0, true);
+            // With good health it may look once more when they have calmed down. After that it goes back through the portal.
+            boolean well = healthKnown && body.health() + body.extra() >= WELL && Bag.count(Bag::totem) >= fly.totemLimit();
+            return leave(names(many) + " are beside it" + beware(body), well && inPortal() ? MANY_MINUTES : 0, true);
         }
         // What it is low from is still beside it. After a totem, too: the next hit would only cost another one.
         Entity by = nether() && healthKnown && (!shelter || body.hurting()) && body.health() + body.extra() < Mauled.WELL ? hitter() : null;
@@ -648,6 +651,7 @@ public final class GroundWork extends Module implements Sky {
             input(walls.tick(this), false);
             return true;
         }
+        if (soon) return still("Waiting for the world");
         // Right after a portal or a login neither the health nor the ground around is known.
         boolean early = sinceJoin < JOIN_WAIT && !body.hurting() && !creeper;
         var dare = stay == Danger.Stay.LAST ? Fight.Dare.ALL : order.trip && fly.tripWork().comesOut() ? Fight.Dare.CREEPERS : Fight.Dare.USUAL;
@@ -787,6 +791,9 @@ public final class GroundWork extends Module implements Sky {
 
     /** Built once at each place, when some are in the same cave. */
     private Nook nook;
+    /** It is about to try, or it can't for now. */
+    private boolean soon, cannot;
+    private static final int MANY_MINUTES = 5;
     private volatile Cover walls;
     private int sinceNook;
     private boolean rose, lined;
@@ -813,17 +820,30 @@ public final class GroundWork extends Module implements Sky {
     private static final int NOOK_LEFT = 8;
     private static final int WALLS = 6;
 
+    private boolean landThere(Cell feet) {
+        for (int dx = -1; dx <= 2; dx++) for (int dz = -2; dz <= 2; dz++) if (at(feet.add(dx, 0, dz)) == Kind.UNKNOWN) return false;
+        return true;
+    }
+
     /** Whether it is closed in against those that walk, or about to be. */
     private boolean shelter() {
         if (nook == null) {
-            if (!order.trip || !nether() || !fly.tripWork().arrives() || sinceJoin < NOOK_FROM || !inPortal() || sinceNook++ % NOOK_EVERY != 0) return false;
+            soon = false;
+            if (!order.trip || !nether() || !inPortal() || !fly.tripWork().arrives()) return false;
+            // Whoever stands there already waits as little as it does. The first ticks belong to this.
+            soon = sinceJoin < NOOK_FROM && sinceHurt > 0;
+            if (soon || cannot && sinceNook++ % NOOK_EVERY != 0) return false;
             var from = new ArrayList<Cell>();
             for (var e : CACHE.getEntityCache().getEntities().values()) if (fierce(e) && Math.hypot(Math.hypot(e.getX() - x(), e.getZ() - z()), e.getY() - y()) < NOOK_NEAR) from.add(Cell.at(e.getX(), e.getY() + 0.5, e.getZ()));
             if (from.isEmpty()) return false;
             Cell feet = Walk.at(this, x(), y(), z());
             var next = Nook.of(this, feet, from);
             int each = Frame.PIECES + (config.skyPortal ? SkyBase.FILLER : 4), spare = Math.min(has(Stuff.FILLER), Bag.count(stuff(Stuff.OBSIDIAN)) + Bag.count(GroundWork::filler) - each);
-            if (next == null || spare < next.walls().size() || !Room.shares(this, feet, from)) return false;
+            if (next == null || spare < next.walls().size() || !Room.shares(this, feet, from)) {
+                soon = next == null && !cannot && sinceJoin < JOIN_WAIT && sinceHurt > 0 && !landThere(feet);
+                cannot = !soon;
+                return false;
+            }
             nook = next;
             walls = wall(next);
             fly.info("Closing the portal in against {} monsters with {} blocks", from.size(), next.walls().size());
