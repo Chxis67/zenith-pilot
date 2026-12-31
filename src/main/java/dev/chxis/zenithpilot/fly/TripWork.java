@@ -210,6 +210,12 @@ final class TripWork {
         return t != null && (t.saved().leg == Trip.Leg.IN || t.saved().leg == Trip.Leg.FLY || t.saved().leg == Trip.Leg.LAST);
     }
 
+    /** What the rest of the trip through the nether still needs. */
+    int rockets() {
+        Trip t = trip;
+        return t == null || t.saved().leg != Trip.Leg.GOING ? 0 : NetherTrip.rockets(Math.hypot(t.saved().x - BOT.getX(), t.saved().z - BOT.getZ()));
+    }
+
     /** Counted again right before it goes into the nether, because the way there took some of it. @return what is missing, or null */
     String missing() {
         Trip t = trip;

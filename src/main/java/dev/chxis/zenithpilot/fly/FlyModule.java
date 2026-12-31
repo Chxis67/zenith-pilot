@@ -83,6 +83,8 @@ public final class FlyModule extends Module implements Pilot {
     private static final int INVENTORY_PRIORITY = 12_500;
     /** Pitch40 goes this far below the height it pulls up at. */
     private static final int DIP = 4;
+    /** With work on the ground: rockets that count as plenty on top of what is needed, and the most for one climb. */
+    private static final int PLENTY = 100, CLIMB_ROCKETS = 16;
     /** Rockets are used to get up when this far below. */
     private static final int CLIMB_FROM = 30;
     /** Degrees per tick while circling, which makes a circle about 200 blocks wide. */
@@ -163,7 +165,7 @@ public final class FlyModule extends Module implements Pilot {
     private boolean launching;
     private float launchYaw;
     private double launchFrom;
-    private int rocketsBefore;
+    private int rocketsBefore, climbFrom;
     private volatile int tries;
 
     private boolean flying, chunkMissing;
@@ -973,7 +975,8 @@ public final class FlyModule extends Module implements Pilot {
             if (!Ascent.highEnough(BOT.getY() - launchFrom, BOT.getVelocity().getY(), glider.used() - rocketsBefore, glider.pushed())) return;
             launching = false;
             glider.launch(false);
-            climbingTo = lower; // Pitch40 climbs on by itself
+            climbingTo = Integer.MIN_VALUE;
+            climb(lower);
             return;
         }
         if (BOT.getY() < Math.min(lower, World.getCurrentDimension().buildHeight()) && Bag.count(Bag::rocket) > 0) return;
@@ -991,13 +994,21 @@ public final class FlyModule extends Module implements Pilot {
 
     /** Rockets take us up when a flight starts low or the height is raised. After that it flies without. */
     private void climb(int lower) {
-        int rockets = Bag.count(Bag::rocket);
+        int rockets = Bag.count(Bag::rocket), to = config.ground ? Math.min(lower, config.climbRocketsTo) : lower;
         if (climbingTo != lower) {
-            if (config.climbWithRockets && !config.ground && BOT.getY() < lower - CLIMB_FROM && rockets > config.keepRockets) glider.rocketClimb(true);
+            if (config.climbWithRockets && BOT.getY() < to - CLIMB_FROM && rockets > keep()) {
+                glider.rocketClimb(true);
+                climbFrom = glider.used();
+            }
             climbingTo = lower;
         }
-        if (glider.rocketClimbing() && (rockets <= config.keepRockets || BOT.getY() >= lower)) glider.rocketClimb(false);
+        // When they don't take it up, gliding has to.
+        boolean wasted = config.ground && glider.used() - climbFrom >= CLIMB_ROCKETS;
+        if (glider.rocketClimbing() && (rockets <= config.keepRockets || BOT.getY() >= to || wasted)) glider.rocketClimb(false);
     }
+
+    /** Rockets a climb has to leave. With work on the ground it can do without them, so only when there are clearly more than the rest needs. */
+    private int keep() { return config.ground ? config.keepRockets + trip.rockets() + PLENTY : config.keepRockets; }
 
     private void steer() {
         float turn;

@@ -65,6 +65,44 @@ class HandoverTest {
         assertTrue((boolean) FakeClient.get(c.fly, "chunkMissing"));
     }
 
+    /** In the air over the overworld, with so many rockets. */
+    private boolean climbs(double y, int rockets) {
+        for (int i = 36; i < 45; i++) c.put(i, "firework_rocket", 0); // it may have fetched some
+        for (int i = 13; i < 20; i++) c.put(i, "firework_rocket", Math.clamp(rockets - 64L * (i - 13), 0, 64));
+        c.call("stop");
+        c.at(8.5, y, 8.5);
+        c.glide(true);
+        c.tick(2);
+        return ((Glider) FakeClient.get(c.fly, "glider")).rocketClimbing();
+    }
+
+    @Test void climbsWithRocketsOnlyWhenThereArePlenty() {
+        c.wearElytra(400);
+        assertTrue(climbs(200, 300));
+        assertFalse(climbs(200, 116), "16 to keep and 100 on top");
+        assertTrue(climbs(200, 117));
+        c.at(8.5, 380, 8.5);
+        c.tick(1);
+        assertFalse(((Glider) FakeClient.get(c.fly, "glider")).rocketClimbing(), "high enough");
+        assertFalse(climbs(360, 300), "not worth it");
+        c.config.climbRocketsTo = 0;
+        assertFalse(climbs(200, 300));
+        c.config.climbRocketsTo = 380;
+        c.config.ground = false;
+        assertTrue(climbs(200, 17), "the way it was without work on the ground");
+        assertTrue(climbs(400, 300), "all the way there");
+    }
+
+    @Test void theTripComesBeforeAQuickClimb() {
+        trip();
+        c.wearElytra(400);
+        // 40,000 blocks take 384.
+        assertFalse(climbs(200, 448));
+        assertEquals(384, c.fly.tripWork().rockets());
+        c.leg(Trip.Leg.OUT);
+        assertEquals(0, c.fly.tripWork().rockets(), "through, so nothing is left to do with them");
+    }
+
     @Test void ordersWaitForTheBotsThread() {
         trip();
         c.atOnce = false;
