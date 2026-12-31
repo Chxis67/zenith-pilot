@@ -91,6 +91,7 @@ class HollowTest {
         for (int rock = 1; rock <= 6; rock++) {
             Nest n = nest(rock);
             n.box(-3, 64, -3, 3, 70, -1, Kind.AIR);
+            n.box(4, 68, -2, 3 + rock, 69, -1, Kind.AIR);
             var v = look(n);
             assertTrue(v.narrow() && !v.low(), v.toString());
             assertEquals(rock <= Hollow.SHORT ? Hollow.Do.DIG : Hollow.Do.FLY, v.next(false));
@@ -104,6 +105,25 @@ class HollowTest {
         n.box(-3, 60, -3, 3, 63, 3, Kind.AIR);
         n.box(5, 56, -5, 15, 67, 5, Kind.AIR);
         assertNull(look(n).way());
+        assertTrue(look(n).shut());
+    }
+
+    /** Room enough to circle in, and nothing leads out: that isn't wide either. */
+    @Test void seesThatALargeCaveIsShut() {
+        for (int rock = 1; rock <= 6; rock++) {
+            Nest n = new Nest();
+            n.box(-WIDE, 0, -WIDE, WIDE, HIGH - 1, WIDE, Kind.GROUND);
+            n.box(-12, 60, -12, 12, 74, 12, Kind.AIR);
+            n.box(13 + rock, 50, -10, WIDE, 75, 10, Kind.AIR);
+            var v = look(n);
+            assertTrue(v.shut() && !v.low(), v.toString());
+            assertEquals(rock, v.way().dug());
+            assertEquals(Hollow.Do.DIG, v.next(false));
+            // A gap of two blocks: it may fly out there, but not for long.
+            n.box(13, 62, 0, 13 + rock, 63, 1, Kind.AIR);
+            assertFalse(look(n).shut());
+            assertTrue(look(n).narrow());
+        }
     }
 
     /** With lava behind the shortest wall it goes round that, and with lava everywhere not at all. */

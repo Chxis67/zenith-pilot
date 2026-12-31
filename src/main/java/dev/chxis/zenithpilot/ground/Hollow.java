@@ -13,8 +13,9 @@ import java.util.PriorityQueue;
  * that once, and says whether it flies as usual, digs to a wide place close by, or goes back and builds elsewhere.
  */
 public final class Hollow {
-    // The limits. They come from one hollow it flew round in for three and a half minutes, and 42 other places that it got
-    // away from in 8 to 15 seconds. Every arrival is logged with these numbers, so that they can be put right.
+    // The limits. They come from one hollow it flew round in for three and a half minutes, one large cave that even
+    // the ways two blocks wide didn't lead out of, and 42 other places that it got away from in 8 to 15 seconds. Every arrival is logged with these
+    // numbers, so that they can be put right.
     /** Blocks across that count as wide, and how wide the way there has to be. */
     static final int ROOM = 7, WAY = 3;
     /** From this many blocks to the next wide place on it is narrow, and with no more than so many free blocks of height it is low. */
@@ -23,13 +24,17 @@ public final class Hollow {
     static final int LONG = 12, SHORT = 4;
     /** So far from where it came out it has got away, and that may take so many ticks. */
     static final int AWAY = 30, TIME = 300;
+    /** A wide place only counts when something as wide as {@link #WAY} gets this far away from there. */
+    static final int GONE = 60;
+    /** What it can just squeeze through. When not even that gets this far, it is shut in. With more room than this it isn't. */
+    static final int LEAST = 2, OUT = 100, HUGE = 60_000;
     /** How often it goes back because of this in one trip. */
     public static final int BACKS = 2;
 
     /** Free blocks to stand in at the end of a tunnel, for the jump, and how far below that the wide place may begin. */
     private static final int JUMP = 4, BELOW = 3;
-    /** Half as wide as what it looks at, and how wide the way on from the wide place has to be. */
-    private static final int R = 34, N = 2 * R + 1, ON = 5;
+    /** Half as wide as what it looks at. */
+    private static final int R = 34, N = 2 * R + 1;
     private static final int AROUND = 8, BESIDE = 4;
     private static final double DIG = 3, SLOW = 12;
 
@@ -55,22 +60,23 @@ public final class Hollow {
 
     /**
      * @param high  free blocks above each other where it is highest
-     * @param steps blocks to the next wide place, or -1 without one
+     * @param steps blocks to the next wide place from where it goes on, or -1 without one
+     * @param shut  whether nothing leads out that is wide enough to fly through
      * @param way   to a wide place, or null
      */
-    public record View(int high, int steps, Way way) {
+    public record View(int high, int steps, boolean shut, Way way) {
         public boolean narrow() { return steps < 0 || steps >= NARROW; }
         public boolean low() { return high <= LOW; }
 
         /** @param stuck whether it has tried to fly out already */
         public Do next(boolean stuck) {
             if (!stuck && !narrow()) return Do.FLY;
-            if (stuck || low()) return way != null ? Do.DIG : Do.BACK;
+            if (stuck || low() || shut) return way != null ? Do.DIG : Do.BACK;
             return way != null && way.dug <= SHORT ? Do.DIG : Do.FLY;
         }
 
         @Override public String toString() {
-            return high + " blocks high, " + (steps < 0 ? "no way to a wide place" : steps + " blocks to a wide place") + ", " + (way == null ? "no tunnel" : "tunnel " + way.dug + " long with " + way.blocks + " blocks");
+            return high + " blocks high, " + (shut ? "shut in" : steps < 0 ? "no way to a wide place" : steps + " blocks to a wide place") + ", " + (way == null ? "no tunnel" : "tunnel " + way.dug + " long with " + way.blocks + " blocks");
         }
     }
 
@@ -97,8 +103,8 @@ public final class Hollow {
     /** Free blocks in the box from the lowest corner up to each place. */
     private final int[] sums = new int[(N + 1) * (N + 1) * (N + 1)];
     private boolean loaded = true;
-    /** Where something as wide as {@link #ON} gets away from, or null as long as nobody asked. */
-    private boolean[] leads;
+    /** Whether something gets away from there, as far as that is known, by its width. */
+    private final Map<Integer, Map<Cell, Boolean>> leads = new HashMap<>();
 
     private Hollow(Blocks b, Facts facts, Cell at) {
         this.b = b;
@@ -122,8 +128,7 @@ public final class Hollow {
         var h = new Hollow(b, facts, feet);
         int steps = h.steps();
         if (!h.loaded && !late && (steps < 0 || steps >= NARROW)) return null;
-        View v = new View(h.high(), steps, null);
-        return digs ? new View(v.high, steps, h.dig()) : v;
+        return new View(h.high(), steps, steps < 0 && h.shut(), digs ? h.dig() : null);
     }
 
     private static int sum(int x, int y, int z) { return (y * (N + 1) + z) * (N + 1) + x; }
@@ -169,7 +174,7 @@ public final class Hollow {
         while (!next.isEmpty()) {
             int[] p = next.remove();
             int d = far[cell(p[0], p[1], p[2])];
-            if (cube(p[0] - in, p[1] - in, p[2] - in, ROOM)) return d - 1;
+            if (cube(p[0] - in, p[1] - in, p[2] - in, ROOM) && leads(p[0], p[1], p[2], WAY, GONE)) return d - 1;
             for (Side s : Side.values()) go(far, next, p[0] + s.x, p[1] + s.y, p[2] + s.z, d + 1);
         }
         return -1;
@@ -242,29 +247,56 @@ public final class Hollow {
         int x = c.x() - at.x() + R, y = c.y() - at.y() + R, z = c.z() - at.z() + R, half = ROOM / 2;
         for (Side s : Side.FLAT) for (int up = 0; up <= BELOW; up++) {
             int rx = s.x > 0 ? x + 1 : s.x < 0 ? x - ROOM : x - half, rz = s.z > 0 ? z + 1 : s.z < 0 ? z - ROOM : z - half;
-            if (cube(rx, y - up, rz, ROOM) && leads(rx + 1, y - up + 1, rz + 1)) return n;
+            if (cube(rx, y - up, rz, ROOM) && leads(rx + (ROOM - WAY) / 2, y - up + (ROOM - WAY) / 2, rz + (ROOM - WAY) / 2, WAY, GONE)) return n;
         }
         return -1;
     }
 
-    private boolean leads(int x, int y, int z) {
-        if (leads == null) {
-            leads = new boolean[N * N * N];
-            var next = new ArrayDeque<int[]>();
-            for (int i = 0; i <= N - ON; i++) for (int j = 0; j <= N - ON; j++) for (int k = 0; k <= N - ON; k++)
-                if (Math.hypot(Math.hypot(i + ON / 2 - R, k + ON / 2 - R), j + ON / 2 - R) >= AWAY) on(next, i, j, k);
-            while (!next.isEmpty()) {
-                int[] p = next.remove();
-                for (Side s : Side.values()) on(next, p[0] + s.x, p[1] + s.y, p[2] + s.z);
-            }
-        }
-        return leads[cell(x, y, z)];
+    private boolean shut() {
+        for (int dx = -BESIDE; dx <= BESIDE; dx++) for (int dz = -BESIDE; dz <= BESIDE; dz++) for (int dy = 0; dy < 4; dy++) if (cube(R + dx, R + dy, R + dz, LEAST) && leads(R + dx, R + dy, R + dz, LEAST, OUT)) return false;
+        return true;
     }
 
-    private void on(ArrayDeque<int[]> next, int x, int y, int z) {
-        if (!cube(x, y, z, ON) || leads[cell(x, y, z)]) return;
-        leads[cell(x, y, z)] = true;
-        next.add(new int[]{x, y, z});
+    /** From this corner in the box. It looks further than that, first in the direction it is already furthest in. */
+    private boolean leads(int x, int y, int z, int wide, int gone) {
+        var known = leads.computeIfAbsent(wide, w -> new HashMap<>());
+        Cell from = at.add(x - R, y - R, z - R);
+        Boolean before = known.get(from);
+        if (before != null) return before;
+        PriorityQueue<Cell> next = new PriorityQueue<>((p, q) -> Double.compare(far(q), far(p)));
+        List<Cell> all = new ArrayList<>();
+        Map<Cell, Boolean> seen = new HashMap<>();
+        next.add(from);
+        seen.put(from, true);
+        boolean out = false;
+        while (!next.isEmpty() && !out) {
+            Cell c = next.remove();
+            all.add(c);
+            before = known.get(c);
+            if (out = before != null ? before : far(c) >= gone || all.size() >= HUGE) break;
+            for (Side s : Side.values()) {
+                Cell to = c.to(s);
+                if (seen.containsKey(to)) continue;
+                seen.put(to, true);
+                Kind k = room(to, wide);
+                // Whatever comes there is not known yet.
+                if (k == Kind.UNKNOWN) out = true;
+                if (k == Kind.AIR) next.add(to);
+            }
+        }
+        for (Cell c : all) known.put(c, out);
+        return out;
+    }
+
+    private double far(Cell c) { return Math.hypot(c.x() - at.x(), c.z() - at.z()); }
+
+    /** Air when something that wide fits there. */
+    private Kind room(Cell c, int wide) {
+        for (int dy = 0; dy < wide; dy++) for (int dx = 0; dx < wide; dx++) for (int dz = 0; dz < wide; dz++) {
+            Kind k = b.at(c.x() + dx, c.y() + dy, c.z() + dz);
+            if (k != Kind.AIR && k != Kind.PLANT) return k == Kind.UNKNOWN ? k : Kind.GROUND;
+        }
+        return Kind.AIR;
     }
 
     private boolean free(Cell c) { return free(b, c); }
