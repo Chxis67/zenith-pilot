@@ -903,6 +903,8 @@ public final class GroundWork extends Module implements Sky {
             if (!pickaxe()) return finished(Work.FAILED, "The pickaxe has too little left for digging up");
             sea = new SeaUp(order.at, fly::runway, config.groundPace);
         }
+        // What it waits for down there, because it can't be seen from outside.
+        if (working % 100 == 0) fly.info("{}: block click {} of {} answered, breath {}, light {}, health known {}, foe {}, on the ground {}", sea.doing().isEmpty() ? "Under the sea" : sea.doing(), answered, sequence(), breath(), lightForSea(), healthKnown, swimmers(), onGround());
         input(sea.tick(this, silent < ALIVE, new SeaUp.Now(breath(), lightForSea(), healthKnown && body().health() >= WELL_FOR_SEA, swimmers(), flees || healthKnown && body().health() < FLEES)), false);
         fly.doing(sea.doing());
         return switch (sea.state()) {
