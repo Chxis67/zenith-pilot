@@ -43,6 +43,9 @@ final class FakeGame {
         /** Chance to be moved back for each time it stands still in the air away from missing land, and for each change of elytra to fail. */
         double stopRefused, swapFails;
         boolean startFalling;
+        /** Rows of chunks, by their z, that the server has only from a tick on, like land it has to make first. */
+        java.util.function.IntPredicate notYet = z -> false;
+        int notUntil;
         /** Real ghasts and withers: one in a square of so many blocks where there is room for it, or 0. And whether the bot is told of what they shoot. */
         int ghasts, withers;
         boolean seesBalls = true;
@@ -389,9 +392,13 @@ final class FakeGame {
                 if (random.nextDouble() < faults.stopRefused) later(ping + late(), () -> back(true));
             }
             stopping = stop;
+            theirs();
         } else {
             stopping = false;
             move(order);
+            theirYaw = order.yaw();
+            theirPitch = order.pitch();
+            theirs();
             if (dead) return false;
         }
         past.add(new double[]{x, y, z, vx, vy, vz});
@@ -494,6 +501,9 @@ final class FakeGame {
 
     // ---- the server ----
 
+    /** It has been standing there for so long already while the first land came. */
+    void stood(int ticks) { for (int i = 0; i < ticks; i++) serve(false); }
+
     private void serve(boolean atOnce) {
         double[] at = past.isEmpty() || past.size() < ping ? new double[]{x, y, z} : past.toArray(new double[0][])[past.size() - 1 - Math.min(past.size() - 1, oneWay())];
         int cx = Land.chunk(at[0]), cz = Land.chunk(at[2]);
@@ -510,7 +520,7 @@ final class FakeGame {
             if (Math.max(Math.abs(dx), Math.abs(dz)) != r || budget < 1) continue;
             int px = cx + dx, pz = cz + dz;
             long k = key(px, pz);
-            if (sent.containsKey(k)) continue;
+            if (sent.containsKey(k) || t < faults.notUntil && faults.notYet.test(pz)) continue;
             boolean close = r <= 1;
             if (refused.computeIfAbsent(k, q -> !close && random.nextDouble() < faults.never)) continue;
             budget--;
@@ -602,6 +612,7 @@ final class FakeGame {
         vx = p[3] * keep;
         vy = p[4] * keep;
         vz = p[5] * keep;
+        theirGlide = false;
         fallen = 0;
         movedBack = synced = true;
         onGround = false;
@@ -681,6 +692,7 @@ final class FakeGame {
             if (++usedRockets % 64 == 0) atHand = false;
             burningUntil = Math.max(burningUntil, t + burns);
         });
+        if (!lost) theirRocket = Math.max(theirRocket, t + burns);
     }
 
     // ---- moving ----
@@ -701,7 +713,6 @@ final class FakeGame {
         else if (pressed && onGround) vy = 0.42;
         float p = order.pitch() * (float) (Math.PI / 180), a = -order.yaw() * (float) (Math.PI / 180);
         double lx = sin(a) * cos(p), ly = -sin(p), lz = cos(a) * cos(p);
-        double before = Math.hypot(vx, vz);
         double ox = x, oy = y, oz = z;
         boolean hit;
         if (inLava) {
@@ -719,8 +730,6 @@ final class FakeGame {
         } else if (gliding) {
             glide(lx, lz, p);
             hit = shift(vx, vy, vz);
-            double d = (before - Math.hypot(vx, vz)) * 10 - 3;
-            if (d > 0 && hit) hurt(d, "a wall");
         } else {
             hit = shift(vx, vy, vz);
             double drag = onGround ? 0.546 : 0.91;
@@ -765,6 +774,66 @@ final class FakeGame {
             z = oz;
             later(ping, () -> back(true));
         }
+    }
+
+    // The server flies along with its own speed, each tick from where we said we are, and only that hurts at a wall. It pushes from
+    // the tick we use a rocket in, and we see that rocket a whole ping later. Times are ours, since all we say is late by the same.
+    private double theirX, theirY, theirZ;
+    private float theirYaw, theirPitch;
+    private int theirRocket;
+    private boolean theirGlide;
+    private final Random between = new Random(5);
+    /** Hits at a wall that hurt, those of more than 3, and the worst. */
+    int walls, hardWalls;
+    double worstWall;
+
+    private void theirs() {
+        if (!gliding || pretends || inLava || onGround) {
+            theirGlide = false;
+            return;
+        }
+        if (!theirGlide) {
+            theirX = vx;
+            theirY = vy;
+            theirZ = vz;
+        }
+        theirGlide = true;
+        if (t < stalledUntil) return;
+        // What we say comes a little early or late, and then it goes on from the same place twice.
+        for (int i = faults.jitter > 0 && between.nextInt(10) == 0 ? 2 : 1; i > 0; i--) theirTick();
+    }
+
+    private void theirTick() {
+        double[] ours = {x, y, z, vx, vy, vz};
+        float p = theirPitch * (float) (Math.PI / 180), a = -theirYaw * (float) (Math.PI / 180);
+        double lx = sin(a) * cos(p), ly = -sin(p), lz = cos(a) * cos(p);
+        vx = theirX;
+        vy = theirY;
+        vz = theirZ;
+        if (t < theirRocket) {
+            vx += lx * 0.1 + (lx * 1.5 - vx) * 0.5;
+            vy += ly * 0.1 + (ly * 1.5 - vy) * 0.5;
+            vz += lz * 0.1 + (lz * 1.5 - vz) * 0.5;
+        }
+        double before = Math.hypot(vx, vz);
+        glide(lx, lz, p);
+        double d = shift(vx, vy, vz) ? (before - Math.hypot(vx, vz)) * 10 - 3 : 0;
+        theirX = vx;
+        theirY = vy;
+        theirZ = vz;
+        x = ours[0];
+        y = ours[1];
+        z = ours[2];
+        vx = ours[3];
+        vy = ours[4];
+        vz = ours[5];
+        onGround = false;
+        if (d <= 0) return;
+        walls++;
+        if (d > 3) hardWalls++;
+        worstWall = Math.max(worstWall, d);
+        if (keepLog) log.add(String.format("t%d THE SERVER HITS A WALL: %.1f, look %.0f %.0f, its speed %.2f %.2f %.2f, rocket %s", t, d, theirYaw, theirPitch, theirX, theirY, theirZ, t < theirRocket));
+        hurt(d, "a wall");
     }
 
     private static final float[] SINES = new float[65536];

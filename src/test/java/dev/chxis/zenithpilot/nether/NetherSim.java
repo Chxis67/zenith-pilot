@@ -218,9 +218,10 @@ public final class NetherSim {
         int longestWide, wides, longestHang, hangs, mostAMinute;
         final List<Integer> aMinute = new ArrayList<>();
         double net, flown, damage, least = 20, seconds;
-        int pages, flights, arrived, dead, gaveUp, late, still, touches, soft, landings, lava, ran, lavaTicks, rockets, worn, backs, own, holds, stops, waits, noOut, rejoins, shots, ballHits, pops, popped, wentOn, food, apples, enchanted;
+        int pages, flights, arrived, dead, gaveUp, late, still, touches, soft, landings, lava, ran, lavaTicks, rockets, worn, backs, own, holds, stops, waits, noOut, rejoins, shots, ballHits, walls, hardWalls, pops, popped, wentOn, food, apples, enchanted;
         long ticks, nanos, worst, searches, searchNanos, worstSearch;
         final double[] in = new double[Terrain.BIOMES.length];
+        double worstWall;
         final int[] touchesIn = new int[Terrain.BIOMES.length];
         final Map<String, Integer> why = new TreeMap<>(), after = new TreeMap<>(), left = new TreeMap<>(), did = new TreeMap<>(), usedWhile = new TreeMap<>();
         final List<Integer> search = new ArrayList<>(), tick = new ArrayList<>();
@@ -239,6 +240,9 @@ public final class NetherSim {
             g.left.forEach((k, v) -> left.merge(k, v, Integer::sum));
             still += g.stoodStill;
             touches += g.touches;
+            walls += g.walls;
+            hardWalls += g.hardWalls;
+            worstWall = Math.max(worstWall, g.worstWall);
             soft += g.softTouches;
             landings += g.landings;
             lava += g.lavaTouches;
@@ -304,7 +308,7 @@ public final class NetherSim {
             mostTurns = Math.max(mostTurns, o.mostTurns);
             wide += o.wide; wideRockets += o.wideRockets; longestWide = Math.max(longestWide, o.longestWide); wides += o.wides; hung += o.hung; hungRockets += o.hungRockets; waited += o.waited; waitRockets += o.waitRockets; longestHang = Math.max(longestHang, o.longestHang); hangs += o.hangs; mostAMinute = Math.max(mostAMinute, o.mostAMinute); aMinute.addAll(o.aMinute);
             pages = Math.max(pages, o.pages); net += o.net; flown += o.flown; damage += o.damage; least = Math.min(least, o.least); flights += o.flights; arrived += o.arrived; dead += o.dead; gaveUp += o.gaveUp; late += o.late; still += o.still;
-            touches += o.touches; soft += o.soft; landings += o.landings; lava += o.lava; ran += o.ran; lavaTicks += o.lavaTicks; rockets += o.rockets; worn += o.worn; backs += o.backs; own += o.own; holds += o.holds; stops += o.stops; waits += o.waits;
+            walls += o.walls; hardWalls += o.hardWalls; worstWall = Math.max(worstWall, o.worstWall); touches += o.touches; soft += o.soft; landings += o.landings; lava += o.lava; ran += o.ran; lavaTicks += o.lavaTicks; rockets += o.rockets; worn += o.worn; backs += o.backs; own += o.own; holds += o.holds; stops += o.stops; waits += o.waits;
             noOut += o.noOut; rejoins += o.rejoins; shots += o.shots; ballHits += o.ballHits; pops += o.pops; popped += o.popped; wentOn += o.wentOn; food += o.food; apples += o.apples; enchanted += o.enchanted;
             o.after.forEach((k, v) -> after.merge(k, v, Integer::sum)); ticks += o.ticks; nanos += o.nanos; worst = Math.max(worst, o.worst); searches += o.searches; searchNanos += o.searchNanos; worstSearch = Math.max(worstSearch, o.worstSearch);
             for (int i = 0; i < in.length; i++) {
@@ -328,6 +332,7 @@ public final class NetherSim {
         void show(String name) {
             double km = flown / 1000;
             System.out.printf("%s: %d flights, %.0f km flown (%.0f km as the crow flies) at %.1f blocks/s | arrived %d, DEAD %d, gave up %d, too late %d, stood still %d%n", name, flights, km, net / 1000, flown / ticks * 20, arrived, dead, gaveUp, late, still);
+            System.out.printf("   hurt at a wall: %.2f per 1000 km (%d), more than 3 of it %d, the worst %.1f%n", walls / km * 1000, walls, hardWalls, worstWall);
             System.out.printf("   per 1000 km: touches %.2f (%d), soft %.2f, landed %.2f, lava %.2f (%d, %d of it running, %d ticks), damage %.1f | lowest health %.0f%n", touches / km * 1000, touches, soft / km * 1000, landings / km * 1000, lava / km * 1000, lava, ran, lavaTicks, damage / km * 1000, least);
             System.out.printf("   per 1000 blocks: %.1f rockets, %.1f elytra | moved back %d (own fault %d), joined again %d, fireballs %d, hits %d | waiting %.2f%%, held %.2f%%, stopped in the air %d times, no way out %.3f%% of ticks%n", rockets / km, worn / km, backs, own, rejoins, shots, ballHits, 100.0 * waits / ticks, 100.0 * holds / ticks, stops, 100.0 * noOut / ticks);
             System.out.printf("   ms a tick: mean %.3f, %s, worst %.1f | ms a search: mean %.2f, %s, worst %.1f, most pages %d%n", nanos / 1e6 / ticks, spread(tick), worst / 1e6, searchNanos / 1e6 / Math.max(1, searches), spread(search), worstSearch / 1e6, pages);
@@ -391,7 +396,7 @@ public final class NetherSim {
                         g.name = name + " seed " + seed;
                         double x = g.x, z = g.z;
                         boolean late = fly(g);
-                        if (g.dead || g.touches > 0 || g.lavaTicks > 0 || g.pops > 0 || late || g.landings > 3 || g.ownBacks > 0 || g.stoodStill > 0 || g.hungTicks > 0 || g.wideTicks > 0 || !g.flight.arrived())
+                        if (g.dead || g.hardWalls > 0 || g.touches > 0 || g.lavaTicks > 0 || g.pops > 0 || late || g.landings > 3 || g.ownBacks > 0 || g.stoodStill > 0 || g.hungTicks > 0 || g.wideTicks > 0 || !g.flight.arrived())
                             synchronized (System.out) { System.out.printf("   . %s seed %d: %s, touches %d, lava ticks %d, health %.0f, t %d, at %.0f %.0f %.0f, left %.0f, landed %d, own backs %d, totems %d, hung %d s with %d rockets, %d s in 40 blocks with %d%s%n", name, seed, g.end != null ? g.end : late ? "TOO LATE " + g.flight.doing() : "arrived", g.touches, g.lavaTicks, g.least, g.t, g.x, g.y, g.z, g.flight.left(g.x, g.z), g.landings, g.ownBacks, g.pops, g.hungTicks / 20, g.hungRockets, g.wideTicks / 20, g.wideUsed, g.stoodStill > 0 ? ", stood still" : ""); }
                         sum.add(g, Math.hypot(g.x - x, g.z - z), late);
                     } catch (Throwable e) {

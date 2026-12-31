@@ -240,6 +240,17 @@ final class Terrain {
         return t;
     }
 
+    /** The same land with something else in one place. All other chunks are shared. */
+    Terrain with(int x0, int z0, int x1, int z1, Blocks blocks) {
+        Terrain t = new Terrain(x, z, width, length);
+        System.arraycopy(pieces, 0, t.pieces, 0, pieces.length);
+        for (int cz = z0 >> 4; cz <= z1 >> 4; cz++) for (int cx = x0 >> 4; cx <= x1 >> 4; cx++) {
+            int bx = cx * 16, bz = cz * 16;
+            t.pieces[(cz - z) * width + cx - x] = piece((a, b, c) -> blocks.at(bx + a, b, bz + c), at(cx, cz).biome());
+        }
+        return t;
+    }
+
     private static Piece piece(Blocks blocks, int biome) {
         long[] solid = new long[Land.LONGS], light = NONE, lava = NONE;
         for (int i = 0; i < 256; i++) for (int y = 0; y < Land.HEIGHT; y++) {
