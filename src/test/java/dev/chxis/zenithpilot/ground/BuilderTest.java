@@ -60,6 +60,18 @@ class BuilderTest {
         assertTrue(w.worstFall < 3, at + " fell " + w.worstFall);
     }
 
+    /** From the very middle of that block it sees the ground past the corner of the first obsidian, and from a hair beside it no more. */
+    @Test void aimsFromWhereItStands() {
+        World w = new World(new Flat(), new Random(5));
+        w.real.put(new Cell(0, 64, 0), Kind.OBSIDIAN);
+        w.seen.put(new Cell(0, 64, 0), Kind.OBSIDIAN);
+        w.stand(1.5072, 64, 1.4953);
+        w.frame = new Frame(new Cell(-2, 64, 0), true);
+        Builder b = new Builder(w.frame, true, 6);
+        for (int i = 0; i < 5000 && b.state() == Builder.State.WORKING; i++) w.run(b.tick(w, w.alive()));
+        assertEquals(Builder.State.DONE, b.state(), b.why());
+    }
+
     @Test void buildsOneWithoutTrouble() {
         for (boolean inside : new boolean[]{false, true}) {
             Flat f = new Flat();

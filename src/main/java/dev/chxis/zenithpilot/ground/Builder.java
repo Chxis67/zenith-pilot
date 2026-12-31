@@ -147,9 +147,12 @@ public final class Builder {
         if (job.with() != null && g.has(job.with()) == 0) return end(g, State.FAILED, "it has no " + job.with().name + " left");
         Act settle = settle(g);
         if (settle != null) return settle;
-        Act look = aim(g, job.spot(), g.eye());
+        // The plan looks from the very middle of the block. Next to that a corner can be in the way of the same point.
+        var better = job.what() == PortalPlan.What.PUT ? Reach.put(g, g.x(), g.eye(), g.z(), job.cell()) : null;
+        var spot = better != null ? better : job.spot();
+        Act look = aim(g, spot, g.eye());
         if (!g.hold(job.with()) || since < pace || ticks < 3) return look; // so that lights() is seen before
-        if (sees(g, job.spot())) {
+        if (sees(g, spot)) {
             put(g);
             return look;
         }
