@@ -341,18 +341,25 @@ public final class GroundWork extends Module implements Sky {
             stepOut = null;
             sky.forget();
         }
-        if (order.landed && order.what == What.PORTAL && order.frame == null && BOT.isOnGround()) order.frame = sky.frame(Cell.at(x(), y() + 0.01, z()));
-        // Up there it keeps the elytra on.
-        if (sky.hangs(order.frame)) winged = true;
-        if (order.landed) return foot(airborne);
+        if (order.landed) {
+            upThere();
+            return foot(airborne);
+        }
         // At once, or it would try to get back into the glide.
         if (airborne && !(BOT.isOnGround() && FlyModule.standing())) return down();
         fly.landed();
         order.landed = true;
         descent = null;
+        upThere(); // before anything looks for level ground
         save();
         if (!order.trip) fly.say(order.what == What.STAND ? "On the ground. It stays there until an order to fly, such as resume." : "On the ground. Now the portal.");
         return foot(true);
+    }
+
+    /** On a block in the air, the frame is the one that belongs to it, and the elytra stays on. */
+    private void upThere() {
+        if (order.what == What.PORTAL && order.frame == null && BOT.isOnGround()) order.frame = sky.frame(Cell.at(x(), y() + 0.01, z()));
+        if (sky.hangs(order.frame)) winged = true;
     }
 
     /** Once per tick while there is something to do. */
