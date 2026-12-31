@@ -1,5 +1,6 @@
 package dev.chxis.zenithpilot.nether;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -8,21 +9,41 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * The nether under its roof as far as the bot has seen it, also after it went out of sight. Near the bot every block, and
  * everywhere in cells of 4 blocks for {@link RouteSearch}. Everything that isn't air is in the way: lava, fire, vines, mushrooms.
+ * So is every block lava is going to run to, see {@link Falls}. That is kept apart, since it isn't there yet.
  * Only the bot's thread changes it. The search reads the cells from another thread, and one that is a moment old does no harm.
  */
 public final class Land {
     public static final int HEIGHT = 128;
     /** Longs per chunk: for each column, by z and then x, the lower and the upper 64 blocks. */
     public static final int LONGS = 512;
-    private static final int RING = 32, EXACT = 12, MOST = 60_000;
+    private static final int RING = 32, EXACT = 12, MOST = 60_000, FOLLOW_MOST = 2000, FOLLOW_ONE = 50;
+    /** How many chunks away lava is followed. */
+    static final int FAR = 2;
     /** Half as wide as the player, and as high as one who glides. */
     static final double HALF = 0.3, TALL = 0.6;
 
+    /**
+     * The blocks of a chunk, one bit for each, in arrays {@link #LONGS} long that are never changed after.
+     * @param blocked what isn't air
+     * @param lava    all lava
+     * @param still   lava that is a source, and stays where it is
+     * @param light   what is in our way but not in the way of lava: fire, vines, mushrooms
+     */
+    public record Blocks(long[] blocked, long[] lava, long[] still, long[] light) { }
+
     static final class Chunk {
         final int x, z;
-        private long[] blocked, lava;
+        private long[] blocked, light;
+        long[] lava, still;
+        /** Where lava is going to be, whatever it comes from, or null. */
+        private long[] coming;
+        /** Where the lava of this chunk goes, which can be into others. */
+        private long[] falls = Falls.NONE;
+        private boolean cut, strays, look;
         /** Per column of cells, by z and then x, one bit for each cell from the bottom. */
         final int[] free = new int[16], hot = new int[16];
+        /** Cells with nothing in them but one or two blocks wide falls of lava, there or to come. There is room to pass beside them. */
+        final int[] drips = new int[16];
         /** Whether it is loaded now, whether the server counts it as loaded for us, and whether the blocks are only ours. */
         private boolean here, ready, own;
 
@@ -31,17 +52,32 @@ public final class Land {
             this.z = z;
         }
 
-        private void cells(int column) {
+        /** Returns whether something is in the way now that wasn't. */
+        private boolean cells(int column) {
             long lo = 0, hi = 0, hotLo = 0, hotHi = 0;
+            int one = 0, two = 0, more = 0;
             for (int i = 0; i < 16; i++) {
                 int at = (((column >> 2) * 4 + (i >> 2)) * 16 + (column & 3) * 4 + (i & 3)) * 2;
-                lo |= blocked[at];
-                hi |= blocked[at + 1];
+                long low = lava[at] & ~still[at], high = lava[at + 1] & ~still[at + 1];
+                lo |= blocked[at] & ~low;
+                hi |= blocked[at + 1] & ~high;
+                if (coming != null) {
+                    low |= coming[at];
+                    high |= coming[at + 1];
+                }
                 hotLo |= lava[at];
                 hotHi |= lava[at + 1];
+                if ((low | high) == 0) continue;
+                int falls = any(low) | any(high) << 16;
+                more |= two & falls;
+                two |= one & falls;
+                one |= falls;
             }
-            free[column] = ~(any(lo) | any(hi) << 16);
+            int was = free[column], walls = any(lo) | any(hi) << 16;
+            free[column] = ~(walls | one);
+            drips[column] = one & ~walls & ~more;
             hot[column] = any(hotLo) | any(hotHi) << 16;
+            return (was & ~free[column]) != 0;
         }
 
         /** One bit for each 4 bits, set when one of them is. */
@@ -57,24 +93,31 @@ public final class Land {
     private final Map<Long, Boolean> missing = new ConcurrentHashMap<>();
     private final Chunk[] near = new Chunk[RING * RING];
     private final List<Chunk> waiting = new ArrayList<>();
-    private int came;
+    /** Chunks whose lava has to be followed again. */
+    private final ArrayDeque<Chunk> toFollow = new ArrayDeque<>();
+    private final Falls follow = new Falls(this);
+    private int came, closed;
+    /**
+     * What counts as in the way besides what is there: everywhere lava is going to run to, or only where it can be before we
+     * hear of it, or nothing. Less than all only counts where we are already in it, or when there is nothing else left.
+     */
+    static final int ALL = 2, SOON = 1, THERE = 0;
+    private int heed = ALL, soon = 3;
 
     interface Counts { boolean counts(int x, int z); }
 
     private static long key(int x, int z) { return (long) x << 32 | z & 0xFFFFFFFFL; }
     private static int ring(int x, int z) { return (z & RING - 1) * RING + (x & RING - 1); }
 
-    /**
-     * A chunk came. The arrays are kept, and never changed.
-     * @param blocked a bit for each block that isn't air, {@link #LONGS} long
-     * @param lava    the same for lava
-     */
-    public void came(int x, int z, long[] blocked, long[] lava) {
+    /** A chunk came. */
+    public void came(int x, int z, Blocks blocks) {
         Chunk c = all.computeIfAbsent(key(x, z), k -> new Chunk(x, z));
-        c.blocked = blocked;
-        c.lava = lava;
+        c.blocked = blocks.blocked;
+        c.lava = blocks.lava;
+        c.still = blocks.still;
+        c.light = blocks.light;
         c.own = false;
-        for (int i = 0; i < 16; i++) c.cells(i);
+        for (int i = 0; i < 16; i++) if (c.cells(i)) closed++;
         if (!c.here) waiting.add(c);
         c.here = true;
         missing.remove(key(x, z));
@@ -82,16 +125,120 @@ public final class Land {
         if (old != null && old != c) forget(old);
         near[ring(x, z)] = c;
         came++;
+        follow(c);
+        // What stopped at the border before can go on now.
+        for (int dz = -FAR; dz <= FAR; dz++) for (int dx = -FAR; dx <= FAR; dx++) {
+            Chunk n = at(x + dx, z + dz);
+            if (n != null && n != c && (n.cut || n.strays)) follow(n);
+        }
     }
 
     private static void forget(Chunk c) {
-        c.blocked = c.lava = null;
-        c.here = c.ready = false;
+        c.blocked = c.lava = c.still = c.light = c.coming = null;
+        c.falls = Falls.NONE;
+        c.here = c.ready = c.cut = c.strays = false;
+    }
+
+    private void follow(Chunk c) {
+        if (c.look) return;
+        c.look = true;
+        toFollow.add(c);
+    }
+
+    private void followAll() {
+        for (int work = 0; work < FOLLOW_MOST && !toFollow.isEmpty(); work += FOLLOW_ONE) {
+            Chunk c = toFollow.poll();
+            c.look = false;
+            if (c.blocked == null) continue;
+            long[] before = c.falls, now = follow.of(c);
+            c.falls = now;
+            work += now.length;
+            c.cut = follow.cut;
+            c.strays = follow.strays;
+            for (int dz = -FAR; dz <= FAR; dz++) for (int dx = -FAR; dx <= FAR; dx++) {
+                Chunk to = at(c.x + dx, c.z + dz);
+                if (to != null && (to == c || reaches(before, to) || reaches(now, to))) gather(to);
+            }
+        }
+    }
+
+    private static boolean reaches(long[] falls, Chunk c) {
+        for (long k : falls) if (Falls.x(k) >> 4 == c.x && Falls.z(k) >> 4 == c.z) return true;
+        return false;
+    }
+
+    /** All that comes into a chunk, from itself and those around it. */
+    private void gather(Chunk c) {
+        long[] was = c.coming, bits = null;
+        for (int dz = -FAR; dz <= FAR; dz++) for (int dx = -FAR; dx <= FAR; dx++) {
+            Chunk n = at(c.x + dx, c.z + dz);
+            if (n != null) for (long k : n.falls) {
+                int x = Falls.x(k), y = Falls.y(k), z = Falls.z(k);
+                if (x >> 4 != c.x || z >> 4 != c.z) continue;
+                if (bits == null) bits = new long[LONGS];
+                bits[index(x, y, z)] |= 1L << y;
+            }
+        }
+        c.coming = bits;
+        if (was != null || bits != null) for (int i = 0; i < 16; i++) if (c.cells(i)) closed++;
+    }
+
+    /** Whether lava of another chunk is known to come here. */
+    boolean comingFromElsewhere(Chunk c, int x, int y, int z) {
+        if (c.coming == null || (c.coming[index(x, y, z)] >>> y & 1) == 0) return false;
+        for (long k : c.falls) if (Falls.x(k) == x && Falls.y(k) == y && Falls.z(k) == z) return false;
+        return true;
+    }
+
+    private static int index(int x, int y, int z) { return ((z & 15) * 16 + (x & 15)) * 2 + (y >> 6); }
+    boolean known(int cx, int cz) {
+        Chunk c = at(cx, cz);
+        return c != null && c.blocked != null;
+    }
+    private boolean is(long[] bits, int x, int y, int z) { return bits != null && (bits[index(x, y, z)] >>> y & 1) != 0; }
+    boolean lava(int x, int y, int z) {
+        Chunk c = at(x >> 4, z >> 4);
+        return y >= 0 && y < HEIGHT && c != null && is(c.lava, x, y, z);
+    }
+    boolean still(int x, int y, int z) {
+        Chunk c = at(x >> 4, z >> 4);
+        return y >= 0 && y < HEIGHT && c != null && is(c.still, x, y, z);
+    }
+    /** Whether lava can't go there. */
+    boolean stops(int x, int y, int z) {
+        Chunk c = at(x >> 4, z >> 4);
+        return y < HEIGHT && is(c.blocked, x, y, z) && !is(c.lava, x, y, z) && !is(c.light, x, y, z);
+    }
+    /** Half a column of what lava can't run into. */
+    long wall(int x, int z, int half) {
+        Chunk c = at(x >> 4, z >> 4);
+        int i = index(x, 0, z) + half;
+        return c.blocked[i] & ~c.lava[i] & ~c.light[i] | c.still[i];
+    }
+    /** Whether there is nothing but air or lava. */
+    boolean swims(int x, int y, int z) {
+        Chunk c = at(x >> 4, z >> 4);
+        return y >= 0 && y < HEIGHT && c != null && c.ready && (!is(c.blocked, x, y, z) || is(c.lava, x, y, z));
+    }
+    /** The same for the whole player on a straight line, with half as wide as it is told. */
+    boolean swims(double ax, double ay, double az, double bx, double by, double bz, double half) {
+        double dx = bx - ax, dy = by - ay, dz = bz - az;
+        int steps = Math.max(1, (int) Math.ceil(Math.sqrt(dx * dx + dy * dy + dz * dz) * 3));
+        for (int i = 1; i <= steps; i++) for (int k = 0; k < 8; k++) {
+            double t = (double) i / steps;
+            if (!swims(floor(ax + dx * t + (k & 1) * 2 * half - half), floor(ay + dy * t + (k >> 1 & 1) * 0.6), floor(az + dz * t + (k >> 2) * 2 * half - half))) return false;
+        }
+        return true;
+    }
+    boolean coming(int x, int y, int z) {
+        Chunk c = at(x >> 4, z >> 4);
+        return y >= 0 && y < HEIGHT && c != null && is(c.coming, x, y, z);
     }
 
     /** Flying into a chunk the server doesn't count as loaded gets us moved back, so ask this for each new one, once per tick. */
     public void settle(Counts server) {
-        waiting.removeIf(c -> !c.here || (c.ready = server.counts(c.x, c.z)));
+        followAll();
+        waiting.removeIf(c -> !c.here || !c.look && (c.ready = server.counts(c.x, c.z)));
     }
 
     /** The server unloaded it. */
@@ -107,19 +254,34 @@ public final class Land {
         missing.clear();
     }
 
-    public void changed(int x, int y, int z, boolean blocked, boolean lava) {
+    /** One block is another one now, see {@link Blocks} for what it is. */
+    public void changed(int x, int y, int z, boolean blocked, boolean lava, boolean still, boolean light) {
         Chunk c = at(x >> 4, z >> 4);
-        if (c == null || y < 0 || y >= HEIGHT) return;
+        if (c == null || c.blocked == null || y < 0 || y >= HEIGHT) return;
         if (!c.own) {
             c.blocked = c.blocked.clone();
             c.lava = c.lava.clone();
+            c.still = c.still.clone();
+            c.light = c.light.clone();
             c.own = true;
         }
-        int i = ((z & 15) * 16 + (x & 15)) * 2 + (y >> 6);
+        int i = index(x, y, z);
         long bit = 1L << y;
+        boolean stopped = stops(x, y, z), wasStill = (c.still[i] & bit) != 0;
         c.blocked[i] = blocked || lava ? c.blocked[i] | bit : c.blocked[i] & ~bit;
         c.lava[i] = lava ? c.lava[i] | bit : c.lava[i] & ~bit;
-        c.cells((z & 15) / 4 * 4 + (x & 15) / 4);
+        c.still[i] = still ? c.still[i] | bit : c.still[i] & ~bit;
+        c.light[i] = light ? c.light[i] | bit : c.light[i] & ~bit;
+        if (c.cells((z & 15) / 4 * 4 + (x & 15) / 4)) closed++;
+        // Lava that runs where it was going to is nothing new.
+        if (stopped == stops(x, y, z) && wasStill == still) {
+            if (lava ? !coming(x, y, z) : c.strays) follow(c);
+            return;
+        }
+        for (int dz = -FAR; dz <= FAR; dz++) for (int dx = -FAR; dx <= FAR; dx++) {
+            Chunk n = at((x >> 4) + dx, (z >> 4) + dz);
+            if (n != null && (n == c || n.falls.length > 0)) follow(n);
+        }
     }
 
     /** Now and then: single blocks are only needed near the bot, and cells only up to a limit. */
@@ -148,7 +310,40 @@ public final class Land {
     Chunk seen(int x, int z) { return all.get(key(x, z)); }
     /** How many chunks have come so far. */
     int count() { return came; }
+    /** Goes up each time something is in the way that wasn't. */
+    int closed() { return closed; }
+    int heed() { return heed; }
+    void heed(int what) { heed = what; }
+    /** Tells where we are, and how many blocks lava can fall before we hear of it. */
+    void we(double x, double y, double z, int soon) {
+        this.soon = soon;
+        for (heed = ALL; heed > THERE && !clear(x, y, z, 0); ) heed--;
+        // Then it isn't lava that is in the way.
+        if (heed == THERE && !clear(x, y, z, 0)) heed = ALL;
+    }
+    /** Whether lava is going to run anywhere around here. */
+    boolean fallsNear(double x, double z) {
+        for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) {
+            Chunk c = at(chunk(x) + dx, chunk(z) + dz);
+            if (c != null && c.coming != null) return true;
+        }
+        return false;
+    }
+
+    /** Whether lava to come is in the way in a column. */
+    private boolean comes(Chunk c, int i, long lo, long hi) {
+        if (heed == ALL) return (c.coming[i] & lo | c.coming[i + 1] & hi) != 0;
+        if (heed == THERE) return false;
+        long low = c.lava[i], high = c.lava[i + 1];
+        for (int k = 0; k < soon; k++) {
+            low |= (low >>> 1 | high << 63) & c.coming[i];
+            high |= high >>> 1 & c.coming[i + 1];
+        }
+        return (low & lo | high & hi) != 0;
+    }
     int size() { return all.size(); }
+    /** Whether the lava of all chunks that came has been followed. */
+    boolean followed() { return toFollow.isEmpty(); }
     void missing(int x, int z) { missing.put(key(x, z), true); }
     boolean isMissing(int x, int z) { return !missing.isEmpty() && missing.containsKey(key(x, z)); }
     void lookAgain() { missing.clear(); }
@@ -180,6 +375,7 @@ public final class Land {
             }
             int i = ((z & 15) << 4 | x & 15) << 1;
             if ((c.blocked[i] & lo | c.blocked[i + 1] & hi) != 0) return false;
+            if (c.coming != null && comes(c, i, lo, hi)) return false;
         }
         return true;
     }

@@ -8,10 +8,10 @@ import static org.junit.jupiter.api.Assertions.*;
 class LandTest {
     private final Land land = new Land();
 
-    /** Rock below 32 with lava on it at x 8, and nothing else. */
+    /** Rock below 32 with lava on it at x 8 that can't run anywhere, and nothing else. */
     private void some(int cx, int cz) {
-        var p = Terrain.made(1, 1, (x, y, z) -> y < 32 ? Terrain.SOLID : y == 32 && x == 8 ? Terrain.LAVA : Terrain.AIR).at(0, 0);
-        land.came(cx, cz, p.blocked(), p.lava());
+        var p = Terrain.made(1, 1, (x, y, z) -> y < 32 ? Terrain.SOLID : y == 32 && x == 8 ? Terrain.LAVA : y == 32 && (x == 7 || x == 9) ? Terrain.SOLID : Terrain.AIR).at(0, 0);
+        land.came(cx, cz, p.blocks());
     }
 
     @Test void isOnlyFreeWhereTheServerCountsIt() {
@@ -53,14 +53,14 @@ class LandTest {
     }
 
     @Test void changesOneBlockAndNotTheArraysItWasGiven() {
-        long[] blocked = new long[Land.LONGS], lava = new long[Land.LONGS];
-        land.came(-1, -1, blocked, lava);
+        long[] blocked = new long[Land.LONGS], none = new long[Land.LONGS];
+        land.came(-1, -1, new Land.Blocks(blocked, none, none, none));
         land.settle((x, z) -> true);
-        land.changed(-8, 70, -8, true, false);
+        land.changed(-8, 70, -8, true, false, false, false);
         assertFalse(land.clear(-7.5, 70, -7.5, 0));
         assertEquals(0, land.seen(-1, -1).free[2 * 4 + 2] >>> 17 & 1);
         for (long l : blocked) assertEquals(0, l);
-        land.changed(-8, 70, -8, false, false);
+        land.changed(-8, 70, -8, false, false, false, false);
         assertTrue(land.clear(-7.5, 70, -7.5, 0));
     }
 
@@ -91,6 +91,7 @@ class LandTest {
         assertTrue(land.clear(x, 112, z, 0));
         assertEquals(1, land.seen(2, -3).hot[2 * 4] >>> 16 & 1);
         kinds.changed(land, 35, 65, -39, 0);
+        land.settle((a, b) -> true);
         assertTrue(land.clear(x, 65, z, 0));
         assertEquals(0, land.seen(2, -3).hot[2 * 4] >>> 16 & 1);
     }

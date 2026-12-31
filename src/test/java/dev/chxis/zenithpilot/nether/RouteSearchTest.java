@@ -12,8 +12,8 @@ class RouteSearchTest {
     /** With rock on both sides. */
     static Land seen(Terrain t, int fromZ, int toZ) {
         Land land = new Land();
-        for (int z = fromZ; z < toZ; z++) for (int x = -2; x < t.width + 2; x++) land.came(x, z, t.at(x, z).blocked(), t.at(x, z).lava());
-        land.settle((x, z) -> true);
+        for (int z = fromZ; z < toZ; z++) for (int x = -2; x < t.width + 2; x++) land.came(x, z, t.at(x, z).blocks());
+        do land.settle((x, z) -> true); while (!land.followed());
         return land;
     }
 
