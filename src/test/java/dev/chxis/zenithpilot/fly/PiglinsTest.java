@@ -393,6 +393,35 @@ class PiglinsTest {
         assertEquals(List.of(), c.outs, c.warning());
     }
 
+    /** Another one can walk to where the walls of the step belong. The block in between is still there then. */
+    @Test void staysInTheClosedPortalWhenTheStepCannotBeClosed() {
+        cave();
+        threeBeside();
+        walled();
+        assertTrue(until(100, () -> c.fly.ground().closed()), c.doing() + c.outs);
+        piglin(7, 20.5, FLOOR, 8.5, "golden_sword");
+        Nook alone = (Nook) FakeClient.get(c.fly.ground(), "nook");
+        assertTrue(until(100, () -> FakeClient.get(c.fly.ground(), "nook") != alone), c.doing() + c.outs);
+        assertTrue(until(1000, () -> FakeClient.get(c.fly.ground(), "nook") == alone), c.doing() + c.outs); // the fake client puts none
+        assertTrue(alone.closed(c.fly.ground()), c.doing());
+        assertEquals(List.of(), c.outs, c.warning());
+    }
+
+    @Test void staysInTheClosedPortalWhenOneStepsInFrontOfIt() {
+        cave();
+        threeBeside();
+        walled();
+        assertTrue(until(100, () -> c.fly.ground().closed()), c.doing() + c.outs);
+        piglin(7, 20.5, FLOOR, 8.5, "golden_sword");
+        Nook alone = (Nook) FakeClient.get(c.fly.ground(), "nook");
+        assertTrue(until(100, () -> FakeClient.get(c.fly.ground(), "nook") != alone), c.doing() + c.outs);
+        Cell front = ((Nook) FakeClient.get(c.fly.ground(), "nook")).front();
+        piglin(7, front.x() + 0.5, FLOOR, front.z() + 0.5, "golden_sword");
+        c.tick(2);
+        assertSame(alone, FakeClient.get(c.fly.ground(), "nook"), c.doing());
+        assertEquals(List.of(), c.outs, c.warning());
+    }
+
     /** With good health it may look again once they have calmed down. */
     @Test void comesBackByItselfWhenItCouldNotCloseItselfInWithGoodHealth() {
         cave();

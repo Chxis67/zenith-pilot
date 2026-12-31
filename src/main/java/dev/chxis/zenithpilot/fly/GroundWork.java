@@ -834,6 +834,8 @@ public final class GroundWork extends Module implements Sky {
 
     /** Its own block in front of the step, once that is closed in as well. */
     private Cell opens;
+    /** What it was before that. It stays in there as long as the step can't be closed in. */
+    private Nook alone;
     private int shelled;
     /** Where it stood in the portal. A hit pushes it about a block away from there. */
     private Cell home;
@@ -856,9 +858,20 @@ public final class GroundWork extends Module implements Sky {
         if (next == null || next.shell(this) || blocksLeft() < next.walls().stream().filter(c -> !at(c).full()).count()) return;
         fly.info("There is room on one side now, so it closes the step there in after {} s", shelled / 20);
         opens = next.front().add(0, 1, 0);
+        alone = nook;
         nook = next;
         walls = wall(next);
         again = 0;
+    }
+
+    /** The step isn't closed in, but the portal behind the block in between still is. @return whether that is so */
+    private boolean backAlone() {
+        if (opens == null || !alone.closed(this) || !alone.in(this, Walk.at(this, x(), y(), z()))) return false;
+        nook = alone;
+        walls = wall(alone); // done at once, there is nothing to put
+        opens = null;
+        again = 0;
+        return true;
     }
 
     /** Those that would come. */
@@ -926,6 +939,7 @@ public final class GroundWork extends Module implements Sky {
         boolean inside = CACHE.getEntityCache().getEntities().values().stream().anyMatch(e -> fierce(e) && Math.abs(e.getY() - nook.front().y()) < 3 && nook.in(this, Cell.at(e.getX(), e.getY() + 0.5, e.getZ())));
         // With one of them in there it has to fight.
         if (inside || !walls.done() && (++sinceNook > NOOK_LONGEST || !nook.in(this, Walk.at(this, x(), y(), z())) && !pushed())) {
+            if (backAlone()) return true;
             fly.info("Not closed in after {} blocks: {}", walls.blocks(), inside ? "one of them is in there" : sinceNook > NOOK_LONGEST ? "it took too long" : "it isn't in there any more");
             walls = null;
             return false;
@@ -934,6 +948,7 @@ public final class GroundWork extends Module implements Sky {
             boolean digs = cell == null && lined;
             // One of them stood where the block belongs.
             if (!digs && ++again < WALLS) walls = wall(nook);
+            else if (backAlone()) return true;
             else if (cell != null && cell.closed(this)) {
                 nook = cell;
                 cell = null;
