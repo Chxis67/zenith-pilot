@@ -39,6 +39,9 @@ final class FakeGame {
         /** On a slow server eating takes up to so many ticks more, and now and then it comes to nothing. */
         int eatsLonger;
         double eatFails;
+        /** Out of nowhere something takes 8 to 35 health, as other players do, and we begin hurt and hungry. */
+        double blow;
+        boolean poorly;
         int routeTicks = 4;
     }
 
@@ -157,6 +160,13 @@ final class FakeGame {
             @Override public boolean busy() { return busy; }
         });
         flight.mayStop(!Boolean.getBoolean("neverStop"));
+        flight.keepTotems(Integer.getInteger("keep", NetherFlight.TOTEMS_KEPT));
+        if (faults.poorly) {
+            health = 11 + r.nextInt(10);
+            food = 6 + r.nextInt(15);
+            saturation = r.nextInt(food);
+            totems = 1 + r.nextInt(6);
+        }
         if (oldLand) {
             runLava();
             while (!events.isEmpty()) events.poll().what.run();
@@ -377,6 +387,7 @@ final class FakeGame {
             return;
         }
         if (random.nextDouble() < faults.fireball) ghast();
+        if (faults.blow > 0 && random.nextDouble() < faults.blow) hurt(8 + random.nextInt(28), "a blow");
         if (gliding && t % 20 == 0 && random.nextDouble() < 0.3) {
             wornOff++;
             if (--wear <= 1) {
