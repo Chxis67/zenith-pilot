@@ -47,6 +47,17 @@ class FightTest {
         assertTrue(hits.size() >= 3, "" + hits);
     }
 
+    /** The game's rule: a sword hits the others too only when whoever swings it stands on the ground. It once held back until it was at 4 health. */
+    @Test void hitsFromAJumpWhenACalmOneStandsBesideIt() {
+        w.stand(0.5, 64, 0.5);
+        w.struck = i -> { hits.add(w.tick); assertFalse(w.onGround); };
+        Fight fight = new Fight();
+        var f = foe(0.5, 3);
+        for (int i = 0; i < 200; i++) if (fight.wants(w, List.of(f))) w.run(fight.tick(w, List.of(f), List.of(foe(1.8, 3))));
+        else w.run(Act.still(w));
+        assertTrue(hits.size() >= 6, "" + hits);
+    }
+
     /** Beside the portal, in line with it, nothing of it can be seen. */
     @Test void stepsAwayFromACreeperItCannotHit() {
         for (int z = -1; z <= 1; z++) for (int y = 64; y < 67; y++) flat.set(2, y, z, Kind.OBSIDIAN);

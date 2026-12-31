@@ -58,7 +58,10 @@ public final class Fight {
     private static final int FUSE = 30, BLOCKED = 4, AWAY = 6;
     private static final double NEXT_TO = 3.2, GONE = 7.5;
 
-    private int charge, linger, waits, fought, flees, blocked;
+    /** Ticks off the ground after which the server surely knows it. */
+    private static final int IN_AIR = 2;
+
+    private int charge, linger, waits, fought, flees, blocked, up;
 
     /** Whether there is someone to fight now, and nothing against it. */
     public boolean wants(Game g, List<Foe> foes) { return wants(g, foes, Dare.USUAL); }
@@ -90,13 +93,16 @@ public final class Fight {
     /** @param others that it must not hit, such as players and everything that has done nothing yet */
     public Act tick(Game g, List<Foe> foes, List<Foe> others) {
         charge = g.hold(Stuff.SWORD) ? charge + 1 : 0;
+        up = g.onGround() ? 0 : up + 1;
         Foe f = near(g, foes);
         if (f == null) return Act.still(g);
         linger = LINGER;
         waits++;
         fought++;
         Act look = look(g, f);
-        if (charge >= CHARGE && aims(g, f, g.yaw(), g.pitch()) && !hitsToo(g, f, others)) {
+        // A sword only hits those beside it too when it is swung from the ground. So with one of them there it jumps for it.
+        boolean alone = !hitsToo(g, f, others);
+        if (charge >= CHARGE && aims(g, f, g.yaw(), g.pitch()) && (alone || up >= IN_AIR)) {
             g.hit(f.id);
             charge = waits = blocked = 0;
             return look;
@@ -111,6 +117,7 @@ public final class Fight {
             Act back = g.onGround() ? back(g, foes) : null;
             if (back != null) return back;
         }
+        if (!alone && g.onGround() && charge >= CHARGE - IN_AIR && away(g, f) < REACH && safe(g, feet(g), push(g, foes))) return look.withJump();
         if (away(g, f) < REACH + 1 && charge > CHARGE / 2) return look;
         Cell feet = feet(g);
         double push = push(g, foes);
