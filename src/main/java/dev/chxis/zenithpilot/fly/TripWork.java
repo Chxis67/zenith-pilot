@@ -852,10 +852,12 @@ final class TripWork {
     /** Blocks before the goal from which it remembers that, and how far back it goes. A bit far off is better than on the ground among monsters. */
     private static final int PASSES = 500, BACK = 250;
 
+    /** Not further from the mark than it may be, or than it is going anyway. */
+    private boolean inReach(Cell c, Do to) { return trip.saved().failed >= FAR_AFTER || offMark(c) < Math.max(SKY_NEAR, Math.hypot(to.x() - trip.saved().x / Trip.SCALE, to.z() - trip.saved().z / Trip.SCALE)); }
     private double offMark(Cell c) { return Math.hypot(c.x() - trip.saved().x / Trip.SCALE, c.z() - trip.saved().z / Trip.SCALE); }
 
     private boolean hangs(Cell c, Do to, int near, List<Choice.Near> mobs) {
-        return c.y() >= SkySites.GOOD && (trip.saved().failed >= FAR_AFTER || offMark(c) < SKY_NEAR || offMark(c) <= Math.hypot(to.x() - trip.saved().x / Trip.SCALE, to.z() - trip.saved().z / Trip.SCALE)) && suits(c, to, near) && !tried.contains(c) && Choice.may(c, mobs, ground::sees, false) && !wings.lavaComes(c.x(), c.y(), c.z());
+        return c.y() >= SkySites.GOOD && inReach(c, to) && suits(c, to, near) && !tried.contains(c) && Choice.may(c, mobs, ground::sees, false) && !wings.lavaComes(c.x(), c.y(), c.z());
     }
 
     /** How far from the goal it takes one now. */
@@ -912,7 +914,7 @@ final class TripWork {
         int lowest = circled < LOW_AIR && (!sky.complete() || sky.found().stream().anyMatch(c -> hangs(c, to, near, mobs))) ? SkySites.GOOD : 0;
         if (air) {
             boolean came = sky.coming();
-            var look = sky.nether(!wings.pushed(), going, to.x(), to.z(), stands(to, mobs), c -> c.y() >= lowest && suits(c, to, near) && Choice.may(c, mobs, ground::sees, false) && !wings.lavaComes(c.x(), c.y(), c.z()));
+            var look = sky.nether(!wings.pushed(), going, to.x(), to.z(), stands(to, mobs), c -> c.y() >= lowest && inReach(c, to) && suits(c, to, near) && Choice.may(c, mobs, ground::sees, false) && !wings.lavaComes(c.x(), c.y(), c.z()));
             if (look != null) {
                 if (!came) {
                     wings.stop();
@@ -969,7 +971,7 @@ final class TripWork {
         g.yaw = BOT.getYaw();
         g.pitch = BOT.getPitch();
         boolean was = chute.site() != null;
-        var places = Choice.of((high ? sky.found() : sites.found()).stream().filter(c -> (high ? c.y() >= lowest : here || low || c.y() >= HIGHER || trip.saved().failed >= CHOOSY) && (settles || suits(c, to, near)) && !tried.contains(c) && !wings.lavaComes(c.x(), c.y(), c.z())).toList(), mobs, ground::sees, late);
+        var places = Choice.of((high ? sky.found() : sites.found()).stream().filter(c -> (high ? c.y() >= lowest && inReach(c, to) : here || low || c.y() >= HIGHER || trip.saved().failed >= CHOOSY) && (settles || suits(c, to, near)) && !tried.contains(c) && !wings.lavaComes(c.x(), c.y(), c.z())).toList(), mobs, ground::sees, late);
         if (home) {
             var in = trip.saved().entered;
             var old = places.stream().filter(c -> in.away(c.x(), c.z()) < BESIDE).toList();

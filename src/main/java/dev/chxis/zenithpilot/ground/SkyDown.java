@@ -145,10 +145,9 @@ public final class SkyDown {
     private Lander.Look toSite(Sky g, boolean may, Predicate<Cell> allowed) {
         if (Double.isNaN(aroundX)) sites.look(g, g.x(), g.z());
         else sites.look(g, aroundX, aroundZ);
-        if (!may && chute.site() == null) return spin(g, allowed);
+        if (!may && chute.site() == null) return pushed ? spin(g, allowed) : null;
         // Right after that it brakes at once. A pause would hand it back to the wings.
-        boolean turned = spun > 0;
-        spun = 0;
+        boolean turned = spun > 0 && chute.site() == null;
         List<Cell> places = sites.found().stream().filter(c -> allowed.test(c) && (bad == null || bad.distance(c) > SAME)).toList();
         if (places.stream().anyMatch(liked)) places = places.stream().filter(liked).toList();
         if (chute.site() == null) {
@@ -166,6 +165,10 @@ public final class SkyDown {
         now.pitch = g.pitch();
         if (chute.site() == null) here(g, now, allowed);
         Lander.Look way = chute.tick(g, now, places);
+        // Slower it stops sooner, and right here there is room.
+        if (way == null && turned) way = spin(g, allowed);
+        else spun = 0;
+        if (way != null && chute.site() == null) return way;
         Cell to = chute.site();
         // Not from the side: only the way down looks at what is in between.
         if (way != null && g.y() - to.y() < TAKES_OVER && Math.hypot(to.middleX() - g.x(), to.middleZ() - g.z()) < RIGHT_ABOVE) step = new AirStep(to, to.y() - START - NOT_LOWER, CLICKS, pause(), side());
@@ -191,7 +194,10 @@ public final class SkyDown {
 
     /** A rocket pushes the way it looks. A quarter of a turn each tick keeps it on the spot, until the rocket is out and it can brake. */
     private Lander.Look spin(Sky g, Predicate<Cell> allowed) {
-        if (!pushed || spun >= SPINS) return null;
+        if (spun >= SPINS) {
+            spun = 0;
+            return null;
+        }
         if (spun == 0) {
             Cell c = Cell.at(g.x() + g.vx() * ON, g.y() - START - 2, g.z() + g.vz() * ON);
             if (c.y() > SkySites.HIGHEST) c = c.up(SkySites.HIGHEST - c.y());
