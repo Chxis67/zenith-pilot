@@ -85,6 +85,49 @@ class WayOutTest {
         assertEquals(WayOut.State.FAILED, run(portal(0, c -> c.y() < 0 ? Math.abs(c.x()) > 1 ? Kind.LAVA : Kind.HARM : Kind.AIR)).state());
     }
 
+    /** As the server made 3 of 200: in a flat pool of lava. It steps up onto a block that it puts there, and back in, and never touches the lava. */
+    @Test void stepsUpOutOfAPool() {
+        for (int i = 0; i < RUNS; i++) {
+            Kind pool = i % 3 == 0 ? Kind.WATER : Kind.LAVA;
+            World w = land(i, c -> c.y() < 0 ? Kind.GROUND : c.y() == 0 ? pool : Kind.AIR);
+            WayOut o = run(w);
+            assertEquals(WayOut.State.DONE, o.state(), "run " + i + " " + o.why());
+            var v = Arrival.judge(w, Walk.feet(w), false, java.util.List.of(), c -> false);
+            assertEquals(pool == Kind.LAVA ? Arrival.How.BAD : Arrival.How.GOOD, v.how());
+            assertNotNull(v.out(), "it can go back");
+            StepOut out = new StepOut(v.out());
+            for (int t = 0; t < 600 && !out.done() && !out.failed(); t++) dry(w, out.tick(w), i);
+            assertTrue(out.done(), "run " + i + ", at " + w.x + " " + w.y + " " + w.z);
+            assertEquals(65, w.y, 1e-6);
+            Builder b = new Builder(w.frame, true, 6, 2);
+            for (int t = 0; t < 600 && b.state() == Builder.State.WORKING; t++) dry(w, b.tick(w, true), i);
+            for (int t = 0; t < 40; t++) dry(w, Act.still(w), i);
+            assertEquals(Kind.PORTAL, w.at(Walk.feet(w)), "run " + i + ", at " + w.x + " " + w.y + " " + w.z + " " + b.state() + " " + b.why());
+        }
+    }
+
+    /** What it opened is in front of one half of the portal only. It has to get back in there, too. */
+    @Test void backInFromEitherHalf() {
+        for (int i = 0; i < RUNS; i++) for (int half = 0; half < 2; half++) {
+            World w = land(i, c -> Kind.AIR);
+            w.stand(0.5, 64, half + 0.5);
+            WayOut o = new WayOut(6);
+            for (int t = 0; t < 2000 && o.state() == WayOut.State.WORKING; t++) w.run(o.tick(w));
+            assertEquals(WayOut.State.DONE, o.state(), o.why());
+            StepOut out = new StepOut(Walk.exits(w, Walk.feet(w)).getFirst());
+            for (int t = 0; t < 600 && !out.done() && !out.failed(); t++) w.run(out.tick(w));
+            assertTrue(out.done());
+            Builder b = new Builder(w.frame, true, 6, 2);
+            for (int t = 0; t < 640; t++) w.run(b.tick(w, true));
+            assertEquals(Kind.PORTAL, w.at(Walk.feet(w)), "run " + i + ", half " + half + " " + b.why());
+        }
+    }
+
+    private static void dry(World w, Act a, int run) {
+        w.run(a);
+        assertFalse(Walk.inTrouble(w), "run " + run + ", at " + w.x + " " + w.y + " " + w.z);
+    }
+
     @Test void notIntoLavaOnBothSides() {
         assertEquals(WayOut.State.FAILED, run(portal(0, c -> c.y() < 0 ? Kind.LAVA : Kind.AIR)).state());
     }
