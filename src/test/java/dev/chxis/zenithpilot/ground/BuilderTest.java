@@ -181,6 +181,20 @@ class BuilderTest {
         }
     }
 
+    /** A calm enderman once stood where the next block had to go, and it gave the whole portal up. */
+    @Test void waitsUntilWhoeverStandsInTheFrameWalksOn() {
+        for (int quick = 0; quick <= 1; quick++) {
+            World w = new World(new Flat(), new Random(5));
+            w.quick = quick;
+            w.delay = 2;
+            w.stand(0.5, 64, 0.5);
+            w.taken = c -> w.tick < 250 && w.frame != null && (c.equals(w.frame.cell(3, 1)) || c.equals(w.frame.cell(3, 2)));
+            Result r = build(w, false, 0, 5000);
+            assertEquals(Builder.State.DONE, r.state, r.why);
+            assertTrue(w.frame.lit(w));
+        }
+    }
+
     /** Where nothing may be put into the air it soon goes back to corners and steps. */
     @Test void goesTheOldWayWithoutAir() {
         for (int i = 0; i < 200; i++) {

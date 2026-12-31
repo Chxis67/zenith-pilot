@@ -1159,6 +1159,14 @@ public final class GroundWork extends Module implements Sky {
 
     @Override public Kind at(int x, int y, int z) { return blocks.at(x, y, z); }
     @Override public int top(int x, int z) { return blocks.top(x, z); }
+    @Override public boolean taken(Cell c) {
+        for (var e : CACHE.getEntityCache().getEntities().values()) {
+            if (!(e instanceof EntityLiving l) || !l.isAlive() || e == CACHE.getPlayerCache().getThePlayer()) continue;
+            double r = l.dimensions().getX() / 2;
+            if (e.getX() + r > c.x() && e.getX() - r < c.x() + 1 && e.getZ() + r > c.z() && e.getZ() - r < c.z() + 1 && e.getY() + l.dimensions().getY() > c.y() && e.getY() < c.y() + 1) return true;
+        }
+        return false;
+    }
     @Override public double x() { return BOT.getX(); }
     @Override public double y() { return BOT.getY(); }
     @Override public double z() { return BOT.getZ(); }

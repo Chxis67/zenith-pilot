@@ -27,6 +27,9 @@ final class World implements Game {
     private final Blocks base;
     int delay, tick, clicks, refused;
     double refuse, silent;
+    /** Where someone stands. */
+    java.util.function.Predicate<Cell> taken = c -> false;
+    @Override public boolean taken(Cell c) { return taken.test(c); }
     /** Ticks from one block of a portal to the next, or 0 for the way with corners and steps, and whether an anti-cheat takes no blocks in the air. */
     int quick, inAir;
     boolean noAir;
@@ -183,6 +186,7 @@ final class World implements Game {
             put = spot.on();
             fits = true;
         }
+        if (put != null && taken.test(put)) refuses = true;
         if (!fits && refused == 0 && !disturbed) throw new Wrong("clicked " + spot + " but looks at " + hit);
         if (Reach.distance(spot, px, ey, pz) > 4.5) throw new Wrong("too far: " + spot);
         if (refuses) refused++;

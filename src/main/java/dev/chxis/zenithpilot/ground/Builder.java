@@ -17,6 +17,8 @@ public final class Builder {
     /** Obsidian takes 9 seconds without Efficiency. */
     private static final int LONGEST_DIG = 600, LONGEST_PLANT = 150, LONGEST_WALK = 200, LONGEST_STEP = 400, LONGEST_JUMP = 40, LIGHT_WAIT = 40;
     private static final int IN_FRONT = 6;
+    /** Someone who stands where a block has to go mostly walks on. */
+    private static final int WALKS_ON = 400;
     /** The portal comes with the fire, but gets here with the block updates. */
     private static final int AFTER_TRY = 20;
 
@@ -33,6 +35,7 @@ public final class Builder {
     /** The number of the click that is waited for, or -1. */
     private int waiting = -1;
     private int waited, since = 100, ticks, tries, stood, jumped = -1;
+    private int held;
     private boolean clicked;
     /** The step it is jumping up to. */
     private Cell up;
@@ -192,6 +195,11 @@ public final class Builder {
         var spot = here != null ? here : job.spot();
         Act look = aim(g, spot, g.eye());
         if (!g.hold(job.with()) || since < (job.what() == PortalPlan.What.LIGHT ? lightPace : pace) || ticks < 3) return look; // so that lights() is seen before
+        if (job.what() == PortalPlan.What.PUT && g.taken(job.cell()) && held < WALKS_ON) {
+            held++;
+            ticks = 3;
+            return look;
+        }
         if (sees(g, spot)) {
             put(g);
             return look;
@@ -308,7 +316,7 @@ public final class Builder {
             if (good) {
                 waiting = -1;
                 job = null;
-                tries = 0;
+                tries = held = 0;
                 failedStep = "";
                 return Act.still(g);
             }
