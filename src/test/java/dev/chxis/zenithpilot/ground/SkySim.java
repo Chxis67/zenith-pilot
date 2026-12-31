@@ -543,7 +543,7 @@ final class SkySim implements Sky {
         digging = c;
         // With Efficiency V, which is what someone who carries obsidian has.
         if (at(c) == Kind.AIR || ++digTicks < (at(c) == Kind.OBSIDIAN ? 45 : 8)) return;
-        for (int[] o : Frame.OBSIDIAN) if (frame.cell(o).equals(c)) bad("breaks the frame");
+        if (frame != null) for (int[] o : Frame.OBSIDIAN) if (frame.cell(o).equals(c)) bad("breaks the frame");
         int n = ++sequence;
         guess.put(c, Kind.AIR);
         guessed.put(c, n);

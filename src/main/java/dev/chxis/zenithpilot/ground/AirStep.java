@@ -33,6 +33,18 @@ public final class AirStep {
     private final int tries, pace, lowest;
     private final boolean side;
     private final double start;
+    private int highest = Integer.MAX_VALUE;
+    /** The block may not be higher than this. */
+    AirStep notAbove(int y) {
+        highest = y;
+        return this;
+    }
+    /** What it puts there. */
+    AirStep of(Stuff what) {
+        with = what;
+        return this;
+    }
+    private Stuff with = Stuff.OBSIDIAN;
     private double x, z;
     private final List<Cell> clicked = new ArrayList<>();
     private final LastBlock last = new LastBlock();
@@ -64,6 +76,9 @@ public final class AirStep {
     }
 
     public State state() { return state; }
+    /** The middle of the column it comes down in. */
+    double x() { return x; }
+    double z() { return z; }
     public String why() { return why; }
     /** The block it stands on. */
     public Cell block() { return place; }
@@ -79,7 +94,7 @@ public final class AirStep {
             state = State.STANDS;
             return still(g);
         }
-        g.hold(Stuff.OBSIDIAN);
+        g.hold(with);
         Cell caught = last.tick(g);
         if (caught != null) {
             clicked.add(caught);
@@ -92,7 +107,7 @@ public final class AirStep {
         if (aside > 0) return aside(g);
         double high = g.y() - start;
         if (used == 0 && high > 0) return down(g, x, z, high + LAST);
-        if (g.y() - HIGHEST - 1 < lowest) return failed(g, "it got too low");
+        if (g.y() - (highest == lowest ? needed(g) : HIGHEST) - 1 < lowest) return failed(g, "it got too low");
 
         if (waiting(g)) {
             // Whether something is there now, nobody knows. So it doesn't go there.
@@ -146,7 +161,7 @@ public final class AirStep {
     /** @return whether it has */
     private boolean click(Sky g) {
         Cell c = new Cell((int) Math.floor(x), (int) Math.floor(g.y() - needed(g)) - 1, (int) Math.floor(z));
-        if (g.y() - c.y() - 1 > REACH || !g.hold(Stuff.OBSIDIAN)) return false;
+        if (c.y() > highest || g.y() - c.y() - 1 > REACH || !g.hold(with)) return false;
         if (g.at(c) != Kind.AIR || Reach.overlaps(c, g.x(), g.y(), g.z())) return false;
         g.putInAir(c, side ? against(g.vx(), g.vz()) : Side.UP, false);
         sequence = g.sequence();

@@ -17,6 +17,7 @@ import dev.chxis.zenithpilot.ground.Hollow;
 import dev.chxis.zenithpilot.ground.Kind;
 import dev.chxis.zenithpilot.ground.NetherSites;
 import dev.chxis.zenithpilot.ground.Nook;
+import dev.chxis.zenithpilot.ground.Perch;
 import dev.chxis.zenithpilot.ground.SkyBase;
 import dev.chxis.zenithpilot.ground.SkyDown;
 import dev.chxis.zenithpilot.ground.SkySites;
@@ -402,6 +403,7 @@ final class TripWork {
         sites.restart();
         chute.stop();
         wings.joined();
+        if (trip != null) wings.badPlaces(trip.saved().narrow);
     }
 
     // ---- each tick ----
@@ -460,7 +462,7 @@ final class TripWork {
         }
         Work work = now == null ? Work.BUSY : switch (now.what()) {
             case PORTAL, STEP_OUT, BACK, OPEN, DIG_UP, TUNNEL, RETURN -> ground.work();
-            case FLY, LAND, SETTLE -> flown;
+            case FLY, LAND, SETTLE, PERCH, GATE -> flown;
             case ONWARD -> fly.refused() != null ? fly.lacking() ? Work.NEVER : Work.FAILED : starts >= STARTS ? Work.FAILED : Work.BUSY;
             default -> Work.BUSY;
         };
@@ -470,6 +472,12 @@ final class TripWork {
         if (now != null && now.what() == What.TUNNEL && work == Work.FAILED) lookAgain();
         chart();
         trip.roads(roads());
+        trip.tight(wings::bad);
+        if (config.skyPortal) trip.another(() -> ground.sky().enough(1));
+        if (wings.badPlaces().size() != trip.saved().narrow.size()) {
+            trip.saved().narrow = List.copyOf(wings.badPlaces());
+            save();
+        }
         trip.enough(far -> NetherTrip.back(far, Bag.all()));
         if (nether) hollow(air);
         boolean fled = trip.saved().fled;
@@ -499,7 +507,7 @@ final class TripWork {
                 if (!BOT.isTouchingLava() && (fly.totemLeave() || stranger())) yield true;
                 // Straight past a wither, too: a detour takes longer than it needs to be out of its reach.
                 flown = wings.tick(next.x(), next.z(), GOAL);
-                if (flown == Work.FAILED && wings.tight() && trip.tooTight()) {
+                if (flown == Work.FAILED && wings.tight() && trip.tooTight(air)) {
                     flown = Work.BUSY;
                     lookAgain();
                 }
@@ -517,6 +525,46 @@ final class TripWork {
                     yield true;
                 }
                 land(next);
+                yield true;
+            }
+            case PERCH -> {
+                if (unsafe()) yield true;
+                var look = ground.sky().perch(!wings.pushed());
+                if (look != null) {
+                    if (fresh) wings.stop();
+                    wings.waits();
+                    fly.glide(look);
+                } else if (ground.sky().perched() == Perch.State.FAILED) {
+                    fly.info("No block to stand on in the narrow place: {}", ground.sky().noPerch());
+                    flown = Work.FAILED;
+                } else wings.tick(next.x(), next.z(), GOAL);
+                yield true;
+            }
+            case GATE -> {
+                if (unsafe()) yield true;
+                if (gating++ % LOOK_EVERY == 0) before = Perch.above(ground, next.at());
+                Cell to = before == null ? next.at() : before;
+                double off = Math.hypot(to.middleX() - BOT.getX(), to.middleZ() - BOT.getZ());
+                if (!atGate && before != null && off < AT_GATE && BOT.getY() > before.y() + OVER_GATE) {
+                    atGate = true;
+                    ground.sky().newGate(next.at());
+                }
+                var look = atGate ? ground.sky().perch(!wings.pushed()) : null;
+                if (look != null) {
+                    wings.stop();
+                    wings.waits();
+                    fly.glide(look);
+                } else if (atGate && gateState() == Perch.State.FAILED || gating > GATE_LONGEST || !atGate && before == null && off < AT_GATE && gating > NOT_THERE) {
+                    fly.info("Not down to the portal it came in through: {}", atGate ? ground.sky().noPerch() : "it couldn't get near it");
+                    flown = Work.FAILED;
+                } else {
+                    // A bit higher, because it sinks before it can begin.
+                    Work way = wings.above(to.middleX(), to.y() + OVER_GATE + 3, to.middleZ(), off < NO_ROCKET && BOT.getY() > to.y() + OVER_GATE);
+                    if (way == Work.NEVER) {
+                        out = true;
+                        fly.out(wings.why(), 0);
+                    } else if (way == Work.FAILED) flown = Work.FAILED;
+                }
                 yield true;
             }
             case FINISH -> {
@@ -612,6 +660,16 @@ final class TripWork {
                 ground.tunnel(hollow.way());
             }
             case RETURN -> ground.comeBack(next.at());
+            case GATE -> {
+                ground.cancel();
+                atGate = false;
+                before = null;
+                gating = 0;
+            }
+            case PERCH -> {
+                ground.cancel();
+                ground.sky().newPerch();
+            }
             case ONWARD -> {
                 ground.cancel();
                 down = starts = 0;
@@ -621,7 +679,13 @@ final class TripWork {
         }
     }
 
-    private static boolean flies(Do d) { return d.what() == What.FLY || d.what() == What.LAND || d.what() == What.SETTLE; }
+    private static boolean flies(Do d) { return d.what() == What.FLY || d.what() == What.LAND || d.what() == What.SETTLE || d.what() == What.PERCH || d.what() == What.GATE; }
+    private Perch.State gateState() { return atGate ? ground.sky().perched() : Perch.State.FLYING; }
+    /** Whether it is on its way down there, and how long it has tried. */
+    private boolean atGate;
+    private int gating;
+    private Cell before;
+    private static final int AT_GATE = 24, OVER_GATE = 9, GATE_LONGEST = 1200, NOT_THERE = 200;
 
     /** What has nearly run out, or null. When it was landed for that, everything has to be there again. */
     private String low(boolean air) {

@@ -87,6 +87,9 @@ class TripTest {
         double walled;
         final Map<Double, Integer> needs = new java.util.HashMap<>();
 
+        int gates;
+        private Pair first() { return portals.stream().filter(p -> trip.saved().entered.away(p.nx, p.nz) < 20).findFirst().orElseThrow(); }
+
         void load() {
             trip = new Trip(GSON.fromJson(file, Trip.Saved.class), () -> file = GSON.toJson(trip.saved()));
             trip.coast((ox, oz) -> coast.at(ox, oz));
@@ -260,6 +263,20 @@ class TripTest {
                     returns++;
                     if (busy < 60) return;
                     end(r.nextInt(200) == 0 ? Work.FAILED : Work.DONE, "there is no way back");
+                    // From the end of the tunnel to the first portal, which still burns.
+                    if (work == Work.DONE && trip.goesHome() && at == null) at = first();
+                }
+                case GATE -> {
+                    assertTrue(nether && air && trip.goesHome());
+                    if (busy < 100) return;
+                    if (r.nextInt(3) == 0) end(Work.FAILED, "it got too low");
+                    else {
+                        air = false;
+                        at = null;
+                        x = trip.saved().entered.x() + 16;
+                        z = trip.saved().entered.z();
+                        gates++;
+                    }
                 }
                 case OPEN -> {
                     assertTrue(inPortal && !air);
@@ -391,13 +408,63 @@ class TripTest {
         assertEquals(What.STEP_OUT, d.what());
         for (int i = 0; i < 3 && d.what() != What.FLY; i++) d = trip.tick(new Seen(true, true, false, 0, 0, Work.DONE, "", new Verdict(How.GOOD, new Cell(3, 65, 3), ""), 40, false, null, false));
         assertEquals(What.FLY, d.what());
-        assertTrue(trip.tooTight());
+        assertTrue(trip.tooTight(false));
         for (int i = 0; i < 60; i++) {
             trip.hollow(i < 30 ? null : SHUT);
             d = trip.tick(new Seen(true, true, false, 0, 0, Work.BUSY, "", new Verdict(How.GOOD, new Cell(3, 65, 3), ""), 40, false, null, false));
             assertTrue(d.what() == What.WAIT || d.what() == What.BACK, d.toString());
         }
         assertEquals(What.BACK, d.what());
+    }
+
+    private static Seen on(Work work) { return new Seen(true, true, false, 0, 0, work, "", new Verdict(How.GOOD, new Cell(3, 65, 3), ""), 40, false, null, false); }
+    private static Seen up(Work work) { return new Seen(true, true, true, 0, 0, work, "", null, 40, false, null, false); }
+    private static Trip inTheAir() {
+        Trip trip = arrives();
+        trip.saved().leg = Trip.Leg.FLY;
+        trip.saved().beside = new Cell(1, 65, 1);
+        trip.saved().entered = new Trip.Spot(0, 0);
+        assertEquals(What.FLY, trip.tick(up(Work.BUSY)).what());
+        assertTrue(trip.tooTight(true));
+        assertEquals(What.PERCH, trip.tick(up(Work.BUSY)).what());
+        assertEquals(What.PERCH, trip.tick(up(Work.BUSY)).what());
+        return trip;
+    }
+
+    /** It is too tight to fly, and monsters are on the floor. From a block in the air it digs, also right beside the portal. */
+    @Test void digsFromABlockInTheAir() {
+        Trip trip = inTheAir();
+        trip.hollow(null);
+        var way = new Hollow.Way(List.of(new Cell(0, 70, 0), new Cell(1, 70, 0)), 1, 2);
+        assertEquals(What.WAIT, trip.tick(on(Work.BUSY)).what());
+        trip.hollow(new Hollow.View(9, -1, true, way, new Cell(0, 70, 0)));
+        assertEquals(What.TUNNEL, trip.tick(on(Work.BUSY)).what());
+        assertEquals(What.TUNNEL, trip.tick(on(Work.BUSY)).what());
+        assertEquals(What.FLY, trip.tick(on(Work.DONE)).what());
+        assertFalse(trip.saved().perched || trip.saved().digging || trip.saved().trapped);
+    }
+
+    /** With no way to dig it doesn't walk off the block. It flies once more, and lands beside the portal when it can't get a block. */
+    @Test void leavesTheBlockOnlyThroughTheAir() {
+        Trip trip = inTheAir();
+        trip.hollow(new Hollow.View(9, -1, true, null, new Cell(0, 70, 0)));
+        assertEquals(What.FLY, trip.tick(on(Work.BUSY)).what());
+        assertFalse(trip.tooTight(true), "it has tried all of it");
+        trip = inTheAir();
+        assertEquals(What.SETTLE, trip.tick(up(Work.FAILED)).what());
+    }
+
+    /** Neither the next place nor the way back leads to where it was too narrow. */
+    @Test void keepsAwayFromTightPlaces() {
+        Trip trip = arrives();
+        trip.saved().leg = Trip.Leg.FLY;
+        trip.saved().entered = new Trip.Spot(0, 0);
+        double x = 100_000 / 8.0, z = -40_000 / 8.0;
+        trip.tight((a, b) -> Math.hypot(a - x, b - z) < 100);
+        Do d = trip.tick(up(Work.BUSY));
+        assertEquals(What.FLY, d.what());
+        assertTrue(Math.hypot(d.x() - x, d.z() - z) >= 100, d.toString());
+        assertFalse(trip.fits(x, z));
     }
 
     private static final Hollow.View SHUT = new Hollow.View(3, -1, true, null, new Cell(1, 65, 1));
@@ -548,6 +615,28 @@ class TripTest {
         }
     }
 
+    /** With nothing left for another portal: never back in from a bad exit, and home only through the portal that burns already. */
+    @Test void neverLosesTheLastWayOut() {
+        int waits = 0, homes = 0, gates = 0;
+        for (int run = 0; run < 1000; run++) {
+            Fake f = new Fake(new Random(run), 0, run % 3 * 0.1);
+            f.narrow = 0.6;
+            f.obsidian = 20 + run % 4 * 10;
+            f.under = (x, z) -> Math.hypot(x - 100_000, z + 40_000) < 60_000;
+            Do d = run(f, 0, 600_000);
+            assertNotNull(d, "run " + run + " never ended: " + f.file + " " + f.doing);
+            if (d.what() == What.STOP && f.obsidian < 10) {
+                if (d.text().contains("no blocks for another portal")) waits++;
+                // Building failed there and cost some. Then it still went for the first one.
+                else assertTrue(!f.nether || f.trip.saved().home, "run " + run + " " + d.text() + " " + f.file);
+            }
+            if (f.trip.saved().home && d.what() == What.FINISH) homes++;
+            gates += f.gates;
+        }
+        System.out.println(waits + " wait beside a burning portal, " + homes + " went home, " + gates + " times into the tunnel there");
+        assertTrue(waits > 300 && homes > 100 && gates > 50, waits + " " + homes + " " + gates);
+    }
+
     /** A mark in the middle of a sea that the map doesn't know. The places it tries are far from each other, and then it goes back to where it came in. */
     @Test void goesHomeWhenEveryExitIsBad() {
         for (int run = 0; run < 400; run++) {
@@ -557,6 +646,11 @@ class TripTest {
             Do d = run(f, run % 3 == 0 ? 1.0 / 3000 : 0, 600_000);
             assertNotNull(d, "run " + run + " never ended: " + f.file + " " + f.doing);
             if (d.text().contains("got stuck") || d.text().contains("couldn't get out") || d.text().contains("obsidian is missing")) continue;
+            // It never goes in again without blocks for the way out.
+            if (d.text().contains("no blocks for another portal")) {
+                assertTrue(f.obsidian < 10 && !f.nether, "run " + run + " " + d.text());
+                continue;
+            }
             assertEquals(What.FINISH, d.what(), "run " + run + " " + d.text() + " " + f.file);
             if (f.crossings < 2) continue; // it never got into the nether
             var s = f.trip.saved();

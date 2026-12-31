@@ -61,9 +61,10 @@ public final class Hollow {
      * @param dug  steps of it that need digging
      * @param blocks to dig, with those above the end
      * @param room the lowest corner of the wide place at its end, or null when it only leads back
+     * @param put  floor it has to put there first, from a block in the air to the rock
      */
-    public record Way(List<Cell> way, int dug, int blocks, Cell room) {
-        public Way(List<Cell> way, int dug, int blocks) { this(way, dug, blocks, null); }
+    public record Way(List<Cell> way, int dug, int blocks, Cell room, Set<Cell> put) {
+        public Way(List<Cell> way, int dug, int blocks) { this(way, dug, blocks, null, Set.of()); }
         public Cell start() { return way.getFirst(); }
         public Cell end() { return way.getLast(); }
         private double cost() { return way.size() + DIG * blocks; }
@@ -233,13 +234,21 @@ public final class Hollow {
 
     // ---- the tunnel ----
 
-    private record Open(Cell c, Open from, double cost, int dug, int blocks) { }
+    private record Open(Cell c, Open from, double cost, int dug, int blocks, int put) { }
+    /** Blocks it puts into the air for that at most, and what each costs. */
+    static final int PUTS = 3;
+    /** The same back to the end of a tunnel. It needs some blocks to each side to get down before it. */
+    static final int BRIDGE = 7;
+    private static final double PUT = 6;
+    /** Whether it stands on a block of its own in the air. */
+    private boolean hangs() { return b.at(at.up(-1)).floor() && b.at(at.up(-2)) == Kind.AIR && b.at(at.up(-3)) == Kind.AIR; }
 
     /** The easiest way with something to dig that ends beside a wide place, where there is room to jump. */
     private Way dig(int most) {
         PriorityQueue<Open> open = new PriorityQueue<>((p, q) -> Double.compare(p.cost, q.cost));
         Set<Cell> done = new HashSet<>();
-        for (Cell c : Walk.exits(b, at)) if (safe(c) && safe(c.up(1))) open.add(new Open(c, null, 0, 0, 0));
+        for (Cell c : Walk.exits(b, at)) if (safe(c) && safe(c.up(1))) open.add(new Open(c, null, 0, 0, 0, 0));
+        boolean hangs = hangs();
         while (!open.isEmpty()) {
             Open o = open.remove();
             // Only the easiest way to each place. With less to dig but a longer walk one could get further, but looking for that takes seconds.
@@ -249,13 +258,17 @@ public final class Hollow {
                 List<Cell> all = new ArrayList<>();
                 for (Open p = o; p != null; p = p.from) all.add(p.c);
                 Collections.reverse(all);
-                return new Way(List.copyOf(all), o.dug, o.blocks + end.blocks, end.room);
+                Set<Cell> put = new HashSet<>();
+                for (int i = 0; i <= PUTS && i < all.size(); i++) if (!Walk.holds(b, all.get(i).up(-1))) put.add(all.get(i).up(-1));
+                return new Way(List.copyOf(all), o.dug, o.blocks + end.blocks, end.room, Set.copyOf(put));
             }
             for (Side s : Side.FLAT) for (int up = -1; up <= 1; up++) {
                 Cell to = o.c.to(s).up(up);
-                if (Math.abs(to.x() - at.x()) > r - ROOM || Math.abs(to.z() - at.z()) > r - ROOM || Math.abs(to.y() - at.y()) > r - ROOM || done.contains(to) || !Walk.holds(b, to.up(-1))) continue;
+                if (Math.abs(to.x() - at.x()) > r - ROOM || Math.abs(to.z() - at.z()) > r - ROOM || Math.abs(to.y() - at.y()) > r - ROOM || done.contains(to)) continue;
+                boolean floor = Walk.holds(b, to.up(-1));
+                if (!floor && !(hangs && up == 0 && o.dug == 0 && o.put < PUTS && b.at(to.up(-1)) == Kind.AIR && safe(to.up(-1)))) continue;
                 int blocks = 0;
-                double cost = 1;
+                double cost = floor ? 1 : PUT;
                 boolean ok = true;
                 for (Cell c : cells(o.c, to)) {
                     if (!safe(c) || !free(c) && !digs(c)) {
@@ -268,7 +281,7 @@ public final class Hollow {
                 }
                 cost += facts.seen(o.c, to);
                 int dug = o.dug + (blocks > 0 ? 1 : 0);
-                if (ok && dug <= LONG && o.blocks + blocks <= most) open.add(new Open(to, o, o.cost + cost, dug, o.blocks + blocks));
+                if (ok && dug <= LONG && o.blocks + blocks <= most) open.add(new Open(to, o, o.cost + cost, dug, o.blocks + blocks, o.put + (floor ? 0 : 1)));
             }
         }
         return null;
@@ -278,6 +291,31 @@ public final class Hollow {
     public static Way back(Blocks b, Cell from, Cell to) {
         List<Cell> all = Walk.way(b, from, to, 2 * FURTHER, c -> safe(b, c) && safe(b, c.up(1)));
         return all == null ? null : new Way(all, 0, 0);
+    }
+
+    /** The same from a block in the air right before that, with the floor that is missing in between, or null. */
+    public static Way over(Blocks b, Cell from, Cell to) {
+        Way best = back(b, from, to);
+        for (Side s : Side.FLAT) {
+            List<Cell> all = new ArrayList<>(List.of(from));
+            Set<Cell> put = new HashSet<>();
+            for (Cell c = from.to(s); put.size() <= BRIDGE && free(b, c.up(1)) && safe(b, c.up(1)); c = c.to(s)) {
+                // The last one may be a step up or down.
+                Cell on = free(b, c) ? Walk.holds(b, c.up(-1)) ? c : Walk.holds(b, c.up(-2)) && free(b, c.up(-1)) ? c.up(-1) : null : free(b, c.up(2)) && Walk.holds(b, c) ? c.up(1) : null;
+                if (on != null) {
+                    Way rest = put.isEmpty() ? null : back(b, on, to);
+                    if (rest != null && (best == null || all.size() + rest.way.size() < best.way.size())) {
+                        all.addAll(rest.way);
+                        best = new Way(List.copyOf(all), 0, 0, null, Set.copyOf(put));
+                    }
+                    break;
+                }
+                if (!free(b, c) || b.at(c.up(-1)) != Kind.AIR || !safe(b, c.up(-1))) break;
+                put.add(c.up(-1));
+                all.add(c);
+            }
+        }
+        return best;
     }
 
     /** Whether there still is room to fly at its end. */

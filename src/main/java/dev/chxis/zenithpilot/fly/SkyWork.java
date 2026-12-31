@@ -8,6 +8,7 @@ import dev.chxis.zenithpilot.ground.Act;
 import dev.chxis.zenithpilot.ground.Cell;
 import dev.chxis.zenithpilot.ground.Frame;
 import dev.chxis.zenithpilot.ground.Lander;
+import dev.chxis.zenithpilot.ground.Perch;
 import dev.chxis.zenithpilot.ground.SkyBase;
 import dev.chxis.zenithpilot.ground.SkyDown;
 import dev.chxis.zenithpilot.ground.Stuff;
@@ -62,7 +63,7 @@ final class SkyWork {
     /** Not in the air this time. */
     boolean gaveUp() { return config.skyPortal && places >= SkyDown.PLACES; }
     /** Whether the server takes no blocks in the air at all. */
-    boolean refuses() { return refuses; }
+    boolean refuses() { return refuses || grounded; }
     /** Whether it is on the way down to a place, or just above it. */
     boolean coming() { return down != null && down.state() == SkyDown.State.COMING; }
 
@@ -78,8 +79,14 @@ final class SkyWork {
         down = null;
     }
 
+    /** When it broke off without a block, and whether that was so often that something about it doesn't work here. */
+    private final java.util.ArrayDeque<Integer> broken = new java.util.ArrayDeque<>();
+    private boolean grounded, floor;
+    private int ticks;
+    private static final int MOST_BROKEN = 5, BROKEN_WITHIN = 1200;
+
     /** A new trip, which finds out for itself. */
-    void begin() { refuses = false; }
+    void begin() { refuses = grounded = false; }
 
     /** Another portal, with every try again. */
     void again() {
@@ -88,6 +95,7 @@ final class SkyWork {
         if (!now.equals(dimension)) falls = 0;
         dimension = now;
         places = falls < FALLS && !refuses ? 0 : SkyDown.PLACES;
+        grounded = false;
         fresh();
     }
 
@@ -159,7 +167,21 @@ final class SkyWork {
         if (!quiet) down.leave();
         boolean left = came && !coming();
         Lander.Look look = down.tick(ground, may && Steady.gliding() && (coming() || quiet), allowed);
-        if (came && !coming() && !BOT.isOnGround()) fly.info("Not down there at Y {}: {}", Math.round(ground.y()), left ? "something that shoots came into sight" : down.state() == SkyDown.State.FAILED ? down.why() : "it lost the way down");
+        if (came && !coming() && !BOT.isOnGround()) {
+            fly.info("Not down there at Y {}: {}", Math.round(ground.y()), left ? "something that shoots came into sight" : down.places() > places ? down.why() : "it lost the way down, " + down.lost(ground));
+            if (nether && !left) {
+                broken.addLast(ticks);
+                while (broken.size() > MOST_BROKEN) broken.removeFirst();
+                if (broken.size() == MOST_BROKEN && broken.getLast() - broken.getFirst() < BROKEN_WITHIN) {
+                    broken.clear();
+                    // On the ground when there is a good place, and otherwise at the next goal.
+                    grounded = floor;
+                    places = SkyDown.PLACES;
+                    fly.info("It broke off {} times in a minute, so it goes {}", MOST_BROKEN, floor ? "to the ground here" : "to another place");
+                    return null;
+                }
+            }
+        }
         places = down.places();
         if (down.state() != SkyDown.State.FAILED) return look;
         places = SkyDown.PLACES;
@@ -216,6 +238,8 @@ final class SkyWork {
      * @return how to look, or null when the wings go on
      */
     Lander.Look nether(boolean may, boolean going, double x, double z, boolean onGround, Predicate<Cell> allowed) {
+        ticks++;
+        floor = onGround;
         start(true);
         down.around(x, z);
         down.pushed(!may && Steady.gliding() && (coming() || quiet()));
@@ -234,6 +258,22 @@ final class SkyWork {
         }
         return look;
     }
+
+    // ---- too narrow to fly ----
+
+    private Perch perch;
+    /** One tick of getting onto a block of its own in the air. @return how to look, or null when the wings go on or it didn't work */
+    Lander.Look perch(boolean may) {
+        if (perch == null) perch = new Perch(config.skyPace, side);
+        ground.letGo();
+        return perch.tick(ground, may && Steady.gliding());
+    }
+    /** The next time is another place. */
+    void newPerch() { perch = null; }
+    /** Right before the end of a tunnel, see {@link Perch}. */
+    void newGate(Cell door) { perch = new Perch(config.skyPace, side, door); }
+    Perch.State perched() { return perch == null ? Perch.State.FLYING : perch.state(); }
+    String noPerch() { return perch == null ? "" : perch.why(); }
 
     /** Places in the nether, best first, and how often it has looked all around. */
     List<Cell> found() { return down == null ? List.of() : down.found(); }

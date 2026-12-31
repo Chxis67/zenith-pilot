@@ -14,6 +14,7 @@ public final class Tunnel {
     private final Hollow.Way way;
     private final Builder builder;
     private final WayOut close;
+    private final int pace;
     private int at, closing;
     private Cell open;
     private State state = State.WORKING;
@@ -24,6 +25,7 @@ public final class Tunnel {
         this.way = way;
         builder = new Builder(this::next, pace);
         close = new WayOut(pace);
+        this.pace = pace;
     }
 
     public State state() { return state; }
@@ -36,6 +38,10 @@ public final class Tunnel {
     public boolean calm() { return open == null && builder.calm(); }
     public void again() { builder.again(); }
 
+    /** Ticks for the answer to a block in the air, and how often it tries each. */
+    private static final int ANSWER = 100, TRIES = 7, AFTER = 2, SLOWER = 3;
+    private int sequence = -1, waited, tried, since;
+
     /** Once per tick, before the account moves. */
     public Act tick(Game g, boolean alive) {
         if (state != State.WORKING) return Act.still(g);
@@ -45,9 +51,42 @@ public final class Tunnel {
             if (open == null || ++closing > CLOSES || g.has(Stuff.FILLER) == 0) return failed(g, "something ran into the tunnel");
             return close.close(g, open);
         }
+        Act lay = lay(g);
+        if (lay != null || state == State.FAILED) return lay != null ? lay : Act.still(g);
         Act act = builder.tick(g, alive);
         if (builder.state() == Builder.State.DONE) state = State.DONE;
         return builder.state() == Builder.State.FAILED ? failed(g, builder.why()) : act;
+    }
+
+    /** Puts the floor for the next step into the air, or null when that is there. */
+    private Act lay(Game g) {
+        since++;
+        int i = way.way().indexOf(Walk.feet(g));
+        if (i < 0 || i + 1 >= way.way().size() || !g.onGround()) return null;
+        Cell c = way.way().get(i + 1).up(-1);
+        if (!way.put().contains(c)) return null;
+        if (g.at(c).firm()) {
+            sequence = -1;
+            tried = 0;
+            return null;
+        }
+        double dx = c.middleX() - g.x(), dz = c.middleZ() - g.z();
+        Act look = new Act((float) Math.toDegrees(Math.atan2(-dx, dz)), (float) Math.toDegrees(Math.atan2(g.eye() - c.y() - 1, Math.hypot(dx, dz))), false, false, true, null);
+        if (sequence >= 0) {
+            waited = g.answered(sequence) ? Math.max(waited, ANSWER) + 1 : waited + 1;
+            if (waited <= (g.answered(sequence) ? ANSWER + AFTER : ANSWER)) return look;
+            sequence = -1;
+            if (++tried >= TRIES) return failed(g, "the server takes no block beside it");
+        }
+        if (!g.hold(Stuff.FILLER)) return since > ANSWER + pace ? failed(g, "it has no blocks for the way to the rock") : look;
+        // A server that takes few of them gets asked less and less often.
+        if (since < pace + SLOWER * tried * tried) return look;
+        // By turns, because some servers take only one of them.
+        Side side = tried % 2 == 1 ? Side.UP : AirStep.against(dx, dz);
+        g.click(new Reach.Spot(c, side, c.middleX(), c.y() + 0.5, c.middleZ()), null, Kind.OBSIDIAN);
+        sequence = g.sequence();
+        waited = since = 0;
+        return look;
     }
 
     private Act failed(Game g, String text) {

@@ -79,6 +79,11 @@ public final class SkyDown {
             }
         }
         state = State.COMING;
+        // It sinks three blocks a second, so creeping to the middle of another column costs more height than there is.
+        if (nether && step.clicks() == 0 && Math.hypot(step.x() - g.x(), step.z() - g.z()) > BESIDE && slow(g)) {
+            AirStep mine = straightDown(g, allowed);
+            if (mine != null) step = mine;
+        }
         Lander.Look look = step.tick(g);
         if (step.state() == AirStep.State.STANDS) state = State.STANDS;
         if (step.state() != AirStep.State.FAILED) return look;
@@ -142,6 +147,43 @@ public final class SkyDown {
         return true;
     }
 
+    /** Slow enough for the block, and how far beside the middle of a column still is above it. */
+    private static final double HANGS = 0.25, BESIDE = 0.6;
+    private static boolean slow(Sky g) { return g.gliding() && Math.hypot(g.vx(), g.vz()) < HANGS && Math.abs(g.vy()) < HANGS; }
+
+    /** Down from where it is, or null when there is no room for that. */
+    private AirStep straightDown(Sky g, Predicate<Cell> allowed) {
+        Cell to = Cell.at(g.x(), g.y(), g.z());
+        String no = "it is too high";
+        for (int down = 4; down <= START + 2; down++) {
+            Cell c = to.up(-down);
+            if (c.y() > SkySites.HIGHEST) continue;
+            no = refuses(g, c, allowed);
+            if (no == null) return new AirStep(to, c.y() - NOT_LOWER, CLICKS, pause(), side());
+        }
+        lost = "right below it " + no;
+        return null;
+    }
+
+    /** What is wrong with a place right where it is, or null. */
+    private String refuses(Sky g, Cell c, Predicate<Cell> allowed) {
+        if (c.y() < SkySites.LOWEST) return "it is too low";
+        if (!allowed.test(c)) return "is a place that the trip doesn't want";
+        if (bad != null && bad.distance(c) <= SAME) return "it failed before";
+        return sites.good(g, c) ? sites.fine(g, c) ? null : "is a fortress" : "there is no room";
+    }
+
+    /** Where it hung and then found no place. Stopping there again would end the same way. */
+    private final List<Cell> broke = new java.util.ArrayList<>();
+    private static final int BROKE = 12, MOST_SPINS = 3;
+    /** Blocks it sinks while it turns and a rocket still pushes, at most. */
+    private static final int SINKS = 6;
+    private boolean stopsWell(Sky g, Cell c, Predicate<Cell> allowed) { return broke.stream().noneMatch(p -> p.distance(c) < BROKE) && refuses(g, c, allowed) == null; }
+
+    private String lost = "";
+    /** Why it broke off the last time without having clicked, with how fast it was. */
+    public String lost(Sky g) { return String.format(java.util.Locale.ROOT, "%s, with %.2f blocks a tick and %.2f down", lost, Math.hypot(g.vx(), g.vz()), -g.vy()); }
+
     private static Glide now(Sky g) {
         Glide now = new Glide();
         now.x = g.x();
@@ -158,7 +200,12 @@ public final class SkyDown {
     private Lander.Look toSite(Sky g, boolean may, Predicate<Cell> allowed) {
         if (Double.isNaN(aroundX)) sites.look(g, g.x(), g.z());
         else sites.look(g, aroundX, aroundZ);
-        if (!may && chute.site() == null) return pushed ? spin(g, now(g), allowed) : null;
+        if (!may && chute.site() == null) {
+            boolean spins = spun > 0;
+            Lander.Look round = pushed ? spin(g, now(g), allowed) : null;
+            if (spins && round == null) broke.add(Cell.at(g.x(), g.y() - START - 2, g.z()));
+            return round;
+        }
         // Right after that it brakes at once. A pause would hand it back to the wings.
         boolean turned = spun > 0 && chute.site() == null;
         List<Cell> places = sites.found().stream().filter(c -> allowed.test(c) && (bad == null || bad.distance(c) > SAME)).toList();
@@ -167,12 +214,23 @@ public final class SkyDown {
             if (++ticks % LOOK_EVERY != 0 && !turned) return null;
             places = places.stream().map(c -> below(g, c)).filter(java.util.Objects::nonNull).toList();
         }
+        // Once it hangs there anyway, the block goes right below it.
+        if (may && slow(g)) {
+            step = straightDown(g, allowed);
+            if (step != null) {
+                spun = 0;
+                return null;
+            }
+        }
         Glide now = now(g);
         if (chute.site() == null) here(g, now, allowed);
         Lander.Look way = chute.tick(g, now, places);
         // Slower it stops sooner, and right here there is room.
         if (way == null && turned) way = spin(g, now, allowed);
         else spun = 0;
+        if (way == null && slow(g)) lost += ", and no way to one of " + places.size() + " places";
+        else if (way == null) lost = "no way down to one of " + places.size() + " places";
+        if (way == null && turned) broke.add(Cell.at(g.x(), g.y() - START - 2, g.z()));
         if (way != null && chute.site() == null) return way;
         Cell to = chute.site();
         // Not from the side: only the way down looks at what is in between.
@@ -185,7 +243,7 @@ public final class SkyDown {
         Glide end = Chute.stops(now);
         Cell c = Cell.at(end.x, end.y - START - 2, end.z);
         if (c.y() > SkySites.HIGHEST) c = c.up(SkySites.HIGHEST - c.y());
-        if (c.y() < SkySites.LOWEST || !allowed.test(c) || bad != null && bad.distance(c) <= SAME || !sites.fine(g, c)) return;
+        if (!stopsWell(g, c, allowed)) return;
         chute.brake(g, now, c.up(START));
     }
 
@@ -202,6 +260,7 @@ public final class SkyDown {
     private Lander.Look spin(Sky g, Glide now, Predicate<Cell> allowed) {
         // Slower than that nothing changes any more by waiting.
         if (spun >= SPINS || !pushed && Math.hypot(g.vx(), g.vz()) < SLOW) {
+            if (spun >= SPINS) lost = "a rocket pushed for too long";
             spun = 0;
             return null;
         }
@@ -213,7 +272,8 @@ public final class SkyDown {
             }
             Cell c = Cell.at(now.x, now.y - START - 2, now.z);
             if (c.y() > SkySites.HIGHEST) c = c.up(SkySites.HIGHEST - c.y());
-            if (c.y() < SkySites.LOWEST || !allowed.test(c) || bad != null && bad.distance(c) <= SAME || !sites.fine(g, c)) return null;
+            // The rocket may go on for longer than that, and it sinks all the time.
+            if (broke.size() >= MOST_SPINS || !stopsWell(g, c, allowed) || refuses(g, c.up(-SINKS), allowed) != null) return null;
         }
         spun++;
         return new Lander.Look(g.yaw() + QUARTER, 0);

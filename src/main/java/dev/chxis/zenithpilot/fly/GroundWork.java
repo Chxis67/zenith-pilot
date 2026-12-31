@@ -303,7 +303,7 @@ public final class GroundWork extends Module implements Sky {
     /** On foot back to the portal, from somewhere in the tunnel. */
     void comeBack(Cell beside) {
         Cell feet = Walk.feet(this);
-        var way = Hollow.back(this, feet, beside);
+        var way = Hollow.over(this, feet, beside);
         job(What.TUNNEL, feet, "Going back to the portal");
         tunnel = way == null ? null : new Tunnel(way, config.groundPace);
     }
@@ -1553,7 +1553,10 @@ public final class GroundWork extends Module implements Sky {
 
     /** Obsidian that no portal needs any more. */
     private int spare() {
+        boolean builds = order != null && order.what == What.PORTAL;
         int here = Frame.PIECES - (order == null || order.frame == null ? 0 : order.frame.done(this));
+        // Closing something in is no reason to use up what the next portal stands on.
+        if (!builds) here += Math.max(0, SkyBase.FILLER - Bag.count(GroundWork::filler));
         return Math.max(0, Bag.count(stuff(Stuff.OBSIDIAN)) - here - later * Frame.PIECES);
     }
 
