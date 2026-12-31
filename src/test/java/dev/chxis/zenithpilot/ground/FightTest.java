@@ -127,7 +127,7 @@ class FightTest {
     /** So many that it would use totems, or hardly ever win. */
     @Test void leavesTooMany() {
         w.stand(0.5, 64, 0.5);
-        int[] most = {1, 2, 2, 5, 1, 3};
+        int[] most = {1, 2, 2, 5, 1, 3, 1, 0};
         for (var t : Fight.Type.values()) for (int n = 1; n <= 6; n++) {
             var all = new ArrayList<Fight.Foe>();
             for (int i = 0; i < n; i++) all.add(new Fight.Foe(i, t, 0.5, 64, 3, 0.6, 1.9));
@@ -150,7 +150,7 @@ class FightTest {
         for (var t : Fight.Type.values()) {
             var one = new Fight.Foe(5, t, 0.5, 64, 3, 0.7, 2.4);
             // One enderman without an apple took it down to 3 health on a real server, and once a totem.
-            assertEquals(t == Fight.Type.ENDERMAN || t == Fight.Type.PIGLIN ? 2 : t == Fight.Type.HARD ? 1 : 0, Fight.hard(w, List.of(one)), t.name());
+            assertEquals(t == Fight.Type.ENDERMAN || t == Fight.Type.PIGLIN ? 2 : t == Fight.Type.BRUTE ? 3 : t == Fight.Type.HARD || t == Fight.Type.CROSSBOW ? 1 : 0, Fight.hard(w, List.of(one)), t.name());
         }
         assertEquals(2, Fight.hard(w, List.of(foe(0.5, 17), foe(3, 0.5))));
         assertEquals(1, Fight.hard(w, List.of(foe(0.5, 30), foe(3, 0.5))), "one is far away");

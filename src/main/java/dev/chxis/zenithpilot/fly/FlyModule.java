@@ -35,12 +35,14 @@ import dev.chxis.zenithpilot.ground.Ascent;
 import dev.chxis.zenithpilot.ground.Cell;
 import dev.chxis.zenithpilot.ground.Kind;
 import dev.chxis.zenithpilot.ground.Lander;
+import dev.chxis.zenithpilot.ground.Mauled;
 import dev.chxis.zenithpilot.ground.Totems;
 import dev.chxis.zenithpilot.trip.Coast;
 import dev.chxis.zenithpilot.task.Disk;
 import dev.chxis.zenithpilot.task.ZenithLink;
 import dev.chxis.zenithpilot.world.SavedWorldMap;
 import org.geysermc.mcprotocollib.protocol.data.ProtocolState;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.MetadataTypes;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.player.GameMode;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.player.Hand;
 import org.geysermc.mcprotocollib.protocol.data.game.item.ItemStack;
@@ -620,6 +622,7 @@ public final class FlyModule extends Module implements Pilot {
         }
         sinceJoin++;
         countTotems();
+        if (mauled()) return;
         // The bot doesn't move there either.
         chunkMissing = !landHere();
         if (chunkMissing) {
@@ -662,6 +665,28 @@ public final class FlyModule extends Module implements Pilot {
             return;
         }
         fly();
+    }
+
+    private final Mauled mauled = new Mauled();
+    /** Ticks after a login in which it looks whether that is still there. The server tells what is around a moment later. */
+    private static final int STILL_THERE = 40;
+    private static final int MAULED_MINUTES = 5;
+
+    /** Something hits it in the air of the nether, and it doesn't get away from that. */
+    private boolean mauled() {
+        if (!Steady.gliding() || !inNether() || !trip.busy() || leaving() || !ground.knowsHealth()) {
+            mauled.reset();
+            return false;
+        }
+        var me = CACHE.getPlayerCache().getThePlayer();
+        Float extra = me.getMetadataValue(15, MetadataTypes.FLOAT, Float.class);
+        var who = ground.hitter();
+        boolean stays = mauled.tick(me.getHealth() + (extra == null ? 0 : extra), who != null);
+        if (who == null) return false;
+        // Nothing moves there while nobody is near. So by itself it only looks once more.
+        if (sinceJoin < STILL_THERE && trip.cameBack()) dangerOut("a " + GroundWork.name(who) + " is still there where it had to leave");
+        else if (stays) out("a " + GroundWork.name(who) + " is beside it in the air and it doesn't get away from there", !trip.cameBack() & trip.leavesFlight() ? MAULED_MINUTES : 0);
+        return leaving();
     }
 
     /** Whether it was on the ground last, and hasn't left it for good. */
@@ -1038,8 +1063,8 @@ public final class FlyModule extends Module implements Pilot {
     private void launch(int lower) {
         if (config.ground && Bag.count(Bag::rocket) > 0) {
             // The way up it chose is free all the way to where no blocks can be. In any other direction there may be a mountain.
-            boolean quick = quick() && config.climbRocketsTo > launchFrom + Ascent.ROOM && glider.used() - rocketsBefore < CLIMB_ROCKETS;
-            if (quick ? BOT.getY() < Math.min(lower, config.climbRocketsTo) : !Ascent.highEnough(BOT.getY() - launchFrom, BOT.getVelocity().getY(), glider.used() - rocketsBefore, glider.pushed())) return;
+            boolean quick = quick() && rocketsTo() > launchFrom + Ascent.ROOM && glider.used() - rocketsBefore < CLIMB_ROCKETS;
+            if (quick ? BOT.getY() < Math.min(lower, rocketsTo()) : !Ascent.highEnough(BOT.getY() - launchFrom, BOT.getVelocity().getY(), glider.used() - rocketsBefore, glider.pushed())) return;
             launching = false;
             glider.launch(false);
             climbingTo = Integer.MIN_VALUE;
@@ -1061,7 +1086,7 @@ public final class FlyModule extends Module implements Pilot {
 
     /** Rockets take us up when a flight starts low or the height is raised. After that it flies without. */
     private void climb(int lower) {
-        int rockets = Bag.count(Bag::rocket), to = config.ground ? Math.min(lower, config.climbRocketsTo) : lower;
+        int rockets = Bag.count(Bag::rocket), to = config.ground ? Math.min(lower, rocketsTo()) : lower;
         if (climbingTo != lower) {
             if (BOT.getY() < to - CLIMB_FROM && quick()) {
                 glider.rocketClimb(true);
@@ -1073,6 +1098,10 @@ public final class FlyModule extends Module implements Pilot {
         boolean wasted = config.ground && glider.used() - climbFrom >= CLIMB_ROCKETS;
         if (glider.rocketClimbing() && (rockets <= config.keepRockets || BOT.getY() >= to || wasted)) glider.rocketClimb(false);
     }
+
+    /** Not higher than it needs for a portal that comes first, or it only has to come down again. */
+    private int rocketsTo() { return trip.portalInTheAirNext() ? Math.min(FOR_PORTAL, config.climbRocketsTo) : config.climbRocketsTo; }
+    private static final int FOR_PORTAL = 300;
 
     private boolean quick() { return config.climbWithRockets && Bag.count(Bag::rocket) > keep(); }
 

@@ -4,9 +4,11 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
+import java.util.Set;
 
 /**
  * Where it comes out in the nether there is always some room, but the way out of there can be too tight to fly. This measures
@@ -20,8 +22,12 @@ public final class Hollow {
     static final int ROOM = 7, WAY = 3;
     /** From this many blocks to the next wide place on it is narrow. */
     static final int NARROW = 13;
-    /** The longest tunnel. */
-    static final int LONG = 12;
+    /** With nothing wide this near a safe tunnel is better than flying. */
+    static final int FAR = 40;
+    /** The longest tunnel, in steps with something to dig. Going back, another portal and the next exit take longer than that. */
+    static final int LONG = 30;
+    /** With more steps than this it looks further around for a better one. */
+    private static final int SHORT = 8;
     /** So far from where it came out it has got away, and that may take so many ticks. */
     static final int AWAY = 30, TIME = 300;
     /** A wide place only counts when something as wide as {@link #WAY} gets this far away from there. */
@@ -33,8 +39,8 @@ public final class Hollow {
 
     /** Free blocks to stand in at the end of a tunnel, for the jump, and how far below that the wide place may begin. */
     private static final int JUMP = 4, BELOW = 3;
-    /** Half as wide as what it looks at. */
-    private static final int R = 34, N = 2 * R + 1;
+    /** Half as wide as what it looks at, and the same where it is shut in: walking through the cave to a better place saves digging. */
+    private static final int NEAR = 34, FURTHER = 60;
     private static final int AROUND = 8, BESIDE = 4;
     private static final double DIG = 3, SLOW = 12;
 
@@ -46,16 +52,21 @@ public final class Hollow {
         boolean built(Cell c);
         /** Takes much longer to dig than netherrack. */
         boolean slow(Cell c);
+        /** What this step costs more because monsters see it there. */
+        default double seen(Cell from, Cell to) { return 0; }
     }
 
     /**
      * @param way  the places it stands in one after the other, the first beside the portal
      * @param dug  steps of it that need digging
      * @param blocks to dig, with those above the end
+     * @param room the lowest corner of the wide place at its end, or null when it only leads back
      */
-    public record Way(List<Cell> way, int dug, int blocks) {
+    public record Way(List<Cell> way, int dug, int blocks, Cell room) {
+        public Way(List<Cell> way, int dug, int blocks) { this(way, dug, blocks, null); }
         public Cell start() { return way.getFirst(); }
         public Cell end() { return way.getLast(); }
+        private double cost() { return way.size() + DIG * blocks; }
     }
 
     /**
@@ -74,12 +85,16 @@ public final class Hollow {
             return steps >= 0 && o.steps < 0 || steps >= 0 && steps < o.steps || steps == o.steps && high > o.high;
         }
 
+        /** Something gets out, but only through gaps, a long way. With lag that means hitting the walls, or 20 seconds in a low cave. */
+        private boolean gaps() { return steps < 0 || steps > FAR; }
+
         public boolean narrow() { return steps < 0 || steps >= NARROW; }
 
         /** @param stuck whether it has tried to fly out already */
         public Do next(boolean stuck) {
             // The flight says itself when it is too tight, before it takes off. A tunnel is quicker than another portal.
-            return !stuck && !shut ? Do.FLY : way != null ? Do.DIG : Do.BACK;
+            if (way != null && (stuck || shut || gaps())) return Do.DIG;
+            return stuck || shut ? Do.BACK : Do.FLY;
         }
 
         @Override public String toString() {
@@ -108,17 +123,22 @@ public final class Hollow {
     private final Facts facts;
     private final Cell at;
     /** Free blocks in the box from the lowest corner up to each place. */
-    private final int[] sums = new int[(N + 1) * (N + 1) * (N + 1)];
+    private final int[] sums;
+    private final int r, size;
     private boolean loaded = true;
     /** Whether something gets away from there, as far as that is known, by its width. */
-    private final Map<Integer, Map<Cell, Boolean>> leads = new HashMap<>();
+    private final Map<Integer, Map<Cell, Boolean>> leads;
 
-    private Hollow(Blocks b, Facts facts, Cell at) {
+    private Hollow(Blocks b, Facts facts, Cell at, int r, Map<Integer, Map<Cell, Boolean>> leads) {
+        this.r = r;
+        this.leads = leads;
+        size = 2 * r + 1;
+        sums = new int[(size + 1) * (size + 1) * (size + 1)];
         this.b = b;
         this.facts = facts;
         this.at = at;
-        for (int y = 1; y <= N; y++) for (int z = 1; z <= N; z++) for (int x = 1, row = 0; x <= N; x++) {
-            Kind k = b.at(at.x() + x - 1 - R, at.y() + y - 1 - R, at.z() + z - 1 - R);
+        for (int y = 1; y <= size; y++) for (int z = 1; z <= size; z++) for (int x = 1, row = 0; x <= size; x++) {
+            Kind k = b.at(at.x() + x - 1 - r, at.y() + y - 1 - r, at.z() + z - 1 - r);
             if (k == Kind.UNKNOWN) loaded = false;
             if (k == Kind.AIR || k == Kind.PLANT) row++;
             sums[sum(x, y, z)] = row + sums[sum(x, y - 1, z)] + sums[sum(x, y, z - 1)] - sums[sum(x, y - 1, z - 1)];
@@ -127,12 +147,13 @@ public final class Hollow {
 
     /**
      * @param feet where it stands, mostly in the portal
-     * @param digs whether it could dig
+     * @param digs how many blocks it could dig
      * @param late whether it has waited long enough for the land around
+     * @param stuck whether it has tried to fly out, or is in the middle of a tunnel
      * @return null when that isn't here yet and would matter
      */
-    public static View look(Blocks b, Facts facts, Cell feet, boolean digs, boolean late) {
-        var h = new Hollow(b, facts, feet);
+    public static View look(Blocks b, Facts facts, Cell feet, int digs, boolean late, boolean stuck) {
+        var h = new Hollow(b, facts, feet, NEAR, new HashMap<>());
         View best = null;
         for (Cell c : Walk.exits(b, feet)) {
             View v = h.side(c);
@@ -141,23 +162,30 @@ public final class Hollow {
         // Closed in. Whoever opens it looks again then.
         if (best == null) return new View(0, -1, true, null, null);
         if (!h.loaded && !late && best.narrow()) return null;
-        return new View(best.high, best.steps, best.shut, digs ? h.dig() : null, best.out);
+        Way way = digs > 0 ? h.dig(digs) : null;
+        if (digs > 0 && (best.shut || stuck) && (way == null || way.dug > SHORT)) {
+            var wider = new Hollow(b, facts, feet, FURTHER, h.leads);
+            Way other = wider.dig(digs);
+            if (other != null && (way == null || other.cost() < way.cost())) way = other;
+            if (way == null && !wider.loaded && !late) return null;
+        }
+        return new View(best.high, best.steps, best.shut, way, best.out);
     }
 
-    private static int sum(int x, int y, int z) { return (y * (N + 1) + z) * (N + 1) + x; }
-    private static int cell(int x, int y, int z) { return (y * N + z) * N + x; }
+    private int sum(int x, int y, int z) { return (y * (size + 1) + z) * (size + 1) + x; }
+    private int cell(int x, int y, int z) { return (y * size + z) * size + x; }
 
     /** Whether a cube with this lowest corner is free. Counted from the corner of the box. */
     private boolean cube(int x, int y, int z, int w) {
-        if (x < 0 || y < 0 || z < 0 || x + w > N || y + w > N || z + w > N) return false;
+        if (x < 0 || y < 0 || z < 0 || x + w > size || y + w > size || z + w > size) return false;
         int X = x + w, Y = y + w, Z = z + w;
         return sums[sum(X, Y, Z)] - sums[sum(x, Y, Z)] - sums[sum(X, y, Z)] - sums[sum(X, Y, z)] + sums[sum(x, y, Z)] + sums[sum(x, Y, z)] + sums[sum(X, y, z)] - sums[sum(x, y, z)] == w * w * w;
     }
 
     /** One side of the portal by itself. The frame can stand between a pocket and the way out. */
     private View side(Cell exit) {
-        int x = exit.x() - at.x() + R, y = exit.y() - at.y() + R, z = exit.z() - at.z() + R;
-        boolean[] seen = new boolean[N * N * N];
+        int x = exit.x() - at.x() + r, y = exit.y() - at.y() + r, z = exit.z() - at.z() + r;
+        boolean[] seen = new boolean[size * size * size];
         var next = new ArrayDeque<int[]>();
         near(seen, next, x, y, z);
         int high = 0;
@@ -175,14 +203,14 @@ public final class Hollow {
     }
 
     private void near(boolean[] seen, ArrayDeque<int[]> next, int x, int y, int z) {
-        if (Math.abs(x - R) > AROUND || Math.abs(z - R) > AROUND || Math.abs(y - R) > AROUND || !cube(x, y, z, 1) || seen[cell(x, y, z)]) return;
+        if (Math.abs(x - r) > AROUND || Math.abs(z - r) > AROUND || Math.abs(y - r) > AROUND || !cube(x, y, z, 1) || seen[cell(x, y, z)]) return;
         seen[cell(x, y, z)] = true;
         next.add(new int[]{x, y, z});
     }
 
     /** Blocks that something as wide as {@link #WAY} moves from beside the portal to the middle of a wide place. */
     private int steps(boolean[] seen, int x, int y, int z) {
-        int[] far = new int[N * N * N];
+        int[] far = new int[size * size * size];
         var next = new ArrayDeque<int[]>();
         for (int dx = -BESIDE; dx <= BESIDE; dx++) for (int dz = -BESIDE; dz <= BESIDE; dz++) for (int dy = 0; dy < 4; dy++) if (in(seen, x + dx, y + dy, z + dz)) go(far, next, x + dx, y + dy, z + dz, 1);
         int in = (ROOM - WAY) / 2;
@@ -195,7 +223,7 @@ public final class Hollow {
         return -1;
     }
 
-    private static boolean in(boolean[] seen, int x, int y, int z) { return x >= 0 && y >= 0 && z >= 0 && x < N && y < N && z < N && seen[cell(x, y, z)]; }
+    private boolean in(boolean[] seen, int x, int y, int z) { return x >= 0 && y >= 0 && z >= 0 && x < size && y < size && z < size && seen[cell(x, y, z)]; }
 
     private void go(int[] far, ArrayDeque<int[]> next, int x, int y, int z, int d) {
         if (!cube(x, y, z, WAY) || far[cell(x, y, z)] != 0) return;
@@ -208,25 +236,24 @@ public final class Hollow {
     private record Open(Cell c, Open from, double cost, int dug, int blocks) { }
 
     /** The easiest way with something to dig that ends beside a wide place, where there is room to jump. */
-    private Way dig() {
+    private Way dig(int most) {
         PriorityQueue<Open> open = new PriorityQueue<>((p, q) -> Double.compare(p.cost, q.cost));
-        Map<Cell, Integer> done = new HashMap<>();
+        Set<Cell> done = new HashSet<>();
         for (Cell c : Walk.exits(b, at)) if (safe(c) && safe(c.up(1))) open.add(new Open(c, null, 0, 0, 0));
         while (!open.isEmpty()) {
             Open o = open.remove();
-            // The same place again only with less dug so far, which may get further.
-            if (done.getOrDefault(o.c, Integer.MAX_VALUE) <= o.dug) continue;
-            done.put(o.c, o.dug);
-            int more = o.from == null ? -1 : end(o.c);
-            if (more >= 0) {
+            // Only the easiest way to each place. With less to dig but a longer walk one could get further, but looking for that takes seconds.
+            if (!done.add(o.c)) continue;
+            End end = o.from == null ? null : end(o.c);
+            if (end != null && o.blocks + end.blocks <= most) {
                 List<Cell> all = new ArrayList<>();
                 for (Open p = o; p != null; p = p.from) all.add(p.c);
                 Collections.reverse(all);
-                return new Way(List.copyOf(all), o.dug, o.blocks + more);
+                return new Way(List.copyOf(all), o.dug, o.blocks + end.blocks, end.room);
             }
             for (Side s : Side.FLAT) for (int up = -1; up <= 1; up++) {
                 Cell to = o.c.to(s).up(up);
-                if (Math.abs(to.x() - at.x()) > R - ROOM || Math.abs(to.z() - at.z()) > R - ROOM || Math.abs(to.y() - at.y()) > R - ROOM || !Walk.holds(b, to.up(-1))) continue;
+                if (Math.abs(to.x() - at.x()) > r - ROOM || Math.abs(to.z() - at.z()) > r - ROOM || Math.abs(to.y() - at.y()) > r - ROOM || done.contains(to) || !Walk.holds(b, to.up(-1))) continue;
                 int blocks = 0;
                 double cost = 1;
                 boolean ok = true;
@@ -239,11 +266,25 @@ public final class Hollow {
                     blocks++;
                     cost += facts.slow(c) ? SLOW : DIG;
                 }
+                cost += facts.seen(o.c, to);
                 int dug = o.dug + (blocks > 0 ? 1 : 0);
-                if (ok && dug <= LONG) open.add(new Open(to, o, o.cost + cost, dug, o.blocks + blocks));
+                if (ok && dug <= LONG && o.blocks + blocks <= most) open.add(new Open(to, o, o.cost + cost, dug, o.blocks + blocks));
             }
         }
         return null;
+    }
+
+    /** On foot from somewhere in a tunnel back to where that began, without anything to dig, or null. */
+    public static Way back(Blocks b, Cell from, Cell to) {
+        List<Cell> all = Walk.way(b, from, to, 2 * FURTHER, c -> safe(b, c) && safe(b, c.up(1)));
+        return all == null ? null : new Way(all, 0, 0);
+    }
+
+    /** Whether there still is room to fly at its end. */
+    static boolean wide(Blocks b, Way way) {
+        if (way.room == null) return true;
+        for (int x = 0; x < ROOM; x++) for (int y = 0; y < ROOM; y++) for (int z = 0; z < ROOM; z++) if (!free(b, way.room.add(x, y, z))) return false;
+        return true;
     }
 
     /** What has to be free for this step, in the order in which it is dug. */
@@ -254,19 +295,21 @@ public final class Hollow {
     /** What has to be free at the end, for the jump. */
     static List<Cell> above(Cell end) { return List.of(end.up(2), end.up(JUMP - 1)); }
 
-    /** Blocks to dig above it so that it can take off from there, or -1 when it can't. */
-    private int end(Cell c) {
+    private record End(int blocks, Cell room) { }
+
+    /** What there is to dig above it so that it can take off from there, or null when it can't. */
+    private End end(Cell c) {
         int n = 0;
         for (Cell a : above(c)) {
-            if (!safe(a) || !free(a) && !digs(a)) return -1;
+            if (!safe(a) || !free(a) && !digs(a)) return null;
             if (!free(a)) n++;
         }
-        int x = c.x() - at.x() + R, y = c.y() - at.y() + R, z = c.z() - at.z() + R, half = ROOM / 2;
+        int x = c.x() - at.x() + r, y = c.y() - at.y() + r, z = c.z() - at.z() + r, half = ROOM / 2;
         for (Side s : Side.FLAT) for (int up = 0; up <= BELOW; up++) {
             int rx = s.x > 0 ? x + 1 : s.x < 0 ? x - ROOM : x - half, rz = s.z > 0 ? z + 1 : s.z < 0 ? z - ROOM : z - half;
-            if (cube(rx, y - up, rz, ROOM) && leads(rx + (ROOM - WAY) / 2, y - up + (ROOM - WAY) / 2, rz + (ROOM - WAY) / 2, WAY, GONE)) return n;
+            if (cube(rx, y - up, rz, ROOM) && leads(rx + (ROOM - WAY) / 2, y - up + (ROOM - WAY) / 2, rz + (ROOM - WAY) / 2, WAY, GONE)) return new End(n, at.add(rx - r, y - up - r, rz - r));
         }
-        return -1;
+        return null;
     }
 
     private boolean shut(boolean[] seen, int x, int y, int z) {
@@ -278,7 +321,7 @@ public final class Hollow {
     /** From this corner in the box. It looks further than that, first in the direction it is already furthest in. */
     private boolean leads(int x, int y, int z, int wide, int gone) {
         var known = leads.computeIfAbsent(wide, w -> new HashMap<>());
-        Cell from = at.add(x - R, y - R, z - R);
+        Cell from = at.add(x - r, y - r, z - r);
         Boolean before = known.get(from);
         if (before != null) return before;
         PriorityQueue<Cell> next = new PriorityQueue<>((p, q) -> Double.compare(far(q), far(p)));

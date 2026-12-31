@@ -75,7 +75,7 @@ class SkyTripTest {
             assertEquals("", s.server.wrong(), this::told);
             assertEquals(SkyServer.OBSIDIAN - 10, s.server.obsidian());
             assertFalse(s.plate, "the elytra stays on while nothing is below");
-            assertTrue(s.server.airClicks() <= 8, "one below itself, and those of the frame with nothing beside them: " + s.server.airClicks());
+            assertTrue(s.server.airClicks() <= 11, "one below itself, three beside that, and those of the frame with nothing beside them: " + s.server.airClicks());
             assertEquals(0, s.server.unseen(), "it looks at what it clicks, or an anti-cheat counts it");
         }
     }
@@ -244,7 +244,8 @@ class SkyTripTest {
             // The limit for circling is 1200, and then it would go far away from here.
             reaches(1300, s::inPortal);
             assertTrue(s.server.y() < s.land + 2, this::told);
-            assertTrue(Math.hypot(s.server.x() - 20, s.server.z()) < 80, this::told);
+            // It looks for open space beside it first. 1,500 blocks in the overworld are fine.
+            assertTrue(Math.hypot(s.server.x() - 20, s.server.z()) < 187, this::told);
         }
     }
 
@@ -287,6 +288,7 @@ class SkyTripTest {
         s.c.monster(EntityType.WITHER, 60, 100, 0);
         until(20_000, () -> withWither(60, 100, s::inPortal));
         assertTrue(s.inPortal() || !s.c.outs.isEmpty(), this::told);
+        // Where it gives up, too: whoever logs in there later comes back to it.
         assertTrue(Math.hypot(s.server.x() - 60, s.server.z()) > 90, this::told);
         assertTrue(flights <= s.ticks / 100, flights + " times it forgot the way: " + told());
     }
@@ -307,8 +309,8 @@ class SkyTripTest {
         var outs = new java.util.ArrayList<Integer>();
         for (int i = 0; i < 7 && !outs.contains(0); i++) {
             for (int j = 0; j < 400 && s.c.outs.isEmpty(); j++) {
-                // On its way to a place that it has found.
-                if (FakeClient.get(s.c.fly.tripWork(), "over") != null) {
+                // On its way to a place that it has found, or down to it.
+                if (s.server.gliding() && Math.hypot(s.server.x() - 20, s.server.z()) < 100) {
                     s.c.health = Math.max(2, s.c.health - 6);
                     for (int slot = 9; slot <= 45; slot++) if (Bag.totem(Bag.item(slot)) || slot == 21 || slot == 22 || slot == 42) s.c.put(slot, "netherrack", 0);
                 }

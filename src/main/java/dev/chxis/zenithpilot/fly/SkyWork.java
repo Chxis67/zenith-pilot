@@ -26,7 +26,7 @@ import static com.zenith.Globals.CACHE;
  */
 final class SkyWork {
     /** Ticks to stay level for between two places, and to look for open space in the nether. */
-    private static final int BETWEEN = 100, SEARCH = 300, LONGEST = 600;
+    private static final int BETWEEN = 100, SEARCH = 300, LONGEST = 600, SHORT = 100, ABOVE_ONE = 200;
     /** How often it climbs back up for it in the overworld, how long that may take, and with how many rockets left. */
     private static final int CLIMBS = 2, CLIMBING = 1200, TO_CLIMB = 64;
     /** A ghast shoots from this far away when it sees someone, and ticks between two looks. */
@@ -61,13 +61,10 @@ final class SkyWork {
     boolean wanted() { return config.skyPortal && places < SkyDown.PLACES; }
     /** Not in the air this time. */
     boolean gaveUp() { return config.skyPortal && places >= SkyDown.PLACES; }
+    /** Whether the server takes no blocks in the air at all. */
+    boolean refuses() { return refuses; }
     /** Whether it is on the way down to a place, or just above it. */
     boolean coming() { return down != null && down.state() == SkyDown.State.COMING; }
-
-    /** Whether it has clicked at the place it is at. */
-    boolean trying() { return down != null && down.trying(); }
-    /** Something came up, so not here. */
-    void leave() { if (down != null) down.leave(); }
 
     /** It stands on something. When it had clicked, that was the block, and the next one is clicked the same way. */
     void stood() {
@@ -139,16 +136,29 @@ final class SkyWork {
         return biome != null && FORESTS.contains(biome.name());
     }
 
+    private void start(boolean nether) {
+        if (down != null) return;
+        down = new SkyDown(nether, places, config.skyPace);
+        down.begin(side);
+        if (nether) down.prefer(SkyWork::forest, c -> WorldBlocks.built(c.x(), c.y(), c.z()));
+    }
+
+    /** In the nether, while something else flies there: looks for places around x and z. */
+    void ahead(double x, double z) {
+        start(true);
+        down.around(x, z);
+        down.lookAhead(ground);
+    }
+
     private Lander.Look tick(boolean nether, boolean may, Predicate<Cell> allowed) {
-        if (down == null) {
-            down = new SkyDown(nether, places, config.skyPace);
-            down.begin(side);
-            if (nether) down.prefer(SkyWork::forest, c -> WorldBlocks.built(c.x(), c.y(), c.z()));
-        }
+        start(nether);
         ground.letGo();
         boolean quiet = quiet();
+        boolean came = coming();
         if (!quiet) down.leave();
+        boolean left = came && !coming();
         Lander.Look look = down.tick(ground, may && Steady.gliding() && (coming() || quiet), allowed);
+        if (came && !coming() && !BOT.isOnGround()) fly.info("Not down there at Y {}: {}", Math.round(ground.y()), left ? "something that shoots came into sight" : down.state() == SkyDown.State.FAILED ? down.why() : "it lost the way down");
         places = down.places();
         if (down.state() != SkyDown.State.FAILED) return look;
         places = SkyDown.PLACES;
@@ -195,12 +205,19 @@ final class SkyWork {
     /**
      * One tick in the air in the nether.
      * @param going whether it is on its way to one of the places
+     * @param x     where it looks for them, and z
+     * @param onGround whether a good place on the ground is known
      * @return how to look, or null when the wings go on
      */
-    Lander.Look nether(boolean may, boolean going, Predicate<Cell> allowed) {
+    Lander.Look nether(boolean may, boolean going, double x, double z, boolean onGround, Predicate<Cell> allowed) {
+        start(true);
+        down.around(x, z);
+        down.pushed(!may && Steady.gliding() && (coming() || quiet()));
         Lander.Look look = tick(true, may, allowed);
-        if (look == null && down.found().stream().noneMatch(allowed)) searched++;
-        if (look == null && wanted() && (searched > SEARCH || !going && ++looking > LONGEST)) {
+        boolean none = look == null && down.found().stream().noneMatch(allowed);
+        if (none) searched++;
+        // Nothing more comes from waiting when it has seen all of it, or when the ground will do as well.
+        if (look == null && wanted() && (none && complete() || searched > (onGround ? SHORT : SEARCH) || !going && ++looking > (onGround ? ABOVE_ONE : LONGEST))) {
             places = SkyDown.PLACES;
             fly.info("No place for a portal in the air here, so it looks for one on the ground");
         }
@@ -210,6 +227,7 @@ final class SkyWork {
     /** Places in the nether, best first, and how often it has looked all around. */
     List<Cell> found() { return down == null ? List.of() : down.found(); }
     int rounds() { return down == null ? 0 : down.rounds(); }
+    boolean complete() { return down != null && down.complete(); }
 
     // ---- on it ----
 
@@ -242,7 +260,7 @@ final class SkyWork {
     /** One tick of work on the bottom, or null when that is there. */
     Act base(Frame f, boolean alive) {
         if (base == null && (!hangs(f) || SkyBase.ready(ground, f, corners()))) return null;
-        if (base == null) base = new SkyBase(f, config.groundPace, corners());
+        if (base == null) base = new SkyBase(f, config.groundPace, corners(), pace(), side);
         Act act = base.tick(ground, alive);
         if (base.state() == SkyBase.State.DONE) base = null;
         return act;

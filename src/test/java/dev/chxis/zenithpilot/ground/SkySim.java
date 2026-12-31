@@ -152,7 +152,7 @@ final class SkySim implements Sky {
             guessed.put(put, n);
         }
         // Against nothing it is a block in the air, trusted or not.
-        boolean air = at0(spot.on()) == Kind.AIR && (put == null || put.equals(spot.on())) && with == Stuff.OBSIDIAN;
+        boolean air = at0(spot.on()) == Kind.AIR && (put == null || put.equals(spot.on())) && (with == Stuff.OBSIDIAN || with == Stuff.FILLER);
         if (air) send(() -> inAir(spot, with, n, put != null));
         else {
             clicks++;
@@ -164,6 +164,14 @@ final class SkySim implements Sky {
     // ---- the server ----
 
     private Body body() { return new Body(sx, sy, sz, sglide ? 0.6 : ssneak ? 1.5 : 1.8); }
+
+    /** Whether a player fits there between the blocks as they really are. */
+    boolean room(double x, double y, double z) {
+        Body b = new Body(x, y + 1e-4, z, 1.8 - 2e-4);
+        for (int cx = (int) Math.floor(x - 0.3); cx <= Math.floor(x + 0.3); cx++) for (int cz = (int) Math.floor(z - 0.3); cz <= Math.floor(z + 0.3); cz++)
+            for (int cy = (int) Math.floor(y); cy <= Math.floor(y + 1.8); cy++) if (solid(real(new Cell(cx, cy, cz))) && touches(b, new Cell(cx, cy, cz))) return false;
+        return true;
+    }
 
     private static boolean touches(Body b, Cell c) {
         return b.x + 0.3 > c.x() && b.x - 0.3 < c.x() + 1 && b.z + 0.3 > c.z() && b.z - 0.3 < c.z() + 1 && b.y + b.tall > c.y() + 1e-7 && b.y < c.y() + 1 - 1e-7;
@@ -201,7 +209,7 @@ final class SkySim implements Sky {
         } else {
             airTaken++;
             bag.merge(with, -1, Integer::sum);
-            set(c, Kind.OBSIDIAN);
+            set(c, with == Stuff.OBSIDIAN ? Kind.OBSIDIAN : Kind.BLOCK);
         }
         reply(n);
     }

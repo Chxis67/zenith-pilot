@@ -38,7 +38,10 @@ import dev.chxis.zenithpilot.ground.Foot;
 import dev.chxis.zenithpilot.ground.Frame;
 import dev.chxis.zenithpilot.ground.Hollow;
 import dev.chxis.zenithpilot.ground.Kind;
+import dev.chxis.zenithpilot.ground.Mauled;
+import dev.chxis.zenithpilot.ground.Nook;
 import dev.chxis.zenithpilot.ground.Reach;
+import dev.chxis.zenithpilot.ground.Room;
 import dev.chxis.zenithpilot.ground.Site;
 import dev.chxis.zenithpilot.ground.SiteSearch;
 import dev.chxis.zenithpilot.ground.Sky;
@@ -264,6 +267,13 @@ public final class GroundWork extends Module implements Sky {
     boolean falls() { return onFoot() && order.what != What.UP && sky.falls(order.frame); }
     /** Whether the server has told it since the last portal or login. */
     boolean knowsHealth() { return healthKnown; }
+    /** On the way down in the nether, where the flight doesn't look after it: something hits it, and the next time could be the last. */
+    boolean dying() {
+        if (!healthKnown || Bag.count(Bag::totem) > 0) return false;
+        var body = body();
+        return body.hurting() && !body.burning() && !BOT.isTouchingLava() && body.health() <= DYING;
+    }
+    private static final int DYING = 10;
     boolean ready() { return sinceJoin >= JOIN_WAIT && (healthKnown || healthWait >= HEALTH_WAIT); }
 
     int sinceJoin() { return sinceJoin; }
@@ -286,10 +296,24 @@ public final class GroundWork extends Module implements Sky {
     void tunnel(Hollow.Way way) {
         job(What.TUNNEL, way.start(), "Stepping out of the portal");
         tunnel = new Tunnel(way, config.groundPace);
+        wayThere = way.way();
+        lined = false;
     }
 
-    /** Whether it has what it takes to dig a tunnel: a pickaxe that has enough left for the portals after that, and room for what it digs. */
-    boolean digs() { return pickaxe() && Bag.room(GroundWork::filler); }
+    /** On foot back to the portal, from somewhere in the tunnel. */
+    void comeBack(Cell beside) {
+        Cell feet = Walk.feet(this);
+        var way = Hollow.back(this, feet, beside);
+        job(What.TUNNEL, feet, "Going back to the portal");
+        tunnel = way == null ? null : new Tunnel(way, config.groundPace);
+    }
+
+    /** How many blocks of a tunnel it can dig: with all pickaxes, but not what they need for the portals after that, and only with room for what it digs. */
+    int digs() {
+        int left = 0;
+        for (int slot = 9; slot <= Bag.OFFHAND; slot++) if (stuff(Stuff.PICKAXE).test(Bag.item(slot))) left += Bag.left(Bag.item(slot)) - SOMETHING_LEFT;
+        return pickaxe() && Bag.room(GroundWork::filler) ? left - FOR_PORTALS + SOMETHING_LEFT : 0;
+    }
     private static boolean pickaxe() { return Bag.count(s -> stuff(Stuff.PICKAXE).test(s) && Bag.left(s) > FOR_PORTALS) > 0; }
 
     void build(int later) {
@@ -421,6 +445,10 @@ public final class GroundWork extends Module implements Sky {
         lastHealth = -1;
         lastExtra = 0;
         sinceTotem = 1000;
+        nook = cell = null;
+        walls = null;
+        rose = false;
+        sinceNook = 0;
         floorY = Double.NaN;
         searched = 0;
         lastX = Double.NaN;
@@ -463,7 +491,7 @@ public final class GroundWork extends Module implements Sky {
 
     /** On a block in the air, the frame is the one that belongs to it, and the elytra stays on. */
     private void upThere() {
-        if (order.what == What.PORTAL && order.frame == null && BOT.isOnGround()) order.frame = sky.frame(Walk.at(this, x(), y(), z()));
+        if (order.what == What.PORTAL && order.frame == null && BOT.isOnGround()) order.frame = sky.frame(Walk.feet(this));
         if (sky.hangs(order.frame)) winged = true;
     }
 
@@ -594,14 +622,27 @@ public final class GroundWork extends Module implements Sky {
         if (stranger()) return true;
         boolean ground = !airborne && BOT.isOnGround(), calm = (builder == null || builder.calm()) && (tunnel == null || tunnel.calm());
         var body = body();
-        List<Fight.Foe> foes = foes();
+        boolean shelter = sheltered = shelter();
+        List<Fight.Foe> foes = shelter ? List.of() : foes();
         boolean creeper = foes.stream().anyMatch(f -> f.type() == Fight.Type.CREEPER);
         var stay = staying();
         // Each login beside those costs about 5 health, so it doesn't come back to them by itself. Into the portal beside it is quicker, unless they already hit it.
-        var many = stay == Danger.Stay.PORTAL && !body.hurting() ? List.<Fight.Foe>of() : Fight.tooHard(this, foes);
+        var many = shelter || stay == Danger.Stay.PORTAL && !body.hurting() ? List.<Fight.Foe>of() : Fight.tooHard(this, foes);
         if (!many.isEmpty()) {
             if (order.trip) fly.tripWork().fled();
             return leave(names(many) + " are beside it" + beware(body), 0, true);
+        }
+        // What it is low from is still beside it. After a totem, too: the next hit would only cost another one.
+        Entity by = nether() && healthKnown && (!shelter || body.hurting()) && body.health() + body.extra() < Mauled.WELL ? hitter() : null;
+        if (by != null) {
+            if (order.trip) fly.tripWork().fled();
+            return leave("a " + name(by) + " is beside it" + beware(body), 0, true);
+        }
+        if (shelter && !walls.done()) {
+            eat.reset();
+            fly.doing("Closing the portal in against monsters");
+            input(walls.tick(this), false);
+            return true;
         }
         // Right after a portal or a login neither the health nor the ground around is known.
         boolean early = sinceJoin < JOIN_WAIT && !body.hurting() && !creeper;
@@ -650,7 +691,7 @@ public final class GroundWork extends Module implements Sky {
         }
         if (order.what == What.PORTAL) return hold && order.trip ? held() : portal();
         if (!order.trip) return standing();
-        if (order.what == What.OUT) return outside(order.text) || done();
+        if (order.what == What.OUT) return outside(order.text) || higher() || done();
         if (order.what == What.BACK) return outside(order.text) || again();
         if (order.what == What.OPEN) return opening();
         if (order.what == What.UP) return builder == null && outside(order.text) || up();
@@ -737,6 +778,92 @@ public final class GroundWork extends Module implements Sky {
         };
     }
 
+    // ---- monsters where it came out ----
+
+    /** Built once at each place, when some are in the same cave. */
+    private Nook nook;
+    private volatile Cover walls;
+    private int sinceNook;
+    private boolean rose, lined;
+    private List<Cell> wayThere = List.of();
+    private static final int NOOK_FROM = 5, NOOK_EVERY = 5, NOOK_LONGEST = 120, NOOK_NEAR = 24;
+
+    /** It is about to close itself in. What it sees from there is different after that. */
+    boolean closes() { return walls != null && !walls.done(); }
+
+    /** Those that walk don't get at it now, also while it goes up from there and sees them. From those that shoot it is away sooner by going on. */
+    private boolean sheltered;
+
+    boolean closed() { return walls != null && walls.done(); }
+
+    private Cover wall(Nook n) {
+        sinceNook = 0;
+        return new Cover(n.walls(), Stuff.FILLER, n.walls().size(), config.groundPace, config.skyPace);
+    }
+    /** What it was before the walls along the tunnel, while those are missing. */
+    private Nook cell;
+    private int again;
+    private static final int WALLS = 6;
+
+    /** Whether it is closed in against those that walk, or about to be. */
+    private boolean shelter() {
+        if (nook == null) {
+            if (!order.trip || !nether() || !fly.tripWork().arrives() || sinceJoin < NOOK_FROM || !inPortal() || sinceNook++ % NOOK_EVERY != 0) return false;
+            var from = new ArrayList<Cell>();
+            for (var e : CACHE.getEntityCache().getEntities().values()) if (fierce(e) && Math.hypot(Math.hypot(e.getX() - x(), e.getZ() - z()), e.getY() - y()) < NOOK_NEAR) from.add(Cell.at(e.getX(), e.getY() + 0.5, e.getZ()));
+            if (from.isEmpty()) return false;
+            Cell feet = Walk.at(this, x(), y(), z());
+            var next = Nook.of(this, feet, from);
+            int each = Frame.PIECES + (config.skyPortal ? SkyBase.FILLER : 4), spare = Math.min(has(Stuff.FILLER), Bag.count(stuff(Stuff.OBSIDIAN)) + Bag.count(GroundWork::filler) - each);
+            if (next == null || spare < next.walls().size() || !Room.shares(this, feet, from)) return false;
+            nook = next;
+            walls = wall(next);
+            fly.info("Closing the portal in against {} monsters with {} blocks", from.size(), next.walls().size());
+        }
+        if (walls == null) return false;
+        boolean inside = CACHE.getEntityCache().getEntities().values().stream().anyMatch(e -> fierce(e) && Math.abs(e.getY() - nook.front().y()) < 3 && nook.in(this, Cell.at(e.getX(), e.getY() + 0.5, e.getZ())));
+        // With one of them in there it has to fight.
+        if (inside || !walls.done() && (++sinceNook > NOOK_LONGEST || !nook.in(this, Walk.at(this, x(), y(), z())))) {
+            fly.info("Not closed in after {} blocks: {}", walls.blocks(), inside ? "one of them is in there" : sinceNook > NOOK_LONGEST ? "it took too long" : "it isn't in there any more");
+            walls = null;
+            return false;
+        }
+        if (walls.done() && !rose && !nook.closed(this)) {
+            boolean digs = cell == null && lined;
+            // One of them stood where the block belongs.
+            if (!digs && sinceHurt > 0 && ++again < WALLS) walls = wall(nook);
+            else if (cell != null && cell.closed(this)) {
+                nook = cell;
+                cell = null;
+                walls = wall(nook);
+                if (order.what == What.TUNNEL) finished(Work.FAILED, "They stand where the walls of the way out belong");
+            } else {
+                fly.info("Not closed in any more, {} of {} blocks are there", nook.walls().stream().filter(c -> at(c).full()).count(), nook.walls().size());
+                walls = null;
+            }
+        } else if (walls.done() && cell != null) cell = null;
+        return walls != null && nook.in(this, Walk.at(this, x(), y(), z()));
+    }
+
+    /** Closed in under a roof that is too low for going up. It would take off against its own walls. */
+    boolean low() { return closed() && nook.up(this) == 0; }
+
+    /** From the closed step up to where those that walk don't reach it, and then it takes off. @return whether it is on its way */
+    private boolean higher() {
+        if (nook == null || !nook.front().equals(order.at) || rose && builder == null) return false;
+        if (builder == null) {
+            int up = nook.up(this);
+            if (up == 0) return false;
+            rose = true;
+            builder = nook.pillar(up, config.groundPace);
+        }
+        fly.doing("Building itself up out of reach of the monsters");
+        input(builder.tick(this, silent < ALIVE), false);
+        if (builder.state() == Builder.State.WORKING) return true;
+        builder = null;
+        return false;
+    }
+
     private boolean up() {
         working++;
         if (builder == null) {
@@ -757,8 +884,20 @@ public final class GroundWork extends Module implements Sky {
     private boolean digging() {
         if (tunnel == null) return finished(Work.FAILED, "It doesn't know the way any more");
         working++;
-        if (seen().stream().anyMatch(m -> Math.hypot(Math.hypot(m.x() - x(), m.z() - z()), m.y() - y()) < COMPANY)) return finished(Work.FAILED, "Something dangerous came near while it was digging");
-        fly.doing("Digging to where there is room to fly");
+        // Close to the portal that is the way out. Further off it goes on, and whoever looks after monsters does so here, too.
+        if (tunnel.gone() < REACH_BACK && !tunnel.leadsBack() && seen().stream().anyMatch(m -> Math.hypot(Math.hypot(m.x() - x(), m.z() - z()), m.y() - y()) < COMPANY)) return finished(Work.FAILED, "Something dangerous came near while it was digging");
+        if (walls != null && !lined && !tunnel.leadsBack()) {
+            lined = true;
+            var next = nook.along(this, wayThere);
+            if (next == null) fly.info("From {} through {}", nook.front(), wayThere);
+            if (next == null) return finished(Work.FAILED, "The way there leads through the open, with monsters outside");
+            cell = nook;
+            nook = next;
+            walls = wall(next);
+            again = 0;
+            return still("Closing the first steps in against monsters");
+        }
+        fly.doing(tunnel.leadsBack() ? order.text : "Digging to where there is room to fly");
         input(tunnel.tick(this, silent < ALIVE), false);
         return switch (tunnel.state()) {
             case WORKING -> true;
@@ -1071,6 +1210,7 @@ public final class GroundWork extends Module implements Sky {
 
     /** It stays where it is, and is still looked after. */
     private boolean finished(Work how, String text) {
+        if (order.trip && how != Work.DONE) fly.info("Didn't work: {}", text);
         order.what = What.STAND;
         order.text = null;
         builder = null;
@@ -1078,6 +1218,7 @@ public final class GroundWork extends Module implements Sky {
         fail(how, text.substring(0, 1).toLowerCase(java.util.Locale.ROOT) + (text.endsWith(".") ? text.substring(1, text.length() - 1) : text.substring(1)));
         save();
         if (!order.trip) fly.say(text);
+        else if (how != Work.DONE) fly.info("It didn't work here: {}", text);
         return still(text);
     }
 
@@ -1145,8 +1286,9 @@ public final class GroundWork extends Module implements Sky {
             case HOGLIN -> !e.isBaby() ? Fight.Type.HARD : null;
             case PIGLIN -> {
                 var hand = e.getEquipment().get(EquipmentSlot.MAIN_HAND);
-                yield (angry(e) || !golden()) && !e.isBaby() && (hand == null || hand.getId() != ItemRegistry.CROSSBOW.id()) ? Fight.Type.PIGLIN : null;
+                yield !angry(e) && golden() || e.isBaby() ? null : hand != null && hand.getId() == ItemRegistry.CROSSBOW.id() ? Fight.Type.CROSSBOW : Fight.Type.PIGLIN;
             }
+            case PIGLIN_BRUTE -> !e.isBaby() ? Fight.Type.BRUTE : null;
             case WITHER_SKELETON -> Fight.Type.HARD;
             // Each hit throws it back before it goes off. A charged one is too much.
             case CREEPER -> Boolean.TRUE.equals(e.getMetadataValue(17, MetadataTypes.BOOLEAN, Boolean.class)) ? null : Fight.Type.CREEPER;
@@ -1165,6 +1307,35 @@ public final class GroundWork extends Module implements Sky {
     /** Whether it can do nothing from down there, as when it digs itself up out of a cave. Going on brings it further away. */
     private boolean below(Entity e) { return STAY_BELOW.contains(e.getEntityType()) && y() - e.getY() >= TOO_HIGH; }
 
+    /** Those that hurt a lot and come running, and piglins with crossbows. */
+    private static boolean fierce(Entity e) {
+        return FIERCE.contains(e.getEntityType()) && monster(e) && e instanceof EntityLiving l && l.isAlive() && !l.isBaby();
+    }
+    private static final Set<EntityType> FIERCE = EnumSet.of(EntityType.PIGLIN, EntityType.PIGLIN_BRUTE, EntityType.HOGLIN, EntityType.ZOGLIN, EntityType.WITHER_SKELETON, EntityType.ENDERMAN, EntityType.ZOMBIFIED_PIGLIN);
+
+    /** Whether some of them are in the same cave, also round a corner. It flies through all of that when it is narrow. */
+    boolean sharesCave(Cell from) {
+        var all = new ArrayList<Cell>();
+        for (var e : CACHE.getEntityCache().getEntities().values()) if (fierce(e) && !below(e)) all.add(Cell.at(e.getX(), e.getY() + 0.5, e.getZ()));
+        return Room.shares(this, from, all);
+    }
+
+    /** The one that is nearest and can hit it where it is now, or null. */
+    Entity hitter() {
+        Entity best = null;
+        double near = Double.POSITIVE_INFINITY;
+        for (var e : CACHE.getEntityCache().getEntities().values()) {
+            if (!fierce(e)) continue;
+            double d = Math.hypot(Math.hypot(e.getX() - x(), e.getZ() - z()), e.getY() - y());
+            var hand = ((EntityLiving) e).getEquipment().get(EquipmentSlot.MAIN_HAND);
+            double reach = hand != null && hand.getId() == ItemRegistry.CROSSBOW.id() ? 2 * Mauled.REACH : Mauled.REACH;
+            if (d >= Math.min(near, reach) || d > FOE_NEAR && !visible(e.getX(), e.getY() + 1.4, e.getZ())) continue;
+            near = d;
+            best = e;
+        }
+        return best;
+    }
+
     private List<Fight.Foe> foes() {
         var all = new ArrayList<Fight.Foe>();
         for (var e : CACHE.getEntityCache().getEntities().values()) {
@@ -1173,7 +1344,7 @@ public final class GroundWork extends Module implements Sky {
             if (type == null || below(e)) continue;
             double d = Math.hypot(Math.hypot(e.getX() - x(), e.getZ() - z()), e.getY() - y());
             // Behind a block, a near one is there again in a moment.
-            if (d < FOE_NEAR || d < SEES && visible(e.getX(), e.getY() + 1.4, e.getZ())) all.add(foe(l, type));
+            if (d < FOE_NEAR && !(walls != null && walls.done()) || d < SEES && visible(e.getX(), e.getY() + 1.4, e.getZ())) all.add(foe(l, type));
         }
         return all;
     }
@@ -1188,6 +1359,8 @@ public final class GroundWork extends Module implements Sky {
         return (all.isEmpty() ? "nothing near" : String.join(", ", all)) + (able ? "" : ". Health " + (healthKnown ? body().health() + body().extra() : "unknown") + ", " + Bag.count(Bag::totem) + " totems, "
             + (has(Stuff.SWORD) == 0 ? "no sword" : Fight.able(this, foes) ? "room for it" : "too many or no room for it"));
     }
+
+    static String name(Entity e) { return e.getEntityType().name().toLowerCase(java.util.Locale.ROOT).replace('_', ' '); }
 
     private String beware(Care.Body body) { return (healthKnown ? ", and it has about " + Math.round(body.health() + body.extra()) + " health" : "") + ". Whoever joins there should eat an apple or leave at once"; }
 
@@ -1244,7 +1417,7 @@ public final class GroundWork extends Module implements Sky {
                 // It breaks what is in between.
                 if (far < Danger.WITHER || visible(e.getX(), e.getY() + 2, e.getZ())) wither = Math.min(wither, far);
             }
-            if (!monster(e) || below(e) || able && !shoots && e instanceof EntityLiving l && type(l) != null) continue;
+            if (!monster(e) || below(e) || sheltered && (shoots || fierce(e)) || able && !shoots && e instanceof EntityLiving l && type(l) != null) continue;
             double d = Math.hypot(Math.hypot(e.getX() - x(), e.getZ() - z()), e.getY() - y());
             if (d > SEES || !visible(e.getX(), e.getY() + 1.4, e.getZ())) continue;
             if (e.getEntityType() == EntityType.CREEPER) {
@@ -1277,9 +1450,11 @@ public final class GroundWork extends Module implements Sky {
 
     boolean visible(double x, double y, double z) { return visible(x(), eye(), z(), x, y, z); }
 
+    /** Fewer look through between two blocks that touch at a corner. */
+    private static final int LOOKS_PER_BLOCK = 10;
     private boolean visible(double fromX, double fromY, double fromZ, double x, double y, double z) {
         double dx = x - fromX, dy = y - fromY, dz = z - fromZ;
-        int steps = (int) Math.ceil(2 * Math.sqrt(dx * dx + dy * dy + dz * dz));
+        int steps = (int) Math.ceil(LOOKS_PER_BLOCK * Math.sqrt(dx * dx + dy * dy + dz * dz));
         for (int i = 1; i < steps; i++) if (blocks.at(Cell.at(fromX + dx * i / steps, fromY + dy * i / steps, fromZ + dz * i / steps)).full()) return false;
         return true;
     }

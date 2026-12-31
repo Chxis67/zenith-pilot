@@ -1,5 +1,7 @@
 package dev.chxis.zenithpilot.ground;
 
+import java.util.List;
+
 /**
  * Digs a {@link Hollow.Way} out, one block after the other, and walks along behind that. Each step is looked at again right
  * before it. When something flows in, it closes that with a block, and then it is over: the way back is still open.
@@ -26,6 +28,10 @@ public final class Tunnel {
 
     public State state() { return state; }
     public String why() { return why; }
+    /** It only walks, to a portal. */
+    public boolean leadsBack() { return way.room() == null; }
+    /** Steps from where it began. */
+    public int gone() { return at; }
     /** Nothing is half done, so there is time to eat. */
     public boolean calm() { return open == null && builder.calm(); }
     public void again() { builder.again(); }
@@ -71,7 +77,9 @@ public final class Tunnel {
         boolean end = at + 1 == all.size();
         Cell to = end ? null : all.get(at + 1);
         if (!end && !Walk.holds(g, to.up(-1))) return stuck("the floor is gone");
-        for (Cell c : end ? Hollow.above(feet) : Hollow.cells(feet, to)) {
+        // Before it breaks through. What it saw from far off may have been filled since then.
+        if (at + 2 >= all.size() && !Hollow.wide(g, way)) return stuck("there is no room behind it any more");
+        for (Cell c : !end ? Hollow.cells(feet, to) : way.room() == null ? List.<Cell>of() : Hollow.above(feet)) {
             if (!Hollow.safe(g, c)) return stuck("there is something bad beside the next block");
             if (g.at(c) == Kind.AIR) continue;
             if (g.at(c) != Kind.PLANT && !Hollow.digs(g, c)) return stuck("something else is in the way now");

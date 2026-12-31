@@ -4,6 +4,9 @@ import java.util.List;
 
 /** Whoever flies in the nether. */
 public interface Wings {
+        /** Logs out, and comes back by itself as long as that isn't too often. */
+        void leave(String why);
+
     /**
      * One tick, from the air or from solid ground, toward x and z in nether blocks. It moves the account and keeps itself out
      * of trouble. Once there it stays around in the air until someone else goes on.
@@ -27,6 +30,8 @@ public interface Wings {
     /** Those places, as x, y and z, to be kept with the trip. */
     default List<double[]> badPlaces() { return List.of(); }
     default void badPlaces(List<double[]> all) { }
+    /** Once per tick while someone else flies who has to know {@link #pushed}. */
+    default void waits() { }
     /** What has nearly run out for flying, or null. */
     String low();
     /** Whether lava is going to run near a place, as soon as someone comes near enough that the server moves it. */
