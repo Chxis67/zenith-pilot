@@ -144,15 +144,17 @@ class HandoverTest {
         assertEquals(List.of(0), c.outs);
     }
 
-    @Test void isLookedAfterWhenItCannotTakeOffAfterTheTrip() {
+    @Test void doesNotStandThereWhenItCannotTakeOffAfterTheTrip() {
         trip();
         c.put(20, "obsidian", 5); // not enough to get out again, so it goes on through the overworld
         c.joinAgain();
         for (int x = -40; x <= 40; x++) for (int z = -40; z <= 40; z++) c.block(x, FakeClient.FLOOR + 3, z, "stone");
         c.tick(100);
-        assertNull(c.fly.trip());
-        assertTrue(c.fly.ground().onFoot(), c.doing());
-        assertEquals(List.of(), c.outs);
+        assertNotNull(c.fly.trip(), "it isn't over before it flies");
+        assertTrue(c.doing().contains("Digging up"), c.doing());
+        // Nothing breaks here, so it leaves in the end.
+        for (int i = 0; i < 20_000 && c.outs.isEmpty(); i++) c.tick(1);
+        assertEquals(1, c.outs.size(), c.doing());
     }
 
     @Test void takesOffAfterTheTripAlsoWhenTheConnectionGoes() {
@@ -160,10 +162,10 @@ class HandoverTest {
         c.put(20, "obsidian", 5);
         c.joinAgain();
         c.tick(5);
-        assertNull(c.fly.trip());
+        assertNotNull(c.fly.trip());
         c.joinAgain();
         c.tick(5);
-        assertEquals("Getting ready to take off", c.doing());
+        assertEquals("Nether trip, at its end. Getting ready to take off", c.doing());
     }
 
     private FlightTasks tasks() throws IOException {
@@ -274,8 +276,9 @@ class HandoverTest {
         c.at(8.5, FakeClient.FLOOR, 9.5);
         c.put(13, "firework_rocket", 5);
         for (int i = 14; i < 20; i++) c.put(i, "firework_rocket", 0);
-        c.tick(80);
-        assertNull(c.fly.trip(), c.doing());
+        c.tick(200);
+        // Five are too few for a take-off as well.
+        assertEquals(List.of(0), c.outs, c.doing());
         assertTrue(c.fly.state().warning().contains("rockets"), c.fly.state().warning());
     }
 
