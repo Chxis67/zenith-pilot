@@ -63,6 +63,19 @@ class NetherWingsTest {
         assertEquals(-1, first(ServerboundMovePlayerRotPacket.class, 100), "no look after that");
     }
 
+    /** The same direction twice in a row is something the game never sends. */
+    @Test void looksALittleAsideEachTime() {
+        c.glide(true);
+        for (int i = 0; i < 3; i++) {
+            c.fly.wing(20 + i, 5, false, false);
+            c.sent.clear();
+            for (int t = 0; t < 40; t++) c.fly.freeze();
+            var looks = c.sent.stream().filter(ServerboundMovePlayerRotPacket.class::isInstance).map(ServerboundMovePlayerRotPacket.class::cast).toList();
+            assertEquals(1, looks.size());
+            assertNotEquals(com.zenith.Globals.BOT.getYaw(), looks.getFirst().getYaw());
+        }
+    }
+
     @Test void changesOneThatIsUsedUpAtOnce() {
         edge();
         c.wearElytra(1);

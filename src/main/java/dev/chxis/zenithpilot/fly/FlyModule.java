@@ -388,6 +388,7 @@ public final class FlyModule extends Module implements Pilot {
     /** One tick of the flight through the nether, which looks after everything itself. */
     void wing(float yaw, float pitch, boolean jump, boolean use) {
         missingTicks = 0;
+        steady.moved();
         flying = true;
         ticks++;
         measure();

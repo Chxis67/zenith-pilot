@@ -394,6 +394,33 @@ class TripTest {
         return first;
     }
 
+    /** The flyer can't walk, so in a nook it only says so. */
+    @Test void walksOutOfANookOnce() {
+        String why = "There is no room to take off";
+        Cell room = new Cell(6, 64, 0);
+        for (var v : new Verdict[]{new Verdict(How.BAD, null, "no room", room), new Verdict(How.GOOD, room, "")}) {
+            Trip t = nook();
+            assertEquals(new Do(What.STEP_OUT, room, 0, 0, "Walking to where there is room to take off"), t.tick(inNook(Work.NEVER, why, v)));
+            assertEquals(What.STEP_OUT, t.tick(inNook(Work.BUSY, null, v)).what());
+            assertEquals(What.FLY, t.tick(inNook(Work.DONE, null, v)).what());
+            assertEquals(What.STOP, t.tick(inNook(Work.NEVER, why, v)).what(), "it doesn't walk around for ever");
+        }
+        assertEquals(What.STOP, nook().tick(inNook(Work.NEVER, why, new Verdict(How.BAD, null, "no room"))).what());
+        assertEquals(What.STOP, nook().tick(inNook(Work.NEVER, "No elytra left", new Verdict(How.GOOD, room, ""))).what());
+    }
+
+    private static Seen inNook(Work work, String why, Verdict v) { return new Seen(true, true, false, 5000, 0, work, why, v, 30, false, null, false); }
+
+    private static Trip nook() {
+        var saved = new Trip.Saved();
+        saved.x = 80_000;
+        saved.shortest = 100;
+        saved.leg = Leg.FLY;
+        Trip t = new Trip(saved, () -> { });
+        assertEquals(What.FLY, t.tick(inNook(Work.BUSY, null, null)).what());
+        return t;
+    }
+
     /** Also across a restart, because every login may be one. */
     @Test void comesBackToOnePlaceOnlyAFewTimes() {
         Fake f = new Fake(new Random(3), 0, 0);

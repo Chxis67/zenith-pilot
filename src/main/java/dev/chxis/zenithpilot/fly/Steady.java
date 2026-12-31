@@ -294,6 +294,9 @@ final class Steady {
         send(aside(yaw), pitch);
     }
 
+    /** Someone else flies on, so the next look isn't the one after the last anymore. */
+    void moved() { nudged = false; }
+
     private void send(float yaw, float pitch) {
         sinceLook = 0;
         Bag.send(new ServerboundMovePlayerRotPacket(false, false, yaw, pitch));
