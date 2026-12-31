@@ -183,6 +183,18 @@ class NetherFlightTest {
         assertEquals(0, g.touches + g.lavaTicks + g.ownBacks);
     }
 
+    /** Looking back every tick keeps it in place with a rocket on, but it went nine times round in a second. */
+    @Test void doesntWhirlRound() {
+        int flips = 0, ticks = 0;
+        for (long seed = 1; seed <= 3; seed++) {
+            var g = fly(caves(seed), "normal", seed);
+            flips += g.flips;
+            ticks += g.t;
+            assertTrue(g.mostTurns <= 4, g.mostTurns + " turns in a second");
+        }
+        assertTrue(flips * 50 < ticks, flips + " of " + ticks);
+    }
+
     /** Skeletons everywhere below. Standing still for the land above one it was shot down to half its health. */
     @Test void doesntStandStillWhereSomethingShoots() {
         for (boolean sees : new boolean[]{true, false}) {
@@ -199,6 +211,50 @@ class NetherFlightTest {
             }
             assertTrue(hits <= (sees ? 1 : 20), hits + " hits, told of them: " + sees);
         }
+    }
+
+    /** Halls over the lava sea with low doors between them. It waited 2 blocks above the lava, and a fireball knocked it in. */
+    @Test void standsStillHighAboveLava() {
+        var halls = Terrain.made(16, 80, (x, y, z) -> y < 5 || y > (z % 96 < 16 ? 44 : 100) || x < 40 || x > 216 ? Terrain.SOLID : y < 32 ? Terrain.LAVA : Terrain.AIR);
+        int low = 0;
+        for (long seed = 1; seed <= 4; seed++) {
+            var g = new FakeGame(halls, NetherSim.faults("newland"), seed, new RouteSearch(), 128.5, 40, 24.5, 128, 1230, 30);
+            assertFalse(NetherSim.fly(g));
+            assertTrue(g.flight.arrived(), g.end);
+            low += g.stoodLow;
+        }
+        assertTrue(low < 150, low + " ticks");
+    }
+
+    /** The server moves it back and doesn't take the next starts. Each looked like a glide, so it never saw how far it fell, and ended in lava. */
+    @Test void leavesWhenItCannotGlideOverLava() {
+        var sea = Terrain.made(16, 80, (x, y, z) -> y < 5 || y > 110 || x < 40 || x > 216 ? Terrain.SOLID : y < 32 ? Terrain.LAVA : Terrain.AIR);
+        for (int lost : new int[]{1, 40}) for (long seed = 1; seed <= 4; seed++) {
+            var g = new FakeGame(sea, NetherSim.faults("normal"), seed, new RouteSearch(), 128.5, 60, 24.5, 128, 1230, 30);
+            while (g.t < 200) assertTrue(g.tick());
+            g.refuseStarts();
+            g.refuses = lost;
+            g.back(new double[]{g.x, lost == 1 ? 50 : 44, g.z, 0, 0, 0});
+            g.gliding = false;
+            assertFalse(NetherSim.fly(g));
+            assertTrue(g.flight.arrived(), g.end);
+            assertEquals(0, g.lavaTicks);
+            assertEquals(lost == 1 ? 0 : 1, g.rejoins);
+        }
+    }
+
+    @Test void saysThatItHangsOverLava() {
+        var sea = Terrain.made(16, 80, (x, y, z) -> y < 5 || y > 110 || x < 40 || x > 216 ? Terrain.SOLID : y < 32 ? Terrain.LAVA : Terrain.AIR);
+        var g = new FakeGame(sea, NetherSim.faults("normal"), 1, new RouteSearch(), 128.5, 60, 24.5, 128, 1230, 30);
+        while (g.t < 200) assertTrue(g.tick());
+        g.faults.refuseStays = 1;
+        g.refuseStarts();
+        g.refuses = 1000;
+        g.back(new double[]{g.x, 60, g.z, 0, 0, 0});
+        g.gliding = false;
+        assertFalse(NetherSim.fly(g));
+        assertEquals(0, g.lavaTicks);
+        assertTrue(g.end.contains("LOW OVER LAVA"), g.end);
     }
 
     @Test void goesAroundLandThatNeverComes() {
@@ -553,6 +609,33 @@ class NetherFlightTest {
         assertEquals(Use.NOTHING, ordinary(new Body(15, 0, 20, 8, 0, false), BAG), "heals by itself");
         assertEquals(Use.GOLDEN_APPLE, ordinary(new Body(11, 0, 20, 0, 0, false), BAG));
         assertEquals(Use.NOTHING, ordinary(new Body(11, 0, 20, 0, 0, false), new Bag(64, 0, 8, 0, 5, true)), "not for that");
+    }
+
+    /** After lava at a portal it burned from 15.7 health down to 7.7 with 64 good apples in the bag, and ate carrots. */
+    @Test void eatsAnAppleBeforeTheFireTakesTooMuch() {
+        var good = new Bag(64, 0, 64, 0, 5, true);
+        assertEquals(Use.NOTHING, ordinary(new Body(20, 0, 20, 5, 0, true), good), "the fire doesn't take that much");
+        assertEquals(Use.ENCHANTED_APPLE, ordinary(new Body(15.7, 0, 20, 5, 0, true), good));
+        assertEquals(Use.GOLDEN_APPLE, ordinary(new Body(15.7, 0, 20, 5, 0, true), BAG), "an ordinary one will do");
+        assertEquals(Use.ENCHANTED_APPLE, ordinary(new Body(10, 0, 20, 5, 0, true), BAG));
+        assertNotEquals(Use.ENCHANTED_APPLE, ordinary(new Body(10, 0, 20, 5, 300, true), good), "fireproof already");
+        assertNotEquals(Use.ENCHANTED_APPLE, ordinary(new Body(10, 0, 20, 5, 0, false), good), "nothing burns");
+    }
+
+    @Test void dropsTheCarrotForTheApple() {
+        var care = new Care(2);
+        var hungry = now(false, true, new Body(16, 0, 17, 0, 0, false), BAG, false);
+        for (int i = 0; i < 10; i++) {
+            care.look(hungry);
+            assertEquals(Use.FOOD, care.eat(hungry, true));
+        }
+        var burning = now(false, true, new Body(9, 0, 17, 0, 0, true), BAG, false);
+        care.look(burning);
+        assertEquals(Use.NOTHING, care.eat(burning, false), "the key has to be let go");
+        for (int i = 0; i < 32; i++) {
+            care.look(burning);
+            assertEquals(Use.ENCHANTED_APPLE, care.eat(burning, false));
+        }
     }
 
     private NetherFlight.Order popped(int limit, int left) {

@@ -9,11 +9,12 @@ import java.util.function.Predicate;
 
 /**
  * Looks for places in the nether to land and build on, a bit at a time while the account circles. The height carries over to
- * the overworld, and the server takes the place nearest to that. So higher is better: lower down it is a cave more often.
+ * the overworld, and the server takes the place nearest to that. So higher is better: lower down it is a cave more often. Of 39
+ * places on land, half of them mountains, that were 18 from Y 60, 13 from 80, 7 from 100 and 1 from 115.
  */
 public final class NetherSites {
     private static final int REACH = 56, PER_TICK = 60, MOST = 12, SAME = 10;
-    private static final int HIGH = 90, LOWEST = 45, HIGHEST = 112;
+    private static final int HIGH = 110, LOWEST = 45, HIGHEST = 112;
     /** Below this the ground of the overworld is hardly ever the nearest place. */
     private static final int ENOUGH = 64;
     private static final int ROOM = 10, LAVA = 4;

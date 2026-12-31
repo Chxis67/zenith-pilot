@@ -45,6 +45,16 @@ public record Frame(Cell start, boolean alongX) {
         return true;
     }
 
+    /** Whether it has gone out, and what is beside it runs in. Nobody lights it then, and nobody should stand in it. */
+    public boolean floods(Blocks b) {
+        if (lit(b)) return false;
+        for (int[] i : INSIDE) for (int off = -1; off <= 1; off++) {
+            Kind k = b.at(before(i[0], i[1], off));
+            if (k == Kind.LAVA || k == Kind.WATER) return true;
+        }
+        return false;
+    }
+
     /** How many of the ten are there. */
     public int done(Blocks b) {
         int n = 0;

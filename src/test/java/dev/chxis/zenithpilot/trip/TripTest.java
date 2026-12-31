@@ -446,6 +446,38 @@ class TripTest {
         assertEquals(What.STEP_OUT, afterAMonster(Leg.IN, true, new Verdict(How.GOOD, new Cell(0, 64, 0), "")));
     }
 
+    /** No time to look round then, and no logging out where the lava runs in as long as anything else is left. */
+    @Test void hurriesWhenThePortalGoesOutInLava() {
+        Cell up = new Cell(0, 65, 1);
+        Verdict on = new Verdict(How.BAD, up, "lava", up, false, true), closed = new Verdict(How.BAD, null, "lava", null, false, true), low = new Verdict(How.BAD, up, "lava", null, false, true);
+        assertEquals(What.STEP_OUT, inNether().tick(arrivedAt(on, Work.BUSY)).what());
+        assertEquals(What.BACK, inNether().tick(arrivedAt(low, Work.BUSY)).what(), "up onto the block, which is dry");
+        Trip t = inNether();
+        var in = t.tick(arrivedAt(low, Work.BUSY));
+        var up2 = t.tick(arrivedAt(low, Work.FAILED));
+        assertEquals(What.BACK, up2.what());
+        assertNotEquals(in, up2, "or it wouldn't start again");
+        assertEquals(What.STOP, t.tick(arrivedAt(new Verdict(How.BAD, up, "lava"), Work.FAILED)).what(), "on the block");
+        t = inNether();
+        assertEquals(What.OPEN, t.tick(arrivedAt(closed, Work.BUSY)).what());
+        assertEquals(What.WAIT, t.tick(arrivedAt(closed, Work.FAILED)).what());
+        assertEquals(What.STEP_OUT, t.tick(arrivedAt(on, Work.BUSY)).what());
+        t = inNether();
+        What last = null;
+        for (int i = 0; i < 1000 && last != What.STOP; i++) last = t.tick(arrivedAt(closed, i == 1 ? Work.FAILED : Work.BUSY)).what();
+        assertEquals(What.STOP, last);
+    }
+
+    private static Trip inNether() {
+        var saved = new Trip.Saved();
+        saved.x = 80_000;
+        saved.shortest = 100;
+        saved.leg = Leg.IN;
+        return new Trip(saved, () -> { });
+    }
+
+    private static Seen arrivedAt(Verdict v, Work work) { return new Seen(true, true, false, 0, 0, work, "it can't", v, 30, false, null, false); }
+
     private static What afterAMonster(Leg leg, boolean lit, Verdict v) {
         var saved = new Trip.Saved();
         saved.x = 80_000;

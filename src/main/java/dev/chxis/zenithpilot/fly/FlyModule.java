@@ -396,6 +396,17 @@ public final class FlyModule extends Module implements Pilot {
             .input(Input.builder().jumping(jump).rightClick(use).hand(Hand.MAIN_HAND).clickTarget(ClickTarget.None.INSTANCE).build()).build());
     }
 
+    /** Hanging in a vine it only climbs. One hit from above and it is gone. */
+    void cut(Cell vine) {
+        missingTicks = 0;
+        steady.moved();
+        flying = true;
+        ticks++;
+        measure();
+        INPUTS.submit(InputRequest.builder().owner(this).priority(INPUT_PRIORITY).yaw(BOT.getYaw()).pitch(90)
+            .input(Input.builder().leftClick(true).hand(Hand.MAIN_HAND).clickTarget(new ClickTarget.BlockPosition(vine.x(), vine.y(), vine.z())).build()).build());
+    }
+
     /** A tick in which nothing moves, like the game does it where the land isn't loaded. */
     void freeze() {
         flying = true;
@@ -871,14 +882,16 @@ public final class FlyModule extends Module implements Pilot {
     }
 
     /** Whether it can take off from there. */
-    boolean runway(Cell c) { return !Float.isNaN(runway(c.x() + 0.5, c.y(), c.z() + 0.5)); }
+    boolean runway(Cell c) { return Runway.any(c.x() + 0.5, c.y(), c.z() + 0.5, World.getCurrentDimension().buildHeight(), FlyModule::wall); }
 
     private float runway() { return runway(BOT.getX(), BOT.getY(), BOT.getZ()); }
 
     private float runway(double from, double feet, double at) {
         return Runway.find(from, feet, at, wanted(BOT.getYaw()), World.getCurrentDimension().buildHeight(),
-            (x, y, z) -> World.isChunkLoadedBlockPos(x, z) && solid(World.getBlockStateId(x, y, z)));
+            FlyModule::wall);
     }
+
+    private static boolean wall(int x, int y, int z) { return World.isChunkLoadedBlockPos(x, z) && solid(World.getBlockStateId(x, y, z)); }
 
     static boolean standing() {
         for (int i = 0; i < 4; i++) {

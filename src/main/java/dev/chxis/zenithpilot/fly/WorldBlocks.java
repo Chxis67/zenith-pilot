@@ -4,6 +4,7 @@ import com.zenith.cache.data.chunk.Chunk;
 import com.zenith.mc.block.Block;
 import com.zenith.mc.block.BlockRegistry;
 import dev.chxis.zenithpilot.ground.Blocks;
+import dev.chxis.zenithpilot.ground.Cell;
 import dev.chxis.zenithpilot.ground.Kind;
 
 import java.util.Arrays;
@@ -13,6 +14,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static com.zenith.Globals.BLOCK_DATA;
+import static com.zenith.Globals.BOT;
 import static com.zenith.Globals.CACHE;
 
 /** The world as Zenith knows it, in the few kinds that matter on foot. */
@@ -30,9 +32,11 @@ final class WorldBlocks implements Blocks {
     /** Not the frosted one, which melts under whoever stands there. */
     private static final Set<String> ICE = Set.of("ice", "packed_ice", "blue_ice");
 
+    /** Whoever is in there climbs and doesn't take off, so it doesn't go in. */
+    private static final Set<String> CLIMBS = Set.of("twisting_vines", "twisting_vines_plant", "weeping_vines", "weeping_vines_plant", "vine", "cave_vines", "cave_vines_plant", "ladder", "scaffolding");
     /** What isn't a full block and nobody misses. */
-    private static final Set<String> SCRAP = Set.of("snow", "iron_bars", "lantern", "soul_lantern", "chain", "vine", "cave_vines", "cave_vines_plant", "glow_lichen", "bamboo", "big_dripleaf", "azalea",
-        "flowering_azalea", "scaffolding", "ladder", "chorus_plant", "candle", "sea_pickle", "turtle_egg");
+    private static final Set<String> SCRAP = Set.of("snow", "iron_bars", "lantern", "soul_lantern", "chain", "glow_lichen", "bamboo", "big_dripleaf", "azalea",
+        "flowering_azalea", "chorus_plant", "candle", "sea_pickle", "turtle_egg");
     private static final List<String> SCRAPS = List.of("_slab", "_stairs", "_carpet", "_fence", "_wall", "_pane", "_candle");
     /** Soul sand and mud are 14/16 high, farmland and paths 15/16. */
     private static final double LOW = 0.87;
@@ -62,6 +66,7 @@ final class WorldBlocks implements Blocks {
         if (ICE.contains(name)) return Kind.ICE;
         if (HARM.contains(name) || name.endsWith("shulker_box") || name.startsWith("infested_")) return Kind.HARM;
         if (BLOCK_DATA.getFluidState(state) != null) return Kind.WATER;
+        if (CLIMBS.contains(name)) return Kind.SCRAP;
         var boxes = BLOCK_DATA.getCollisionBoxesFromBlockStateId(state);
         if (boxes.isEmpty() && b.destroySpeed() <= 0.1f) return Kind.PLANT;
         var box = boxes.size() == 1 ? boxes.getFirst() : null;
@@ -73,6 +78,16 @@ final class WorldBlocks implements Blocks {
         if (name.equals("sand") || name.equals("red_sand")) return Kind.SAND;
         if (b.fallingBlock() || name.startsWith("suspicious_")) return Kind.GRAVEL;
         return GROUND.contains(name) || name.endsWith("_ore") ? Kind.GROUND : Kind.BLOCK;
+    }
+
+    /** What it hangs in, or null. */
+    static Cell climbs() {
+        int x = (int) Math.floor(BOT.getX()), y = (int) Math.floor(BOT.getY()), z = (int) Math.floor(BOT.getZ());
+        for (int up = 1; up >= 0; up--) {
+            Block b = com.zenith.feature.player.World.getBlock(x, y + up, z);
+            if (b != null && CLIMBS.contains(b.name())) return new Cell(x, y + up, z);
+        }
+        return null;
     }
 
     /** Of a fortress, a bastion or a base. */

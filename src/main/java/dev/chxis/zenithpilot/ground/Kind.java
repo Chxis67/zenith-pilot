@@ -11,7 +11,7 @@ public enum Kind {
     GROUND,
     /** The same, but it falls when nothing is below. */
     SAND,
-    /** Falls, and isn't for standing on. */
+    /** Falls. It walks on it where that can't happen, on beaches, but doesn't click on it. */
     GRAVEL,
     /** Any other full block: leaves, and everything people build with. */
     BLOCK,
@@ -30,7 +30,7 @@ public enum Kind {
     /** Can be stood on and clicked on, and stays where it is. */
     public boolean firm() { return this == GROUND || this == SAND || this == BLOCK || this == OBSIDIAN; }
     /** Can be stood on. */
-    public boolean floor() { return firm() || this == LOW || this == ICE; }
+    public boolean floor() { return firm() || this == LOW || this == ICE || this == GRAVEL; }
     /** Fills its whole place. */
     public boolean full() { return firm() || this == GRAVEL || this == ICE; }
     /** Someone can stand in it without harm. */
