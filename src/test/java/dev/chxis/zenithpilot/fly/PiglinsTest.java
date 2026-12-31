@@ -124,6 +124,17 @@ class PiglinsTest {
         c.monster(EntityType.GHAST, 20, 18.5, FLOOR + 5, 8.5, false);
         assertTrue(until(400, () -> c.doing().contains("up out of reach") || c.doing().contains("back")), () -> c.doing() + see());
         assertTrue(c.doing().contains("up out of reach"), () -> c.doing() + see());
+        // Up there the flight finds no way, so it has to get down again and back into the portal.
+        c.tick(1);
+        c.fly.ground().cancel();
+        c.at(nook.front().middleX(), FLOOR + 4, nook.front().middleZ());
+        for (int y = 0; y < 4; y++) c.block(nook.front().x(), FLOOR + y, nook.front().z(), "netherrack");
+        c.fly.ground().back(nook.front());
+        for (int i = 0; i < 80 && !c.doing().contains("down again"); i++) {
+            c.fly.ground().count();
+            c.fly.ground().tick(false);
+        }
+        assertTrue(c.doing().contains("down again"), c.doing());
         assertEquals(0, c.outs.size(), c.warning());
     }
 

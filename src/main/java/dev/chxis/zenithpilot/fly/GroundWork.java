@@ -445,10 +445,14 @@ public final class GroundWork extends Module implements Sky {
         lastHealth = -1;
         lastExtra = 0;
         sinceTotem = 1000;
-        nook = cell = null;
-        walls = null;
-        rose = false;
-        sinceNook = 0;
+        // The walls stay where they are, whatever it does next there.
+        if (nook == null || Math.hypot(nook.front().middleX() - x(), nook.front().middleZ() - z()) > NOOK_LEFT || !nether()) {
+            nook = cell = null;
+            walls = null;
+            rose = false;
+            sinceNook = 0;
+        }
+        lowers = null;
         floorY = Double.NaN;
         searched = 0;
         lastX = Double.NaN;
@@ -739,6 +743,7 @@ public final class GroundWork extends Module implements Sky {
     /** @return whether it is still on the way there */
     private boolean outside(String text) {
         if (work != Work.BUSY) return still(text);
+        if (lower()) return true;
         if (stepOut == null) stepOut = new StepOut(order.at);
         if (stepOut.done()) return false;
         input(stepOut.tick(this), false);
@@ -803,6 +808,9 @@ public final class GroundWork extends Module implements Sky {
     /** What it was before the walls along the tunnel, while those are missing. */
     private Nook cell;
     private int again;
+    /** Down from up there. */
+    private Builder lowers;
+    private static final int NOOK_LEFT = 8;
     private static final int WALLS = 6;
 
     /** Whether it is closed in against those that walk, or about to be. */
@@ -848,6 +856,21 @@ public final class GroundWork extends Module implements Sky {
     /** Closed in under a roof that is too low for going up. It would take off against its own walls. */
     boolean low() { return closed() && nook.up(this) == 0; }
 
+    /** From up there back down into the closed step, for whatever begins there. @return whether it is on its way */
+    private boolean lower() {
+        if (nook == null || !rose || stepOut != null || order.at == null || order.at.y() > nook.front().y()) return false;
+        if (lowers == null) {
+            if (!nook.on(Walk.at(this, x(), y(), z()))) return false;
+            lowers = nook.down(config.groundPace);
+        }
+        fly.doing("Digging itself down again to the portal");
+        input(lowers.tick(this, silent < ALIVE), false);
+        if (lowers.state() == Builder.State.WORKING) return true;
+        lowers = null;
+        rose = false;
+        return false;
+    }
+
     /** From the closed step up to where those that walk don't reach it, and then it takes off. @return whether it is on its way */
     private boolean higher() {
         if (nook == null || !nook.front().equals(order.at) || rose && builder == null) return false;
@@ -886,6 +909,7 @@ public final class GroundWork extends Module implements Sky {
         working++;
         // Close to the portal that is the way out. Further off it goes on, and whoever looks after monsters does so here, too.
         if (tunnel.gone() < REACH_BACK && !tunnel.leadsBack() && seen().stream().anyMatch(m -> Math.hypot(Math.hypot(m.x() - x(), m.z() - z()), m.y() - y()) < COMPANY)) return finished(Work.FAILED, "Something dangerous came near while it was digging");
+        if (nook != null && rose && nook.on(Walk.at(this, x(), y(), z()))) return finished(Work.FAILED, "It stands up on its own blocks");
         if (walls != null && !lined && !tunnel.leadsBack()) {
             lined = true;
             var next = nook.along(this, wayThere);
