@@ -51,6 +51,13 @@ class DangerTest {
         return s;
     }
 
+    /** Blazes and wither skeletons live there. Nothing that grows in the nether is a whole floor of {@link Kind#BLOCK}. */
+    @Test void doesNotLandOnAFortress() {
+        assertFalse(search(new Bridge(true)).found().isEmpty(), "the land beside it is good");
+        assertTrue(search(new Bridge(true)).found().stream().allMatch(c -> c.x() > 14), "chose " + search(new Bridge(true)).found().getFirst());
+        assertEquals(0, search(new Bridge(false)).found().size());
+    }
+
     /** Danger is asked first, so nothing it knows is near. Logging out keeps the fire, and each login costs more health. */
     @Test void eatsWhenOnlyTheFireHurts() {
         for (int health = 1; health <= 8; health++) {

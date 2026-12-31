@@ -78,8 +78,11 @@ public final class NetherSites {
     private static int cost(Cell c) { return Math.max(0, HIGH - c.y()); }
 
     static boolean good(Blocks b, Cell feet) {
+        int built = 0;
         for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
             Kind under = b.at(feet.add(dx, -1, dz));
+            // A whole floor of what doesn't grow there is a fortress, with its monsters, or somebody's.
+            if (under == Kind.BLOCK && ++built == 9) return false;
             if (under != Kind.GROUND && under != Kind.BLOCK) return false;
             for (int up = 0; up < ROOM; up++) if (!b.at(feet.add(dx, up, dz)).free()) return false;
         }
