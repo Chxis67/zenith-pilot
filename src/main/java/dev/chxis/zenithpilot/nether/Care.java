@@ -107,8 +107,8 @@ final class Care {
         var body = now.body();
         double health = body.health() + body.extra();
         if (ticks - hurtAt > STILL_HURT || now.bag().totems() > 0) return null;
-        // Out there it would go on, and here is something against it.
-        if (health > LAST && now.bag().enchanted() + now.bag().apples() > 0 && ticks - saves[saved % SAVES] > SAVES_WITHIN) return null;
+        // An effect lasts over a logout, and here is something against it. After a hard hit it is better to be gone.
+        if (goesOn() && health > LAST && now.bag().enchanted() + now.bag().apples() > 0 && ticks - saves[saved % SAVES] > SAVES_WITHIN) return null;
         String left = "Only " + (int) Math.ceil(body.health()) + " health left";
         // In lava and on fire that is the very last thing to do: whoever joins again is still in it.
         if (now.inLava() || body.burning()) return health <= LAST && body.fireproof() == 0 ? left + (now.inLava() ? ", and it is in lava" : ", and it is burning") : null;
@@ -173,9 +173,11 @@ final class Care {
     /** Whether what it eats must be done by now, even if we haven't heard of it. */
     boolean done() { return eating == Use.NOTHING || since >= EATS_SURELY; }
 
+    /** Whether something takes a little again and again, as an effect does. */
+    private boolean goesOn() { return dropped >= DROPS && ticks - drops[dropped % DROPS] < DROPS_WITHIN && ticks - burntAt > STILL_HURT; }
+
     private boolean badly(Now now) {
-        boolean goesOn = dropped >= DROPS && ticks - drops[dropped % DROPS] < DROPS_WITHIN && ticks - burntAt > STILL_HURT;
-        return now.body().health() + now.body().extra() <= (goesOn ? BADLY_SOON : BADLY) && (now.inLava() || now.body().burning() || ticks - hurtAt < STILL_HURT);
+        return now.body().health() + now.body().extra() <= (goesOn() ? BADLY_SOON : BADLY) && (now.inLava() || now.body().burning() || ticks - hurtAt < STILL_HURT);
     }
 
     private Use wanted(Now now) {
