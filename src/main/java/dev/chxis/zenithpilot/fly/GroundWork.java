@@ -646,6 +646,10 @@ public final class GroundWork extends Module implements Sky {
             if (order.trip) fly.tripWork().fled();
             return leave("a " + name(by) + " is beside it" + beware(body), 0, true);
         }
+        if (shelter && waits() && shelled > SHELL_LONGEST) {
+            if (order.trip) fly.tripWork().fled();
+            return leave("monsters stand beside the portal and don't go away", MANY_MINUTES, true);
+        }
         if (shelter && !walls.done()) {
             eat.reset();
             // The next hit comes sooner than the walls. Like this it can still come back by itself.
@@ -672,10 +676,6 @@ public final class GroundWork extends Module implements Sky {
                 input(dig, false);
                 return true;
             }
-        }
-        if (shelter && nook.shell(this) && shelled > SHELL_LONGEST) {
-            if (order.trip) fly.tripWork().fled();
-            return leave("monsters stand on both sides of the portal and don't go away", MANY_MINUTES, true);
         }
         if (soon) return still("Waiting for the world");
         // Right after a portal or a login neither the health nor the ground around is known.
@@ -847,15 +847,16 @@ public final class GroundWork extends Module implements Sky {
 
     /** When one side is free, the step there gets its walls first, and then the block in between goes. */
     private void widen() {
-        if (++shelled % SHELL_LOOK != 0) return;
+        if (shelled % SHELL_LOOK != 0) return;
         Cell feet = Walk.at(this, x(), y(), z());
         var own = new java.util.HashSet<>(nook.walls());
         Blocks open = new Blocks() {
             @Override public Kind at(int x, int y, int z) { return own.contains(new Cell(x, y, z)) ? Kind.AIR : GroundWork.this.at(x, y, z); }
             @Override public int top(int x, int z) { return GroundWork.this.top(x, z); }
         };
-        var next = Nook.of(open, feet, near());
-        if (next == null || next.shell(this) || blocksLeft() < next.walls().stream().filter(c -> !at(c).full()).count()) return;
+        var there = inTheWay();
+        var next = Nook.of(open, feet, there);
+        if (next == null || next.shell(this) || next.blocked(this, there) || blocksLeft() < next.walls().stream().filter(c -> !at(c).full()).count()) return;
         fly.info("There is room on one side now, so it closes the step there in after {} s", shelled / 20);
         opens = next.front().add(0, 1, 0);
         alone = nook;
@@ -872,6 +873,12 @@ public final class GroundWork extends Module implements Sky {
         opens = null;
         again = 0;
         return true;
+    }
+
+    private List<Cell> inTheWay() {
+        var all = new ArrayList<Cell>();
+        for (var e : CACHE.getEntityCache().getEntities().values()) if (fierce(e) && Math.hypot(e.getX() - x(), e.getZ() - z()) < NOOK_NEAR) all.addAll(Nook.stands(e.getX(), e.getY(), e.getZ()));
+        return all;
     }
 
     /** Those that would come. */
@@ -920,9 +927,10 @@ public final class GroundWork extends Module implements Sky {
             if (soon || cannot && sinceNook++ % NOOK_EVERY != 0) return false;
             var from = near();
             if (from.isEmpty()) return false;
-            var next = Nook.of(this, feet, from);
+            var there = inTheWay();
+            var next = Nook.of(this, feet, there);
             // Once those four are there it takes the step in as well, in peace.
-            if (next != null && from.stream().anyMatch(c -> Math.hypot(c.middleX() - x(), c.middleZ() - z()) < NOOK_SOON)) next = Nook.alone(this, feet, from);
+            if (next != null && from.stream().anyMatch(c -> Math.hypot(c.middleX() - x(), c.middleZ() - z()) < NOOK_SOON)) next = Nook.alone(this, feet, there);
             if (next == null || blocksLeft() < next.walls().size() || !Room.shares(this, feet, from)) {
                 soon = next == null && !cannot && sinceJoin < JOIN_WAIT && sinceHurt > 0 && !landThere(feet);
                 cannot = !soon;
@@ -959,6 +967,7 @@ public final class GroundWork extends Module implements Sky {
                 walls = null;
             }
         } else if (walls.done() && cell != null) cell = null;
+        if (waits()) shelled++;
         if (walls != null && walls.done() && nook.shell(this) && nook.closed(this)) widen();
         return walls != null && (nook.in(this, Walk.at(this, x(), y(), z())) || !walls.done() && pushed());
     }

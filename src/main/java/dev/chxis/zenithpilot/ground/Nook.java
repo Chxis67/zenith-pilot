@@ -86,6 +86,20 @@ public final class Nook {
         return portal;
     }
 
+    /** The blocks that something so wide stands in the way of, its own one first. */
+    public static List<Cell> stands(double x, double y, double z) {
+        List<Cell> all = new ArrayList<>(List.of(Cell.at(x, y + 0.5, z)));
+        for (int i = 0; i < 4; i++) {
+            Cell c = Cell.at(x + (i < 2 ? -HALF : HALF), y + 0.5, z + (i % 2 == 0 ? -HALF : HALF));
+            if (!all.contains(c)) all.add(c);
+        }
+        return all;
+    }
+    private static final double HALF = 0.31;
+
+    /** Whether one of them stands where a wall is still missing. */
+    public boolean blocked(Blocks b, List<Cell> from) { return walls.stream().anyMatch(c -> !b.at(c).full() && taken(c.up(-1), from)); }
+
     /** Whether one of them stands there, or higher or lower by one. */
     private static boolean taken(Cell c, List<Cell> from) { return from.stream().anyMatch(f -> f.x() == c.x() && f.z() == c.z() && Math.abs(f.y() - c.y()) < 2); }
 

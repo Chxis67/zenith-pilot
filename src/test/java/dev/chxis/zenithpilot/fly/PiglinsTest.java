@@ -407,6 +407,17 @@ class PiglinsTest {
         assertEquals(List.of(), c.outs, c.warning());
     }
 
+    /** Trying the step again and again counts as well, or the trip gives up for good before that. */
+    @Test void leavesForFiveMinutesWhenTheStepNeverGetsClosed() {
+        cave();
+        threeBeside();
+        walled();
+        assertTrue(until(100, () -> c.fly.ground().closed()), c.doing() + c.outs);
+        piglin(7, 20.5, FLOOR, 8.5, "golden_sword");
+        assertTrue(until(700, () -> !c.outs.isEmpty()), c.doing());
+        assertEquals(List.of(5), c.outs, c.warning());
+    }
+
     @Test void staysInTheClosedPortalWhenOneStepsInFrontOfIt() {
         cave();
         threeBeside();

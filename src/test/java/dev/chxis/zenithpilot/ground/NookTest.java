@@ -94,6 +94,21 @@ class NookTest {
         for (double eyes : new double[]{1.19, 1.79, 2.1}) assertNull(seen(w, List.of(FEET, new Cell(1, 0, 0)), eyes));
     }
 
+    /** Their bodies reach into the next block, and nothing goes there either. */
+    @Test void knowsWhatTheyStandInTheWayOf() {
+        assertEquals(1, Nook.stands(4.5, 0, 0.5).size());
+        assertTrue(Nook.stands(4.5, 0, 0.8).contains(new Cell(4, 0, 1)));
+        assertEquals(4, Nook.stands(4.9, 0, 0.8).size());
+        Cave w = new Cave(4, 10);
+        // Right beside the portal it is in the way of the wall there, a bit further off it isn't.
+        for (int side = -1; side <= 1; side += 2) {
+            var beside = Nook.stands(0.5, 0, 0.5 + side * 1.4);
+            assertTrue(Nook.of(w, FEET, beside).blocked(w, beside));
+            var off = Nook.stands(0.5, 0, 0.5 + side * 2.4);
+            assertFalse(Nook.of(w, FEET, off).blocked(w, off));
+        }
+    }
+
     @Test void beginsWhereTheyComeFrom() {
         Nook n = Nook.of(new Cave(4, 10), FEET, List.of(new Cell(-6, 0, 3)));
         assertTrue(n.walls().getFirst().x() <= 0 && n.walls().getLast().x() > 0, n.walls().toString());
