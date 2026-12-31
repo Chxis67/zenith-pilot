@@ -35,7 +35,7 @@ final class Steady {
     private static final int SETTLE_TICKS = 40;
     private static final int CLEAR_BELOW = 12, CLEAR_TICKS = 10;
     /** Asking for a glide during one ends it, so give the server time to answer. */
-    private static final int ASK_AGAIN = 5;
+    private static final int ASK_AGAIN = 5, ANSWER_LATE = 20;
     /** After joining, the inventory and the glide have to arrive first. */
     private static final int JOIN_WAIT = 5;
     /** The message usually comes within three or four ticks. */
@@ -67,6 +67,9 @@ final class Steady {
     private boolean stopped, afterStop;
     /** Whether the time for an answer comes from this connection. */
     private boolean measured;
+    /** Whether a "no glide" was passed over since the last start, and what the server said last. */
+    private boolean passed;
+    private volatile boolean serverGlides;
     /** Whether the last input the server got has jump pressed. */
     private volatile boolean jumpDown;
     /** Whether that was us, and Zenith doesn't know about it. */
@@ -235,7 +238,7 @@ final class Steady {
             sure = false; // the server has ended that glide or is about to, and might not tell us
             forgetGlide();
         }
-        plate = ended = stale = heard = pushed = jump = false;
+        plate = ended = stale = heard = pushed = jump = passed = false;
         settle = clear = failed = joined = 0;
         sinceStart = 100;
         pair = -1;
@@ -462,7 +465,13 @@ final class Steady {
     }
 
     /** Whether there can't be a glide, although nobody said so: with something else on, or moved back again and again. */
-    private boolean noGlide() { return sinceStart >= ASK_AGAIN && (backs.noGlide() || settle == 0 && joined > ANSWER_MAX && !Bag.elytra(Bag.worn())); }
+    private boolean noGlide() { return sinceStart >= ASK_AGAIN && (backs.noGlide() || unanswered() || settle == 0 && joined > ANSWER_MAX && !Bag.elytra(Bag.worn())); }
+
+    /** The server says so when a glide starts. If it doesn't, the message we passed over was about this start after all. */
+    private boolean unanswered() { return passed && !serverGlides && sinceStart > answer + ANSWER_LATE; }
+
+    /** What the server says about our glide. Comes from the network, before Zenith knows. */
+    void told(boolean glides) { serverGlides = glides; }
 
     /**
      * Whether this comes too soon after a start to be about that one. Never more than two ticks, because the line may have become
@@ -477,6 +486,7 @@ final class Steady {
         // About the glide before: the server has us gliding, and another start would end that.
         if (stale && settle > 0 || afterStop && clear > 0 && tooSoon(sinceStart, measured ? answer : 0)) {
             stale = false;
+            passed = afterStop;
             setGliding(true);
             return;
         }
@@ -502,7 +512,7 @@ final class Steady {
         jump = true; // a glide is started by jumping, so the input sent this tick has to say so too
         rounds++;
         sinceStart = 0;
-        afterStop = false;
+        afterStop = passed = false;
         backs.forget();
     }
 
