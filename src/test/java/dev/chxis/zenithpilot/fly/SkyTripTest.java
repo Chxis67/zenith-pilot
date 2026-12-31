@@ -180,14 +180,19 @@ class SkyTripTest {
     }
 
     @Test void opensTheElytraWhenItIsPushedOff() {
-        first(4, 50);
-        reaches(600, this::onBlock);
-        until(60, () -> false);
-        s.server.put(s.server.x() + 6, s.server.y() + 0.5, s.server.z() + 6);
-        reaches(40, s.server::gliding);
-        reaches(1500, s::inPortal);
-        assertEquals("", s.server.wrong(), this::told);
-        assertTrue(s.lowest > 100, this::told);
+        for (int seed = 4; seed < 12; seed++) {
+            if (s != null) s.c.end();
+            first(seed, 50);
+            reaches(600, this::onBlock);
+            until(60, () -> false);
+            boolean x = seed % 2 == 0;
+            s.server.put(s.server.x() + (x ? 6 : -2.5), s.server.y() + 0.5, s.server.z() + (x ? 6 : 0));
+            reaches(40, s.server::gliding);
+            reaches(1500, s::inPortal);
+            assertEquals("", s.server.wrong(), this::told);
+            assertTrue(s.lowest > 100, this::told);
+            assertEquals(0, s.server.unseen(), "seed " + seed + ": it goes on clicking in the way that worked, or an anti-cheat counts it");
+        }
     }
 
     @Test void looksForAPlaceOnTheGroundWhenNothingHoldsInTheAir() {

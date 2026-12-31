@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Predicate;
 
+import static com.zenith.Globals.BOT;
 import static com.zenith.Globals.CACHE;
 
 /**
@@ -64,8 +65,20 @@ final class SkyWork {
     /** Something came up, so not here. */
     void leave() { if (down != null) down.leave(); }
 
+    /** It stands on something. When it had clicked, that was the block, and the next one is clicked the same way. */
+    void stood() {
+        if (down == null || !down.trying() && down.state() != SkyDown.State.STANDS) return;
+        if (down.side() != side) {
+            side = !side;
+            fly.info("Blocks in the air: this server takes clicks at {}", side ? "a side" : "the top");
+        }
+        places = 0;
+        down = null;
+    }
+
     /** Another portal, with every try again. */
     void again() {
+        if (BOT.isOnGround()) stood();
         String now = World.getCurrentDimension().name();
         if (!now.equals(dimension)) falls = 0;
         dimension = now;
@@ -129,10 +142,6 @@ final class SkyWork {
         if (!quiet) down.leave();
         Lander.Look look = down.tick(ground, may && Steady.gliding() && (coming() || quiet), allowed);
         places = down.places();
-        if (down.state() == SkyDown.State.STANDS && down.side() != side) {
-            side = !side;
-            fly.info("Blocks in the air: this server takes clicks at {}", side ? "a side" : "the top");
-        }
         if (down.state() != SkyDown.State.FAILED) return look;
         places = SkyDown.PLACES;
         fly.say("It can't build the portal in the air, because " + down.why() + ". It looks for a place on the ground.");

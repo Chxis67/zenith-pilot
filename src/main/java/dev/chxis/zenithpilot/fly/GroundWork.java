@@ -379,6 +379,7 @@ public final class GroundWork extends Module implements Sky {
         // At once, or it would try to get back into the glide.
         if (airborne && !(BOT.isOnGround() && FlyModule.standing())) return down();
         fly.landed();
+        sky.stood();
         order.landed = true;
         descent = null;
         upThere(); // before anything looks for level ground
