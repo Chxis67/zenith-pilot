@@ -43,6 +43,8 @@ final class FakeGame {
         /** Chance to be moved back for each time it stands still in the air away from missing land, and for each change of elytra to fail. */
         double stopRefused, swapFails;
         boolean startFalling;
+        /** Monsters on every floor, that reach whoever comes within two blocks of it. */
+        boolean crowd;
         /** Rows of chunks, by their z, that the server has only from a tick on, like land it has to make first. */
         java.util.function.IntPredicate notYet = z -> false;
         int notUntil;
@@ -82,9 +84,10 @@ final class FakeGame {
     final Terrain terrain;
     final Faults faults;
     final Random random;
-    final double goalX, goalZ;
+    double goalX, goalZ;
     final Land land = new Land();
-    final NetherFlight flight;
+    NetherFlight flight;
+    final Traps traps = new Traps();
     private final PriorityQueue<Event> events = new PriorityQueue<>((a, b) -> a.tick != b.tick ? Integer.compare(a.tick, b.tick) : Long.compare(a.order, b.order));
     private long eventOrder;
     /** Lava as it is on the server when that hears where we are now, and as far as we have been told. */
@@ -189,7 +192,33 @@ final class FakeGame {
             newsAt = (newsAt + faults.bundle - 1) / faults.bundle * faults.bundle;
             events.add(new Event(newsAt, eventOrder++, () -> told(bx, by, bz, lava)));
         });
-        flight = new NetherFlight(land, goalX, goalZ, tolerance, new Router() {
+        this.search = search;
+        fly(goalX, goalZ, tolerance);
+        if (faults.poorly) {
+            health = 11 + r.nextInt(10);
+            food = 6 + r.nextInt(15);
+            saturation = r.nextInt(food);
+            totems = 1 + r.nextInt(6);
+        }
+        if (oldLand) {
+            runLava();
+            while (!events.isEmpty()) events.poll().what.run();
+        }
+        if (faults.startFalling) join();
+        else {
+            // Everything in sight is there already, and it glides.
+            gliding = true;
+            for (int i = 0; i < 4; i++) serve(true);
+        }
+    }
+
+    private final RouteSearch search;
+
+    /** Another flight from where it is, with the same land, like the plugin begins one for each goal. */
+    void fly(double goalX, double goalZ, double tolerance) {
+        this.goalX = goalX;
+        this.goalZ = goalZ;
+        flight = new NetherFlight(land, traps, goalX, goalZ, tolerance, new Router() {
             private RouteSearch.Route found;
             private int at;
             private boolean busy;
@@ -216,22 +245,6 @@ final class FakeGame {
         flight.mayStop(!Boolean.getBoolean("neverStop"));
         flight.standsStill = !Boolean.getBoolean("circles");
         flight.keepTotems(Integer.getInteger("keep", NetherFlight.TOTEMS_KEPT));
-        if (faults.poorly) {
-            health = 11 + r.nextInt(10);
-            food = 6 + r.nextInt(15);
-            saturation = r.nextInt(food);
-            totems = 1 + r.nextInt(6);
-        }
-        if (oldLand) {
-            runLava();
-            while (!events.isEmpty()) events.poll().what.run();
-        }
-        if (faults.startFalling) join();
-        else {
-            // Everything in sight is there already, and it glides.
-            gliding = true;
-            for (int i = 0; i < 4; i++) serve(true);
-        }
     }
 
     private void told(int bx, int by, int bz, boolean lava) {
@@ -335,6 +348,7 @@ final class FakeGame {
         asked = 0;
         long began = System.nanoTime();
         if (faults.tellsSilence) flight.silent(t - heardAt);
+        if (faults.crowd) flight.monsters(List.of(new double[]{x, y - land.below(x, y, z, 40), z}));
         if (faults.seesShooters) flight.shooters(shooters());
         var order = flight.tick(new NetherFlight.Now(x, y, z, vx, vy, vz, onGround, inLava, gliding, burning, heard.body, heard.bag, rockets, wear, spares, ping, movedBack, popped, seen));
         long took = System.nanoTime() - began;
@@ -568,6 +582,10 @@ final class FakeGame {
         if (faults.withers > 0 && t >= stalledUntil) hunters(true, faults.withers);
         if (faults.archers > 0 && t >= stalledUntil) archers();
         did.merge(flight.doing(), 1, Integer::sum);
+        if (faults.crowd && t % 20 == 0 && land.below(x, y, z, 3) < 3) {
+            crowdHits++;
+            hurt(6, "a piglin");
+        }
         if (faults.blow > 0 && random.nextDouble() < faults.blow) hurt(8 + random.nextInt(28), "a blow");
         if (gliding && t % 20 == 0 && random.nextDouble() < 0.3) {
             wornOff++;
@@ -784,7 +802,7 @@ final class FakeGame {
     private boolean theirGlide;
     private final Random between = new Random(5);
     /** Hits at a wall that hurt, those of more than 3, and the worst. */
-    int walls, hardWalls;
+    int walls, hardWalls, crowdHits;
     double worstWall;
 
     private void theirs() {
