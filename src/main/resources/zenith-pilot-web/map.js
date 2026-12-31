@@ -21,8 +21,9 @@ class MapView {
     this.z = 0;
     this.scale = 4; // blocks per CSS pixel
     this.dimension = 'overworld';
-    this.layers = {terrain: true, fresh: false, old: true, ancient: true, route: true, plan: true, finds: true, leads: true};
+    this.layers = {terrain: true, fresh: false, old: true, ancient: true, likely: true, route: true, plan: true, finds: true, leads: true};
     this.account = null;
+    this.likely = [];
     this.route = [];
     this.plan = [];
     this.finds = [];
@@ -283,9 +284,10 @@ class MapView {
     if (!this.width || !this.height) return;
     const plan = this.layers.plan && this.planDimension === this.dimension;
     const leads = this.shownLeads();
-    const about = [this.dimension, this.layers.route && this.route, plan && this.plan, plan && a?.x, plan && a?.z, this.layers.finds && this.finds, leads];
+    const about = [this.dimension, this.layers.likely && this.likely, this.layers.route && this.route, plan && this.plan, plan && a?.x, plan && a?.z, this.layers.finds && this.finds, leads];
     const isNew = about.some((one, i) => one !== this.about[i]);
     const marks = () => ({
+      likely: this.layers.likely ? this.likely : [],
       route: this.layers.route ? this.route : [],
       plan: !plan ? [] : a ? this.ahead(a) : this.plan,
       finds: this.layers.finds ? this.finds.filter(f => f.dimension === this.dimension).map(f => ({x: f.x, z: f.z, big: f.big})) : [],
@@ -311,6 +313,17 @@ class MapView {
       g.drawImage(strip, Math.round(left), from, strip.width * grow, to - from);
     }
     g.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
+  }
+
+  /** How sure it is that a trail runs here between the flights, or null. */
+  likelyAt(x, z) {
+    let best = 12 * this.scale, kind = null;
+    if (this.layers.likely) for (const [x1, z1, x2, z2, one] of this.likely) {
+      const dx = x2 - x1, dz = z2 - z1, t = Math.min(1, Math.max(0, ((x - x1) * dx + (z - z1) * dz) / (dx * dx + dz * dz || 1)));
+      const far = Math.hypot(x1 + t * dx - x, z1 + t * dz - z);
+      if (far < best) [best, kind] = [far, one];
+    }
+    return kind;
   }
 
   shownLeads() { return this.layers.leads && this.leadsDimension === this.dimension ? this.leads : MapView.NONE; }

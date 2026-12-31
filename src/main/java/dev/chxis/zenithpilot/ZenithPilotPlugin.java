@@ -7,6 +7,7 @@ import com.zenith.plugin.api.PluginAPI;
 import com.zenith.plugin.api.ZenithProxyPlugin;
 import dev.chxis.zenithpilot.command.PilotParts;
 import dev.chxis.zenithpilot.fly.FlyModule;
+import dev.chxis.zenithpilot.search.GapTrails;
 import dev.chxis.zenithpilot.search.Suggestions;
 import dev.chxis.zenithpilot.web.MapLinkDoor;
 import dev.chxis.zenithpilot.web.WebSettings;
@@ -49,6 +50,7 @@ public class ZenithPilotPlugin implements ZenithProxyPlugin {
         var map = new SavedWorldMap(FOLDER, MAP_MEGABYTES, pilot::state,
             () -> parts == null ? null : parts.tasks().plan(PLAN), () -> parts == null ? List.of() : parts.finds().all());
         var suggestions = new Suggestions(FOLDER, map.squares());
+        var gapTrails = new GapTrails(map.squares());
         try {
             parts = new PilotParts(FOLDER, pilot, map, suggestions, log);
         } catch (IOException e) {
@@ -69,6 +71,7 @@ public class ZenithPilotPlugin implements ZenithProxyPlugin {
         PacketCodecRegistries.CLIENT_REGISTRY.register(new ChunkListener(map, BlockFacts.ofGame(), xaero).codec());
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             suggestions.stop();
+            gapTrails.stop();
             if (site != null) site.stop();
             map.close();
         }, "Zenith Pilot map shutdown"));
@@ -85,6 +88,8 @@ public class ZenithPilotPlugin implements ZenithProxyPlugin {
         try {
             site = new WebSite(WebSettings.load(FOLDER), pilot, parts.tasks(), parts.finds(), map, Queue::getQueueWait);
             site.suggest(suggestions);
+            site.foresee(gapTrails);
+            gapTrails.start();
             site.count(parts.diary());
             if (surfaces != null) openForMapLink(surfaces, log);
             site.start();

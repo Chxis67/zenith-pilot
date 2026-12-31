@@ -48,9 +48,8 @@ public final class Suggestions implements Leads {
     private final Map<String, List<Picked>> picked = new ConcurrentHashMap<>();
     /** Always replaced and never changed, so reading it needs no lock. */
     private volatile List<Hidden> hidden;
-    private volatile boolean ready, stopped;
-    private final Object resting = new Object();
-    private Thread thread;
+    private volatile boolean ready;
+    private final Shift shift = new Shift("suggestions", FIRST, EVERY, () -> look(REST));
 
     /** @param folder this account's own */
     public Suggestions(Path folder, Squares from) {
@@ -59,42 +58,8 @@ public final class Suggestions implements Leads {
         hidden = load();
     }
 
-    public synchronized void start() {
-        if (thread != null) return;
-        thread = new Thread(() -> {
-            rest(FIRST);
-            while (!stopped) {
-                try {
-                    look(REST);
-                } catch (IOException | RuntimeException | OutOfMemoryError e) {
-                    LOG.error("Looking for places to search failed, trying again later", e);
-                }
-                rest(EVERY);
-            }
-        }, "ZenithPilot suggestions");
-        thread.setDaemon(true);
-        thread.setPriority(Thread.MIN_PRIORITY);
-        thread.start();
-    }
-
-    /** Never by an interrupt: that can break the reading of a tile, which then looks damaged. */
-    public void stop() {
-        stopped = true;
-        synchronized (resting) {
-            resting.notifyAll();
-        }
-    }
-
-    private void rest(long time) {
-        long until = System.nanoTime() + time * 1_000_000;
-        synchronized (resting) {
-            try {
-                for (long left; !stopped && (left = until - System.nanoTime()) > 0; ) resting.wait(left / 1_000_000 + 1);
-            } catch (InterruptedException e) {
-                stopped = true;
-            }
-        }
-    }
+    public void start() { shift.start(); }
+    public void stop() { shift.stop(); }
 
     /** Looks at all that changed, on this thread. @param rest how many times as long as the work to rest in between */
     public void look(int rest) throws IOException {
@@ -107,8 +72,8 @@ public final class Suggestions implements Leads {
             Finder finder = null;
             int found = 0;
             for (Place at : stamps.keySet().stream().sorted(Comparator.comparingInt(Place::z).thenComparingInt(Place::x)).toList()) {
-                if (stopped) return;
-                int now = around(at, stamps);
+                if (shift.stopped()) return;
+                int now = Around.stamp(at, stamps);
                 Looked last = before.get(at);
                 if (last != null && last.stamps() == now) continue;
                 long start = System.nanoTime();
@@ -117,7 +82,7 @@ public final class Suggestions implements Leads {
                 found++;
                 long took = System.nanoTime() - start;
                 worked += took;
-                if (rest > 0) rest(1 + took * rest / 1_000_000);
+                if (rest > 0) shift.rest(1 + took * rest / 1_000_000);
             }
             squares += found;
             if (found == 0 && picked.containsKey(dimension)) continue;
@@ -127,15 +92,6 @@ public final class Suggestions implements Leads {
         }
         if (!ready) LOG.info("Looked through {} squares of the map for places to search in {} s, {} s of it work", squares, (System.nanoTime() - begin) / 1_000_000_000, worked / 1_000_000_000);
         ready = true;
-    }
-
-    private static int around(Place at, Map<Place, String> stamps) {
-        int all = 1;
-        for (int z = -1; z <= 1; z++) for (int x = -1; x <= 1; x++) {
-            String stamp = stamps.get(new Place(at.x() + x, at.z() + z));
-            all = all * 31 + (stamp == null ? 0 : stamp.hashCode());
-        }
-        return all;
     }
 
     private static int scale(String dimension) { return dimension.equals("the_nether") ? 8 : 1; }

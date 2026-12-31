@@ -191,14 +191,34 @@ const loadPlan = () => quietly(async () => {
 let routeTimer, routeAsked = 0;
 function routeSoon() {
   clearTimeout(routeTimer);
-  routeTimer = setTimeout(loadRoute, 250);
+  routeTimer = setTimeout(() => {
+    loadRoute();
+    loadLikely();
+  }, 250);
+}
+/** What is in view and a bit around it, for a question to the server. */
+function aroundView() {
+  const v = map.view(), w = v.x2 - v.x1, h = v.z2 - v.z1, limit = n => Math.max(-6e7, Math.min(6e7, Math.round(n)));
+  return `dimension=${map.dimension}&x1=${limit(v.x1 - w / 2)}&z1=${limit(v.z1 - h / 2)}&x2=${limit(v.x2 + w / 2)}&z2=${limit(v.z2 + h / 2)}`;
 }
 const loadRoute = () => quietly(async () => {
   if (!state || !map.layers.route) return;
-  const mine = ++routeAsked, v = map.view(), w = v.x2 - v.x1, h = v.z2 - v.z1, limit = n => Math.max(-6e7, Math.min(6e7, Math.round(n)));
-  const answer = await ask(`/api/route?dimension=${map.dimension}&x1=${limit(v.x1 - w / 2)}&z1=${limit(v.z1 - h / 2)}&x2=${limit(v.x2 + w / 2)}&z2=${limit(v.z2 + h / 2)}&step=${(map.scale * 2).toFixed(1)}`);
+  const mine = ++routeAsked, answer = await ask(`/api/route?${aroundView()}&step=${(map.scale * 2).toFixed(1)}`);
   if (mine !== routeAsked) return;
   map.route = answer.lines;
+  map.draw();
+});
+
+let likelyAsked = 0, lastLikely = '';
+const loadLikely = () => quietly(async () => {
+  if (!state || !map.layers.likely) return;
+  // From far away they would only be specks.
+  const mine = ++likelyAsked, answer = await ask(`/api/likely?${aroundView()}&shortest=${(map.scale * 6).toFixed(1)}`);
+  if (mine !== likelyAsked) return;
+  const now = JSON.stringify(answer.trails);
+  if (now === lastLikely) return;
+  lastLikely = now;
+  map.likely = answer.trails;
   map.draw();
 });
 
@@ -383,6 +403,13 @@ function goButton(text, body) {
   return button;
 }
 
+const LIKELY = {
+  LIKELY: 'A trail of old chunks likely runs here. We haven\u2019t seen this land yet.',
+  MAYBE: 'Only a guess: a trail of old chunks may run here. About half of these are right.',
+  GOES_ON: 'Only a guess: a trail of old chunks goes out here, and leads this way if it stays straight.',
+  EITHER: 'Only a guess: a trail of old chunks goes one of two ways here, and both fit about as well.',
+};
+
 function place(x, z, find) {
   map.box = null;
   boxing(false);
@@ -398,7 +425,8 @@ function place(x, z, find) {
   // It only counts, so it works from another dimension too.
   const nether = map.dimension === 'overworld' && make('button', 'Nether trip', {onclick: () => netherCard(x, z)});
   if (elsewhere) for (const b of buttons) b.disabled = true;
-  show(title, find && make('p', `${number(find.x)}, ${number(find.y)}, ${number(find.z)}`), find && make('p', find.why),
+  const likely = !find && LIKELY[map.likelyAt(x, z)];
+  show(title, likely && make('p', likely), find && make('p', `${number(find.x)}, ${number(find.y)}, ${number(find.z)}`), find && make('p', find.why),
     elsewhere && make('p', `The account is in the ${NAMES[state.dimension] ?? 'other dimension'}, so it can\u2019t fly here.`), row(...buttons, ...(nether ? [nether] : [])));
 }
 
@@ -492,6 +520,8 @@ function setDimension(name) {
   if (!NAMES[name] || map.dimension === name) return;
   map.dimension = name;
   map.route = [];
+  map.likely = [];
+  lastLikely = '';
   $('dimension').value = name;
   loadLeads();
   if (map.box || map.pin) closeCard();
@@ -536,6 +566,7 @@ function listen() {
       map.layers[box.dataset.layer] = box.checked;
       localStorage.setItem('layers', JSON.stringify(map.layers));
       if (box.dataset.layer === 'route') loadRoute();
+      if (box.dataset.layer === 'likely') loadLikely();
       map.draw();
     });
   }
@@ -587,6 +618,7 @@ function tick() {
   if (ticks % 5 === 2) loadRoute();
   if (ticks % 15 === 0) loadLeads();
   if (ticks % 15 === 1) loadToday();
+  if (ticks % 15 === 3) loadLikely();
   ticks++;
 }
 

@@ -76,6 +76,12 @@ When a trail ends it takes the nearest saved one, and rather one that leads away
 
 Every five minutes it looks through the saved map for places worth a visit: trails that go on into land nobody has loaded, and wide areas of old chunks. The website lists the best with a reason, and `.pilot suggest` does the same in Discord. "Follow it" (`.pilot trail <x> <z> <yaw>`) flies to a trail and follows it from there. It only reads the map, so nothing flies anywhere by itself.
 
+## Likely trails between the lanes
+
+A spiral or lanes with a wide gap only see short pieces of a trail that crosses them. "Likely trails" on the website joins the pieces of old chunks that fit together, as dashed lines over the land in between. The faint dotted ones are only guesses: pieces that fit less well, two ways that fit about the same, or where a trail leads after the outermost lane if it stays straight. Tap a line and it says which it is. Trails from 1.12 are left out. It's only a picture, so the bot never flies by it.
+
+Tried on one real map with every second lane hidden: 892 of 942 likely ones came within 100 blocks of a real piece in the hidden lane, and 58 of 83 of the guesses that join two pieces. It says nothing about many trails: of 1,744 pieces in the hidden lanes, 975 were found.
+
 ## When something runs low
 
 Discord pings you once when 2 good elytras (with the one it wears), 32 rockets or no totem are left, so there is time to bring more before it has to log out.

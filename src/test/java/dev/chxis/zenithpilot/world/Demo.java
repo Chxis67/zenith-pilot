@@ -7,6 +7,7 @@ import dev.chxis.zenithpilot.core.Pilot;
 import dev.chxis.zenithpilot.core.PilotState;
 import dev.chxis.zenithpilot.core.Tasks;
 import dev.chxis.zenithpilot.core.WorldMap.Age;
+import dev.chxis.zenithpilot.search.GapTrails;
 import dev.chxis.zenithpilot.search.Suggestions;
 import dev.chxis.zenithpilot.web.WebSettings;
 import dev.chxis.zenithpilot.web.WebSite;
@@ -181,6 +182,9 @@ public final class Demo {
         Suggestions suggestions = new Suggestions(folder, map.squares());
         suggestions.look(0);
         site.suggest(suggestions);
+        GapTrails gapTrails = new GapTrails(map.squares());
+        gapTrails.look(0);
+        site.foresee(gapTrails);
         var diary = new dev.chxis.zenithpilot.task.Diary(folder.resolve("diary-demo"), new dev.chxis.zenithpilot.task.Disk((text, e) -> { }), () -> finds, java.time.ZoneId.systemDefault(), d -> { });
         for (int i = 0; i < 20_000; i++) diary.tick(new PilotState("DemoPilot", true, false, 0, false, true, false, "minecraft:overworld", i * 31.0, 300, 0, 0, 31, 20, 20, 7, 400 - i / 1500, 212, 2, "", ""), System.currentTimeMillis());
         site.count(diary);
