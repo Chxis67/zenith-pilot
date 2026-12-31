@@ -5,6 +5,7 @@ import com.zenith.mc.block.BlockRegistry;
 import com.zenith.mc.item.ItemRegistry;
 import dev.chxis.zenithpilot.ground.Cell;
 import dev.chxis.zenithpilot.ground.Hollow;
+import dev.chxis.zenithpilot.ground.Nook;
 import dev.chxis.zenithpilot.trip.Trip;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.EquipmentSlot;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.type.EntityType;
@@ -327,6 +328,44 @@ class PiglinsTest {
             assertEquals(List.of(), c.outs, c.warning());
         }
         assertTrue(c.doing().contains("Closing"), c.doing());
+    }
+
+    /** The fake client puts nothing itself. */
+    private void walled() {
+        assertTrue(until(60, () -> c.doing().contains("Closing")), c.doing() + c.outs);
+        for (Cell w : ((Nook) FakeClient.get(c.fly.ground(), "nook")).walls()) c.block(w.x(), w.y(), w.z(), "netherrack");
+    }
+
+    /** They have the only two steps there are, so it waits in the portal alone, and closes the step in when one goes. */
+    @Test void waitsInThePortalAloneAndOpensItWhenOneSideIsFree() {
+        cave();
+        threeBeside();
+        walled();
+        assertTrue(until(100, () -> c.fly.ground().closed()), c.doing() + c.outs);
+        Nook alone = (Nook) FakeClient.get(c.fly.ground(), "nook");
+        assertTrue(alone.shell(c.fly.ground()), alone.walls().toString());
+        c.tick(100);
+        assertEquals(List.of(), c.outs, c.warning());
+        assertTrue(alone.closed(c.fly.ground()), c.doing());
+        assertTrue(until(700, () -> !c.outs.isEmpty()), c.doing());
+        assertEquals(List.of(5), c.outs, c.warning());
+    }
+
+    @Test void closesTheStepInBeforeItOpensThePortal() {
+        cave();
+        threeBeside();
+        walled();
+        assertTrue(until(100, () -> c.fly.ground().closed()), c.doing() + c.outs);
+        piglin(7, 20.5, FLOOR, 8.5, "golden_sword"); // that side is free now
+        Nook alone = (Nook) FakeClient.get(c.fly.ground(), "nook");
+        assertTrue(until(100, () -> FakeClient.get(c.fly.ground(), "nook") != alone), c.doing() + c.outs);
+        assertFalse(c.doing().contains("Opening"), c.doing());
+        walled();
+        assertTrue(until(100, () -> c.doing().contains("Opening")), c.doing() + c.outs);
+        Nook now = (Nook) FakeClient.get(c.fly.ground(), "nook");
+        assertFalse(now.shell(c.fly.ground()));
+        assertTrue(now.closed(c.fly.ground()), now.walls().toString());
+        assertEquals(List.of(), c.outs, c.warning());
     }
 
     /** With good health it may look again once they have calmed down. */

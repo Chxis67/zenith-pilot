@@ -26,6 +26,7 @@ import dev.chxis.zenithpilot.ground.Arrival;
 import dev.chxis.zenithpilot.ground.Ascent;
 import dev.chxis.zenithpilot.ground.Builder;
 import dev.chxis.zenithpilot.ground.Care;
+import dev.chxis.zenithpilot.ground.Blocks;
 import dev.chxis.zenithpilot.ground.Cell;
 import dev.chxis.zenithpilot.ground.Choice;
 import dev.chxis.zenithpilot.ground.Cover;
@@ -651,6 +652,20 @@ public final class GroundWork extends Module implements Sky {
             input(walls.tick(this), false);
             return true;
         }
+        if (shelter && opens != null) {
+            Act dig = at(opens).full() ? Cover.dig(this, opens) : null;
+            if (dig == null) opens = null;
+            else {
+                eat.reset();
+                fly.doing("Opening the closed portal to the step in front of it");
+                input(dig, false);
+                return true;
+            }
+        }
+        if (shelter && nook.shell(this) && shelled > SHELL_LONGEST) {
+            if (order.trip) fly.tripWork().fled();
+            return leave("monsters stand on both sides of the portal and don't go away", MANY_MINUTES, true);
+        }
         if (soon) return still("Waiting for the world");
         // Right after a portal or a login neither the health nor the ground around is known.
         boolean early = sinceJoin < JOIN_WAIT && !body.hurting() && !creeper;
@@ -801,7 +816,46 @@ public final class GroundWork extends Module implements Sky {
     private static final int NOOK_FROM = 5, NOOK_EVERY = 5, NOOK_LONGEST = 120, NOOK_NEAR = 24;
 
     /** It is about to close itself in. What it sees from there is different after that. */
-    boolean closes() { return walls != null && !walls.done(); }
+    boolean closes() { return walls != null && !walls.done() || waits(); }
+
+    /** Only the portal is closed in, and there is no way out of that yet. */
+    private boolean waits() { return walls != null && nook != null && (nook.shell(this) || opens != null); }
+
+    /** Its own block in front of the step, once that is closed in as well. */
+    private Cell opens;
+    private int shelled;
+    private static final int SHELL_LONGEST = 600, SHELL_LOOK = 10;
+
+    /** When one side is free, the step there gets its walls first, and then the block in between goes. */
+    private void widen() {
+        if (++shelled % SHELL_LOOK != 0) return;
+        Cell feet = Walk.at(this, x(), y(), z());
+        var own = new java.util.HashSet<>(nook.walls());
+        Blocks open = new Blocks() {
+            @Override public Kind at(int x, int y, int z) { return own.contains(new Cell(x, y, z)) ? Kind.AIR : GroundWork.this.at(x, y, z); }
+            @Override public int top(int x, int z) { return GroundWork.this.top(x, z); }
+        };
+        var next = Nook.of(open, feet, near());
+        if (next == null || next.shell(this) || blocksLeft() < next.walls().stream().filter(c -> !at(c).full()).count()) return;
+        fly.info("There is room on one side now, so it closes the step there in after {} s", shelled / 20);
+        opens = next.front().add(0, 1, 0);
+        nook = next;
+        walls = wall(next);
+        again = 0;
+    }
+
+    /** Those that would come. */
+    private List<Cell> near() {
+        var from = new ArrayList<Cell>();
+        for (var e : CACHE.getEntityCache().getEntities().values()) if (fierce(e) && Math.hypot(Math.hypot(e.getX() - x(), e.getZ() - z()), e.getY() - y()) < NOOK_NEAR) from.add(Cell.at(e.getX(), e.getY() + 0.5, e.getZ()));
+        return from;
+    }
+
+    /** Blocks that aren't needed for the next portal. */
+    private int blocksLeft() {
+        int each = Frame.PIECES + (config.skyPortal ? SkyBase.FILLER : 4);
+        return Math.min(has(Stuff.FILLER), Bag.count(stuff(Stuff.OBSIDIAN)) + Bag.count(GroundWork::filler) - each);
+    }
 
     /** Those that walk don't get at it now, also while it goes up from there and sees them. From those that shoot it is away sooner by going on. */
     private boolean sheltered;
@@ -833,19 +887,19 @@ public final class GroundWork extends Module implements Sky {
             // Whoever stands there already waits as little as it does. The first ticks belong to this.
             soon = sinceJoin < NOOK_FROM && sinceHurt > 0;
             if (soon || cannot && sinceNook++ % NOOK_EVERY != 0) return false;
-            var from = new ArrayList<Cell>();
-            for (var e : CACHE.getEntityCache().getEntities().values()) if (fierce(e) && Math.hypot(Math.hypot(e.getX() - x(), e.getZ() - z()), e.getY() - y()) < NOOK_NEAR) from.add(Cell.at(e.getX(), e.getY() + 0.5, e.getZ()));
+            var from = near();
             if (from.isEmpty()) return false;
             Cell feet = Walk.at(this, x(), y(), z());
             var next = Nook.of(this, feet, from);
-            int each = Frame.PIECES + (config.skyPortal ? SkyBase.FILLER : 4), spare = Math.min(has(Stuff.FILLER), Bag.count(stuff(Stuff.OBSIDIAN)) + Bag.count(GroundWork::filler) - each);
-            if (next == null || spare < next.walls().size() || !Room.shares(this, feet, from)) {
+            if (next == null || blocksLeft() < next.walls().size() || !Room.shares(this, feet, from)) {
                 soon = next == null && !cannot && sinceJoin < JOIN_WAIT && sinceHurt > 0 && !landThere(feet);
                 cannot = !soon;
                 return false;
             }
             nook = next;
             walls = wall(next);
+            opens = null;
+            shelled = 0;
             fly.info("Closing the portal in against {} monsters with {} blocks", from.size(), next.walls().size());
         }
         if (walls == null) return false;
@@ -870,6 +924,7 @@ public final class GroundWork extends Module implements Sky {
                 walls = null;
             }
         } else if (walls.done() && cell != null) cell = null;
+        if (walls != null && walls.done() && nook.shell(this) && nook.closed(this)) widen();
         return walls != null && nook.in(this, Walk.at(this, x(), y(), z()));
     }
 
@@ -1083,7 +1138,7 @@ public final class GroundWork extends Module implements Sky {
     }
 
     private boolean still(String text) {
-        if (order != null && order.what == What.STAND && ready() && shut()) {
+        if (order != null && order.what == What.STAND && ready() && !waits() && shut()) {
             Act dig = Cover.open(this);
             if (dig != null) {
                 fly.doing("Digging out of the portal it closed in");
@@ -1223,7 +1278,7 @@ public final class GroundWork extends Module implements Sky {
     }
 
     /** Whether it has come back into a portal that it closed in. */
-    boolean shut() { return config.coverPortals && nether() && Cover.shut(this, Walk.at(this, x(), y(), z())); }
+    boolean shut() { return waits() || config.coverPortals && nether() && Cover.shut(this, Walk.at(this, x(), y(), z())); }
 
     /** Once it burns, it is in the other world four seconds later, and that may be next to lava. */
     private boolean precaution() {

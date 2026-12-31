@@ -72,6 +72,28 @@ class NookTest {
         assertTrue(n.along(w, way).closed(w));
     }
 
+    @Test void takesTheSideWhereNoneOfThemStands() {
+        Cave w = new Cave(2, 10);
+        for (int side = -1; side <= 1; side += 2) for (int far = 1; far <= 2; far++) {
+            Nook n = Nook.of(w, FEET, List.of(new Cell(0, 0, side * far)));
+            assertEquals(new Cell(0, 0, -side), n.front(), side + " " + far);
+        }
+    }
+
+    @Test void closesOnlyThePortalWhenTheyStandOnBothSides() {
+        Cave w = new Cave(4, 10);
+        for (int far = 1; far <= 2; far++) {
+            Nook n = Nook.of(w, FEET, List.of(new Cell(0, 0, far), new Cell(0, 0, -far)));
+            assertTrue(n.shell(w));
+            assertEquals(4, n.walls().size(), n.walls().toString());
+            assertEquals(0, n.up(w));
+        }
+        Nook n = Nook.of(w, FEET, List.of(new Cell(0, 0, 2), new Cell(0, 0, -2)));
+        w.close(n);
+        assertTrue(n.closed(w));
+        for (double eyes : new double[]{1.19, 1.79, 2.1}) assertNull(seen(w, List.of(FEET, new Cell(1, 0, 0)), eyes));
+    }
+
     @Test void beginsWhereTheyComeFrom() {
         Nook n = Nook.of(new Cave(4, 10), FEET, List.of(new Cell(-6, 0, 3)));
         assertTrue(n.walls().getFirst().x() <= 0 && n.walls().getLast().x() > 0, n.walls().toString());
