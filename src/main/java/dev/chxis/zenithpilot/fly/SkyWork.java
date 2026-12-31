@@ -45,6 +45,8 @@ final class SkyWork {
     private int climbs, climbing, looking;
     private int places, held, searched, builds, looked, falls;
     private boolean low, quiet = true, falling;
+    /** The server takes no blocks in the air. Then it stays with the ground for the rest of the trip. */
+    private boolean refuses;
     /** The way of clicking that has worked last, see {@link SkyDown#begin}. */
     private boolean side;
     private String dimension = "";
@@ -75,8 +77,12 @@ final class SkyWork {
             fly.info("Blocks in the air: this server takes clicks at {}", side ? "a side" : "the top");
         }
         places = 0;
+        refuses = false;
         down = null;
     }
+
+    /** A new trip, which finds out for itself. */
+    void begin() { refuses = false; }
 
     /** Another portal, with every try again. */
     void again() {
@@ -84,7 +90,7 @@ final class SkyWork {
         String now = World.getCurrentDimension().name();
         if (!now.equals(dimension)) falls = 0;
         dimension = now;
-        places = falls < FALLS ? 0 : SkyDown.PLACES;
+        places = falls < FALLS && !refuses ? 0 : SkyDown.PLACES;
         fresh();
     }
 
@@ -146,7 +152,8 @@ final class SkyWork {
         places = down.places();
         if (down.state() != SkyDown.State.FAILED) return look;
         places = SkyDown.PLACES;
-        fly.say("It can't build the portal in the air, because " + down.why() + ". It looks for a place on the ground.");
+        refuses = down.refuses();
+        fly.say("It can't build the portal in the air, because " + down.why() + ". It builds " + (refuses ? "on the ground for the rest of the trip." : "this one on the ground."));
         return null;
     }
 

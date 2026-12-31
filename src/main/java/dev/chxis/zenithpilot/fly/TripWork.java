@@ -258,6 +258,7 @@ final class TripWork {
             coast = Coast.NOTHING;
             sinceChart = CHART_EVERY;
             forget();
+            ground.sky().begin();
             ground.cancel();
             wings.begin();
             trip = new Trip(s, this::save);

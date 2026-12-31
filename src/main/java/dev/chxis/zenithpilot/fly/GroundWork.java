@@ -209,6 +209,7 @@ public final class GroundWork extends Module implements Sky {
         next.dimension = dimension;
         FlyModule.onBot(() -> {
             forget();
+            sky.begin();
             sky.again();
             order = next;
             save();

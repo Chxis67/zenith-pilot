@@ -96,7 +96,7 @@ class SkyPortalTest {
     @Test void givesUpHighAboveTheLandWhenNothingIsTaken() {
         SkyTries all = overworld("9", RUNS);
         assertEquals(0, all.done + all.hurt + all.taken);
-        assertEquals(all.tries * SkyDown.PLACES * SkyDown.CLICKS, all.clicks, all.toString());
+        assertEquals(all.tries * 2 * SkyDown.CLICKS, all.clicks, "one place for each way of clicking: " + all);
         assertTrue(all.lowest > 200, all.toString());
     }
 

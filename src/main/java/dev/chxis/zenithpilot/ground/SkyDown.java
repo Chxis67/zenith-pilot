@@ -33,7 +33,7 @@ public final class SkyDown {
     private final Chute chute;
     private AirStep step;
     private Cell bad;
-    private int places, clicks;
+    private int places, clicks, refused;
     private String why = "";
     private State state = State.FLYING;
 
@@ -57,6 +57,8 @@ public final class SkyDown {
     public Cell block() { return step.block(); }
     /** Places where it has clicked in vain. */
     public int places() { return places; }
+    /** Whether the server has said no to both ways of clicking, each as often as it tries. More of the same only costs height. */
+    public boolean refuses() { return refused >= 2; }
     public int clicks() { return clicks + (step == null ? 0 : step.clicks()); }
     /** Whether it has clicked here, so that being thrown out now would count as a place that failed. */
     public boolean trying() { return state == State.COMING && step != null && step.clicks() > 0; }
@@ -82,10 +84,12 @@ public final class SkyDown {
         if (step.state() != AirStep.State.FAILED) return look;
         why = step.why();
         clicks += step.clicks();
+        refused = step.refused() ? refused + 1 : 0;
+        if (refuses()) why = "the server took none of " + clicks + " blocks in the air";
         bad = Cell.at(g.x(), g.y(), g.z());
         step = null;
         chute.stop();
-        state = ++places >= PLACES ? State.FAILED : State.FLYING;
+        state = ++places >= PLACES || refuses() ? State.FAILED : State.FLYING;
         return state == State.FAILED ? null : look;
     }
 

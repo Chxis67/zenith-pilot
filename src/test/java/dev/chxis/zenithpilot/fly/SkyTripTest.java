@@ -199,10 +199,16 @@ class SkyTripTest {
         first(5, 50);
         s.server.refuse(1000);
         reaches(2500, () -> !s.c.fly.ground().sky().wanted());
-        assertTrue(s.server.airClicks() >= 3, this::told);
+        assertEquals(10, s.server.airClicks(), "five for each way of clicking, and no more of the same");
         assertTrue(s.lowest > SkyClient.FLOOR + 20, this::told);
         assertEquals("", s.server.wrong(), this::told);
         assertEquals(SkyServer.OBSIDIAN, s.server.obsidian());
+        // Neither at the second portal, where lava is below. Only the next trip tries again.
+        s.c.fly.ground().sky().again();
+        assertFalse(s.c.fly.ground().sky().wanted());
+        s.c.fly.ground().sky().begin();
+        s.c.fly.ground().sky().again();
+        assertTrue(s.c.fly.ground().sky().wanted());
     }
 
     @Test void doesNothingOfThatWithTheSettingOff() {

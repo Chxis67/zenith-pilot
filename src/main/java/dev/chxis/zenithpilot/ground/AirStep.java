@@ -38,6 +38,7 @@ public final class AirStep {
     private final LastBlock last = new LastBlock();
     private Cell place;
     private int sequence, answered, since = 1000, calm, aside, used;
+    private boolean refused;
     private float away;
     /** Where it looked before it looked at the place it clicked at, for one tick. */
     private Lander.Look before;
@@ -68,6 +69,8 @@ public final class AirStep {
     public Cell block() { return place; }
     /** How often it has clicked. */
     public int clicks() { return used; }
+    /** Whether the server has answered every click, and always with no. */
+    public boolean refused() { return refused; }
 
     /** Once per tick in the air, before the account moves. */
     public Lander.Look tick(Sky g) {
@@ -94,8 +97,11 @@ public final class AirStep {
         if (waiting(g)) {
             // Whether something is there now, nobody knows. So it doesn't go there.
             if (g.y() - place.y() - 1 < ASIDE) return leave(g);
-        } else if (used >= tries) return failed(g, "the server took none of " + used + " blocks in the air");
-        else {
+        } else if (used >= tries) {
+            // It answers in turn, so with the last one all are answered.
+            refused = g.answered(sequence) && clicked.stream().noneMatch(c -> g.at(c).firm());
+            return failed(g, "the server took none of " + used + " blocks in the air");
+        } else {
             boolean slow = g.gliding() && Math.hypot(g.vx(), g.vz()) < SLOW && g.vy() > -SLOW && Math.hypot(x - g.x(), z - g.z()) < ABOVE;
             calm = slow ? calm + 1 : 0;
             if (calm >= CALM && since >= pace && click(g) && !side) {
