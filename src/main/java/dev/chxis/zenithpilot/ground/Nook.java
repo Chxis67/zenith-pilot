@@ -133,6 +133,18 @@ public final class Nook {
     /** Blocks it can go up there, or 0 when the roof is too low for that to help. */
     public int up(Blocks b) { return free(b, front, up + HEAD) == up + HEAD ? up : 0; }
 
+    /** Down again through its own blocks, when it can't take off up there. The walls are still around that. */
+    public Builder down(int pace) {
+        return new Builder((g, feet) -> {
+            Cell below = feet.up(-1);
+            var spot = feet.x() == front.x() && feet.z() == front.z() && feet.y() > front.y() ? Reach.any(g, feet.middleX(), PortalPlan.eyes(g, feet), feet.middleZ(), below) : null;
+            return new PortalPlan.Job(spot == null ? PortalPlan.What.DONE : PortalPlan.What.DIG, spot == null ? null : below, spot == null ? null : Stuff.PICKAXE, spot, null);
+        }, pace);
+    }
+
+    /** Whether it stands up there. */
+    public boolean on(Cell feet) { return feet.x() == front.x() && feet.z() == front.z() && feet.y() > front.y(); }
+
     /** Up on the spot. It is over as well when that doesn't go on: then it takes off from where it is. */
     public Builder pillar(int up, int pace) {
         return new Builder((g, feet) -> {
