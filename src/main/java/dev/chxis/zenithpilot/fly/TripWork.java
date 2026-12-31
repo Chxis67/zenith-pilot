@@ -337,6 +337,9 @@ final class TripWork {
         return returns = t != null && t.leaves(BOT.getX(), BOT.getZ(), mob);
     }
 
+    /** Whether it left the flight a moment ago, and joined again by itself. */
+    boolean cameBack() { return trip != null && trip.saved().flightOuts > 0; }
+
     /** The same for the flight in the nether. */
     boolean leavesFlight() {
         Trip t = trip;
@@ -385,7 +388,7 @@ final class TripWork {
         stands = null;
         noHollow();
         floorY = Double.NaN;
-        back = rises = sinks = false;
+        back = rises = sinks = tunnelled = false;
         sites.restart();
         chute.stop();
         wings.joined();
@@ -554,7 +557,10 @@ final class TripWork {
             case BACK -> ground.back(next.at());
             case OPEN -> ground.open();
             case DIG_UP -> ground.digUp(next.at());
-            case TUNNEL -> ground.tunnel(hollow.way());
+            case TUNNEL -> {
+                tunnelled = true;
+                ground.tunnel(hollow.way());
+            }
             case ONWARD -> {
                 ground.cancel();
                 down = starts = 0;
@@ -620,10 +626,19 @@ final class TripWork {
             // On the edge of the block that got it out of the lava, too.
             if (ground.at(feet) != Kind.PORTAL) feet = Walk.feet(ground);
             // In a cave the rest of the rock arrives later than the block it stands on, and until then there seems to be nothing above.
-            verdict = !nether && !loaded(feet) ? new Arrival.Verdict(Arrival.How.UNKNOWN, null, "the world isn't loaded") : Arrival.judge(ground, feet, !nether, back() ? List.of() : ground.seen(), c -> WorldBlocks.built(c.x(), c.y(), c.z()), fly::runway);
+            verdict = !nether && !loaded(feet) ? new Arrival.Verdict(Arrival.How.UNKNOWN, null, "the world isn't loaded") : Arrival.judge(ground, feet, !nether, back() && !arrives() ? List.of() : ground.seen(), c -> WorldBlocks.built(c.x(), c.y(), c.z()), fly::runway);
+            if (arrives() && verdict.how() == Arrival.How.GOOD && hollow != null && hollow.narrow() && ground.sharesCave(feet)) {
+                // It would fly round among them. A tunnel leads away from there, and otherwise only the portal does.
+                if (hollow.way() != null && !tunnelled) trip.trapped();
+                else verdict = new Arrival.Verdict(Arrival.How.COMPANY, Arrival.aside(ground, feet), "monsters are in the cave that it would fly through");
+            }
         }
         return verdict;
     }
+
+    private boolean arrives() { return trip.saved().leg == Trip.Leg.IN; }
+    /** It has tried that already since it came out here. */
+    private boolean tunnelled;
 
     // ---- narrow places ----
 
@@ -649,6 +664,7 @@ final class TripWork {
             if (looking != null && looking.isDone()) {
                 hollow = looking.join();
                 looking = null;
+                verdict = null;
                 if (hollow != null) {
                     if (watch == null) {
                         watch = new Hollow.Watch(feet);

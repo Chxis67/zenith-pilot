@@ -35,12 +35,14 @@ import dev.chxis.zenithpilot.ground.Ascent;
 import dev.chxis.zenithpilot.ground.Cell;
 import dev.chxis.zenithpilot.ground.Kind;
 import dev.chxis.zenithpilot.ground.Lander;
+import dev.chxis.zenithpilot.ground.Mauled;
 import dev.chxis.zenithpilot.ground.Totems;
 import dev.chxis.zenithpilot.trip.Coast;
 import dev.chxis.zenithpilot.task.Disk;
 import dev.chxis.zenithpilot.task.ZenithLink;
 import dev.chxis.zenithpilot.world.SavedWorldMap;
 import org.geysermc.mcprotocollib.protocol.data.ProtocolState;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.MetadataTypes;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.player.GameMode;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.player.Hand;
 import org.geysermc.mcprotocollib.protocol.data.game.item.ItemStack;
@@ -618,6 +620,7 @@ public final class FlyModule extends Module implements Pilot {
         }
         sinceJoin++;
         countTotems();
+        if (mauled()) return;
         // The bot doesn't move there either.
         chunkMissing = !landHere();
         if (chunkMissing) {
@@ -659,6 +662,28 @@ public final class FlyModule extends Module implements Pilot {
         }
         if (stuck()) return;
         fly();
+    }
+
+    private final Mauled mauled = new Mauled();
+    /** Ticks after a login in which it looks whether that is still there. The server tells what is around a moment later. */
+    private static final int STILL_THERE = 40;
+    private static final int MAULED_MINUTES = 5;
+
+    /** Something hits it in the air of the nether, and it doesn't get away from that. */
+    private boolean mauled() {
+        if (!Steady.gliding() || !inNether() || !trip.busy() || leaving() || !ground.knowsHealth()) {
+            mauled.reset();
+            return false;
+        }
+        var me = CACHE.getPlayerCache().getThePlayer();
+        Float extra = me.getMetadataValue(15, MetadataTypes.FLOAT, Float.class);
+        var who = ground.hitter();
+        boolean stays = mauled.tick(me.getHealth() + (extra == null ? 0 : extra), who != null);
+        if (who == null) return false;
+        // Nothing moves there while nobody is near. So by itself it only looks once more.
+        if (sinceJoin < STILL_THERE && trip.cameBack()) dangerOut("a " + GroundWork.name(who) + " is still there where it had to leave");
+        else if (stays) out("a " + GroundWork.name(who) + " hit it in the air and it didn't get away from there", trip.leavesFlight() ? MAULED_MINUTES : 0);
+        return leaving();
     }
 
     /** Whether it was on the ground last, and hasn't left it for good. */

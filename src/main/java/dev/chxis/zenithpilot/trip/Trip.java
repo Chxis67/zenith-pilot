@@ -418,6 +418,8 @@ public final class Trip {
                 // Without one it was on its way up already, or an explosion put it out.
                 if (s.lit() && v != null && v.how() != How.GOOD && v.out() != null && saved.badExits + 1 < EXITS) return new Do(What.BACK, v.out(), 0, 0, "Going back, because a monster is there");
             }
+            // Between them and the next place there is only the portal.
+            case IN -> { if (s.lit() && v != null && v.how() == How.COMPANY && v.out() != null) return new Do(What.BACK, v.out(), 0, 0, "Going back, because a monster is there"); }
             default -> { }
         }
         return null;

@@ -38,7 +38,9 @@ import dev.chxis.zenithpilot.ground.Foot;
 import dev.chxis.zenithpilot.ground.Frame;
 import dev.chxis.zenithpilot.ground.Hollow;
 import dev.chxis.zenithpilot.ground.Kind;
+import dev.chxis.zenithpilot.ground.Mauled;
 import dev.chxis.zenithpilot.ground.Reach;
+import dev.chxis.zenithpilot.ground.Room;
 import dev.chxis.zenithpilot.ground.Site;
 import dev.chxis.zenithpilot.ground.SiteSearch;
 import dev.chxis.zenithpilot.ground.Sky;
@@ -603,6 +605,12 @@ public final class GroundWork extends Module implements Sky {
             if (order.trip) fly.tripWork().fled();
             return leave(names(many) + " are beside it" + beware(body), 0, true);
         }
+        // What it is low from is still beside it. After a totem, too: the next hit would only cost another one.
+        Entity by = order.trip && nether() && healthKnown && body.hurting() && body.health() + body.extra() < Mauled.WELL ? hitter() : null;
+        if (by != null) {
+            fly.tripWork().fled();
+            return leave("a " + name(by) + " is beside it" + beware(body), 0, true);
+        }
         // Right after a portal or a login neither the health nor the ground around is known.
         boolean early = sinceJoin < JOIN_WAIT && !body.hurting() && !creeper;
         var dare = stay == Danger.Stay.LAST ? Fight.Dare.ALL : order.trip && fly.tripWork().comesOut() ? Fight.Dare.CREEPERS : Fight.Dare.USUAL;
@@ -1145,8 +1153,9 @@ public final class GroundWork extends Module implements Sky {
             case HOGLIN -> !e.isBaby() ? Fight.Type.HARD : null;
             case PIGLIN -> {
                 var hand = e.getEquipment().get(EquipmentSlot.MAIN_HAND);
-                yield (angry(e) || !golden()) && !e.isBaby() && (hand == null || hand.getId() != ItemRegistry.CROSSBOW.id()) ? Fight.Type.PIGLIN : null;
+                yield !angry(e) && golden() || e.isBaby() ? null : hand != null && hand.getId() == ItemRegistry.CROSSBOW.id() ? Fight.Type.CROSSBOW : Fight.Type.PIGLIN;
             }
+            case PIGLIN_BRUTE -> !e.isBaby() ? Fight.Type.BRUTE : null;
             case WITHER_SKELETON -> Fight.Type.HARD;
             // Each hit throws it back before it goes off. A charged one is too much.
             case CREEPER -> Boolean.TRUE.equals(e.getMetadataValue(17, MetadataTypes.BOOLEAN, Boolean.class)) ? null : Fight.Type.CREEPER;
@@ -1164,6 +1173,35 @@ public final class GroundWork extends Module implements Sky {
 
     /** Whether it can do nothing from down there, as when it digs itself up out of a cave. Going on brings it further away. */
     private boolean below(Entity e) { return STAY_BELOW.contains(e.getEntityType()) && y() - e.getY() >= TOO_HIGH; }
+
+    /** Those that hurt a lot and come running, and piglins with crossbows. */
+    private static boolean fierce(Entity e) {
+        return FIERCE.contains(e.getEntityType()) && monster(e) && e instanceof EntityLiving l && l.isAlive() && !l.isBaby();
+    }
+    private static final Set<EntityType> FIERCE = EnumSet.of(EntityType.PIGLIN, EntityType.PIGLIN_BRUTE, EntityType.HOGLIN, EntityType.ZOGLIN, EntityType.WITHER_SKELETON, EntityType.ENDERMAN, EntityType.ZOMBIFIED_PIGLIN);
+
+    /** Whether some of them are in the same cave, also round a corner. It flies through all of that when it is narrow. */
+    boolean sharesCave(Cell from) {
+        var all = new ArrayList<Cell>();
+        for (var e : CACHE.getEntityCache().getEntities().values()) if (fierce(e) && !below(e)) all.add(Cell.at(e.getX(), e.getY() + 0.5, e.getZ()));
+        return Room.shares(this, from, all);
+    }
+
+    /** The one that is nearest and can hit it where it is now, or null. */
+    Entity hitter() {
+        Entity best = null;
+        double near = Double.POSITIVE_INFINITY;
+        for (var e : CACHE.getEntityCache().getEntities().values()) {
+            if (!fierce(e)) continue;
+            double d = Math.hypot(Math.hypot(e.getX() - x(), e.getZ() - z()), e.getY() - y());
+            var hand = ((EntityLiving) e).getEquipment().get(EquipmentSlot.MAIN_HAND);
+            double reach = hand != null && hand.getId() == ItemRegistry.CROSSBOW.id() ? 2 * Mauled.REACH : Mauled.REACH;
+            if (d >= Math.min(near, reach) || d > FOE_NEAR && !visible(e.getX(), e.getY() + 1.4, e.getZ())) continue;
+            near = d;
+            best = e;
+        }
+        return best;
+    }
 
     private List<Fight.Foe> foes() {
         var all = new ArrayList<Fight.Foe>();
@@ -1188,6 +1226,8 @@ public final class GroundWork extends Module implements Sky {
         return (all.isEmpty() ? "nothing near" : String.join(", ", all)) + (able ? "" : ". Health " + (healthKnown ? body().health() + body().extra() : "unknown") + ", " + Bag.count(Bag::totem) + " totems, "
             + (has(Stuff.SWORD) == 0 ? "no sword" : Fight.able(this, foes) ? "room for it" : "too many or no room for it"));
     }
+
+    static String name(Entity e) { return e.getEntityType().name().toLowerCase(java.util.Locale.ROOT).replace('_', ' '); }
 
     private String beware(Care.Body body) { return (healthKnown ? ", and it has about " + Math.round(body.health() + body.extra()) + " health" : "") + ". Whoever joins there should eat an apple or leave at once"; }
 
