@@ -294,15 +294,22 @@ public final class Hollow {
     }
 
     /** The same from a block in the air near that, with the floor that is missing in between, or null. */
-    public static Way over(Blocks b, Cell from, Cell to) { return over(b, from, to, BRIDGE); }
+    public static Way over(Blocks b, Cell from, Cell to, int filler, boolean near) {
+        Way w = near ? over(b, from, to, Math.min(BRIDGE, filler)) : null;
+        return w != null || filler <= BRIDGE ? w : over(b, from, to, Math.min(LONGER, filler), 1 + PUT, LOOKS);
+    }
+    /** Around a corner of the hall it can't stop any nearer. It takes the first way then, not the shortest, and doesn't look for ever. */
+    static final int LONGER = 28;
+    private static final int LOOKS = 4000;
 
     /** @param most blocks it may put */
-    static Way over(Blocks b, Cell from, Cell to, int most) {
-        PriorityQueue<Open> open = new PriorityQueue<>((p, q) -> Double.compare(p.cost + left(p.c, to), q.cost + left(q.c, to)));
+    static Way over(Blocks b, Cell from, Cell to, int most) { return over(b, from, to, most, 1, Integer.MAX_VALUE); }
+    private static Way over(Blocks b, Cell from, Cell to, int most, double greed, int looks) {
+        PriorityQueue<Open> open = new PriorityQueue<>((p, q) -> Double.compare(p.cost + greed * left(p.c, to), q.cost + greed * left(q.c, to)));
         // With fewer blocks used so far a place is worth looking at again.
         Map<Cell, Integer> done = new HashMap<>();
         open.add(new Open(from, null, 0, 0, 0, 0));
-        while (!open.isEmpty()) {
+        while (!open.isEmpty() && looks-- > 0) {
             Open o = open.remove();
             Integer before = done.get(o.c);
             if (before != null && before <= o.put) continue;

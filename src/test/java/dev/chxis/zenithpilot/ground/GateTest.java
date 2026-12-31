@@ -18,6 +18,7 @@ class GateTest {
         return new Blocks() {
             @Override public Kind at(int x, int y, int z) {
                 boolean hall = x >= 0 && x < 60 && y >= 70 && y < FLOOR + roof && z >= -30 && z < 30;
+                if (bent) hall = y >= 92 && y < FLOOR + roof && (x >= 0 && x < 14 && z >= -1 && z < 4 || x >= 7 && x < 14 && z >= -1 && z < 24);
                 boolean tunnel = x < 0 && x >= -LONG && z == 0 && (y == FLOOR || y == FLOOR + 1);
                 // What stands out below the end of it.
                 if (y == FLOOR - 1 && x >= 0 && x < out && z == 0) return Kind.BLOCK;
@@ -26,6 +27,9 @@ class GateTest {
             @Override public int top(int x, int z) { return 128; }
         };
     }
+
+    /** Low and narrow, and around a corner from the tunnel. As one on the test server. */
+    private static boolean bent;
 
     /** The trip begins it nearer to the door when the hall is low. */
     private static double from(Random r) { return 7 + Math.min(12, HIGH) * 0.5 * (2 * r.nextDouble() - 1); }
@@ -36,7 +40,8 @@ class GateTest {
     private void run(long seed, int out, String trouble) {
         Random r = new Random(seed);
         SkySim w = SkyTries.world(hall(out), seed, SkyTries.TROUBLES.keySet().stream().filter(k -> k.startsWith(trouble)).findFirst().orElseThrow());
-        w.start(from(r), FLOOR + HIGH + Math.min(4, roof - HIGH - 1.5) * r.nextDouble(), from(r) - 7, 0.8 * r.nextDouble() - 0.4, -0.1, 0.8 * r.nextDouble() - 0.4, 360 * r.nextFloat());
+        if (bent) w.start(8 + 4 * r.nextDouble(), FLOOR + 3 + 4 * r.nextDouble(), 12 + 10 * r.nextDouble(), 0.3 * r.nextDouble() - 0.15, -0.1, r.nextDouble() - 0.5, 360 * r.nextFloat());
+        else w.start(from(r), FLOOR + HIGH + Math.min(4, roof - HIGH - 1.5) * r.nextDouble(), from(r) - 7, 0.8 * r.nextDouble() - 0.4, -0.1, 0.8 * r.nextDouble() - 0.4, 360 * r.nextFloat());
         tries++;
         Cell door = out == 0 ? DOOR : new Cell(out - 1, FLOOR, 0);
         for (int n = 0; n < 3; n++) {
@@ -53,18 +58,30 @@ class GateTest {
             // The wings bring it up again.
             if (w.onGround() || n == 2) return;
             w = SkyTries.world(hall(out), seed + 1000 * (n + 1), SkyTries.TROUBLES.keySet().stream().filter(k -> k.startsWith(trouble)).findFirst().orElseThrow());
-            w.start(from(r), FLOOR + HIGH, 0, 0, -0.1, 0.3, 0);
+            if (bent) w.start(10.5, FLOOR + 6, 18, 0, -0.1, -0.3, 180);
+            else w.start(from(r), FLOOR + HIGH, 0, 0, -0.1, 0.3, 0);
         }
         stood++;
         assertEquals("", w.wrong);
         for (int i = 0; i < 20; i++) w.run(Act.still(w));
-        var way = Hollow.over(w, Walk.feet(w), GATE);
+        var way = Hollow.over(w, Walk.feet(w), GATE, w.has(Stuff.FILLER), true);
         assertNotNull(way, "no way from " + Walk.feet(w));
         Tunnel go = new Tunnel(way, 6);
         for (int i = 0; i < 2000 && go.state() == Tunnel.State.WORKING; i++) w.run(go.tick(w, true));
         if (go.state() == Tunnel.State.DONE && Walk.feet(w).equals(GATE)) back++;
         else System.out.println("seed " + seed + ": " + go.why() + " at " + Walk.feet(w));
         assertEquals(0, w.damage, "seed " + seed);
+    }
+
+    @Test void alsoAroundACorner() {
+        bent = true;
+        roof = 10;
+        try {
+            for (long seed = 0; seed < 100; seed++) run(seed, 0, seed % 2 == 0 ? "0" : "4");
+        } finally { bent = false; }
+        String told = "around a corner: " + tries + " tries, " + stood + " stood, " + back + " at the portal, " + Math.round(slowest) + " ms a tick";
+        System.out.println(told);
+        assertTrue(stood >= tries * 0.8 && back >= stood * 0.97, told);
     }
 
     @Test void walksBackIntoTheTunnel() {

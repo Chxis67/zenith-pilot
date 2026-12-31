@@ -167,10 +167,11 @@ public final class Perch {
 
     /** Whether it could stand there and get to the door over a few more blocks. */
     private boolean near(Game g, Cell on) {
-        if (Math.abs(on.y() + 1 - door.y()) > LEVEL || on.distance(door) > FROM_DOOR + 3) return false;
+        if (Math.abs(on.y() + 1 - door.y()) > LEVEL || on.distance(door) > Hollow.LONGER - 4) return false;
         for (int y = 0; y <= UNDER; y++) if (b(g, on.up(y))) return false;
         for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) for (int y = 0; y <= 2; y++) if (Hollow.hot(g.at(on.add(dx, y, dz)))) return false;
-        return Hollow.over(g, on.up(1), gate, Math.min(Hollow.BRIDGE - 2, g.has(Stuff.FILLER) - CLICKS)) != null;
+        int most = g.has(Stuff.FILLER) - CLICKS;
+        return (on.distance(door) <= FROM_DOOR + 3 ? Hollow.over(g, on.up(1), gate, Math.min(Hollow.BRIDGE - 2, most)) : Hollow.over(g, on.up(1), gate, most, false)) != null;
     }
     private static boolean b(Blocks g, Cell c) { return g.at(c) != Kind.AIR; }
     private static final int LEVEL = 4;

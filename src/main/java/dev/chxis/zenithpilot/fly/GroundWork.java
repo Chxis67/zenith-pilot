@@ -304,7 +304,7 @@ public final class GroundWork extends Module implements Sky {
     /** On foot back to the portal, from somewhere in the tunnel. */
     void comeBack(Cell beside) {
         Cell feet = Walk.feet(this);
-        var way = Hollow.over(this, feet, beside);
+        var way = Hollow.over(this, feet, beside, has(Stuff.FILLER), true);
         job(What.TUNNEL, feet, "Going back to the portal");
         tunnel = way == null ? null : new Tunnel(way, config.groundPace);
     }
