@@ -64,6 +64,7 @@ class ArrivalSurvey {
         w.stand(feet.middleX(), feet.y(), feet.middleZ());
         w.frame = Frame.burning(w, feet, 6);
         var v = Arrival.judge(w, feet, sky, List.of(), c -> false);
+        if (sky) System.out.println("survey where: " + name + " y " + feet.y() + ", " + v.how() + (v.sea() ? " sea" : "") + ", " + above(land, feet));
         first.merge(world + ", " + v.how() + " " + v.why() + (v.how() == Arrival.How.GOOD || sky ? "" : v.out() == null ? ", no way back in" : ", can go back"), 1, Integer::sum);
         if (!Walk.exits(w, feet).isEmpty()) {
             if (v.how() != Arrival.How.GOOD) back(w, v.out(), world, name, ends);
@@ -83,6 +84,16 @@ class ArrivalSurvey {
         ends.merge(world + ": " + how + ": " + end, 1, Integer::sum);
         System.out.println("survey closed in: " + name + " " + feet + " " + how + ": " + end);
         if (!end.startsWith("DONE")) draw(land, feet);
+    }
+
+    /** The top above it and around it, as height over the portal and what it is there. */
+    private static String above(Land b, Cell feet) {
+        var all = new StringBuilder();
+        for (int[] d : new int[][]{{0, 0}, {-20, 0}, {20, 0}, {0, -20}, {0, 20}}) {
+            int y = b.top(feet.x() + d[0], feet.z() + d[1]) - 1;
+            all.append(y - feet.y()).append(' ').append(b.at(feet.x() + d[0], y, feet.z() + d[1])).append(y == b.y + b.high ? " (more)" : "").append(", ");
+        }
+        return all.toString();
     }
 
     /** Steps out and in again, like on the way back from a bad place. */
