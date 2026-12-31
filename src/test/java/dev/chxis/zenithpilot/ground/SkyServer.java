@@ -74,6 +74,8 @@ public final class SkyServer {
     /** The worst of what went wrong, or an empty string. */
     public String wrong() { return sim.wrong + (sim.ownWay > 0 ? " in its own way" : "") + (sim.damage > 0 ? " hurt " + sim.damage : ""); }
     public int airClicks() { return sim.airClicks; }
+    /** Clicks in the air at a side it could not see, or without looking there. */
+    public int unseen() { return sim.unseen + sim.unlooked; }
     public void refuse(int first) { sim.firstRefused = first; }
 
     /** What the account sees now where anything was ever clicked or changed. */

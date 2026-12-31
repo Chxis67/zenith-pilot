@@ -97,6 +97,12 @@ public final class SkyDown {
     }
     private Predicate<Cell> liked = c -> false;
 
+    /** @param side which way of clicking it begins with, see {@link AirStep}. The other one gets its turn at the next place */
+    public void begin(boolean side) { sideFirst = side; }
+    private boolean sideFirst;
+    /** The way of clicking at the place it is at. */
+    public boolean side() { return sideFirst != (places % 2 == 1); }
+
     /** Something came up. It looks for another place, as long as it hasn't clicked here. */
     public void leave() {
         if (state != State.COMING || trying()) return;
@@ -118,7 +124,7 @@ public final class SkyDown {
         }
         if (!may) return null;
         Cell c = new Cell((int) Math.floor(g.x() + g.vx() * AHEAD), (int) Math.min(OVERWORLD, g.y() - NEXT_START), (int) Math.floor(g.z() + g.vz() * AHEAD));
-        if (empty(g, c) && allowed.test(c)) step = new AirStep(c, LOWEST, CLICKS, pause());
+        if (empty(g, c) && allowed.test(c)) step = new AirStep(c, LOWEST, CLICKS, pause(), side());
         return null;
     }
 
@@ -147,7 +153,7 @@ public final class SkyDown {
         now.pitch = g.pitch();
         Lander.Look way = chute.tick(g, now, places);
         Cell to = chute.site();
-        if (way != null && g.y() - to.y() < TAKES_OVER) step = new AirStep(to, to.y() - START - NOT_LOWER, CLICKS, pause());
+        if (way != null && g.y() - to.y() < TAKES_OVER) step = new AirStep(to, to.y() - START - NOT_LOWER, CLICKS, pause(), side());
         return way;
     }
 

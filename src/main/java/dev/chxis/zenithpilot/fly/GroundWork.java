@@ -395,9 +395,9 @@ public final class GroundWork extends Module implements Sky {
         return c == null ? 0 : BOT.getY() - c.y();
     }
 
-    /** Whether something is right below. The surface is only looked up now and then, and a new block in the air isn't in there yet. */
+    /** Whether something is right below, also when it only stands on the edge of that. The surface is only looked up now and then, and a new block in the air isn't in there yet. */
     private boolean close() {
-        for (int i = 0; i <= FALLEN; i++) if (at(Cell.at(x(), y() - i, z())).firm()) return true;
+        for (int i = 0; i < 4; i++) for (int down = 0; down <= FALLEN; down++) if (at(Cell.at(x() + (i < 2 ? -0.3 : 0.3), y() - 0.01 - down, z() + (i % 2 == 0 ? -0.3 : 0.3))).firm()) return true;
         return false;
     }
 

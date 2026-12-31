@@ -41,6 +41,8 @@ final class SkyWork {
     private SkyBase base;
     private int places, held, searched, builds, looked, falls;
     private boolean low, quiet = true, falling;
+    /** The way of clicking that has worked last, see {@link SkyDown#begin}. */
+    private boolean side;
     private String dimension = "";
 
     SkyWork(FlyModule fly, GroundWork ground, Config.Fly config) {
@@ -115,6 +117,7 @@ final class SkyWork {
     private Lander.Look tick(boolean nether, boolean may, Predicate<Cell> allowed) {
         if (down == null) {
             down = new SkyDown(nether, places, config.skyPace);
+            down.begin(side);
             if (nether) down.prefer(SkyWork::forest, c -> WorldBlocks.built(c.x(), c.y(), c.z()));
         }
         ground.letGo();
@@ -122,6 +125,10 @@ final class SkyWork {
         if (!quiet) down.leave();
         Lander.Look look = down.tick(ground, may && Steady.gliding() && (coming() || quiet), allowed);
         places = down.places();
+        if (down.state() == SkyDown.State.STANDS && down.side() != side) {
+            side = !side;
+            fly.info("Blocks in the air: this server takes clicks at {}", side ? "a side" : "the top");
+        }
         if (down.state() != SkyDown.State.FAILED) return look;
         places = SkyDown.PLACES;
         fly.say("It can't build the portal in the air, because " + down.why() + ". It looks for a place on the ground.");

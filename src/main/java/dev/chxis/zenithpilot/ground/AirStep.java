@@ -31,6 +31,7 @@ public final class AirStep {
     private static final double TURN = 45, AHEAD = 6;
 
     private final int tries, pace, lowest;
+    private final boolean side;
     private final double start;
     private double x, z;
     private final List<Cell> clicked = new ArrayList<>();
@@ -38,6 +39,8 @@ public final class AirStep {
     private Cell place;
     private int sequence, answered, since = 1000, calm, aside, used;
     private float away;
+    /** Where it looked before it looked at the place it clicked at, for one tick. */
+    private Lander.Look before;
     private State state = State.COMING;
     private String why = "";
 
@@ -46,8 +49,11 @@ public final class AirStep {
      * @param lowest it gives up before a block would be lower than this
      * @param tries  clicks until it gives up
      * @param pace   ticks from one click to the next, at least
+     * @param side   whether it clicks at a side without looking, which is known to work on 2b2t. Otherwise it looks at the top of the place and
+     *               clicks there, like the game would. An anti-cheat may count clicks at what nobody can see, and refuse after some.
      */
-    public AirStep(Cell over, int lowest, int tries, int pace) {
+    public AirStep(Cell over, int lowest, int tries, int pace, boolean side) {
+        this.side = side;
         x = over.middleX();
         z = over.middleZ();
         start = over.y();
@@ -92,15 +98,21 @@ public final class AirStep {
         else {
             boolean slow = g.gliding() && Math.hypot(g.vx(), g.vz()) < SLOW && g.vy() > -SLOW && Math.hypot(x - g.x(), z - g.z()) < ABOVE;
             calm = slow ? calm + 1 : 0;
-            if (calm >= CALM && since >= pace) click(g);
+            if (calm >= CALM && since >= pace && click(g) && !side) {
+                before = new Lander.Look(g.yaw(), g.pitch());
+                return at(g, place);
+            }
         }
         return down(g, x, z, LAST);
     }
 
     private static Lander.Look still(Game g) { return new Lander.Look(g.yaw(), Math.clamp(g.pitch(), -20, 20)); }
 
-    private static Lander.Look down(Sky g, double x, double z, double height) {
-        Lander.Look usual = Lander.look(x - g.x(), z - g.z(), height, g.vx(), g.vy(), g.vz(), g.yaw(), g.pitch());
+    private Lander.Look down(Sky g, double x, double z, double height) {
+        // Up again at once, or it would dive toward a block that may not be there.
+        float pitch = before == null ? g.pitch() : before.pitch();
+        before = null;
+        Lander.Look usual = Lander.look(x - g.x(), z - g.z(), height, g.vx(), g.vy(), g.vz(), g.yaw(), pitch);
         if (height > LAST) return usual;
         // Each tick pushes a little the way it looks. So it looks to where that is needed, and hardly moves at all in the end.
         double want = Math.toDegrees(Math.atan2(-(x - g.x() - AHEAD * g.vx()), z - g.z() - AHEAD * g.vz()));
@@ -118,16 +130,25 @@ public final class AirStep {
     /** Room for the answer, before it would have to go aside. */
     private static double needed(Sky g) { return Math.min(HIGHEST, ASIDE + 0.1 + SINK * (g.answerTicks() + SERVER)); }
 
-    private void click(Sky g) {
+    /** Where it looks to see the top of that, once it has moved. For one tick that hardly changes the glide. */
+    private static Lander.Look at(Sky g, Cell c) {
+        double dx = c.middleX() - g.x() - g.vx(), dz = c.middleZ() - g.z() - g.vz(), flat = Math.hypot(dx, dz);
+        float yaw = flat < 0.05 ? g.yaw() : g.yaw() + (float) Math.IEEEremainder(Math.toDegrees(Math.atan2(-dx, dz)) - g.yaw(), 360);
+        return new Lander.Look(yaw, (float) Math.min(89, Math.toDegrees(Math.atan2(g.eye() + g.vy() - c.y() - 1, flat))));
+    }
+
+    /** @return whether it has */
+    private boolean click(Sky g) {
         Cell c = new Cell((int) Math.floor(x), (int) Math.floor(g.y() - needed(g)) - 1, (int) Math.floor(z));
-        if (g.y() - c.y() - 1 > REACH || !g.hold(Stuff.OBSIDIAN)) return;
-        if (g.at(c) != Kind.AIR || Reach.overlaps(c, g.x(), g.y(), g.z())) return;
-        g.putInAir(c, against(g.vx(), g.vz()), false);
+        if (g.y() - c.y() - 1 > REACH || !g.hold(Stuff.OBSIDIAN)) return false;
+        if (g.at(c) != Kind.AIR || Reach.overlaps(c, g.x(), g.y(), g.z())) return false;
+        g.putInAir(c, side ? against(g.vx(), g.vz()) : Side.UP, false);
         sequence = g.sequence();
         place = c;
         clicked.add(c);
         since = answered = 0;
         used++;
+        return true;
     }
 
     /** The side that looks back to where it came from. */

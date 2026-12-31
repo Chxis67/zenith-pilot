@@ -67,15 +67,16 @@ class SkyTripTest {
     private boolean onBlock() { return s.server.onGround() && s.server.y() > SkyClient.FLOOR + 1; }
 
     @Test void buildsTheFirstPortalInTheAir() {
-        for (int lag : new int[]{0, 50, 120}) {
+        for (int i = 0; i < 24; i++) {
             if (s != null) s.c.end();
-            first(lag, lag);
+            first(i, new int[]{0, 50, 120}[i % 3]);
             reaches(1200, s::inPortal);
             assertTrue(s.lowest > 250, "it stayed up there: " + s.lowest);
             assertEquals("", s.server.wrong(), this::told);
             assertEquals(SkyServer.OBSIDIAN - 10, s.server.obsidian());
             assertFalse(s.plate, "the elytra stays on while nothing is below");
             assertEquals(1, s.server.airClicks(), "one block in the air is enough");
+            assertEquals(0, s.server.unseen(), "it looks at what it clicks, or an anti-cheat counts it");
         }
     }
 
