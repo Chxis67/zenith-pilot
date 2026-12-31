@@ -51,6 +51,17 @@ public final class Walk {
         return null;
     }
 
+    /** The place below an edge beside it, for getting down from a frame that something threw it onto, or null. That costs two health at most. */
+    static Cell off(Blocks b, Cell feet) {
+        for (int down = 2; down <= Frame.HIGH; down++) for (Side s : Side.FLAT) {
+            Cell beside = feet.to(s), to = beside.up(-down);
+            boolean free = standable(b, to) && open(b, beside.up(1));
+            for (int i = 0; i < down && free; i++) free = open(b, beside.up(-i));
+            if (free) return to;
+        }
+        return null;
+    }
+
     /** Where someone in a portal can step to, or the place itself when it isn't one. */
     static List<Cell> exits(Blocks b, Cell feet) {
         if (b.at(feet) != Kind.PORTAL) return standable(b, feet) ? List.of(feet) : List.of();

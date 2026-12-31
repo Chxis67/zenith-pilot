@@ -131,6 +131,7 @@ public final class Builder {
         // Walking around never goes through a portal, so the last step is only taken on purpose.
         boolean enter = g.at(job.cell()) == Kind.PORTAL && feet.distance(job.cell()) < 2;
         Cell to = enter ? job.cell() : Walk.next(g, feet, job.cell());
+        if (to == null && job.cell().equals(Walk.off(g, feet))) to = job.cell();
         if (to == null) {
             job = null;
             return failed(g, "there is no way there");

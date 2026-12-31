@@ -72,6 +72,28 @@ class BuilderTest {
         assertEquals(Builder.State.DONE, b.state(), b.why());
     }
 
+    /** A hit can throw it onto the side or the top of the frame. That is too high for walking down, and it gave up there. */
+    @Test void getsDownFromTheFrame() {
+        for (int seed = 0; seed < RUNS / 4; seed++) {
+            Random r = new Random(seed);
+            World w = new World(new Flat(), r);
+            w.stand(0.5, 64, 0.5);
+            w.frame = Frame.near(w, Walk.feet(w), 4);
+            Builder b = new Builder(w.frame, seed % 2 == 0, 6);
+            int at = r.nextInt(60, 260);
+            for (int i = 0; i < 6000 && b.state() == Builder.State.WORKING; i++) {
+                if (i == at) {
+                    Cell top = w.frame.cell(r.nextInt(Frame.WIDE), Frame.HIGH);
+                    while (top.y() > 64 && !w.real(top.up(-1)).full()) top = top.up(-1);
+                    if (w.real(top) == Kind.AIR) w.stand(top.middleX(), top.y(), top.middleZ());
+                    b = new Builder(w.frame, seed % 2 == 0, 6);
+                }
+                w.run(b.tick(w, w.alive()));
+            }
+            assertEquals(Builder.State.DONE, b.state(), "seed " + seed + ": " + b.why() + map(w));
+        }
+    }
+
     @Test void buildsOneWithoutTrouble() {
         for (boolean inside : new boolean[]{false, true}) {
             Flat f = new Flat();

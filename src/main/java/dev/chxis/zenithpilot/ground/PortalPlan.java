@@ -38,7 +38,12 @@ final class PortalPlan {
     }
 
     /** @param inside whether it goes through at once, so it stays in the portal */
-    static Job next(Blocks b, Frame f, Cell feet, boolean inside) { return new PortalPlan(b, f, feet, inside).next(); }
+    static Job next(Blocks b, Frame f, Cell feet, boolean inside) {
+        Job job = new PortalPlan(b, f, feet, inside).next();
+        if (job.what() != What.STUCK || feet.y() < f.cell(0, 2).y()) return job;
+        Cell off = Walk.off(b, feet);
+        return off == null ? job : new Job(What.WALK, off, null, null, null);
+    }
 
     private Job next() {
         if (f.lit(b)) {
