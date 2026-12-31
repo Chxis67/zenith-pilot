@@ -65,6 +65,15 @@ class FightTest {
         assertFalse(Fight.able(w, List.of(foe(0.5, 3), new Fight.Foe(6, Fight.Type.CREEPER, 3, 64, 0.5, 0.6, 1.7))), "a creeper goes off meanwhile");
     }
 
+    /** Hoglins do that. Seen from up there, every side was an edge, and it logged out next to a monster it could have fought. */
+    @Test void goesOnWhenItIsThrownIntoTheAir() {
+        w.stand(0.5, 68, 0.5);
+        w.onGround = false;
+        assertTrue(Fight.able(w, List.of(foe(0.5, 3))));
+        for (int x = -9; x < 10; x++) for (int z = 2; z < 9; z++) flat.set(x, 63, z, Kind.LAVA);
+        assertFalse(Fight.able(w, List.of(foe(0.5, -2))), "but it comes down beside the lava");
+    }
+
     /** A server that is behind can leave one standing there that no hit does anything to. */
     @Test void doesNotHitTheSameOneForEver() {
         fight(3000, foe(0.5, 3));

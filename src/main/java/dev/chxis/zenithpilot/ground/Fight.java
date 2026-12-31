@@ -45,7 +45,7 @@ public final class Fight {
     public static final float FIT = 12;
     /** How far a hit pushes it, and how far down it may go from there. */
     private static final double PUSH = 2.5;
-    private static final int DOWN = 2, STEPS = 4;
+    private static final int DOWN = 2, STEPS = 4, THROWN = 5;
     /** A sword also hits what is this close to the one it is meant for. */
     private static final double SWEEP = 1.5;
 
@@ -67,12 +67,12 @@ public final class Fight {
         int near = 0;
         for (Foe f : foes) if (away(g, f) < f.type.from) near++;
         for (Foe f : foes) if (near > f.type.most && away(g, f) < f.type.from) return false;
-        Cell feet = Walk.feet(g);
+        Cell feet = feet(g);
         double push = push(g, foes);
         if (safe(g, feet, push)) return true;
         // On the way to a better place there is only time while they are far off.
         boolean better = better(g, feet, push) != null;
-        for (Foe f : foes) if (away(g, f) < (better ? CLOSE : f.type.from) && !held(g, g.x(), g.y(), g.z(), g.x() - f.x, g.z() - f.z, push)) return false;
+        for (Foe f : foes) if (away(g, f) < (better ? CLOSE : f.type.from) && !held(g, g.x(), feet.y(), g.z(), g.x() - f.x, g.z() - f.z, push)) return false;
         return true;
     }
 
@@ -92,7 +92,7 @@ public final class Fight {
             return look;
         }
         if (away(g, f) < REACH + 1 && charge > CHARGE / 2) return look;
-        Cell feet = Walk.feet(g);
+        Cell feet = feet(g);
         double push = push(g, foes);
         if (!g.onGround() || safe(g, feet, push)) return look;
         Cell to = better(g, feet, push), step = to == null ? null : Walk.next(g, feet, to);
@@ -105,7 +105,14 @@ public final class Fight {
     public static boolean hard(Game g, List<Foe> foes) { return foes.stream().anyMatch(f -> f.type.hard && away(g, f) < f.type.from); }
 
     /** Whether it is where a hit doesn't push it into anything, or there is no such place. */
-    public static boolean settled(Game g, List<Foe> foes) { return safe(g, Walk.feet(g), push(g, foes)) || better(g, Walk.feet(g), push(g, foes)) == null; }
+    public static boolean settled(Game g, List<Foe> foes) { return safe(g, feet(g), push(g, foes)) || better(g, feet(g), push(g, foes)) == null; }
+
+    /** Where it stands, or comes down when a hit has thrown it up. A hoglin throws it so high that every side would look like an edge. */
+    private static Cell feet(Game g) {
+        Cell c = Walk.feet(g);
+        if (!g.onGround()) for (int i = 0; i <= THROWN; i++) if (!g.at(c.up(-i - 1)).free()) return c.up(-i);
+        return c;
+    }
 
     /** Two of them can hit it one right after the other. */
     private static double push(Game g, List<Foe> foes) {

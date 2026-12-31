@@ -514,6 +514,7 @@ public final class GroundWork extends Module implements Sky {
             ground || BOT.isTouchingLava(), calm, harmed(), eat.eating(), nether(), config.logOutHealth, sinceApple, fireTicks(), fly.shaken(), eat.failed(), healthKnown, floorY - y() > OFF_THE_EDGE, sinceHurt, sinceTotem,
             fights, fights && Fight.settled(this, foes), fights && Fight.hard(this, foes)));
         if (next.what() == Foot.What.LEAVE) {
+            if (next.mob()) fly.info("Not fighting: {}", around(able, foes));
             if (next.mob() && order.trip) fly.tripWork().fled();
             if (next.mob() && next.minutes() > 0 && order.what == What.PORTAL && !order.trip) order.fled = true;
             return leave(next.why(), next.minutes());
@@ -955,6 +956,17 @@ public final class GroundWork extends Module implements Sky {
             if (d < FOE_NEAR || d < SEES && visible(e.getX(), e.getY() + 1.4, e.getZ())) all.add(foe(l, type));
         }
         return all;
+    }
+
+    /** For the log: what is near, how far, and what speaks against fighting. */
+    private String around(boolean able, List<Fight.Foe> foes) {
+        var all = new ArrayList<String>();
+        for (var e : CACHE.getEntityCache().getEntities().values()) {
+            double d = Math.hypot(Math.hypot(e.getX() - x(), e.getZ() - z()), e.getY() - y());
+            if (e instanceof EntityLiving l && d < SEES && (monster(e) || type(l) != null)) all.add(String.format(java.util.Locale.ROOT, "%s%s%s at %.1f", l.isBaby() ? "small " : "", type(l) == null ? "other " : "", e.getEntityType().name().toLowerCase(java.util.Locale.ROOT), d));
+        }
+        return (all.isEmpty() ? "nothing near" : String.join(", ", all)) + (able ? "" : ". Health " + (healthKnown ? body().health() + body().extra() : "unknown") + ", " + Bag.count(Bag::totem) + " totems, "
+            + (has(Stuff.SWORD) == 0 ? "no sword" : Fight.able(this, foes) ? "room for it" : "too many or no room for it"));
     }
 
     /** Those no hit may touch. */
