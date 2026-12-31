@@ -120,9 +120,38 @@ class PiglinsTest {
         for (Cell w : nook.walls()) c.block(w.x(), w.y(), w.z(), "netherrack");
         assertTrue(until(400, () -> c.doing().contains("Stepping out")), c.doing());
         c.at(nook.front().middleX(), FLOOR, nook.front().middleZ());
+        for (int id = 6; id < 9; id++) piglin(id, 9 + id, FLOOR + 1, 7.5, "golden_sword"); // it sees them over the wall
         assertTrue(until(400, () -> c.doing().contains("up out of reach") || c.doing().contains("back")), () -> c.doing() + see());
         assertTrue(c.doing().contains("up out of reach"), () -> c.doing() + see());
         assertEquals(0, c.outs.size(), c.warning());
+    }
+
+    /** One of them can stand where a block belongs. */
+    @Test void triesAMissingWallAgain() {
+        cave();
+        piglin(5, 14.5, FLOOR, 8.5, "golden_sword");
+        assertTrue(until(20, () -> c.doing().contains("Closing")), c.doing());
+        var nook = (dev.chxis.zenithpilot.ground.Nook) FakeClient.get(c.fly.ground(), "nook");
+        for (Cell w : nook.walls().subList(1, nook.walls().size())) c.block(w.x(), w.y(), w.z(), "netherrack");
+        c.tick(60);
+        assertTrue(until(100, () -> c.doing().contains("Closing")), () -> c.doing() + see());
+        Cell w = nook.walls().getFirst();
+        c.block(w.x(), w.y(), w.z(), "netherrack");
+        assertTrue(until(100, () -> !c.doing().contains("Closing")), c.doing());
+        assertTrue(c.fly.ground().closed());
+        assertEquals(0, c.outs.size(), c.warning());
+    }
+
+    /** It would take off against its own walls. */
+    @Test void doesNotFlyFromInThereUnderALowRoof() {
+        c.world(true, 4, (x, y, z) -> BlockRegistry.NETHERRACK.minStateId());
+        for (int x = 2; x < 80; x++) for (int z = 2; z < 15; z++) for (int y = FLOOR; y < FLOOR + (Math.abs(x - 8) < 3 ? 5 : 12); y++) c.block(x, y, z, "air");
+        c.portal();
+        piglin(5, 14.5, FLOOR, 8.5, "golden_sword");
+        assertTrue(until(20, () -> c.doing().contains("Closing")), c.doing());
+        var nook = (dev.chxis.zenithpilot.ground.Nook) FakeClient.get(c.fly.ground(), "nook");
+        for (Cell w : nook.walls()) c.block(w.x(), w.y(), w.z(), "netherrack");
+        assertFalse(until(100, () -> FakeClient.get(c.fly.tripWork(), "now") instanceof Trip.Do d && (d.what() == Trip.What.STEP_OUT || d.what() == Trip.What.FLY)), () -> c.doing() + see());
     }
 
     /** Behind rock they don't matter. */

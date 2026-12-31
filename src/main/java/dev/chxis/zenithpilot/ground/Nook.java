@@ -75,9 +75,9 @@ public final class Nook {
 
     /** Whether something beside that step looks in there. */
     public static boolean open(Blocks b, Cell from, Cell to) {
-        for (Side s : Side.FLAT) {
-            Cell c = to.to(s);
-            if ((c.x() != from.x() || c.z() != from.z()) && b.at(c) != Kind.PORTAL && !b.at(c.up(1)).full()) return true;
+        for (Cell in : Hollow.cells(from, to)) if (in.y() > Math.min(from.y(), to.y())) for (Side s : Side.FLAT) {
+            Cell c = in.to(s);
+            if ((c.x() != from.x() || c.z() != from.z()) && (c.x() != to.x() || c.z() != to.z()) && b.at(c) != Kind.PORTAL && !b.at(c).full()) return true;
         }
         return false;
     }
@@ -102,12 +102,14 @@ public final class Nook {
         for (int i = 1; i < tunnel.size(); i++) opens.addAll(Hollow.cells(tunnel.get(i - 1), tunnel.get(i)));
         for (int i = 0; i < tunnel.size(); i++) {
             Cell in = tunnel.get(i);
-            // They look in at the height of their own eyes, and at that of ours, also on the way to the next step.
-            var rows = new java.util.TreeSet<>(List.of(front.y() + 1, in.y() + 1, tunnel.get(Math.max(0, i - 1)).y() + 1, tunnel.get(Math.min(tunnel.size() - 1, i + 1)).y() + 1));
+            // They look in at the height of their own eyes, and lower only when it goes down there.
+            int lowest = Math.min(in.y(), Math.min(tunnel.get(Math.max(0, i - 1)).y(), tunnel.get(Math.min(tunnel.size() - 1, i + 1)).y()));
+            var column = new java.util.LinkedHashSet<>(List.of(in, in.up(1)));
+            for (Cell c : opens) if (c.x() == in.x() && c.z() == in.z() && Math.abs(c.y() - in.y()) < 4) column.add(c);
             boolean open = false;
-            for (Side s : Side.FLAT) for (int y : rows) {
-                Cell c = new Cell(in.x() + s.x, y, in.z() + s.z);
-                if (opens.contains(c) || i > 0 && c.x() == front.x() && c.z() == front.z() || b.at(c) == Kind.PORTAL || b.at(c).full()) continue;
+            for (Cell from : column) for (Side s : Side.FLAT) {
+                Cell c = from.to(s);
+                if (c.y() == front.y() && lowest >= front.y() || opens.contains(c) || i > 0 && c.x() == front.x() && c.z() == front.z() || b.at(c) == Kind.PORTAL || b.at(c).full()) continue;
                 open = true;
                 if (!all.contains(c)) all.add(c);
             }
@@ -120,7 +122,7 @@ public final class Nook {
     }
 
     /** Whether that is in there, or in the way out of it. */
-    public boolean in(Blocks b, Cell c) { return b.at(c) == Kind.PORTAL || c.x() == front.x() && c.z() == front.z() || way.stream().anyMatch(w -> w.x() == c.x() && w.z() == c.z()); }
+    public boolean in(Blocks b, Cell c) { return b.at(c) == Kind.PORTAL || c.x() == front.x() && c.z() == front.z() && c.y() >= front.y() || way.stream().anyMatch(w -> w.x() == c.x() && w.z() == c.z() && c.y() >= w.y() && c.y() < w.y() + 3); }
 
     private static int free(Blocks b, Cell c, int most) {
         int high = 0;
