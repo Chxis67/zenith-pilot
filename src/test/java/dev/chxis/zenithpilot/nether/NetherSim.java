@@ -73,6 +73,12 @@ public final class NetherSim {
                 f.startFalling = true;
                 f.routeTicks = 8;
             }
+            // As the one before, but now and then something hits hard.
+            case "blows" -> {
+                f = faults("2b2t");
+                f.blow = 1 / 4000.0;
+                f.poorly = true;
+            }
             case "slow" -> {
                 f.chunksFrom = 10;
                 f.chunksTo = 35;
