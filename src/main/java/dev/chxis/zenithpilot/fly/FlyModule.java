@@ -20,6 +20,7 @@ import com.zenith.feature.player.Input;
 import com.zenith.feature.player.InputRequest;
 import com.zenith.feature.player.World;
 import com.zenith.module.api.Module;
+import com.zenith.network.client.ClientSession;
 import com.zenith.network.codec.PacketHandlerCodec;
 import com.zenith.network.codec.PacketHandlerStateCodec;
 import com.zenith.util.math.MutableVec3d;
@@ -430,10 +431,15 @@ public final class FlyModule extends Module implements Pilot {
     /** Long enough here to know where it is. */
     boolean settled() { return sinceJoin >= JOIN_WAIT; }
 
+    /** Not in the world. In the queue there are no ticks either. */
     boolean offline() {
         var client = Proxy.getInstance().getClient();
-        return client == null || !client.isConnected();
+        return !connected(client) || !client.isOnline() || Proxy.getInstance().isInQueue();
     }
+
+    boolean inTheQueue() { return offline() && connected(Proxy.getInstance().getClient()); }
+
+    private static boolean connected(ClientSession client) { return client != null && client.isConnected(); }
 
     static boolean inNether() { return World.getCurrentDimension().name().contains("nether"); }
 

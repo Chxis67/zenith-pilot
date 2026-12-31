@@ -156,6 +156,14 @@ final class TripWork {
         if (!busy()) return new Answer(false, "It isn't on a trip through the nether.");
         if (fly.offline()) {
             boolean stood = trip.saved().stopped != null && trip.saved().stands;
+            if (deep() && !stood && fly.inTheQueue()) {
+                // No tick comes to carry it out, and the next login would go on with the trip.
+                FlyModule.onBot(() -> {
+                    if (trip != null) trip.halt("it was told to stop in the queue");
+                    fly.out("it was told to stop in the queue", 0);
+                });
+                return new Answer(true, "It is in the queue. In the nether it may be in the air, where it can't wait, so it logs out. When you start it, it goes on with the trip.");
+            }
             if (deep() && !stood) return new Answer(false, "It logged out in the air in the nether, and it would fall without the trip. Start it, and it goes on.");
             boolean inside = deep();
             end();

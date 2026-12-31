@@ -217,4 +217,24 @@ class HandoverTest {
         assertEquals("coming out", c.fly.trip());
         assertFalse(tasks().pause().ok());
     }
+
+    @Test void stopsInTheQueue() {
+        across();
+        c.online = false;
+        c.queue(true);
+        assertTrue(c.fly.stopTrip().ok());
+        c.settle();
+        assertEquals(List.of(0), c.outs, "no tick comes there, and the next login would go on with the trip");
+        assertNotNull(c.fly.trip(), "it would fall without");
+    }
+
+    @Test void endsInTheQueueBeforeTheFirstPortal() {
+        trip();
+        c.online = false;
+        c.queue(true);
+        assertTrue(c.fly.stopTrip().ok());
+        c.settle();
+        assertNull(c.fly.trip());
+        assertEquals(List.of(), c.outs);
+    }
 }
