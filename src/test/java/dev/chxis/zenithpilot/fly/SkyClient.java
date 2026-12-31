@@ -15,6 +15,8 @@ import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.MetadataTyp
 import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.Pose;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.type.ObjectEntityMetadata;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.type.EntityType;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.player.PlayerState;
+import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundPlayerCommandPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundUseItemOnPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundUseItemPacket;
 
@@ -85,7 +87,9 @@ final class SkyClient {
         if (antiAfk) INPUTS.submit(InputRequest.builder().owner(this).priority(5000).yaw(ticks / 200 * 90f).input(Input.builder().pressingForward(true).build()).build());
         c.call("tick");
         if (FakeClient.get(c.fly.ground(), "order") instanceof Object o && FakeClient.get(o, "frame") instanceof Frame f) server.frame(f);
+        boolean starts = false; // the glide, which the server takes without the jump key
         for (var p : c.sent.subList(from, c.sent.size()).toArray()) {
+            starts |= p instanceof ServerboundPlayerCommandPacket s && s.getState() == PlayerState.START_ELYTRA_FLYING;
             if (p instanceof ServerboundUseItemOnPacket u)
                 server.click(u.getX(), u.getY(), u.getZ(), u.getFace().ordinal(), u.getCursorX(), u.getCursorY(), u.getCursorZ(), ItemRegistry.REGISTRY.get(Bag.item(Bag.held()).getId()).name(), u.getSequence());
             if (p instanceof ServerboundUseItemPacket && Bag.rocket(Bag.item(Bag.held()))) server.rocket();
@@ -100,7 +104,7 @@ final class SkyClient {
         if (!moves) server.stands();
         else server.tick(request == null || request.yaw() == null ? BOT.getYaw() : request.yaw(), request == null || request.pitch() == null ? BOT.getPitch() : request.pitch(),
             in != null && in.isPressingForward(), in != null && in.isJumping(), in != null && in.isSneaking(),
-            in != null && in.isLeftClick() && in.getClickTarget() instanceof ClickTarget.BlockPosition b ? new int[]{(int) FakeClient.get(b, "x"), (int) FakeClient.get(b, "y"), (int) FakeClient.get(b, "z")} : null, in != null && in.isJumping());
+            in != null && in.isLeftClick() && in.getClickTarget() instanceof ClickTarget.BlockPosition b ? new int[]{(int) FakeClient.get(b, "x"), (int) FakeClient.get(b, "y"), (int) FakeClient.get(b, "z")} : null, starts || in != null && in.isJumping());
         see();
         c.call("moved");
         c.call("look");
