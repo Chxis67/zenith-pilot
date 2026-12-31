@@ -16,11 +16,11 @@ final class Care {
     private static final int SOON_OVER = 60, HARDLY_BEGUN = 16;
     /** Below this food heals a health only every 4 seconds. */
     private static final double SATED = 1.5;
-    private static final int TOTEM_AGAIN = 6, POP_KNOWN = 10, POPS_APART = 2400, LEAVE_ANYWAY = 600, BACK_IN = 60, NEWS_APART = 5, GET_AWAY = 100, RECOVER_MOST = 2400;
+    private static final int TOTEM_AGAIN = 6, POP_KNOWN = 10, POPS_APART = 2400, LEAVE_ANYWAY = 600, BACK_IN = 60, NEWS_APART = 5, GET_AWAY = 100, RECOVER_MOST = 2400, NO_BETTER = 600;
 
     private final int totemLimit;
     private Use eating = Use.NOTHING;
-    private int since, had, ticks, totemAsked = -99, poppedAt = -9999, hurtAt = -999, recoverSince, lavaAt = -999, sinksUntil, inHandAt = -999, burntAt = -999;
+    private int since, had, ticks, totemAsked = -99, poppedAt = -9999, hurtAt = -999, recoverSince, betterAt, lavaAt = -999, sinksUntil, inHandAt = -999, burntAt = -999;
     private double lastHealth, lastExtra;
     private boolean judged = true, gaveUp;
     /** Why it is going to log out as soon as it is out of danger, or null. */
@@ -39,12 +39,13 @@ final class Care {
         double health = now.body().health(), extra = now.body().extra();
         // Health that is low from before, as after a login, isn't something that hurts us now. Neither is what an apple put on top when its time is over.
         if (health < lastHealth - 0.01 || extra > 0 && extra < lastExtra - 0.01) hurtAt = ticks;
+        if (health > lastHealth + 0.01) betterAt = ticks;
         if (now.bag().totemInHand()) inHandAt = ticks;
         lastHealth = health;
         lastExtra = extra;
         if (now.popped()) {
             pops++;
-            if (ticks - poppedAt < POPS_APART) leaving = "Two totems went off within two minutes";
+            if (ticks - poppedAt < POPS_APART) leaving = "Two totems went off within two minutes. Something there is very dangerous. Look where it is before you start it again";
             poppedAt = ticks;
             judged = false;
             recover();
@@ -54,7 +55,7 @@ final class Care {
         // The inventory comes a moment after the news.
         if (!judged && ticks - poppedAt >= POP_KNOWN + now.pingTicks()) {
             judged = true;
-            if (leaving == null && now.bag().totems() < totemLimit) leaving = "A totem went off, and only " + now.bag().totems() + " are left";
+            if (leaving == null && now.bag().totems() < totemLimit) leaving = "A totem went off, and only " + now.bag().totems() + " are left. It stays out below " + totemLimit + ". Give it more totems, or set a lower limit, and start it again";
         }
         if (now.inLava()) {
             if (lavaAt < ticks - 1 && ticks - lavaAt < BACK_IN) sinksUntil = ticks + BACK_IN;
@@ -65,8 +66,8 @@ final class Care {
         if (hurtAt == ticks) gaveUp = false;
         if (now.inLava() || now.body().health() <= LOW && !gaveUp) recover();
         else if (recovering && now.body().health() >= FULL - 1 && !now.body().burning()) recovering = false;
-        // Nothing to get well with, so waiting for it doesn't help.
-        if (recovering && !now.inLava() && !now.body().burning() && (ticks - recoverSince > RECOVER_MOST || ticks - poppedAt > LEAVE_ANYWAY && !heals(now))) {
+        // Nothing to get well with, or no quiet moment for it here, so waiting doesn't help.
+        if (recovering && !now.inLava() && !now.body().burning() && (ticks - recoverSince > RECOVER_MOST || health > LOW && ticks - Math.max(recoverSince, betterAt) > NO_BETTER || ticks - poppedAt > LEAVE_ANYWAY && !heals(now))) {
             recovering = false;
             gaveUp = true;
         }

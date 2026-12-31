@@ -101,6 +101,7 @@ public final class NetherSim {
     /** A start in the open and a goal some way off, or null when this seed gives none. */
     static FakeGame game(Terrain land, String faults, long seed, RouteSearch search, double shortest, double longest) {
         Random r = new Random(seed * 7919);
+        if (NARROW) return narrow(land, faults, seed, search, shortest, longest, r);
         int wide = land.width * 16, along = land.length * 16;
         for (int tries = 0; tries < 2000; tries++) {
             double x = land.x * 16 + 40 + r.nextInt(wide - 80) + 0.5, z = land.z * 16 + 40 + r.nextInt(along - 80) + 0.5, y = 34 + r.nextInt(70);
@@ -115,7 +116,62 @@ public final class NetherSim {
         return null;
     }
 
+    /** Starts standing in a cave high up, as after coming through a portal there, with a way out of it that is 3 blocks wide or more. */
+    private static final boolean NARROW = Boolean.getBoolean("narrow");
+
+    private static FakeGame narrow(Terrain land, String faults, long seed, RouteSearch search, double shortest, double longest, Random r) {
+        int wide = land.width * 16, along = land.length * 16;
+        for (int tries = 0; tries < 200_000; tries++) {
+            int x = land.x * 16 + 40 + r.nextInt(wide - 80), z = land.z * 16 + 40 + r.nextInt(along - 80), y = 80 + r.nextInt(36);
+            if (land.block(x, y - 1, z) != Terrain.SOLID || !cube(land, x, y + 1, z) || lavaNear(land, x, y, z)) continue;
+            // In a cave: rock within 7 blocks to both sides, and above.
+            if (!rock(land, x, y + 1, z, 1, 0, 0) || !rock(land, x, y + 1, z, -1, 0, 0) || !rock(land, x, y + 1, z, 0, 0, 1) && !rock(land, x, y + 1, z, 0, 0, -1) || !rock(land, x, y + 1, z, 0, 1, 0)) continue;
+            double gx = land.x * 16 + 40 + r.nextInt(wide - 80), gz = z + (r.nextBoolean() ? 1 : -1) * (shortest + r.nextDouble() * (longest - shortest));
+            if (gz < land.z * 16 + 40 || gz > (land.z + land.length) * 16 - 40) continue;
+            double tolerance = 16 + r.nextInt(85);
+            if (!land.reachable(gx, gz, tolerance - 5) || !leadsOut(land, x, y + 1, z)) continue;
+            var g = new FakeGame(land, faults(faults), seed, search, x + 0.5, y, z + 0.5, gx, gz, tolerance);
+            g.gliding = false;
+            g.onGround = true;
+            return g;
+        }
+        return null;
+    }
+
+    /** Where lava already runs down on us at the start there is nothing to choose. */
+    private static boolean lavaNear(Terrain land, int x, int y, int z) {
+        for (int i = 0; i < 9 * 9; i++) for (int up = -3; up < 12; up++) if (land.block(x + i % 9 - 4, y + up, z + i / 9 - 4) == Terrain.LAVA) return true;
+        return false;
+    }
+
+    private static boolean rock(Terrain land, int x, int y, int z, int dx, int dy, int dz) {
+        for (int i = 1; i <= 7; i++) if (land.block(x + dx * i, y + dy * i, z + dz * i) == Terrain.SOLID) return true;
+        return false;
+    }
+
+    /** Whether there is nothing in 3 by 3 by 3 blocks. */
+    private static boolean cube(Terrain land, int x, int y, int z) {
+        for (int i = 0; i < 27; i++) if (land.block(x + i % 3 - 1, y + i / 3 % 3 - 1, z + i / 9 - 1) != Terrain.AIR) return false;
+        return true;
+    }
+
+    private static boolean leadsOut(Terrain land, int x, int y, int z) {
+        var been = new java.util.HashSet<Long>();
+        var next = new java.util.ArrayDeque<int[]>();
+        next.add(new int[]{x, y, z});
+        while (!next.isEmpty() && been.size() < 30_000) {
+            int[] p = next.poll();
+            if (!been.add((long) (p[0] & 0xFFFFF) << 40 | (long) (p[2] & 0xFFFFF) << 16 | p[1]) || p[1] < 34 || p[1] > 121 || !cube(land, p[0], p[1], p[2])) continue;
+            if (land.inRoom(p[0], p[1], p[2])) return true;
+            for (int k = 0; k < 6; k++) next.add(new int[]{p[0] + (k == 0 ? 1 : k == 1 ? -1 : 0), p[1] + (k == 2 ? 1 : k == 3 ? -1 : 0), p[2] + (k == 4 ? 1 : k == 5 ? -1 : 0)});
+        }
+        return false;
+    }
+
     private static final class Sum {
+        long wide, wideRockets, hung, hungRockets, waited, waitRockets;
+        int longestWide, wides, longestHang, hangs, mostAMinute;
+        final List<Integer> aMinute = new ArrayList<>();
         double net, flown, damage, least = 20, seconds;
         int pages, flights, arrived, dead, gaveUp, late, still, touches, soft, landings, lava, ran, lavaTicks, rockets, worn, backs, own, holds, stops, waits, noOut, rejoins, shots, ballHits, pops, popped, wentOn, food, apples, enchanted;
         long ticks, nanos, worst, searches, searchNanos, worstSearch;
@@ -154,6 +210,18 @@ public final class NetherSim {
             shots += g.shots;
             ballHits += g.ballHits;
             pops += g.pops;
+            hung += g.hungTicks;
+            wide += g.wideTicks;
+            wideRockets += g.wideUsed;
+            longestWide = Math.max(longestWide, g.longestWide);
+            if (g.wideTicks > 0) wides++;
+            hungRockets += g.hungRockets;
+            waited += g.waitTicks;
+            waitRockets += g.waitRockets;
+            longestHang = Math.max(longestHang, g.longestHang);
+            if (g.hungTicks > 0) hangs++;
+            mostAMinute = Math.max(mostAMinute, g.mostAMinute);
+            aMinute.add(g.mostAMinute);
             if (g.pops > 0) popped++;
             // Flown for a minute after a totem went off.
             if (g.pops > 0 && g.t - g.firstPop > 1200) {
@@ -178,6 +246,7 @@ public final class NetherSim {
         }
 
         synchronized void add(Sum o) {
+            wide += o.wide; wideRockets += o.wideRockets; longestWide = Math.max(longestWide, o.longestWide); wides += o.wides; hung += o.hung; hungRockets += o.hungRockets; waited += o.waited; waitRockets += o.waitRockets; longestHang = Math.max(longestHang, o.longestHang); hangs += o.hangs; mostAMinute = Math.max(mostAMinute, o.mostAMinute); aMinute.addAll(o.aMinute);
             pages = Math.max(pages, o.pages); net += o.net; flown += o.flown; damage += o.damage; least = Math.min(least, o.least); flights += o.flights; arrived += o.arrived; dead += o.dead; gaveUp += o.gaveUp; late += o.late; still += o.still;
             touches += o.touches; soft += o.soft; landings += o.landings; lava += o.lava; ran += o.ran; lavaTicks += o.lavaTicks; rockets += o.rockets; worn += o.worn; backs += o.backs; own += o.own; holds += o.holds; stops += o.stops; waits += o.waits;
             noOut += o.noOut; rejoins += o.rejoins; shots += o.shots; ballHits += o.ballHits; pops += o.pops; popped += o.popped; wentOn += o.wentOn; food += o.food; apples += o.apples; enchanted += o.enchanted;
@@ -204,6 +273,9 @@ public final class NetherSim {
             System.out.printf("   per 1000 blocks: %.1f rockets, %.1f elytra | moved back %d (own fault %d), joined again %d, fireballs %d, hits %d | waiting %.2f%%, held %.2f%%, stopped in the air %d times, no way out %.3f%% of ticks%n", rockets / km, worn / km, backs, own, rejoins, shots, ballHits, 100.0 * waits / ticks, 100.0 * holds / ticks, stops, 100.0 * noOut / ticks);
             System.out.printf("   ms a tick: mean %.3f, %s, worst %.1f | ms a search: mean %.2f, %s, worst %.1f, most pages %d%n", nanos / 1e6 / ticks, spread(tick), worst / 1e6, searchNanos / 1e6 / Math.max(1, searches), spread(search), worstSearch / 1e6, pages);
             System.out.printf("   eaten per 1000 blocks: food %.4f (%d), golden apples %.4f (%d), enchanted %.4f (%d) | totems used %d in %d flights, %d of them went on: %s%n", food / km, food, apples / km, apples, enchanted / km, enchanted, pops, popped, wentOn, after);
+            Collections.sort(aMinute);
+            System.out.printf("   within 10 blocks: on its way %.0f s in %d flights, the longest %.0f s, %d rockets | waiting %.0f s, %d rockets | most rockets in a minute: middle %d, 95%% %d, most %d%n", hung / 20.0, hangs, longestHang / 20.0, hungRockets, waited / 20.0, waitRockets, aMinute.get(aMinute.size() / 2), aMinute.get((int) (aMinute.size() * 0.95)), mostAMinute);
+            System.out.printf("   within 40 blocks for over 30 s, whatever for: %.0f s in %d flights, the longest %.0f s, %d rockets%n", wide / 20.0, wides, longestWide / 20.0, wideRockets);
             StringBuilder s = new StringBuilder("   km in");
             for (int i = 0; i < in.length; i++) if (in[i] > 0) s.append(String.format(" %s %.0f (%d touches)", Terrain.BIOMES[i], in[i] / 1000, touchesIn[i]));
             System.out.println(s);
@@ -255,8 +327,8 @@ public final class NetherSim {
                         g.name = name + " seed " + seed;
                         double x = g.x, z = g.z;
                         boolean late = fly(g);
-                        if (g.dead || g.touches > 0 || g.lavaTicks > 0 || g.pops > 0 || late || g.landings > 3 || g.ownBacks > 0 || g.stoodStill > 0 || !g.flight.arrived())
-                            synchronized (System.out) { System.out.printf("   . %s seed %d: %s, touches %d, lava ticks %d, health %.0f, t %d, at %.0f %.0f %.0f, left %.0f, landed %d, own backs %d, totems %d%s%n", name, seed, g.end != null ? g.end : late ? "TOO LATE " + g.flight.doing() : "arrived", g.touches, g.lavaTicks, g.least, g.t, g.x, g.y, g.z, g.flight.left(g.x, g.z), g.landings, g.ownBacks, g.pops, g.stoodStill > 0 ? ", stood still" : ""); }
+                        if (g.dead || g.touches > 0 || g.lavaTicks > 0 || g.pops > 0 || late || g.landings > 3 || g.ownBacks > 0 || g.stoodStill > 0 || g.hungTicks > 0 || g.wideTicks > 0 || !g.flight.arrived())
+                            synchronized (System.out) { System.out.printf("   . %s seed %d: %s, touches %d, lava ticks %d, health %.0f, t %d, at %.0f %.0f %.0f, left %.0f, landed %d, own backs %d, totems %d, hung %d s with %d rockets, %d s in 40 blocks with %d%s%n", name, seed, g.end != null ? g.end : late ? "TOO LATE " + g.flight.doing() : "arrived", g.touches, g.lavaTicks, g.least, g.t, g.x, g.y, g.z, g.flight.left(g.x, g.z), g.landings, g.ownBacks, g.pops, g.hungTicks / 20, g.hungRockets, g.wideTicks / 20, g.wideUsed, g.stoodStill > 0 ? ", stood still" : ""); }
                         sum.add(g, Math.hypot(g.x - x, g.z - z), late);
                     } catch (Throwable e) {
                         synchronized (System.out) { System.out.println("   . " + name + " seed " + seed + " BROKE"); e.printStackTrace(System.out); }

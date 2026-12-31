@@ -49,6 +49,48 @@ class NetherFlightTest {
         }
     }
 
+    /** Corridors as in a fortress, 3 by 3 blocks, from a dead end round three corners into the open. */
+    private static Terrain corridors(int wide, boolean out) {
+        return Terrain.made(16, 48, (x, y, z) -> {
+            boolean open = z >= 100 && z < 760 && x > 8 && x < 248 && y > 40 && y < 110;
+            boolean one = in(x, 60, wide) && z >= 20 && z < 60 + wide, two = in(z, 60, wide) && x >= 60 && x < 120 + wide, three = in(x, 120, wide) && z >= 60 && z < (out ? 101 : 90);
+            return open || in(y, 80, 3) && (one || two || three) ? Terrain.AIR : Terrain.SOLID;
+        });
+    }
+
+    private static boolean in(int v, int from, int wide) { return v >= from && v < from + wide; }
+
+    @Test void getsOutOfNarrowCorridors() {
+        for (long seed = 1; seed <= 4; seed++) {
+            var g = new FakeGame(corridors(3, true), NetherSim.faults("normal"), seed, new RouteSearch(), 61.5, 81, 24.5, 128, 700, 30);
+            assertFalse(NetherSim.fly(g), "took too long");
+            assertTrue(g.flight.arrived(), g.end);
+            assertEquals(0, g.touches);
+            assertTrue(g.hungTicks < 200, g.hungTicks + " ticks in one place");
+            assertTrue(g.mostAMinute < 35, g.mostAMinute + " rockets in a minute");
+        }
+    }
+
+    @Test void saysSoWhereItCantGetOut() {
+        for (int wide = 2; wide <= 3; wide++) {
+            // Of two blocks the way is known, but nothing flies round those corners.
+            var g = new FakeGame(corridors(wide, wide == 2), NetherSim.faults("normal"), 1, new RouteSearch(), 61, 81, 24.5, 128, 700, 30);
+            assertFalse(NetherSim.fly(g), "took too long");
+            assertTrue(g.flight.arrived() || g.end.startsWith("Found no way") || g.end.equals("Asks to be landed: It doesn't get away from here"), g.end);
+            assertTrue(g.usedRockets < 40, g.usedRockets + " rockets in " + g.t + " ticks: " + g.end);
+        }
+    }
+
+    @Test void takesTheNextRocketOnlyWhenTheLastIsOver() {
+        // Right above the ground, where it needs one all the time.
+        var land = Terrain.made(16, 16, (x, y, z) -> x > 100 && x < 156 && z > 100 && z < 156 && y > 60 && y < 67 ? Terrain.AIR : Terrain.SOLID);
+        var g = new FakeGame(land, NetherSim.faults("normal"), 1, new RouteSearch(), 128.5, 63, 128.5, 128, 130, 30);
+        for (int i = 0; i < 2400 && g.tick(); i++) { }
+        assertTrue(g.flight.arrived(), g.end);
+        assertTrue(g.t >= 2400, g.end);
+        assertTrue(g.usedRockets < 2400 / 35, g.usedRockets + " rockets");
+    }
+
     @Test void livesThroughEverythingThatGoesWrong() {
         for (long seed = 1; seed <= 4; seed++) {
             var g = fly(caves(seed), "all", seed);
@@ -168,6 +210,8 @@ class NetherFlightTest {
     }
 
     private static final Bag NO_TOTEM = new Bag(64, 16, 8, 0, 0, false), NOTHING = new Bag(0, 0, 0, 0, 0, false);
+
+    private static void assertStarts(String what, String text) { assertTrue(text != null && text.startsWith(what), text); }
 
     private NetherFlight another() {
         return new NetherFlight(land, 8, 900, 20, new Router() {
@@ -358,7 +402,7 @@ class NetherFlightTest {
         assertEquals(Kind.FLY, flight.tick(now(false, true, new Body(3, 0, 20, 5, 0, true), BAG, false)).kind(), "still burning");
         // Only when there is nothing else left at all.
         for (int i = 0; i < 70; i++) assertEquals(Kind.FLY, flight.tick(now(true, true, body(3), NOTHING, false)).kind());
-        assertEquals("Only 2 health left, and it is in lava", flight.tick(now(true, true, body(2), NOTHING, false)).why());
+        assertStarts("Only 2 health left, and it is in lava. It has nothing", flight.tick(now(true, true, body(2), NOTHING, false)).why());
     }
 
     /** What it eats when nothing hurts it. */
@@ -390,7 +434,7 @@ class NetherFlightTest {
     }
 
     @Test void leavesAfterATotemOnlyWithTooFewLeft() {
-        assertEquals("A totem went off, and only 1 are left", popped(2, 1).why());
+        assertStarts("A totem went off, and only 1 are left. It stays out below 2.", popped(2, 1).why());
     }
 
     @Test void goesOnAfterATotemWithEnoughLeft() {
@@ -399,7 +443,7 @@ class NetherFlightTest {
         flight.tick(now(true));
         assertNotEquals("Getting well again", flight.doing());
         // A second one so soon means that something is clearly wrong here.
-        assertEquals("Two totems went off within two minutes", flight.tick(now(false, true, body(1), BAG, true)).why());
+        assertStarts("Two totems went off within two minutes. ", flight.tick(now(false, true, body(1), BAG, true)).why());
     }
 
     @Test void canLeaveAfterTheFirstTotemWhateverIsLeft() {

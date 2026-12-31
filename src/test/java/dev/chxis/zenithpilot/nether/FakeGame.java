@@ -280,8 +280,8 @@ final class FakeGame {
         if (order.kind() != NetherFlight.Kind.LOG_OUT && !flight.wayOut() && !onGround) noWayOut++;
         if (flight.waiting()) waits++;
         if (keepLog) {
-            log.add(String.format("t%d %.2f %.2f %.2f v %.2f %.2f %.2f %s%s%s%s hp %.0f | %s %.0f %.0f%s%s%s %s way %d out %b", t, x, y, z, vx, vy, vz, gliding ? "G" : "-", burning ? "R" : "-", onGround ? "g" : "-", inLava ? "L" : "-", health + extra,
-                order.kind(), order.yaw(), order.pitch(), order.jump() ? " jump" : "", order.rocket() ? " rocket" : "", (order.swap() ? " swap" : "") + (order.totem() ? " totem" : "") + (order.use() != NetherFlight.Use.NOTHING ? " " + order.use() : ""), flight.doing(), flight.way().length, flight.wayOut()));
+            log.add(String.format("t%d %.2f %.2f %.2f v %.2f %.2f %.2f %s%s%s%s hp %.0f | %s %.0f %.0f%s%s%s %s way %d out %s", t, x, y, z, vx, vy, vz, gliding ? "G" : "-", burning ? "R" : "-", onGround ? "g" : "-", inLava ? "L" : "-", health + extra,
+                order.kind(), order.yaw(), order.pitch(), order.jump() ? " jump" : "", order.rocket() ? " rocket" : "", (order.swap() ? " swap" : "") + (order.totem() ? " totem" : "") + (order.use() != NetherFlight.Use.NOTHING ? " " + order.use() : ""), flight.doing(), flight.way().length, flight.wayOut() + " " + flight.hangs()));
             if (log.size() > 80) log.poll();
         }
         if (order.kind() == NetherFlight.Kind.LOG_OUT) {
@@ -325,6 +325,7 @@ final class FakeGame {
         past.add(new double[]{x, y, z, vx, vy, vz});
         while (past.size() > ping + 4) past.poll();
         if (order.kind() == NetherFlight.Kind.HOLD) around();
+        hangs();
         fireballs();
         life();
         if (dead) return false;
@@ -339,6 +340,61 @@ final class FakeGame {
         }
         return true;
     }
+
+    /** Counts the time it stays within 10 blocks for more than 5 seconds, and the rockets that takes: on its way, and while it waits for something. */
+    private void hangs() {
+        // The most rockets in any minute.
+        if (t % 20 == 0) {
+            lately.add(usedRockets);
+            if (lately.size() > 61) lately.poll();
+            mostAMinute = Math.max(mostAMinute, usedRockets - lately.peek());
+        }
+        if (flight.arrived()) return;
+        if (Math.hypot(x - wideX, z - wideZ) > 40) {
+            wideX = x;
+            wideZ = z;
+            wideSince = t;
+            wideRockets = usedRockets;
+        } else if (t - wideSince >= 600) {
+            wideTicks += t - wideSince == 600 ? 600 : 1;
+            wideUsed += usedRockets - wideRockets;
+            wideRockets = usedRockets;
+            longestWide = Math.max(longestWide, t - wideSince);
+        }
+        boolean waits = !flight.doing().equals("Flying");
+        if (waits != hangWaits || Math.abs(x - hangX) + Math.abs(y - hangY) + Math.abs(z - hangZ) > 10) {
+            hangX = x;
+            hangY = y;
+            hangZ = z;
+            hangSince = t;
+            hangRockets = usedRockets;
+            hangWaits = waits;
+        } else if (t - hangSince == 100) hung(waits, 100, usedRockets - hangRockets);
+        else if (t - hangSince > 100) hung(waits, 1, usedRockets - hangRockets);
+        if (t - hangSince >= 100) {
+            hangRockets = usedRockets;
+            if (!waits) longestHang = Math.max(longestHang, t - hangSince);
+        }
+    }
+
+    private void hung(boolean waits, int ticks, int used) {
+        if (waits) {
+            waitTicks += ticks;
+            waitRockets += used;
+        } else {
+            hungTicks += ticks;
+            hungRockets += used;
+        }
+    }
+
+    private final ArrayDeque<Integer> lately = new ArrayDeque<>();
+    private double hangX, hangY, hangZ;
+    private int hangSince, hangRockets;
+    private boolean hangWaits;
+    private double wideX = 1e9, wideZ;
+    private int wideSince, wideRockets;
+    int wideTicks, wideUsed, longestWide;
+    int hungTicks, hungRockets, longestHang, waitTicks, waitRockets, mostAMinute;
 
     // ---- the server ----
 
