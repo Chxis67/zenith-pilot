@@ -698,7 +698,8 @@ public final class FlyModule extends Module implements Pilot {
     /** Joining again often helps. When it doesn't, it stays out. */
     private boolean getsNowhere() {
         int all = movedBack;
-        boolean back = all != movedBackSeen;
+        // Leaving the queue would cost its place there.
+        boolean back = all != movedBackSeen && !Proxy.getInstance().isInQueue();
         movedBackSeen = all;
         double x = BOT.getX(), y = BOT.getY(), z = BOT.getZ();
         if (!nowhere.tick(back, x, y, z) || leaving()) return false;
