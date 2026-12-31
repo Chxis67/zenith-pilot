@@ -282,7 +282,9 @@ final class Steady {
         if (look) send(yaw, pitch);
     }
 
+    /** Only during a glide. Without one, the server would take the look for floating and start to count, and else it doesn't. */
     void look(float yaw, float pitch) {
+        if (plate || !surely()) return;
         nudged = !nudged;
         send(aside(yaw), pitch);
     }
