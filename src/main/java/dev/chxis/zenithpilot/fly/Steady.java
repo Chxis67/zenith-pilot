@@ -157,7 +157,13 @@ final class Steady {
     /** The answer to a teleport says where we are, and for the server that is a move that doesn't go down. */
     void teleported() { teleported = true; }
 
-    /** At the end of every tick. @param rise blocks we went up on it, or NaN when we didn't move */
+    /** On the ground, or before the first tick in the air. The server doesn't count there. */
+    void notInAir() {
+        teleported = false;
+        floating.forget();
+    }
+
+    /** At the end of every tick in the air. @param rise blocks we went up on it, or NaN when we didn't move */
     void moved(double rise) {
         boolean looked = sinceLook == 0 || teleported;
         floating.tick(teleported ? Double.NaN : rise, looked, surely() && (!plate || sinceStart == 0));
@@ -168,7 +174,7 @@ final class Steady {
     private boolean surely() { return sure && gliding(); }
 
     /** Whether to look down, because the server doesn't let us start the glide again and would kick us. */
-    boolean mustSink() { return floating.ticks() >= SINK_AFTER && !ended; }
+    boolean mustSink() { return joined >= JOIN_WAIT && floating.ticks() >= SINK_AFTER && !ended; }
 
     private boolean mustStart() { return floating.ticks() >= START_AFTER && sinceStart >= START_AFTER / 2; }
 
@@ -209,8 +215,7 @@ final class Steady {
     void joined() {
         reset();
         sure = true;
-        teleported = false;
-        floating.forget();
+        notInAir();
     }
 
     /**
@@ -235,7 +240,7 @@ final class Steady {
     private void glide(boolean save, int interval, boolean usingItem, double room, double fall, float yaw, float pitch) {
         clear = room > CLEAR_BELOW + Math.max(0, fall) * (answer + 8) ? clear + 1 : 0;
         boolean want = save && !watch.resting() && !usingItem && clear > (plate ? 0 : CLEAR_TICKS);
-        if (mustStart() && canStart()) start(false, yaw, pitch);
+        if (joined >= JOIN_WAIT && mustStart() && canStart()) start(false, yaw, pitch);
         else if (plate) plate(want, interval, yaw, pitch);
         else if (!gliding()) lost(yaw, pitch);
         else {
