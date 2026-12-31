@@ -227,7 +227,7 @@ public final class NetherFlight {
 
     /** Right after the order: the rocket wasn't used, because it was still deep in the bag. */
     public void notUsed() {
-        coming = false;
+        coming = steer.theirPush = false;
         placeRockets--;
     }
 
@@ -289,6 +289,48 @@ public final class NetherFlight {
     public void close() { router.close(); }
 
     public Order tick(Now now) {
+        if (steer.theirPush && !coming && !now.rocket && ++theirOver > 1) {
+            steer.theirPush = false;
+            // It has been over there for a whole ping, so all of that went another way.
+            int late = Math.min(now.pingTicks + theirOver, sent.size());
+            var past = sent.toArray(new Sent[0]);
+            for (int i = past.length - late; i < past.length; i++) {
+                if (i == past.length - late) steer.theirs.set(past[i].theirs);
+                steer.bumps(past[i].look, false, steer.theirs, past[i].x, past[i].y, past[i].z);
+            }
+        }
+        if (!now.gliding || now.onGround || now.movedBack) {
+            steer.theirs.set(now.x, now.y, now.z, now.vx, now.vy, now.vz);
+            steer.theirPush &= now.gliding && !now.onGround;
+        }
+        theirBurn = steer.theirPush ? theirBurn + 1 : 0;
+        steer.theirEnd = theirBurn >= SHORTEST_BURN;
+        Order o = decide(now);
+        boolean stands = o.kind == Kind.HOLD;
+        if (!stands) said.at(o.yaw, o.pitch);
+        if (o.rocket) {
+            steer.theirPush = true;
+            theirOver = theirBurn = 0;
+        }
+        if (now.gliding && !now.onGround) {
+            here.set(now.x, now.y, now.z, now.vx, now.vy, now.vz);
+            if (!stands) here.step(said);
+            sent.add(new Sent(here.x, here.y, here.z, new Glide.Look().at(said.yaw, said.pitch), new Glide().set(steer.theirs)));
+            if (sent.size() > SENT) sent.poll();
+            steer.bumps(said, steer.theirPush, steer.theirs, here.x, here.y, here.z);
+        } else sent.clear();
+        return o;
+    }
+    /** What the server has heard last. */
+    private final Glide.Look said = new Glide.Look();
+    private final Glide here = new Glide();
+    /** The last ticks of a glide: where we said we were, where we looked, and the speed the server had for us before that. */
+    private record Sent(double x, double y, double z, Glide.Look look, Glide theirs) { }
+    private static final int SENT = 24;
+    private final ArrayDeque<Sent> sent = new ArrayDeque<>();
+    private int theirOver, theirBurn;
+
+    private Order decide(Now now) {
         if (over != null) return out(over, false);
         // The server hangs. Nothing we do comes to anything until it goes on, and then all of it at once: every rocket burns,
         // and all our steps in one go look too fast. It doesn't let us fall either, so we stop, and time with us.
@@ -821,7 +863,7 @@ public final class NetherFlight {
             // The next rocket has to push before this one is over.
             boolean more = mayFire || early;
             int comesIn = coming ? Math.max(1, now.pingTicks + 2 - sinceFired) : more ? now.pingTicks + 2 : Math.max(SHORTEST_BURN - burned, 1);
-            if (bent = bends.find(glide, way, at, now.rocket ? Math.max(1, SHORTEST_BURN - burned) : 0, comesIn)) {
+            if (bent = bends.find(glide, way, at, now.rocket ? Math.max(1, SHORTEST_BURN - burned) : 0, comesIn) && steer.unhurt(glide, bends.yaw, bends.pitch, now.rocket, more)) {
                 steer.yaw = bends.yaw;
                 steer.pitch = bends.pitch;
                 steer.fire = more;
@@ -830,6 +872,11 @@ public final class NetherFlight {
         } else bends.forget();
         // Right before hitting something it stops in the air until the rocket that is on its way pushes.
         boolean stop = mayStop && now.gliding && !steer.wayOut && steer.left <= STOP_BEFORE && (coming || steer.fire) && stopped < STOP_MOST;
+        // But where the server's side pushes against that very wall, standing in front of it is what hurts.
+        if (stop) {
+            here.set(steer.theirs);
+            stop = !steer.bumps(said, steer.theirPush || steer.fire, here, now.x, now.y, now.z);
+        }
         stopped = stop ? stopped + 1 : steer.wayOut ? 0 : stopped;
         if (edge && now.gliding && steer.wayOut) {
             standing = true;
