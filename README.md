@@ -22,7 +22,8 @@ The account can be kicked, die and lose everything it carries, and a server may 
 | `main` and [release v0.10](https://github.com/Chxis67/zenith-pilot/releases) | Flies on 2b2t since 31 December 2026 |
 | Trips through the nether: building portals, flying there, fighting | Only on local test servers. On other branches, not finished, not in any release |
 
-In `main`, `.pilot nether` only counts what a trip would take. What changed in each version is in the [changelog](CHANGELOG.md).
+In `main`, `.pilot nether` only counts what a trip would take. What changed in each version is in the [changelog](CHANGELOG.md), and what
+comes next in the [to-do list](TODO.md).
 
 ## What you need
 
