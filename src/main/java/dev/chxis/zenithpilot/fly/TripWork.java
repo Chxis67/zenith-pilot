@@ -52,6 +52,8 @@ final class TripWork {
     private static final int LONGEST_SEARCH = 4800, CIRCLES = 1200, GETS_THERE = 600, ABOVE = 360, NOTHING = 300;
     /** How far from the goal it may land, and how far it may go around to get to a place. */
     private static final int NEAR = 72, ASTRAY = 100;
+    /** The same for a portal in the air: open space is rarer than ground. Everything has to stay below what the trip takes for carried off. */
+    private static final int SKY_NEAR = 95, SKY_ASTRAY = 118;
     /** When something runs out: ticks to find a place, and blocks to move on when there is none. */
     private static final int LONGEST_SETTLE = 1150, MOVES = 80;
     /** Blocks above the ground below which it doesn't turn back any more, and ticks between two looks at the place. */
@@ -581,16 +583,20 @@ final class TripWork {
         return true;
     }
 
-    private boolean suits(Cell c, Do to) { return trip.fits(c.x(), c.z()) && Math.hypot(c.x() - to.x(), c.z() - to.z()) < NEAR; }
+    private boolean suits(Cell c, Do to) { return suits(c, to, NEAR); }
+    private boolean suits(Cell c, Do to, int near) { return trip.fits(c.x(), c.z()) && Math.hypot(c.x() - to.x(), c.z() - to.z()) < near; }
+
 
     private void land(Do to) {
         double x = BOT.getX(), y = BOT.getY(), z = BOT.getZ();
         boolean settles = to.what() == What.SETTLE, late = searching >= (settles ? Choice.SHORT : Choice.LONG);
         var mobs = GroundWork.dangers();
         SkyWork sky = ground.sky();
+        // Rather a place further from the goal than none.
+        int near = !settles && sky.wanted() && sky.found().stream().noneMatch(c -> suits(c, to) && !tried.contains(c)) ? SKY_NEAR : NEAR;
         if (!settles && sky.wanted()) {
             boolean came = sky.coming();
-            var look = sky.nether(!wings.pushed(), c -> suits(c, to) && Choice.may(c, mobs, ground::sees, false) && !wings.lavaComes(c.x(), c.y(), c.z()));
+            var look = sky.nether(!wings.pushed(), c -> suits(c, to, near) && Choice.may(c, mobs, ground::sees, false) && !wings.lavaComes(c.x(), c.y(), c.z()));
             if (look != null) {
                 if (!came) {
                     wings.stop();
@@ -621,7 +627,7 @@ final class TripWork {
         g.yaw = BOT.getYaw();
         g.pitch = BOT.getPitch();
         boolean was = chute.site() != null;
-        var places = Choice.of((high ? sky.found() : sites.found()).stream().filter(c -> (settles || suits(c, to)) && !tried.contains(c) && !wings.lavaComes(c.x(), c.y(), c.z())).toList(), mobs, ground::sees, late);
+        var places = Choice.of((high ? sky.found() : sites.found()).stream().filter(c -> (settles || suits(c, to, near)) && !tried.contains(c) && !wings.lavaComes(c.x(), c.y(), c.z())).toList(), mobs, ground::sees, late);
         // Running low it takes what there is, but rather not at a highway.
         if (settles) {
             var quiet = places.stream().filter(c -> !roads().near(c.x(), c.z())).toList();
@@ -670,7 +676,7 @@ final class TripWork {
         Work way = over == null ? wings.tick(toX, toZ, GOAL) : wings.above(over.x() + 0.5, from, over.z() + 0.5, y > from + CALM_ABOVE && above % CALM_EVERY > CALM_FROM);
         if (over == null) {
             if (!settles && (way == Work.DONE && ++there > NOTHING || way == Work.FAILED)) flown = Work.FAILED;
-        } else if (way == Work.DONE && ++above > ABOVE || ++sinceOver > GETS_THERE || way == Work.FAILED || !settles && Math.hypot(x - to.x(), z - to.z()) > ASTRAY) {
+        } else if (way == Work.DONE && ++above > ABOVE || ++sinceOver > GETS_THERE || way == Work.FAILED || !settles && Math.hypot(x - to.x(), z - to.z()) > (high ? SKY_ASTRAY : ASTRAY)) {
             tried.add(over);
             over = null;
         }

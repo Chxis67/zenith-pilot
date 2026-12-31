@@ -262,7 +262,7 @@ class TripTest {
                         end(Work.FAILED, "there is no way down");
                         return;
                     }
-                    if (left) assertTrue(Math.hypot(d.x() - leftX, d.z() - leftZ) >= 130, "far from where it circled");
+                    if (left) assertTrue(Math.hypot(d.x() - leftX, d.z() - leftZ) >= 178, "far from where it circled");
                     if (r.nextDouble() < failing) {
                         end(Work.FAILED, "there is no place");
                         return;

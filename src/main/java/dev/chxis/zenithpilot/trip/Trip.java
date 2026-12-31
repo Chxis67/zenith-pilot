@@ -611,7 +611,8 @@ public final class Trip {
 
     /** It was around here for too long, so the next place is out of sight of whatever shoots here. */
     public void farOff() { apart = FAR_OFF; }
-    private static final int FAR_OFF = 130;
+    /** It begins to look around before it is there. */
+    private static final int FAR_OFF = 130 + LOOK_FROM;
     /** How far from here the next place is at least, when more than usual. */
     private int apart;
 

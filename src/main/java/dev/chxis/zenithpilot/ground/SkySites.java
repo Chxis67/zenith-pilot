@@ -16,7 +16,7 @@ public final class SkySites {
     static final int WIDE = 5, ABOVE = 13;
     /** No lava or fire this close, also not under the free space, and none in the rock above it, where it could begin to run. */
     private static final int LAVA = 9, LAVA_ABOVE = 16, UNDER = 4, STEP = 3, ROOF = 126;
-    private static final int REACH = 54, GRID = 6, LAYER = 5, PER_TICK = 3, MOST = 12, BEST = 100;
+    private static final int REACH = 96, GRID = 6, LAYER = 5, PER_TICK = 6, MOST = 12, BEST = 100;
 
     /** Blazes come up from one that is this far below. */
     private static final int FORTRESS = 24;
@@ -70,7 +70,8 @@ public final class SkySites {
         }
         if (best == null || found.contains(best) || NetherSites.built(facts, best, FORTRESS)) return;
         found.add(best);
-        found.sort(Comparator.comparingInt(SkySites::cost));
+        // So many blocks further away are as bad as one block of height.
+        found.sort(Comparator.comparingDouble(f -> cost(f) + Math.hypot(f.x() - cx, f.z() - cz) / 4));
         if (found.size() > MOST) found.removeLast();
     }
 
