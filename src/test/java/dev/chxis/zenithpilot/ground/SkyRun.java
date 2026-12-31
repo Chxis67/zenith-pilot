@@ -184,6 +184,10 @@ final class SkyRun {
         if (builder == null) builder = new Builder(frame, true, 6, slow ? 0 : SkyBase.pace(QUICK, quicks));
         watched |= w.ghasts > 0 && w.ghast(64);
         if (watched && covers && builder.lights()) {
+            if (builder.quick()) {
+                builder = new Builder(frame, true, 6, 0);
+                return;
+            }
             if (cover == null) cover = new Cover(frame, Cover.CELLS, 6, pace);
             if (!cover.done()) {
                 w.run(cover.tick(w));

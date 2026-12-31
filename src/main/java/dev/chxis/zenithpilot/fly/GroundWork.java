@@ -785,6 +785,11 @@ public final class GroundWork extends Module implements Sky {
         String shot = order.frame.lit(this) ? null : shot();
         if (shot != null) return finished(Work.FAILED, shot);
         if (config.coverPortals && nether() && order.through && watched && builder.lights() && !order.frame.lit(this)) {
+            // The quick way lights it from in front, but it is closed in from inside.
+            if (builder.quick()) {
+                builder = new Builder(order.frame, true, config.groundPace, 0);
+                return true;
+            }
             if (cover == null) cover = new Cover(order.frame, Math.min(Cover.CELLS, toSpare()), config.groundPace, config.skyPace);
             if (!cover.done()) {
                 fly.doing("Closing the portal in against ghasts");
