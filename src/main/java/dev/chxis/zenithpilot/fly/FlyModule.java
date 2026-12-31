@@ -35,6 +35,7 @@ import dev.chxis.zenithpilot.ground.Ascent;
 import dev.chxis.zenithpilot.ground.Cell;
 import dev.chxis.zenithpilot.ground.Lander;
 import dev.chxis.zenithpilot.ground.Totems;
+import dev.chxis.zenithpilot.trip.Coast;
 import dev.chxis.zenithpilot.task.Disk;
 import dev.chxis.zenithpilot.task.ZenithLink;
 import dev.chxis.zenithpilot.world.SavedWorldMap;
@@ -340,7 +341,12 @@ public final class FlyModule extends Module implements Pilot {
     @Override public String refuseTrip(double x, double z) { return trip.refuse(x, z); }
     @Override public String warnTrip(double x, double z) { return trip.warn(x, z); }
     /** The map of this account, to see where land is. */
-    public void map(SavedWorldMap map) { trip.coasts(map::coast); }
+    public void map(SavedWorldMap map) {
+        trip.coasts(new TripWork.Coasts() {
+            @Override public Coast around(double x, double z, int blocks) { return map.coast(x, z, blocks); }
+            @Override public double seen(double x, double z, double toX, double toZ) { return map.seen("the_nether", x, z, toX, toZ); }
+        });
+    }
     @Override public void beginTrip(double x, double z) { trip.begin(x, z); }
     @Override public Answer stopTrip() { return trip.stop(); }
     @Override public String trip() { return trip.part(); }

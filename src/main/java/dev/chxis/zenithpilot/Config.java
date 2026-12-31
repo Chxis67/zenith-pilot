@@ -32,6 +32,8 @@ public class Config {
         public boolean ground = false;
         /** Ticks from one block to the next on the ground, at least. */
         public int groundPace = 6;
+        /** Ticks from one block of a portal to the next. It puts them all from one place then, some into the air. 0 builds it with corners and steps instead. */
+        public int portalPace = 2;
         /** Builds portals in the air, from a block that it puts below itself while it glides. On the ground only when that fails. */
         public boolean skyPortal = false;
         /** Ticks from one such block to the next, at least. Twice as long at each further place. */

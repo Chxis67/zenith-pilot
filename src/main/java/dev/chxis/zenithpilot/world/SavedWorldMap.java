@@ -17,8 +17,10 @@ import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
@@ -248,6 +250,20 @@ public final class SavedWorldMap implements WorldMap, Closeable {
             if (tile != null) chart.take(tile);
         }
         return chart;
+    }
+
+    /** How much of the straight way between two places was ever seen, 0 to 1. It reads the disk, so never on the bot's thread. */
+    public double seen(String dimension, double fromX, double fromZ, double toX, double toZ) {
+        var squares = squares();
+        var read = new HashMap<Squares.Place, Optional<byte[]>>();
+        int steps = (int) Math.ceil(Math.hypot(toX - fromX, toZ - fromZ) / 32) + 1, seen = 0;
+        for (int i = 0; i < steps; i++) {
+            double t = steps == 1 ? 0 : (double) i / (steps - 1);
+            int x = (int) Math.floor(fromX + (toX - fromX) * t) >> 4, z = (int) Math.floor(fromZ + (toZ - fromZ) * t) >> 4;
+            var square = read.computeIfAbsent(new Squares.Place(x >> 8, z >> 8), p -> Optional.ofNullable(squares.square(dimension, p)));
+            if (square.isPresent() && square.get()[(z & 255) * Squares.SIDE + (x & 255)] != Squares.UNSEEN) seen++;
+        }
+        return (double) seen / steps;
     }
 
     /** Which chunks are new and old, for the same places as {@link #terrain}. */

@@ -281,7 +281,7 @@ public final class PilotCommand extends Command {
         String why = pilot.refuseTrip(x, z);
         String but = pilot.warnTrip(x, z);
         if (but != null) text.append("\n\n\u26a0 ").append(but);
-        text.append("\n\nThis only counts, and the numbers are from a simulator. ").append(why == null ? String.format(Locale.ROOT, "`.pilot goto %.0f %.0f nether` starts the trip.", x, z) : why);
+        text.append("\n\nThis only counts, and the numbers are from a local test server. ").append(why == null ? String.format(Locale.ROOT, "`.pilot goto %.0f %.0f nether` starts the trip.", x, z) : why);
         title(c, trip.enough() ? "It has enough for this trip" : "Something is missing for this trip", trip.enough() ? Tone.GOOD : Tone.WARNING).description(text.toString());
     }
 

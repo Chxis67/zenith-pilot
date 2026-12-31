@@ -226,7 +226,7 @@ final class Ambush {
                 if (other == null) return leave("no level place any more", 0);
                 w.frame = other;
             }
-            builder = new Builder(w.frame, true, tactic.pace);
+            builder = new Builder(w.frame, true, tactic.pace, 0);
         }
         if (tactic.close && builder.lights() && !w.frame.lit(w)) {
             if (cover == null) cover = new Cover(w.frame, Cover.CELLS, tactic.pace, AIR_PACE);
@@ -241,7 +241,7 @@ final class Ambush {
 
     private Act build() {
         // It lights one again that a fireball has put out.
-        if (builder.state() == Builder.State.DONE && !w.frame.lit(w)) builder = new Builder(w.frame, true, tactic.pace);
+        if (builder.state() == Builder.State.DONE && !w.frame.lit(w)) builder = new Builder(w.frame, true, tactic.pace, 0);
         Act a = builder.tick(w, true);
         if (builder.state() != Builder.State.FAILED) return a;
         if (!tactic.repair) return leave(builder.why(), 0);
@@ -287,7 +287,7 @@ final class Ambush {
                 if (other == null) return leave("no level place any more", 0);
                 w.frame = other;
             }
-            builder = new Builder(w.frame, true, tactic.pace);
+            builder = new Builder(w.frame, true, tactic.pace, 0);
         }
         if (builder.lights() && now.health < 19.5 && ++waits < 600) return Act.still(w);
         return build();

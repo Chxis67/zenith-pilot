@@ -485,7 +485,7 @@ public final class GroundWork extends Module implements Sky {
             if (meal(next.meal())) return true;
             if (next.heals()) return still("Healing after a totem");
             if (!ready) return still("Waiting for the world");
-            if (World.getCurrentDimension().name().contains("overworld") && order.what != What.OUT && !winged && dress()) return still("Putting the chestplate on");
+            if (World.getCurrentDimension().name().contains("overworld") && order.what != What.OUT && !winged && !leaving() && dress()) return still("Putting the chestplate on");
         }
         if (order.what == What.PORTAL) return hold && order.trip ? held() : portal();
         if (!order.trip) return standing();
@@ -654,6 +654,9 @@ public final class GroundWork extends Module implements Sky {
             && Math.hypot(Math.hypot(e.getX() - x(), e.getZ() - z()), e.getY() - y()) < CLOSE);
     }
 
+    /** It is gone through the portal in a few seconds, and needs the elytra there. Changing twice would take longer than building. */
+    private boolean leaving() { return order.what == What.PORTAL && order.through && config.portalPace > 0 && (builder == null || builder.quick()); }
+
     /** The chestplate, once it stands still. */
     private boolean dress() {
         var v = BOT.getVelocity();
@@ -720,7 +723,7 @@ public final class GroundWork extends Module implements Sky {
                 input(act, false);
                 return true;
             }
-            builder = new Builder(order.frame, order.through, config.groundPace);
+            builder = new Builder(order.frame, order.through, config.groundPace, sky.hangs(order.frame) ? 0 : config.portalPace);
         }
         String shot = order.frame.lit(this) ? null : shot();
         if (shot != null) return finished(Work.FAILED, shot);
@@ -738,7 +741,11 @@ public final class GroundWork extends Module implements Sky {
         if (order.through && (builder.lights() || !inside && builder.calm() && BOT.isOnGround() && order.frame.lit(this)) && precaution()) return true;
         if (order.through && inside && !fly.good(Bag.worn()) && wings()) return still("Putting the elytra on in the portal");
         fly.doing("Building a portal, " + order.frame.done(this) + " of 10 obsidian");
+        int before = builder.took();
+        boolean quick = builder.quick();
         input(builder.tick(this, silent < ALIVE), false);
+        if (quick && !builder.quick()) fly.info("No blocks in the air here, so it builds the portal with corners and steps");
+        if (before < 0 && builder.took() >= 0) fly.info("The portal burns {} ticks after its first block", builder.took());
         return switch (builder.state()) {
             case WORKING -> true;
             case FAILED -> {
