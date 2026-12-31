@@ -221,15 +221,22 @@ final class Steady {
     void reset() {
         if (plate) {
             pongs.open(true);
-            // The server has ended that glide or is about to. If it has told us already it won't again, and whoever goes on
-            // as if gliding is moved back on every tick.
-            sure = false;
-            setGliding(false);
+            sure = false; // the server has ended that glide or is about to, and might not tell us
+            forgetGlide();
         }
         plate = ended = stale = heard = pushed = jump = false;
         settle = clear = failed = joined = 0;
         sinceStart = 100;
         pair = -1;
+    }
+
+    /**
+     * Stopping in the middle of a round. If the server has told us already that the glide is over it won't again, and whoever
+     * goes on as if gliding is moved back on every tick. If not, that is still on its way, and has to come before the next
+     * start, or it looks as if that one was lost.
+     */
+    private void forgetGlide() {
+        if (ended || messageLost()) setGliding(false);
     }
 
     /** On another connection. What the server saw before doesn't count there. */
@@ -263,7 +270,7 @@ final class Steady {
         boolean want = save && !watch.resting() && !usingItem && clear > (plate ? 0 : CLEAR_TICKS);
         if (joined >= JOIN_WAIT && mustStart() && canStart()) start(false, yaw, pitch);
         else if (plate) plate(want, interval, yaw, pitch);
-        else if (!gliding() || backs.noGlide() && sinceStart >= ASK_AGAIN) lost(yaw, pitch);
+        else if (!gliding() || noGlide()) lost(yaw, pitch);
         else {
             boolean settled = settle == 0 || heard;
             if (settle > 0) settle--;
@@ -428,6 +435,9 @@ final class Steady {
         settle = SETTLE_TICKS;
     }
 
+    /** Whether there can't be a glide, although nobody said so: with something else on, or moved back again and again. */
+    private boolean noGlide() { return sinceStart >= ASK_AGAIN && (backs.noGlide() || settle == 0 && joined > ANSWER_MAX && !Bag.elytra(Bag.worn())); }
+
     /** Falling: put an elytra on if it isn't, and start. */
     private void lost(float yaw, float pitch) {
         if (backs.noGlide()) stale = false;
@@ -464,7 +474,7 @@ final class Steady {
         floating.forget();
         if (!plate) return;
         pongs.open(false);
-        setGliding(false); // like in reset(), or the next take-off wouldn't start one
+        forgetGlide();
         plate = ended = stale = pushed = false;
         pair = find(false);
         if (!Bag.elytra(Bag.worn()) && pair >= 0) Bag.wear(pair, yaw, pitch);
