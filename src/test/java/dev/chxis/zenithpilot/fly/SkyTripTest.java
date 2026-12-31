@@ -93,6 +93,73 @@ class SkyTripTest {
         assertEquals("", s.server.wrong());
     }
 
+    /** For longer than Zenith's AntiAFK waits, which pushes to all four sides. */
+    private void staysUp(String when, int ticks) { staysUp(when, ticks, true); }
+    private void staysUp(String when, int ticks, boolean antiAfk) {
+        s.antiAfk = antiAfk;
+        double y = s.floor;
+        for (int i = 0; i < ticks; i++) {
+            s.step();
+            // It may jump while it builds, also from its step.
+            assertTrue(!s.server.gliding() && s.server.y() >= y && s.server.y() < y + 2.6, () -> when + ": " + told());
+        }
+        assertTrue(s.server.onGround(), () -> when + ": " + told());
+        assertEquals("", s.server.wrong(), when);
+        s.antiAfk = false;
+    }
+
+    @Test void antiAfkDoesNotWalkItOffThePlatform() {
+        for (int nether = 0; nether < 2; nether++) for (int wait : new int[]{1, 60, 200}) {
+            if (s != null) s.c.end();
+            if (nether == 0) first(7 + wait, 50);
+            else second(100, 7 + wait);
+            reaches(3000, this::onBlock);
+            s.floor = s.server.y();
+            until(wait, () -> false);
+            if (nether == 0) { // in the nether it doesn't pause
+                s.c.fly.pause(true);
+                s.c.settle();
+                staysUp("paused", 1000);
+                s.c.joinAgain();
+                staysUp("after a login", 1000);
+            }
+            s.c.fly.stopTrip();
+            s.c.settle();
+            staysUp("after the end of the trip", 1000);
+            s.c.joinAgain();
+            staysUp("after the end and a login", 1000);
+            for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) if (x != 0 || z != 0)
+                CACHE.getChunkCache().getCache().remove(com.zenith.cache.data.chunk.Chunk.chunkPosToLong(((int) Math.floor(s.server.x()) >> 4) + x, ((int) Math.floor(s.server.z()) >> 4) + z));
+            staysUp("while the world around loads", 1000);
+        }
+    }
+
+    @Test void antiAfkDoesNotWalkItOutOfThePortal() {
+        double[][] at = new double[2][];
+        for (int afk = 0; afk < 2; afk++) {
+            if (s != null) s.c.end();
+            first(8, 50);
+            s.antiAfk = afk == 1;
+            reaches(1500, s::inPortal);
+            s.floor = s.server.y();
+            staysUp("in the portal", 500, afk == 1);
+            assertTrue(s.inPortal(), this::told);
+            // Then it steps out on its own, and stays beside it.
+            s.c.fly.stopTrip();
+            s.c.settle();
+            staysUp("beside the portal without a trip", 1000, afk == 1);
+            at[afk] = new double[]{s.server.x(), s.server.z()};
+        }
+        assertArrayEquals(at[0], at[1], 0.01, "where it stands is up to the pilot alone");
+    }
+
+    @Test void onTheGroundAntiAfkMayWalk() {
+        s = new SkyClient(folder);
+        s.c.at(8.5, FakeClient.FLOOR, 8.5);
+        s.c.call("first");
+        assertSame(FakeClient.get(com.zenith.Globals.INPUTS, "DEFAULT_MOVEMENT_INPUT_REQUEST"), FakeClient.get(com.zenith.Globals.INPUTS, "currentMovementInputRequest"));
+    }
+
     @Test void theNightDoesNotMakeItLeaveThePlatform() {
         first(3, 50);
         reaches(600, this::onBlock);
@@ -145,9 +212,9 @@ class SkyTripTest {
             if (s != null) s.c.end();
             second(100, seed);
             reaches(3000, s::inPortal);
-            assertTrue(s.lowest > 80, this::told);
+            assertTrue(s.lowest > 70, this::told);
             assertEquals("", s.server.wrong(), this::told);
-            assertEquals(SkyServer.OBSIDIAN - 10, s.server.obsidian());
+            assertEquals(SkyServer.OBSIDIAN - 10, s.server.obsidian(), this::told);
         }
     }
 

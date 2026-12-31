@@ -562,6 +562,7 @@ public final class FlyModule extends Module implements Pilot {
     }
 
     private void first() {
+        ground.stay();
         if (flying || ordered || ground.busy() || trip.busy()) INVENTORY.submit(InventoryActionRequest.noAction(this, INVENTORY_PRIORITY));
     }
 

@@ -291,6 +291,21 @@ public final class GroundWork extends Module implements Sky {
         return null;
     }
 
+    /**
+     * Zenith's AntiAFK walks some blocks when nobody gives an order for a while. Up in the air and in the nether that can be
+     * the end, and there is always a tick without one: after a login, a pause or a trip that has ended. So this comes
+     * first in every tick, and whatever else the pilot wants goes before it.
+     */
+    void stay() {
+        if (!config.ground || !BOT.isOnGround() || !FlyModule.standing()) return;
+        boolean high = SkyBase.high(this, x(), y(), z());
+        if (!high && !nether()) return;
+        var in = InputRequest.builder().owner(this).priority(INPUT_PRIORITY - 1).input(Input.builder().sneaking(high).build());
+        if (++stayed % STIR == 0) in.yaw(BOT.getYaw() + (stayed / STIR % 2 == 0 ? 15 : -15)).pitch(BOT.getPitch());
+        INPUTS.submit(in.build());
+    }
+    private int stayed;
+
     boolean busy() { return config.ground && order != null; }
     boolean onFoot() { return busy() && order.landed; }
 

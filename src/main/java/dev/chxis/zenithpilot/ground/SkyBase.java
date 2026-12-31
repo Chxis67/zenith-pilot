@@ -121,6 +121,18 @@ public final class SkyBase {
         return true;
     }
 
+    /** Whether someone who walks a few blocks from there may fall: on a platform, a portal in the air or the edge of a cliff. */
+    public static boolean high(Blocks b, double x, double y, double z) {
+        int open = 0;
+        for (int i = 0; i < 8; i++) {
+            double a = i * Math.PI / 4;
+            boolean deep = true;
+            for (int down = 1; down <= DEEP && deep; down++) deep = !b.at(Cell.at(x + 3.5 * Math.cos(a), y + 0.01 - down, z + 3.5 * Math.sin(a))).firm();
+            if (deep) open++;
+        }
+        return open >= 3;
+    }
+
     // ---- the work ----
 
     /**

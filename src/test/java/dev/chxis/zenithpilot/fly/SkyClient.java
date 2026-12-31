@@ -1,6 +1,7 @@
 package dev.chxis.zenithpilot.fly;
 
 import com.zenith.feature.player.ClickTarget;
+import com.zenith.feature.player.Input;
 import com.zenith.feature.player.InputRequest;
 import com.zenith.mc.block.BlockRegistry;
 import com.zenith.mc.item.ItemRegistry;
@@ -28,6 +29,10 @@ final class SkyClient {
     SkyServer server;
     boolean nether;
     int ticks;
+    /** Zenith's AntiAFK, but it wants to walk in every tick instead of every 20 seconds. */
+    boolean antiAfk;
+    /** Of the platform, once it stands there. */
+    double floor;
     /** The least height it had, and whether a chestplate was ever on. */
     double lowest = 1000;
     boolean plate;
@@ -66,6 +71,8 @@ final class SkyClient {
         ticks++;
         int from = c.sent.size();
         ((NetherWings) FakeClient.get(c.fly, "wings")).heard();
+        c.call("first");
+        if (antiAfk) INPUTS.submit(InputRequest.builder().owner(this).priority(5000).yaw(ticks / 200 * 90f).input(Input.builder().pressingForward(true).build()).build());
         c.call("tick");
         if (FakeClient.get(c.fly.ground(), "order") instanceof Object o && FakeClient.get(o, "frame") instanceof Frame f) server.frame(f);
         for (var p : c.sent.subList(from, c.sent.size()).toArray()) {
