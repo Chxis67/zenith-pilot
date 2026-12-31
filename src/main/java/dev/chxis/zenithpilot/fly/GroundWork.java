@@ -987,7 +987,7 @@ public final class GroundWork extends Module implements Sky {
             case HOGLIN -> !e.isBaby() ? Fight.Type.HARD : null;
             case PIGLIN -> {
                 var hand = e.getEquipment().get(EquipmentSlot.MAIN_HAND);
-                yield (angry(e) || !golden()) && !e.isBaby() && (hand == null || hand.getId() != ItemRegistry.CROSSBOW.id()) ? Fight.Type.HARD : null;
+                yield (angry(e) || !golden()) && !e.isBaby() && (hand == null || hand.getId() != ItemRegistry.CROSSBOW.id()) ? Fight.Type.PIGLIN : null;
             }
             case WITHER_SKELETON -> Fight.Type.HARD;
             // Each hit throws it back before it goes off. A charged one is too much.

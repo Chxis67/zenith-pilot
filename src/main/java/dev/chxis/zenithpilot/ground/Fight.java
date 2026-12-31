@@ -13,7 +13,8 @@ public final class Fight {
      * of all kinds together. With more it doesn't win often enough, or uses totems, as measured with Ambush in the tests.
      */
     public enum Type {
-        ENDERMAN(24, 2, 1), HARD(18, 1, 2), USUAL(10, 0, 5), CREEPER(10, 0, 1),
+        /** One hit of a piglin's sword takes 8 health through diamond without a chestplate. */
+        ENDERMAN(24, 2, 1), PIGLIN(18, 2, 2), HARD(18, 1, 2), USUAL(10, 0, 5), CREEPER(10, 0, 1),
         /** They stay away and shoot. */
         ARCHER(4, 0, 3);
 
