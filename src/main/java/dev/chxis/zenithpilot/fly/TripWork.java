@@ -43,6 +43,8 @@ import static com.zenith.Globals.*;
 final class TripWork {
     /** Looking around costs something, and little changes in a few ticks. */
     private static final int LOOK_EVERY = 5;
+    /** Taking off it leans to one side, so from deep down it needs to know that far. */
+    private static final int AROUND = 48;
     /** With less of the way on the map than this it tells. */
     private static final double SEEN = 0.8;
     /** How near the wings have to get to the goal, and how near two places are the same. */
@@ -575,9 +577,16 @@ final class TripWork {
         if (verdict == null || ++looked >= LOOK_EVERY) {
             looked = 0;
             Cell feet = Walk.at(ground, BOT.getX(), BOT.getY(), BOT.getZ());
-            verdict = Arrival.judge(ground, feet, !nether, back() ? List.of() : ground.seen(), c -> WorldBlocks.built(c.x(), c.y(), c.z()), fly::runway);
+            // In a cave the rest of the rock arrives later than the block it stands on, and until then there seems to be nothing above.
+            verdict = !nether && !loaded(feet) ? new Arrival.Verdict(Arrival.How.UNKNOWN, null, "the world isn't loaded") : Arrival.judge(ground, feet, !nether, back() ? List.of() : ground.seen(), c -> WorldBlocks.built(c.x(), c.y(), c.z()), fly::runway);
         }
         return verdict;
+    }
+
+    private static boolean loaded(Cell c) {
+        for (int dx = -AROUND; dx <= AROUND; dx += 16) for (int dz = -AROUND; dz <= AROUND; dz += 16)
+            if (!World.isChunkLoadedBlockPos(c.x() + dx, c.z() + dz)) return false;
+        return true;
     }
 
     /** Nothing in between, a bit above the place. */

@@ -870,14 +870,16 @@ public final class FlyModule extends Module implements Pilot {
     }
 
     /** Whether it can take off from there. */
-    boolean runway(Cell c) { return !Float.isNaN(runway(c.x() + 0.5, c.y(), c.z() + 0.5)); }
+    boolean runway(Cell c) { return Runway.any(c.x() + 0.5, c.y(), c.z() + 0.5, World.getCurrentDimension().buildHeight(), FlyModule::wall); }
 
     private float runway() { return runway(BOT.getX(), BOT.getY(), BOT.getZ()); }
 
     private float runway(double from, double feet, double at) {
         return Runway.find(from, feet, at, wanted(BOT.getYaw()), World.getCurrentDimension().buildHeight(),
-            (x, y, z) -> World.isChunkLoadedBlockPos(x, z) && solid(World.getBlockStateId(x, y, z)));
+            FlyModule::wall);
     }
+
+    private static boolean wall(int x, int y, int z) { return World.isChunkLoadedBlockPos(x, z) && solid(World.getBlockStateId(x, y, z)); }
 
     static boolean standing() {
         for (int i = 0; i < 4; i++) {
