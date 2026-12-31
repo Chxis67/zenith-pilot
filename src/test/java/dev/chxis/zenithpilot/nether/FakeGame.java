@@ -16,7 +16,7 @@ final class FakeGame {
     /** What goes wrong, and how often. Chances are per tick unless it says otherwise. */
     static final class Faults {
         /** Milliseconds there and back, chosen for each flight, and how much single packets are late on top. */
-        int pingFrom = 40, pingTo = 80, jitter = 1;
+        int pingFrom = Integer.getInteger("pingFrom", 40), pingTo = Integer.getInteger("pingTo", 80), jitter = 1;
         /** Chunks around us the server sends, how many a second, and how often it stops for up to how many seconds. */
         int viewFrom = 8, viewTo = 8;
         double chunksFrom = 80, chunksTo = 120, drought;
@@ -45,6 +45,8 @@ final class FakeGame {
         boolean startFalling;
         /** Monsters on every floor, that reach whoever comes within two blocks of it. */
         boolean crowd;
+        /** Ticks after joining until the bot knows its whole ping. The player list says 0 at first and comes near it in steps of half a minute. */
+        int pingKnown = Integer.getInteger("pingKnown", 0);
         /** Rows of chunks, by their z, that the server has only from a tick on, like land it has to make first. */
         java.util.function.IntPredicate notYet = z -> false;
         int notUntil;
@@ -174,7 +176,8 @@ final class FakeGame {
         this.goalX = goalX;
         this.goalZ = goalZ;
         this.faults = faults;
-        random = new Random(seed);
+        // Seeds side by side give almost the same first number, and with that the same ping for all of them.
+        random = new Random(new java.util.SplittableRandom(seed).nextLong());
         hunt = new Random(seed * 17 + 3);
         this.x = x;
         this.y = y;
@@ -305,6 +308,8 @@ final class FakeGame {
     }
     private int late() { return faults.jitter == 0 ? 0 : random.nextInt(faults.jitter + 1); }
     private int oneWay() { return ping / 2; }
+    private static final int TOLD_MORE = Integer.getInteger("pingMore", 0);
+    private int told() { return TOLD_MORE + (t >= faults.pingKnown ? ping : Math.max(1, ping * t / faults.pingKnown)); }
 
     /** In the air after a login: nothing is loaded, it falls, and has no glide. */
     private void join() {
@@ -353,7 +358,7 @@ final class FakeGame {
         if (faults.tellsSilence) flight.silent(t - heardAt);
         if (faults.crowd) flight.monsters(List.of(new double[]{x, y - land.below(x, y, z, 40), z}));
         if (faults.seesShooters) flight.shooters(shooters());
-        var order = flight.tick(new NetherFlight.Now(x, y, z, vx, vy, vz, onGround, inLava, gliding, burning, heard.body, heard.bag, rockets, wear, spares, ping, movedBack, popped, seen));
+        var order = flight.tick(new NetherFlight.Now(x, y, z, vx, vy, vz, onGround, inLava, gliding, burning, heard.body, heard.bag, rockets, wear, spares, told(), movedBack, popped, seen));
         long took = System.nanoTime() - began;
         nanos += took -= asked;
         worstNanos = Math.max(worstNanos, took);

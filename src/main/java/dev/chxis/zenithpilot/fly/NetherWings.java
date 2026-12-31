@@ -58,6 +58,8 @@ final class NetherWings implements Wings {
     private NetherFlight flight;
     private double goalX, goalZ, floor;
     private boolean movedBack;
+    /** Whether it waits for the first sight of a rocket, with none burning before. */
+    private boolean asked;
     /** When it logged in or came through a portal, and how many ms after that counts as right after it. */
     private long cameIn;
     private static final int JUST = 5000;
@@ -121,6 +123,10 @@ final class NetherWings implements Wings {
         }
         land.settle(fly::counts);
         sinceFired++;
+        if (asked && rocketBurns()) {
+            Glider.answered = sinceFired;
+            asked = false;
+        }
         if (!Bag.usable(Bag.worn()) && (BOT.isOnGround() || !Bag.elytra(Bag.worn()))) return dress();
         flight.quiet(quiet);
         flight.silent(silent++);
@@ -206,6 +212,7 @@ final class NetherWings implements Wings {
             if (slot >= 0) {
                 Bag.use(slot, yaw, pitch);
                 sinceFired = 0;
+                asked = !rocketBurns();
             } else flight.notUsed();
         }
         boolean jump = o.jump();
