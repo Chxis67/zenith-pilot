@@ -203,7 +203,7 @@ final class Brawl {
         boolean heals = meal == Care.Do.APPLE || meal == Care.Do.ENCHANTED;
         boolean able = f.tactic.fights && (heals || now.health + now.extra >= dev.chxis.zenithpilot.ground.Fight.FIT) && totems + inHand > KEPT && dev.chxis.zenithpilot.ground.Fight.able(w, foes());
         boolean closing = f.tactic.closes && closed < 3 && now.health >= dev.chxis.zenithpilot.ground.Fight.FIT && !heals && closing();
-        var next = Foot.next(new Foot.Now(body, new Care.Carried(20, apples, enchanted, 0), seen(able || f.tactic.closes && closed < 3), working, sinceJoin >= JOIN_WAIT, flees, w.onGround, builder == null || builder.calm(),
+        var next = Foot.next(new Foot.Now(body, new Care.Carried(20, apples, enchanted, 0), seen(able || f.tactic.closes && closed < 3), working, sinceJoin >= JOIN_WAIT, flees ? Danger.Stay.BACK : Danger.Stay.NEW, w.onGround, builder == null || builder.calm(),
             (now.burning && proof == 0 || wither > 0) && mobs.stream().noneMatch(m -> away(m) < 16 || away(m) < Danger.SHOOTS && visible(m)), meal != Care.Do.NOTHING, true, OUT_AT, sinceApple, proof, count.shaken(ms), 0, true, false, sinceHurt, sinceTotem, able && !heals && fight.wants(w, foes()) || closing, dev.chxis.zenithpilot.ground.Fight.settled(w, foes()), dev.chxis.zenithpilot.ground.Fight.hard(w, foes())));
         switch (next.what()) {
             case LEAVE -> { return leave(next.why(), f.tactic.again && next.mob() ? Math.max(5, next.minutes()) : next.minutes()); }

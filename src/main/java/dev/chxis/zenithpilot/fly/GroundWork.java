@@ -44,6 +44,7 @@ import dev.chxis.zenithpilot.ground.StepOut;
 import dev.chxis.zenithpilot.ground.Stuff;
 import dev.chxis.zenithpilot.ground.Swim;
 import dev.chxis.zenithpilot.ground.Walk;
+import dev.chxis.zenithpilot.trip.Trip;
 import dev.chxis.zenithpilot.ground.WayOut;
 import dev.chxis.zenithpilot.task.Disk;
 import dev.chxis.zenithpilot.trip.Trip.Work;
@@ -96,6 +97,8 @@ public final class GroundWork extends Module implements Sky {
     private static final float FULL = 19.5f;
     private static final int FULL_WAIT = 600;
     private static final int REACH_BACK = 5, REACH_THERE = 9;
+    /** Health with which one that shoots is no reason to leave, and how far above its feet something still isn't a roof. */
+    private static final int WELL = 14, ROOF = 5;
     private static final int STRANGER = 64;
     private static final int FAR_WITHOUT = 10_000;
     /** Turns a little now and then, so that the server doesn't kick it for doing nothing. */
@@ -106,6 +109,7 @@ public final class GroundWork extends Module implements Sky {
 
     private static final Set<EntityType> ARCHERS = EnumSet.of(EntityType.SKELETON, EntityType.STRAY, EntityType.BOGGED, EntityType.PILLAGER, EntityType.WITCH, EntityType.BLAZE, EntityType.GHAST,
         EntityType.BREEZE, EntityType.SHULKER, EntityType.PHANTOM, EntityType.WITHER, EntityType.DROWNED, EntityType.WARDEN, EntityType.ILLUSIONER, EntityType.EVOKER);
+    private static final Set<EntityType> BOWS = EnumSet.of(EntityType.SKELETON, EntityType.STRAY, EntityType.BOGGED);
     /** Zombified piglins and endermen leave whoever leaves them alone. See {@link #monster}. */
     private static final Set<EntityType> MONSTERS = EnumSet.of(EntityType.CAVE_SPIDER, EntityType.SPIDER, EntityType.ENDERMITE, EntityType.HOGLIN, EntityType.HUSK, EntityType.MAGMA_CUBE,
         EntityType.PIGLIN, EntityType.PIGLIN_BRUTE, EntityType.RAVAGER, EntityType.SILVERFISH, EntityType.SLIME, EntityType.VEX, EntityType.VINDICATOR, EntityType.WITHER_SKELETON,
@@ -127,8 +131,9 @@ public final class GroundWork extends Module implements Sky {
         String dimension;
         Frame frame;
         int spoiled, outs;
-        /** A monster made it leave the portal it was building, without a trip. */
+        /** A monster made it leave the portal it was building, without a trip, and how often. */
         boolean fled;
+        int mobs;
         /** Part of a trip through the nether, which hears how it went instead of the user. */
         boolean trip;
         Cell at;
@@ -514,16 +519,19 @@ public final class GroundWork extends Module implements Sky {
         var body = body();
         List<Fight.Foe> foes = foes();
         // Not with the last totems, and not when it should leave after each one.
-        boolean able = config.fightMonsters && healthKnown && (eat.heals() || body.health() + body.extra() >= Fight.FIT) && Bag.count(Bag::totem) > Math.max(1, fly.totemLimit()) && Fight.able(this, foes);
-        boolean fights = able && !eat.heals() && fight.wants(this, foes);
-        var next = Foot.next(new Foot.Now(body, Eat.carried(), monsters(able), order.what == What.STAND && !order.trip ? -1 : working, ready, order.trip ? fly.tripWork().back() : order.fled,
+        var stay = stay();
+        boolean pressed = stay == Danger.Stay.LAST;
+        boolean able = config.fightMonsters && healthKnown && (eat.heals() || body.health() + body.extra() >= Fight.FIT) && Bag.count(Bag::totem) > Math.max(1, fly.totemLimit()) && Fight.able(this, foes, pressed);
+        // Into the portal beside it takes less time than a fight.
+        boolean fights = able && !eat.heals() && (stay != Danger.Stay.PORTAL || body.hurting()) && fight.wants(this, foes, pressed);
+        var next = Foot.next(new Foot.Now(body, Eat.carried(), monsters(able), order.what == What.STAND && !order.trip ? -1 : working, ready, stay,
             ground || BOT.isTouchingLava(), calm, harmed(), eat.eating(), nether(), config.logOutHealth, sinceApple, fireTicks(), fly.shaken(), eat.failed(), healthKnown, floorY - y() > OFF_THE_EDGE, sinceHurt, sinceTotem,
             fights, fights && Fight.settled(this, foes), fights ? Fight.hard(this, foes) : 0));
         if (next.what() == Foot.What.LEAVE) {
             if (next.mob()) fly.info("Not fighting: {}", around(able, foes));
             if (next.mob() && order.trip) fly.tripWork().fled();
             if (next.mob() && next.minutes() > 0 && order.what == What.PORTAL && !order.trip) order.fled = true;
-            return leave(next.why(), next.minutes());
+            return leave(next.why(), next.minutes(), next.mob());
         }
         if (next.what() == Foot.What.WAIT) return still("Waiting for the world");
         if (next.what() == Foot.What.FIGHT) {
@@ -1024,9 +1032,21 @@ public final class GroundWork extends Module implements Sky {
         return t == EntityType.CREEPER || ARCHERS.contains(t) || MONSTERS.contains(t) || (t == EntityType.ENDERMAN || t == EntityType.ZOMBIFIED_PIGLIN) && e instanceof EntityLiving l && angry(l);
     }
 
+    private Danger.Stay stay() {
+        boolean cornered = order.trip ? fly.tripWork().cornered() : order.mobs >= Trip.MOBS;
+        if (cornered) return Danger.Stay.LAST;
+        if (!(order.trip ? fly.tripWork().back() : order.fled)) return Danger.Stay.NEW;
+        return order.trip && lit() ? Danger.Stay.PORTAL : Danger.Stay.BACK;
+    }
+
+    /** Whether a portal burns right beside it. */
+    private boolean lit() { return Frame.burning(this, Walk.at(this, x(), y(), z()), REACH_BACK) != null; }
+
     /** @param able it can hit back, so those are no reason to leave */
     private Danger.Seen monsters(boolean able) {
         double creeper = Double.POSITIVE_INFINITY, archer = creeper, other = creeper, wither = creeper;
+        int archers = 0;
+        boolean blows = false, bow = false;
         for (var e : CACHE.getEntityCache().getEntities().values()) {
             boolean shoots = ARCHERS.contains(e.getEntityType());
             if (e.getEntityType() == EntityType.WITHER) {
@@ -1037,13 +1057,23 @@ public final class GroundWork extends Module implements Sky {
             if (!monster(e) || able && !shoots && e instanceof EntityLiving l && type(l) != null) continue;
             double d = Math.hypot(Math.hypot(e.getX() - x(), e.getZ() - z()), e.getY() - y());
             if (d > SEES || !visible(e.getX(), e.getY() + 1.4, e.getZ())) continue;
-            if (e.getEntityType() == EntityType.CREEPER) creeper = Math.min(creeper, d);
-            else if (shoots) archer = Math.min(archer, d);
+            if (e.getEntityType() == EntityType.CREEPER) {
+                creeper = Math.min(creeper, d);
+                blows |= d < CLOSE + 1 && e instanceof EntityLiving l && l.getMetadataValue(16, MetadataTypes.INT, Integer.class) instanceof Integer way && way > 0;
+            } else if (shoots) {
+                archer = Math.min(archer, d);
+                archers++;
+                bow |= BOWS.contains(e.getEntityType());
+            }
             else other = Math.min(other, d);
         }
-        // Nothing gets up to a platform in the air, also in the dark.
-        boolean sky = World.getCurrentDimension().name().contains("overworld") && (config.skyByDay || !this.sky.hangs(order.frame));
-        return new Danger.Seen(creeper, archer, other, wither, silent, timeOfDay(), thunder(), sky);
+        var body = body();
+        // What one with a bow does heals again while it works.
+        if (able && archers == 1 && bow && body.health() + body.extra() >= WELL) archer = Double.POSITIVE_INFINITY;
+        // Nothing gets up to a platform in the air, also in the dark. In a cave it is always dark, and beside a portal it is gone before that matters.
+        boolean sky = World.getCurrentDimension().name().contains("overworld") && (config.skyByDay || !this.sky.hangs(order.frame))
+            && blocks.top((int) Math.floor(x()), (int) Math.floor(z())) <= y() + ROOF && !(order.trip && lit());
+        return new Danger.Seen(creeper, archer, other, wither, blows, body.hurting(), silent, timeOfDay(), thunder(), sky);
     }
 
     boolean visible(double x, double y, double z) { return visible(x(), eye(), z(), x, y, z); }
@@ -1073,11 +1103,14 @@ public final class GroundWork extends Module implements Sky {
     boolean sees(Choice.Near m, Cell place) { return visible(place.middleX(), place.y() + 1.6, place.middleZ(), m.x(), m.y() + (m.what() == Choice.Mob.GHAST ? 2.6 : 1.4), m.z()); }
 
     /** With nothing left to do on the ground, or after too many times, someone has to look first. */
-    private boolean leave(String why, int minutes) {
+    private boolean leave(String why, int minutes) { return leave(why, minutes, false); }
+    private boolean leave(String why, int minutes, boolean mob) {
         if (fly.leaving()) return true; // counted once, although some ticks still come
-        boolean comesBack = minutes > 0 && (order.trip ? fly.tripWork().leaves() : order.what != What.STAND && ++order.outs <= OUTS_MAX);
+        boolean comesBack = minutes > 0 && (order.trip ? fly.tripWork().leaves(mob) : order.what != What.STAND && ++order.outs <= OUTS_MAX);
+        if (comesBack && mob && !order.trip) order.mobs++;
         save();
-        fly.out(why, comesBack ? minutes : 0);
+        boolean last = comesBack && mob && (order.trip ? fly.tripWork().cornered() : order.mobs >= Trip.MOBS);
+        fly.out(last ? why + " again. From now on it fights them here or gets away, and logs out only when its health is low, after a totem or for a player" : why, comesBack ? minutes : 0);
         return true;
     }
 

@@ -19,7 +19,7 @@ public final class Foot {
      * @param settled  it stands where it can fight
      * @param hard     how many of them hit hard
      */
-    public record Now(Care.Body body, Care.Carried carried, Danger.Seen seen, int working, boolean ready, boolean back, boolean stands, boolean calm, boolean harmed, boolean eating, boolean nether,
+    public record Now(Care.Body body, Care.Carried carried, Danger.Seen seen, int working, boolean ready, Danger.Stay stay, boolean stands, boolean calm, boolean harmed, boolean eating, boolean nether,
                       int outAt, int sinceApple, int fireTicks, boolean shaken, int failed, boolean known, boolean falling, int sinceHurt, int sinceTotem, boolean fights, boolean settled, int hard) { }
 
     /**
@@ -40,7 +40,7 @@ public final class Foot {
 
     public static Next next(Now n) {
         // Before the world is there only monsters count. They don't wait for it.
-        var out = Danger.check(n.ready ? n.seen : n.seen.monsters(), n.ready ? n.working : 0, n.back);
+        var out = Danger.check(n.ready ? n.seen : n.seen.monsters(), n.ready ? n.working : 0, n.stay);
         if (out != null) return new Next(What.LEAVE, out.why(), out.minutes(), out.mob(), Care.Do.NOTHING, false);
         // In every tick, because a step can wait for the server for seconds. After a totem it is weak anyway and heals, but not while something goes on hitting it.
         if (n.known && !n.body.inLava() && !n.falling && !n.harmed && n.body.hurting()) {

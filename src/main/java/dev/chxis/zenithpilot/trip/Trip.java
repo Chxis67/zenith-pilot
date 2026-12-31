@@ -80,6 +80,8 @@ public final class Trip {
         public int badArrivals, badExits, failed;
         /** How often in a row it left for a while, and where the last time. */
         public int outs;
+        /** How many of those were because of monsters. */
+        public int mobs;
         /** It left because of a monster, and that is still there when it comes back. */
         public boolean fled;
         public Spot outAt;
@@ -160,7 +162,7 @@ public final class Trip {
 
     /** Someone starts it again after it stopped. They know why it did, so it gets every try again. */
     public void again() {
-        saved.outs = 0;
+        saved.outs = saved.mobs = 0;
         saved.recheck = saved.low != null;
         if (saved.stopped == null) return;
         saved.stopped = null;
@@ -182,9 +184,17 @@ public final class Trip {
         save.run();
     }
 
+    /** How often it leaves because of monsters at one place. They are still there when it comes back. */
+    public static final int MOBS = 2;
+
+    /** Whether it has done that as often as it should here. */
+    public boolean cornered(double x, double z) { return saved.mobs >= MOBS && saved.outAt != null && saved.outAt.away(x, z) <= APART; }
+
     /** It wants to leave for a while. @return whether it may come back by itself, which it only does a few times at one place */
-    public boolean leaves(double x, double z) {
-        if (saved.outAt == null || saved.outAt.away(x, z) > APART) saved.outs = 0;
+    public boolean leaves(double x, double z) { return leaves(x, z, false); }
+    public boolean leaves(double x, double z, boolean mob) {
+        if (saved.outAt == null || saved.outAt.away(x, z) > APART) saved.outs = saved.mobs = 0;
+        if (mob) saved.mobs++;
         saved.outAt = new Spot(x, z);
         boolean back = ++saved.outs <= OUTS;
         if (!back) saved.outs = 0; // whoever starts it again wants it to try
@@ -296,6 +306,7 @@ public final class Trip {
         if (saved.leg == now) return false;
         saved.leave = saved.noWayUp = saved.fled = false;
         saved.outAt = null;
+        saved.mobs = 0;
         // Without having wanted it, the portal only carried it over while it was logging in.
         if (saved.back && saved.leg == Leg.GOING) saved.badArrivals++;
         if (saved.back && saved.leg == Leg.LAST) saved.badExits++;

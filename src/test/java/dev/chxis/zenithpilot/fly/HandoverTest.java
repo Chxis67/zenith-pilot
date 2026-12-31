@@ -299,11 +299,9 @@ class HandoverTest {
         for (int i = 0; i < 10; i++) {
             c.monster(10.5, FakeClient.FLOOR, 10.5); // too close for doing something else
             c.tick(60);
-            assertEquals(i + 1, c.outs.size(), c.doing());
-            if (c.outs.getLast() == 0) break;
             c.joinAgain();
         }
-        assertEquals(List.of(5, 5, 5, 0), c.outs);
+        assertEquals(List.of(5, 5), c.outs, "after two it goes on: " + c.doing());
     }
 
     /** AntiAFK may have been walking until then, and the server refuses clicks with a key down. */

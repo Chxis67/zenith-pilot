@@ -52,21 +52,24 @@ public final class Fight {
     private int charge, linger, waits, fought;
 
     /** Whether there is someone to fight now, and nothing against it. */
-    public boolean wants(Game g, List<Foe> foes) {
+    public boolean wants(Game g, List<Foe> foes) { return wants(g, foes, false); }
+    public boolean wants(Game g, List<Foe> foes, boolean pressed) {
         if (near(g, foes) == null) {
             waits = fought = 0;
             return linger > 0 && linger-- > 0;
         }
         if (waits >= PATIENCE) waits = waits < 2 * PATIENCE ? waits + 1 : 0;
-        return waits < PATIENCE && fought < LONGEST && able(g, foes);
+        return waits < PATIENCE && fought < LONGEST && able(g, foes, pressed);
     }
 
     /** Whether it could, when they come. */
-    public static boolean able(Game g, List<Foe> foes) {
+    public static boolean able(Game g, List<Foe> foes) { return able(g, foes, false); }
+    /** @param pressed leaving isn't a way out any more, so it takes on any number */
+    public static boolean able(Game g, List<Foe> foes, boolean pressed) {
         if (g.has(Stuff.SWORD) == 0) return false;
         int near = 0;
         for (Foe f : foes) if (away(g, f) < f.type.from) near++;
-        for (Foe f : foes) if (near > f.type.most && away(g, f) < f.type.from) return false;
+        for (Foe f : foes) if (!pressed && near > f.type.most && away(g, f) < f.type.from) return false;
         Cell feet = feet(g);
         double push = push(g, foes);
         if (safe(g, feet, push)) return true;

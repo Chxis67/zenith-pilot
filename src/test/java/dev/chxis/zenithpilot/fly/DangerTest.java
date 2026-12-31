@@ -18,6 +18,8 @@ import java.util.List;
 import static com.zenith.Globals.CACHE;
 import static org.junit.jupiter.api.Assertions.*;
 
+import static com.zenith.Globals.BOT;
+
 /** What can kill the account on the ground during a trip. */
 class DangerTest {
     @TempDir Path folder;
@@ -175,6 +177,72 @@ class DangerTest {
         c.tick(60);
         assertEquals(List.of(5), c.outs, c.doing());
         assertFalse(c.fly.ground().busy(), "it takes off: " + c.doing());
+    }
+
+    /** They are still there each time it comes back, so it went in and out for ever. */
+    @Test void logsOutForMonstersOnlyTwiceAtOnePlace() {
+        c.tick(30);
+        for (int i = 0; i < 4; i++) {
+            c.monster(BOT.getX(), FakeClient.FLOOR, BOT.getZ() + 2);
+            c.tick(3);
+            c.joinAgain();
+            c.tick(3);
+        }
+        assertEquals(List.of(5, 5), c.outs, c.doing());
+        c.health = 6;
+        c.tick(5);
+        assertEquals(3, c.outs.size(), "but for low health it still does");
+    }
+
+    /** In a cave, beside the portal it came out of, with two creepers. */
+    private void cave() {
+        c.world(false);
+        c.portal();
+        c.leg(dev.chxis.zenithpilot.trip.Trip.Leg.OUT);
+        for (int x = -8; x <= 24; x++) for (int z = -8; z <= 24; z++) c.block(x, FakeClient.FLOOR + 6, z, "stone");
+        c.joinAgain();
+        c.tick(60);
+    }
+
+    @Test void goesIntoThePortalWhenItComesBackToCreepers() {
+        cave();
+        c.monster(EntityType.CREEPER, 5, 8.5, FakeClient.FLOOR, 16, false);
+        c.monster(EntityType.CREEPER, 6, 9.5, FakeClient.FLOOR, 16, false);
+        c.tick(3);
+        assertEquals(List.of(5), c.outs, c.doing());
+        c.joinAgain();
+        c.monster(EntityType.CREEPER, 5, 8.5, FakeClient.FLOOR, 12, false);
+        c.tick(100);
+        assertEquals(List.of(5), c.outs, c.doing());
+        assertTrue(c.doing().contains("portal") || c.doing().contains("Going back"), c.doing());
+        c.swell(5);
+        c.tick(3);
+        assertEquals(List.of(5, 5), c.outs, "it is about to go off: " + c.doing());
+    }
+
+    /** Down there it is always as dark. */
+    @Test void doesNotWaitForTheMorningInACave() {
+        cave();
+        c.thunder();
+        c.tick(5);
+        assertEquals(List.of(), c.outs, c.doing());
+    }
+
+    @Test void waitsForTheMorningUnderTheOpenSky() {
+        c.tick(30);
+        c.thunder();
+        c.tick(5);
+        assertEquals(1, c.outs.size(), c.doing());
+    }
+
+    @Test void doesNotLeaveForOneSkeleton() {
+        c.put(31, "netherite_sword", 1);
+        c.monster(EntityType.SKELETON, 5, 8.5, FakeClient.FLOOR, 20, false);
+        c.tick(40);
+        assertEquals(List.of(), c.outs, c.doing());
+        c.monster(EntityType.SKELETON, 6, 10.5, FakeClient.FLOOR, 20, false);
+        c.tick(5);
+        assertEquals(List.of(5), c.outs, "two are too many: " + c.doing());
     }
 
     /** Beside the portal in the nether, looking round. */

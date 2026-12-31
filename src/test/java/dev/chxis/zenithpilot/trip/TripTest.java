@@ -474,6 +474,19 @@ class TripTest {
         for (int i = 1; i < 10; i++) assertTrue(f.trip.leaves(100 * i, 0), "it gets on in between");
     }
 
+    @Test void countsTheMonstersOfOnePlace() {
+        Fake f = new Fake(new Random(3), 0, 0);
+        f.trip.leaves(0, 0, true);
+        f.trip.leaves(0, 0, false);
+        assertFalse(f.trip.cornered(0, 0), "once was for something else");
+        f.load();
+        f.trip.leaves(10, 0, true);
+        assertTrue(f.trip.cornered(0, 0));
+        assertFalse(f.trip.cornered(100, 0), "another place");
+        f.trip.leaves(100, 0, true);
+        assertFalse(f.trip.cornered(100, 0));
+    }
+
     /** It lands and stays out, a start without more of it changes nothing, and with more it goes on to the end. Also when it is cut off on the way. */
     @Test void landsWhenSomethingRunsOut() {
         for (int run = 0; run < 600; run++) {

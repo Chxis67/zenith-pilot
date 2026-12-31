@@ -311,9 +311,15 @@ final class TripWork {
     boolean back() { return back && ground.sinceJoin() < BACK_TICKS; }
 
     /** @return whether it comes back by itself */
-    boolean leaves() {
+    boolean leaves(boolean mob) {
         Trip t = trip;
-        return t != null && t.leaves(BOT.getX(), BOT.getZ());
+        return t != null && t.leaves(BOT.getX(), BOT.getZ(), mob);
+    }
+
+    /** Leaving because of monsters didn't help here. */
+    boolean cornered() {
+        Trip t = trip;
+        return t != null && t.cornered(BOT.getX(), BOT.getZ());
     }
 
     /** Someone wants it to go on, and that is also so when it connects again after it stopped: nobody else does that. */

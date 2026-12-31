@@ -17,6 +17,7 @@ import org.geysermc.mcprotocollib.network.tcp.TcpConnectionManager;
 import org.geysermc.mcprotocollib.protocol.MinecraftProtocol;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.MetadataTypes;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.type.ByteEntityMetadata;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.type.IntEntityMetadata;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.player.GameMode;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.type.EntityType;
 import org.geysermc.mcprotocollib.protocol.data.game.item.ItemStack;
@@ -133,6 +134,15 @@ final class FakeClient {
         CACHE.getPlayerCache().getThePlayer().getMetadata().put(0, new ByteEntityMetadata(0, MetadataTypes.BYTE, (byte) (on ? 0x80 : 0)));
         BOT.getVelocity().set(on ? 1.5 : 0, 0, 0);
     }
+
+    /** As dark as at night, for the ones that come then. */
+    void thunder() {
+        set(CACHE.getChunkCache(), "isRaining", true);
+        set(CACHE.getChunkCache(), "thunderStrength", 1f);
+    }
+
+    /** Something a creeper tells before it goes off. */
+    void swell(int id) { ((EntityLiving) CACHE.getEntityCache().get(id)).getMetadata().put(16, new IntEntityMetadata(16, MetadataTypes.INT, 1)); }
 
     void burn() { CACHE.getPlayerCache().getThePlayer().getMetadata().put(0, new ByteEntityMetadata(0, MetadataTypes.BYTE, (byte) 1)); }
 
