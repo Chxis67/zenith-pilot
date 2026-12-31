@@ -819,6 +819,12 @@ public final class Trip {
     /** Whether to build there in the nether. Under the sea only when nothing else worked. */
     public boolean fits(double x, double z) { return !spoiled(x, z) && (!goesHome() || links(x, z)) && (saved.failed >= PLACES / 2 || !sea(x, z) && (!road(x, z) || road(goal().x, goal().z))); }
 
+    /** There is a place for the portal, further from the goal than it would land, and none that is nearer. */
+    public void instead(double x, double z) {
+        saved.goal = new Spot(x, z);
+        leg(Leg.FLY);
+    }
+
     /** It was around here for too long, so the next place is out of sight of whatever shoots here. */
     public void farOff() { leap = FAR_OFF; }
     /** It begins to look around before it is there. */

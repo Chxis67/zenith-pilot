@@ -143,7 +143,8 @@ public final class SkyDown {
     }
 
     private Lander.Look toSite(Sky g, boolean may, Predicate<Cell> allowed) {
-        sites.look(g, g.x(), g.z());
+        if (Double.isNaN(aroundX)) sites.look(g, g.x(), g.z());
+        else sites.look(g, aroundX, aroundZ);
         if (!may && chute.site() == null) return null;
         List<Cell> places = sites.found().stream().filter(c -> allowed.test(c) && (bad == null || bad.distance(c) > SAME)).toList();
         if (places.stream().anyMatch(liked)) places = places.stream().filter(liked).toList();
@@ -179,4 +180,14 @@ public final class SkyDown {
     /** What it has found so far, best first. */
     public List<Cell> found() { return sites.found().stream().sorted(java.util.Comparator.comparing(c -> !liked.test(c))).toList(); }
     public int rounds() { return sites.rounds(); }
+    public boolean complete() { return sites.complete(); }
+
+    /** Looks for places around there from now on, and not around itself. */
+    public void around(double x, double z) {
+        aroundX = x;
+        aroundZ = z;
+    }
+    private double aroundX = Double.NaN, aroundZ;
+    /** On the way there, before it may go down anywhere. */
+    public void lookAhead(Blocks b) { sites.look(b, aroundX, aroundZ); }
 }

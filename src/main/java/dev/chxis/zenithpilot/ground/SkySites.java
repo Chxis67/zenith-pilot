@@ -16,7 +16,11 @@ public final class SkySites {
     static final int WIDE = 5, ABOVE = 13;
     /** No lava or fire this close, also not under the free space, and none in the rock above it, where it could begin to run. */
     private static final int LAVA = 9, LAVA_ABOVE = 16, UNDER = 4, STEP = 3, ROOF = 126;
-    private static final int REACH = 96, GRID = 6, LAYER = 5, PER_TICK = 6, MOST = 24;
+    private static final int REACH = 150, GRID = 6, LAYER = 5, PER_TICK = 16, MOST = 32;
+    /** So far around it has seen all of it when {@link #complete}, but for land that isn't loaded further away than LOADED. */
+    private static final int INNER = 96, LOADED = 64;
+    /** Every column, the nearest first. */
+    private static final int[][] COLUMNS = columns();
     /** From here up the portal hardly ever leads into a cave. A lower place is only for when there is no such one. */
     public static final int GOOD = 90;
 
@@ -26,6 +30,7 @@ public final class SkySites {
     private final int below;
     private final List<Cell> found = new ArrayList<>();
     private int cx, cz, at = -1, rounds;
+    private boolean gaps, complete;
 
     /** @param below free blocks under it, for tries that fail */
     public SkySites(int below) { this.below = below; }
@@ -38,11 +43,14 @@ public final class SkySites {
     public List<Cell> found() { return found; }
     /** How often everything around has been looked at. */
     public int rounds() { return rounds; }
+    /** Whether it has seen all of the land around, so that waiting doesn't bring more. */
+    public boolean complete() { return complete; }
 
     public void restart() {
         found.clear();
         at = -1;
         rounds = 0;
+        complete = false;
     }
 
     public void look(Blocks b, double x, double z) {
@@ -50,21 +58,34 @@ public final class SkySites {
             cx = Math.floorDiv((int) Math.floor(x), GRID) * GRID;
             cz = Math.floorDiv((int) Math.floor(z), GRID) * GRID;
             at = 0;
+            gaps = false;
             found.removeIf(c -> Math.hypot(c.x() - x, c.z() - z) > REACH + GRID || !good(b, c));
         }
-        int side = 2 * (REACH / GRID) + 1;
         for (int i = 0; i < PER_TICK; i++, at++) {
-            if (at >= side * side) {
+            if (at == inner) complete = !gaps;
+            if (at >= COLUMNS.length) {
                 at = -1;
                 rounds++;
                 return;
             }
-            int n = at * 101 % (side * side);
-            column(b, cx + (n % side - side / 2) * GRID, cz + (n / side - side / 2) * GRID);
+            column(b, cx + COLUMNS[at][0], cz + COLUMNS[at][1]);
         }
     }
 
+    private static int inner;
+    private static int[][] columns() {
+        List<int[]> all = new ArrayList<>();
+        for (int x = -REACH; x <= REACH; x += GRID) for (int z = -REACH; z <= REACH; z += GRID) if (x * x + z * z <= REACH * REACH) all.add(new int[]{x, z});
+        all.sort(Comparator.comparingInt(c -> c[0] * c[0] + c[1] * c[1]));
+        inner = (int) all.stream().filter(c -> c[0] * c[0] + c[1] * c[1] <= INNER * INNER).count();
+        return all.toArray(int[][]::new);
+    }
+
     private void column(Blocks b, int x, int z) {
+        if (b.at(x, HIGHEST, z) == Kind.UNKNOWN) {
+            gaps |= Math.max(Math.abs(x - cx), Math.abs(z - cz)) <= LOADED;
+            return;
+        }
         Cell best = null;
         for (int y = HIGHEST; y >= LOWEST; y -= LAYER) {
             Cell c = new Cell(x, y, z);
@@ -72,13 +93,14 @@ public final class SkySites {
         }
         if (best == null || found.contains(best) || NetherSites.built(facts, best, FORTRESS)) return;
         found.add(best);
-        // So many blocks further away are as bad as one block of height: all of them together less than from the best to the worst good one.
-        found.sort(Comparator.comparingDouble(f -> cost(f) + Math.hypot(f.x() - cx, f.z() - cz) / 12));
+        // So many blocks further away are as bad as one block of height.
+        found.sort(Comparator.comparingDouble(f -> cost(f) + Math.hypot(f.x() - cx, f.z() - cz) / FURTHER));
         if (found.size() > MOST) found.removeLast();
     }
 
     /** The game takes the way out that is nearest to this height, and on land the free places high up are under the sky. */
     private static int cost(Cell c) { return HIGHEST - c.y(); }
+    private static final int FURTHER = 4;
 
     boolean good(Blocks b, Cell c) {
         // From the edges, where most of them are ruled out.
