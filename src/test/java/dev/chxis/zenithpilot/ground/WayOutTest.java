@@ -106,6 +106,20 @@ class WayOutTest {
         }
     }
 
+    /** One of 112 stood on a beach like that. Gravel with nothing below would come down with it. */
+    @Test void walksOutOnGravel() {
+        for (Kind k : new Kind[]{Kind.GRAVEL, Kind.SAND}) {
+            World w = land(1, c -> c.y() < 0 ? k : Kind.AIR);
+            assertEquals(Arrival.How.GOOD, Arrival.judge(w, Walk.feet(w), false, java.util.List.of(), c -> false).how());
+            StepOut out = new StepOut(new Cell(4, 64, 1));
+            for (int t = 0; t < 600 && !out.done() && !out.failed(); t++) w.run(out.tick(w));
+            assertTrue(out.done());
+            World thin = land(1, c -> c.y() == -1 ? k : c.y() < 0 ? Kind.LAVA : Kind.AIR);
+            assertTrue(Walk.exits(thin, Walk.feet(thin)).isEmpty());
+            assertNotEquals(WayOut.State.DONE, run(thin).state());
+        }
+    }
+
     /** What it opened is in front of one half of the portal only. It has to get back in there, too. */
     @Test void backInFromEitherHalf() {
         for (int i = 0; i < RUNS; i++) for (int half = 0; half < 2; half++) {

@@ -45,7 +45,7 @@ public final class WayOut {
             Kind on = b.at(floor);
             // Magma burns whoever stands on it. It goes, and a block comes there.
             boolean lies = on == Kind.PLANT || on == Kind.SCRAP || on == Kind.HARM && !hot(b, floor);
-            if (!on.floor() && on != Kind.AIR && !lies) continue;
+            if (!on.floor() && on != Kind.AIR && !lies || on.floor() && !Walk.holds(b, floor)) continue;
             if (lies) dig = Stream.concat(dig.stream(), Stream.of(floor)).toList();
             int cost = dig.size() + (on.floor() ? 0 : PUT);
             if (best == null || cost < best.cost) best = new Opening(dig, on.floor() ? null : floor, cost);
