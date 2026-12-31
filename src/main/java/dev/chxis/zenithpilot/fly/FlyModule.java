@@ -684,7 +684,7 @@ public final class FlyModule extends Module implements Pilot {
         if (who == null) return false;
         // Nothing moves there while nobody is near. So by itself it only looks once more.
         if (sinceJoin < STILL_THERE && trip.cameBack()) dangerOut("a " + GroundWork.name(who) + " is still there where it had to leave");
-        else if (stays) out("a " + GroundWork.name(who) + " hit it in the air and it didn't get away from there", trip.leavesFlight() ? MAULED_MINUTES : 0);
+        else if (stays) out("a " + GroundWork.name(who) + " is beside it in the air and it doesn't get away from there", !trip.cameBack() & trip.leavesFlight() ? MAULED_MINUTES : 0);
         return leaving();
     }
 
