@@ -518,15 +518,16 @@ public final class GroundWork extends Module implements Sky {
         boolean ground = !airborne && BOT.isOnGround(), calm = builder == null || builder.calm();
         var body = body();
         List<Fight.Foe> foes = foes();
-        // Not with the last totems, and not when it should leave after each one.
+        boolean creeper = foes.stream().anyMatch(f -> f.type() == Fight.Type.CREEPER);
         var stay = stay();
         // Right after a portal or a login neither the health nor the ground around is known.
-        boolean early = sinceJoin < JOIN_WAIT && !body.hurting();
-        boolean pressed = stay == Danger.Stay.LAST;
+        boolean early = sinceJoin < JOIN_WAIT && !body.hurting() && !creeper;
+        var dare = stay == Danger.Stay.LAST ? Fight.Dare.ALL : order.trip && fly.tripWork().comesOut() ? Fight.Dare.CREEPERS : Fight.Dare.USUAL;
+        // Not with the last totems, and not when it should leave after each one.
         boolean able = config.fightMonsters && (healthKnown ? eat.heals() || body.health() + body.extra() >= Fight.FIT : early) && Bag.count(Bag::totem) > Math.max(1, fly.totemLimit())
-            && (early ? Fight.few(this, foes, pressed) : Fight.able(this, foes, pressed));
-        // Into the portal beside it takes less time than a fight.
-        boolean fights = able && healthKnown && !eat.heals() && (stay != Danger.Stay.PORTAL || body.hurting()) && fight.wants(this, foes, pressed);
+            && (early ? Fight.few(this, foes, dare) : Fight.able(this, foes, dare));
+        // Into the portal beside it takes less time than a fight, but not less than a creeper.
+        boolean fights = able && healthKnown && !eat.heals() && (stay != Danger.Stay.PORTAL || creeper || body.hurting()) && fight.wants(this, foes, dare);
         var next = Foot.next(new Foot.Now(body, Eat.carried(), monsters(able), order.what == What.STAND && !order.trip ? -1 : working, ready, stay,
             ground || BOT.isTouchingLava(), calm, harmed(), eat.eating(), nether(), config.logOutHealth, sinceApple, fireTicks(), fly.shaken(), eat.failed(), healthKnown, floorY - y() > OFF_THE_EDGE, sinceHurt, sinceTotem,
             fights, fights && Fight.settled(this, foes), fights ? Fight.hard(this, foes) : 0));

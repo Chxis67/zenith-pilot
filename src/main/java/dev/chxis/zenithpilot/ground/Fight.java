@@ -27,6 +27,10 @@ public final class Fight {
         }
     }
 
+    /** How many it takes on: as many as it wins against, or also some creepers where it can't fly off and the way back takes longer than they do, or any number when leaving didn't help. */
+    public enum Dare { USUAL, CREEPERS, ALL }
+    private static final int CREEPERS = 3;
+
     /** @param x,y,z of its feet, @param wide,tall its body */
     public record Foe(int id, Type type, double x, double y, double z, double wide, double tall) { }
 
@@ -52,21 +56,20 @@ public final class Fight {
     private int charge, linger, waits, fought;
 
     /** Whether there is someone to fight now, and nothing against it. */
-    public boolean wants(Game g, List<Foe> foes) { return wants(g, foes, false); }
-    public boolean wants(Game g, List<Foe> foes, boolean pressed) {
+    public boolean wants(Game g, List<Foe> foes) { return wants(g, foes, Dare.USUAL); }
+    public boolean wants(Game g, List<Foe> foes, Dare dare) {
         if (near(g, foes) == null) {
             waits = fought = 0;
             return linger > 0 && linger-- > 0;
         }
         if (waits >= PATIENCE) waits = waits < 2 * PATIENCE ? waits + 1 : 0;
-        return waits < PATIENCE && fought < LONGEST && able(g, foes, pressed);
+        return waits < PATIENCE && fought < LONGEST && able(g, foes, dare);
     }
 
     /** Whether it could, when they come. */
-    public static boolean able(Game g, List<Foe> foes) { return able(g, foes, false); }
-    /** @param pressed leaving isn't a way out any more, so it takes on any number */
-    public static boolean able(Game g, List<Foe> foes, boolean pressed) {
-        if (!few(g, foes, pressed)) return false;
+    public static boolean able(Game g, List<Foe> foes) { return able(g, foes, Dare.USUAL); }
+    public static boolean able(Game g, List<Foe> foes, Dare dare) {
+        if (!few(g, foes, dare)) return false;
         Cell feet = feet(g);
         double push = push(g, foes);
         if (safe(g, feet, push)) return true;
@@ -108,11 +111,17 @@ public final class Fight {
     public static boolean settled(Game g, List<Foe> foes) { return safe(g, feet(g), push(g, foes)) || better(g, feet(g), push(g, foes)) == null; }
 
     /** Whether it has a sword, and they aren't too many for that. */
-    public static boolean few(Game g, List<Foe> foes, boolean pressed) {
+    public static boolean few(Game g, List<Foe> foes, Dare dare) {
         if (g.has(Stuff.SWORD) == 0) return false;
+        if (dare == Dare.ALL) return true;
         int near = 0;
-        for (Foe f : foes) if (away(g, f) < f.type.from) near++;
-        for (Foe f : foes) if (!pressed && near > f.type.most && away(g, f) < f.type.from) return false;
+        boolean creepers = dare == Dare.CREEPERS;
+        for (Foe f : foes) if (away(g, f) < f.type.from) {
+            near++;
+            creepers &= f.type == Type.CREEPER;
+        }
+        if (creepers) return near <= CREEPERS;
+        for (Foe f : foes) if (near > f.type.most && away(g, f) < f.type.from) return false;
         return true;
     }
 
@@ -192,7 +201,7 @@ public final class Fight {
             int down = 0;
             while (k.free() && down++ < DOWN + 1) k = b.at(c.up(-down));
             // On ice it slides four times as far.
-            if (!k.floor() && k != Kind.PART || k == Kind.ICE) return false;
+            if (!k.floor() && k != Kind.PART || k == Kind.ICE || k.floor() && !Walk.holds(b, c.up(-down))) return false;
         }
         return true;
     }

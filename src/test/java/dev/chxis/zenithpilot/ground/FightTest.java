@@ -107,6 +107,28 @@ class FightTest {
         assertTrue(hits.getLast() < 1300, "still at it after " + hits.getLast() + " ticks");
     }
 
+    @Test void doesNotFightOnGravelOverAHole() {
+        w.stand(0.5, 64, 0.5);
+        for (int x = -9; x <= 9; x++) for (int z = -9; z <= 9; z++) flat.set(x, 63, z, Kind.GRAVEL);
+        assertTrue(Fight.able(w, List.of(foe(0.5, 3))));
+        for (int x = -9; x <= 9; x++) for (int z = -9; z <= 9; z++) flat.set(x, 62, z, Kind.AIR);
+        assertFalse(Fight.able(w, List.of(foe(0.5, 3))));
+    }
+
+    @Test void takesOnMoreCreepersWhereItCannotFlyOff() {
+        w.stand(0.5, 64, 0.5);
+        var three = List.of(creeper(1, 5, 0.5), creeper(2, 0.5, 5), creeper(3, -5, 0.5));
+        assertFalse(Fight.able(w, three));
+        assertTrue(Fight.able(w, three, Fight.Dare.CREEPERS));
+        assertFalse(Fight.able(w, List.of(three.get(0), foe(0.5, 3)), Fight.Dare.CREEPERS), "not with others");
+        var four = new java.util.ArrayList<>(three);
+        four.add(creeper(4, 4, 4));
+        assertFalse(Fight.able(w, four, Fight.Dare.CREEPERS));
+        assertTrue(Fight.able(w, four, Fight.Dare.ALL));
+    }
+
+    private static Fight.Foe creeper(int id, double x, double z) { return new Fight.Foe(id, Fight.Type.CREEPER, x, 64, z, 0.6, 1.7); }
+
     @Test void doesNotFightOnIce() {
         w.stand(0.5, 64, 0.5);
         for (int x = -9; x <= 9; x++) for (int z = -9; z <= 9; z++) flat.set(x, 63, z, Kind.ICE);

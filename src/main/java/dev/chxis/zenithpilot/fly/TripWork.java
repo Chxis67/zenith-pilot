@@ -316,6 +316,12 @@ final class TripWork {
         return returns = t != null && t.leaves(BOT.getX(), BOT.getZ(), mob);
     }
 
+    /** On the other side of the second portal, before it has taken off. */
+    boolean comesOut() {
+        Trip t = trip;
+        return t != null && t.saved().leg == Trip.Leg.OUT;
+    }
+
     /** Leaving because of monsters didn't help here. */
     boolean cornered() {
         Trip t = trip;
