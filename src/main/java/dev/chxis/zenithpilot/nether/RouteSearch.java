@@ -18,6 +18,9 @@ final class RouteSearch {
     private static final int LOW = 13, OVER_LAVA = 5;
     private static final double COST_LOW = 0.12, COST_LAVA = 0.35, COST_WALL = 0.25, COST_UNKNOWN = 1.3, COST_HEIGHT = 2, COST_AVOID = 5, COST_DRIPS = 15;
     private static final double AVOID_NEAR = 24;
+    /** From this layer on it is close to the roof, and with so many of the 27 cells in and around it closed it is narrow. */
+    private static final int ROOF = 26, SLOT = 14;
+    private static final double COST_ROOF = 2.5;
     /** A place to wait has to be about this near. */
     private static final double REST_NEAR = 90;
     private static final int REST_ROOM = 4, REST_DROP = 12;
@@ -273,6 +276,8 @@ final class RouteSearch {
         for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++)
             if (inside(cx + dx, cz + dz)) walls += Integer.bitCount(~freeAt(cx + dx, cz + dz) >>> cy - 1 & 7);
         double price = 1 + Math.min(8, walls) * COST_WALL;
+        // Right under the roof there are slots that end in rock. A way through them has to be worth it.
+        if (cy >= ROOF && walls >= SLOT) price += COST_ROOF;
         // Close by falling lava only when there is no other way for a long distance.
         if ((free[column] >>> cy & 1) == 0) price += COST_DRIPS;
         if (cy < LOW) price += (LOW - cy) * COST_LOW;
