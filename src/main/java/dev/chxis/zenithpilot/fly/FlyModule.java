@@ -393,7 +393,7 @@ public final class FlyModule extends Module implements Pilot {
         // After a login and after each move-back Zenith takes us to be on the ground for a tick. A jump would be a real one then,
         // in the middle of the air, and doesn't open the elytra. Waiting for the next tick is no way out: with a move-back in
         // every one it would never end.
-        if ((jump && BOT.isOnGround() || steady.noGlide()) && !standing() && !BOT.isTouchingLava()) {
+        if ((jump && BOT.isOnGround() || steady.movedBack()) && !standing() && !BOT.isTouchingLava()) {
             jump = false;
             if (steady.mayClick()) steady.startInAir();
         }
