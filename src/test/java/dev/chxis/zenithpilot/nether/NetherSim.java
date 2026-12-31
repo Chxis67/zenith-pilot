@@ -130,6 +130,9 @@ public final class NetherSim {
         return f;
     }
 
+    static final String[] PINGS = {"under 100 ms", "100 to 200 ms", "250 to 300 ms", "over 300 ms"};
+    static int pingClass(int ticks) { return ticks < 2 ? 0 : ticks <= 4 ? 1 : ticks <= 6 ? 2 : 3; }
+
     /** A start in the open and a goal some way off, or null when this seed gives none. */
     static FakeGame game(Terrain land, String faults, long seed, RouteSearch search, double shortest, double longest) {
         FakeGame g = begin(land, faults, seed, search, shortest, longest);
@@ -226,9 +229,13 @@ public final class NetherSim {
         final Map<String, Integer> why = new TreeMap<>(), after = new TreeMap<>(), left = new TreeMap<>(), did = new TreeMap<>(), usedWhile = new TreeMap<>();
         final List<Integer> search = new ArrayList<>(), tick = new ArrayList<>();
 
+        final double[][] byPing = new double[4][9];
+
         synchronized void add(FakeGame g, double net, boolean late) {
             flights++;
             this.net += net;
+            double[] of = byPing[pingClass(g.ping)];
+            of[0]++; of[1] += g.flown; of[2] += g.dead ? 1 : 0; of[3] += g.lavaTouches; of[4] += g.walls; of[5] += g.hardWalls; of[6] = Math.max(of[6], g.worstWall); of[7] += g.touches; of[8] += g.landings;
             flown += g.flown;
             damage += g.damage;
             least = Math.min(least, g.least);
@@ -308,6 +315,7 @@ public final class NetherSim {
             mostTurns = Math.max(mostTurns, o.mostTurns);
             wide += o.wide; wideRockets += o.wideRockets; longestWide = Math.max(longestWide, o.longestWide); wides += o.wides; hung += o.hung; hungRockets += o.hungRockets; waited += o.waited; waitRockets += o.waitRockets; longestHang = Math.max(longestHang, o.longestHang); hangs += o.hangs; mostAMinute = Math.max(mostAMinute, o.mostAMinute); aMinute.addAll(o.aMinute);
             pages = Math.max(pages, o.pages); net += o.net; flown += o.flown; damage += o.damage; least = Math.min(least, o.least); flights += o.flights; arrived += o.arrived; dead += o.dead; gaveUp += o.gaveUp; late += o.late; still += o.still;
+            for (int i = 0; i < byPing.length; i++) for (int j = 0; j < 9; j++) byPing[i][j] = j == 6 ? Math.max(byPing[i][j], o.byPing[i][j]) : byPing[i][j] + o.byPing[i][j];
             walls += o.walls; hardWalls += o.hardWalls; worstWall = Math.max(worstWall, o.worstWall); touches += o.touches; soft += o.soft; landings += o.landings; lava += o.lava; ran += o.ran; lavaTicks += o.lavaTicks; rockets += o.rockets; worn += o.worn; backs += o.backs; own += o.own; holds += o.holds; stops += o.stops; waits += o.waits;
             noOut += o.noOut; rejoins += o.rejoins; shots += o.shots; ballHits += o.ballHits; pops += o.pops; popped += o.popped; wentOn += o.wentOn; food += o.food; apples += o.apples; enchanted += o.enchanted;
             o.after.forEach((k, v) -> after.merge(k, v, Integer::sum)); ticks += o.ticks; nanos += o.nanos; worst = Math.max(worst, o.worst); searches += o.searches; searchNanos += o.searchNanos; worstSearch = Math.max(worstSearch, o.worstSearch);
@@ -333,6 +341,7 @@ public final class NetherSim {
             double km = flown / 1000;
             System.out.printf("%s: %d flights, %.0f km flown (%.0f km as the crow flies) at %.1f blocks/s | arrived %d, DEAD %d, gave up %d, too late %d, stood still %d%n", name, flights, km, net / 1000, flown / ticks * 20, arrived, dead, gaveUp, late, still);
             System.out.printf("   hurt at a wall: %.2f per 1000 km (%d), more than 3 of it %d, the worst %.1f%n", walls / km * 1000, walls, hardWalls, worstWall);
+            for (int i = 0; i < byPing.length; i++) if (byPing[i][0] > 0) System.out.printf("   ping %s: %.0f flights, %.0f km, dead %.0f, lava %.0f, walls %.0f, over 3 %.0f, worst %.1f, touches %.0f, landed %.0f%n", PINGS[i], byPing[i][0], byPing[i][1] / 1000, byPing[i][2], byPing[i][3], byPing[i][4], byPing[i][5], byPing[i][6], byPing[i][7], byPing[i][8]);
             System.out.printf("   per 1000 km: touches %.2f (%d), soft %.2f, landed %.2f, lava %.2f (%d, %d of it running, %d ticks), damage %.1f | lowest health %.0f%n", touches / km * 1000, touches, soft / km * 1000, landings / km * 1000, lava / km * 1000, lava, ran, lavaTicks, damage / km * 1000, least);
             System.out.printf("   per 1000 blocks: %.1f rockets, %.1f elytra | moved back %d (own fault %d), joined again %d, fireballs %d, hits %d | waiting %.2f%%, held %.2f%%, stopped in the air %d times, no way out %.3f%% of ticks%n", rockets / km, worn / km, backs, own, rejoins, shots, ballHits, 100.0 * waits / ticks, 100.0 * holds / ticks, stops, 100.0 * noOut / ticks);
             System.out.printf("   ms a tick: mean %.3f, %s, worst %.1f | ms a search: mean %.2f, %s, worst %.1f, most pages %d%n", nanos / 1e6 / ticks, spread(tick), worst / 1e6, searchNanos / 1e6 / Math.max(1, searches), spread(search), worstSearch / 1e6, pages);

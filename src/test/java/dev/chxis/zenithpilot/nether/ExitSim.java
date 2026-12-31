@@ -27,6 +27,7 @@ public final class ExitSim {
         long first = Long.parseLong(a[3]);
         double least = 20, worst = 0;
         int walls = 0, hard = 0;
+        double[][] byPing = new double[4][7];
         // Of those that get out and of the others: ticks, rockets, touches and health lost.
         double[][] sum = new double[2][4];
         List<Integer> outAfter = new ArrayList<>(), saidAfter = new ArrayList<>();
@@ -60,6 +61,8 @@ public final class ExitSim {
                 sum[which][2] += g.touches;
                 sum[which][3] += g.damage;
                 walls += g.walls;
+                double[] of = byPing[NetherSim.pingClass(g.ping)];
+                of[0]++; of[1] += there ? 1 : 0; of[2] += g.dead ? 1 : 0; of[3] += g.walls; of[4] += g.hardWalls; of[5] = Math.max(of[5], g.worstWall); of[6] += g.lavaTouches;
                 hard += g.hardWalls;
                 worst = Math.max(worst, g.worstWall);
                 least = Math.min(least, g.least);
@@ -69,6 +72,7 @@ public final class ExitSim {
         }
         System.out.printf("%d starts: %d out, %d said so, %d neither, %d dead, not out and in the air %d, lowest health %.1f%n", n, out, said, never, dead, inTheAir, least);
         System.out.printf("  hurt at a wall %d times, %d of them more than 3, the worst %.1f%n", walls, hard, worst);
+        for (int i = 0; i < 4; i++) if (byPing[i][0] > 0) System.out.printf("  ping %s: %.0f starts, %.0f out, %.0f dead, walls %.0f, over 3 %.0f, worst %.1f, lava %.0f%n", NetherSim.PINGS[i], byPing[i][0], byPing[i][1], byPing[i][2], byPing[i][3], byPing[i][4], byPing[i][5], byPing[i][6]);
         show("out", out, sum[0], outAfter);
         show("not out", n - out, sum[1], saidAfter);
         System.out.println(why);
