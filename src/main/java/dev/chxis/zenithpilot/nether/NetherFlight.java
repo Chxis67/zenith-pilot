@@ -78,7 +78,7 @@ public final class NetherFlight {
     /** Lava falls a block in this many ticks, and a slow server can tell us this much late on top of the ping. */
     private static final int LAVA_FALLS = 10, LAVA_LATE = 20;
     /** In lava: how often to look for the way out, how long the first rocket may hold up the apple, and how far to climb after. */
-    private static final int UP_EVERY = 10, ROCKET_FIRST = 6, CLIMB = 14, CLIMB_MOST = 100, FAST_ENOUGH = 5;
+    private static final int UP_EVERY = 10, ROCKET_FIRST = 6, CLIMB = 14, CLIMB_MOST = 100, FAST_ENOUGH = 5, STUCK = 30, MOVES = 3;
     private static final long NO_CHUNK = Long.MIN_VALUE;
     private static final double SEE_MARGIN = 0.4;
 
@@ -120,6 +120,8 @@ public final class NetherFlight {
     private Care care = new Care(TOTEMS_KEPT);
     private final WayUp wayUp;
     private double[][] up;
+    private double stuckX, stuckY, stuckZ;
+    private int stuckSince;
     private int upAt = -99, inLavaSince = -99, lavaFrom, climbUntil;
     private double climbTo;
     /** For trying out which is better in lava. */
@@ -531,6 +533,12 @@ public final class NetherFlight {
         climbUntil = ticks + CLIMB_MOST;
         climbTo = now.y + CLIMB;
         waiting = false;
+        if (Math.abs(now.x - stuckX) + Math.abs(now.y - stuckY) + Math.abs(now.z - stuckZ) > MOVES || stuckSince < lavaFrom) {
+            stuckX = now.x;
+            stuckY = now.y;
+            stuckZ = now.z;
+            stuckSince = ticks;
+        }
         double[] to = towardsAir(now);
         if (to == null && ticks - upAt >= UP_EVERY) {
             upAt = ticks;
@@ -547,7 +555,7 @@ public final class NetherFlight {
             steer.pitch = (float) Math.max(-88, Math.min(88, -Math.toDegrees(Math.atan2(y, flat))));
         }
         steer.wayOut = false;
-        boolean eats = !care.done(), first = !eatFirst && !eats && ticks - lavaFrom < ROCKET_FIRST;
+        boolean eats = !care.done(), first = !eatFirst && !eats && !care.sinks() && ticks - lavaFrom < ROCKET_FIRST;
         boolean fire = now.gliding && !now.rocket && !coming && now.rockets > 0 && !eats;
         var use = first && (fire || !coming && !now.rocket) ? Use.NOTHING : care.eat(now, false);
         return order(now, now.gliding || !jumped, fire && care.done(), swap(now), use);
@@ -556,6 +564,13 @@ public final class NetherFlight {
     /** The last point of the way out of lava we can get to in a straight line, or null. */
     private double[] towardsAir(Now now) {
         if (up == null) return null;
+        // Going straight for a far point it can hang on a corner. Then block by block, for a while.
+        int stuck = ticks - stuckSince;
+        if (stuck > STUCK && stuck / STUCK % 2 == 1) {
+            int near = 0;
+            for (int i = 1; i < up.length; i++) if (distance(now, up[i]) < distance(now, up[near])) near = i;
+            return up[Math.min(near + 1, up.length - 1)];
+        }
         // Along a wall it slides, so when there is no better one a line right beside it will do.
         for (double half : new double[]{Land.HALF + 0.05, Land.HALF - 0.001})
             for (int i = up.length - 1; i > 0; i--) if (land.swims(now.x, now.y, now.z, up[i][0], up[i][1], up[i][2], half)) return up[i];
@@ -565,7 +580,7 @@ public final class NetherFlight {
     private Order order(Now now, boolean jump, boolean rocket, boolean swap, boolean good) {
         // In need of a rocket it eats later. In lava the apple comes first, see there.
         if (rocket && !care.done()) {
-            if (care.urgent && steer.wayOut) rocket = false;
+            if (care.urgent && (steer.wayOut || care.sinks())) rocket = false;
             else care.stop();
         }
         return order(now, jump, rocket, swap, rocket ? Use.NOTHING : care.eat(now, good));

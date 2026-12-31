@@ -16,11 +16,11 @@ final class Care {
     private static final int SOON_OVER = 60, HARDLY_BEGUN = 16;
     /** Below this food heals a health only every 4 seconds. */
     private static final double SATED = 1.5;
-    private static final int TOTEM_AGAIN = 6, POP_KNOWN = 10, POPS_APART = 2400, LEAVE_ANYWAY = 600, RECOVER_MOST = 2400;
+    private static final int TOTEM_AGAIN = 6, POP_KNOWN = 10, POPS_APART = 2400, LEAVE_ANYWAY = 600, BACK_IN = 60, RECOVER_MOST = 2400;
 
     private final int totemLimit;
     private Use eating = Use.NOTHING;
-    private int since, had, ticks, totemAsked = -99, poppedAt = -9999, hurtAt = -999, recoverSince;
+    private int since, had, ticks, totemAsked = -99, poppedAt = -9999, hurtAt = -999, recoverSince, lavaAt = -999, sinksUntil;
     private double lastHealth = FULL;
     private boolean judged = true;
     /** Why it is going to log out as soon as it is out of danger, or null. */
@@ -53,6 +53,10 @@ final class Care {
             judged = true;
             if (leaving == null && now.bag().totems() < totemLimit) leaving = "A totem went off, and only " + now.bag().totems() + " are left";
         }
+        if (now.inLava()) {
+            if (lavaAt < ticks - 1 && ticks - lavaAt < BACK_IN) sinksUntil = ticks + BACK_IN;
+            lavaAt = ticks;
+        }
         if (now.inLava() && !urgent) stop();
         if (now.inLava()) recover();
         else if (recovering && (now.body().health() >= FULL - 1 && !now.body().burning() || ticks - recoverSince > RECOVER_MOST)) recovering = false;
@@ -74,6 +78,9 @@ final class Care {
         return body.health() <= healthOut ? "Only " + (int) Math.ceil(body.health()) + " health left" : null;
     }
 
+    /** It came out of lava and fell back in, as when rockets fail. Then nothing but what makes it fireproof helps. */
+    boolean sinks() { return ticks < sinksUntil; }
+
     /** Whether another totem has to go into the hand now. */
     boolean totem(Now now) {
         if (now.bag().totemInHand() || now.bag().totems() == 0 || ticks - totemAsked < now.pingTicks() + TOTEM_AGAIN) return false;
@@ -89,7 +96,7 @@ final class Care {
         var bag = now.bag();
         if (eating != Use.NOTHING) {
             since++;
-            boolean eaten = has(now, eating) < had, stop = !now.inLava() && eating == Use.ENCHANTED_APPLE && since < HARDLY_BEGUN && !badly(now);
+            boolean eaten = has(now, eating) < had, stop = !now.inLava() && !sinks() && eating == Use.ENCHANTED_APPLE && since < HARDLY_BEGUN && !badly(now);
             if (!eaten && !stop && since < EATS + now.pingTicks() + EAT_LATE) return eating;
             eating = Use.NOTHING;
             // The use key has to be let go in between.
@@ -116,7 +123,7 @@ final class Care {
         var body = now.body();
         var bag = now.bag();
         boolean proof = body.fireproof() > SOON_OVER, fire = now.inLava() || body.burning();
-        urgent = now.inLava() && !proof || badly(now) && (!proof || !fire);
+        urgent = (now.inLava() || sinks()) && !proof || badly(now) && (!proof || !fire);
         if (urgent) {
             if (fire && bag.potions() > 0) return Use.FIRE_POTION;
             if (bag.enchanted() > 0) return Use.ENCHANTED_APPLE;

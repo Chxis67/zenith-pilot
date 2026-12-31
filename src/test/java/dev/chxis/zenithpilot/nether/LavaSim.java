@@ -84,7 +84,7 @@ public final class LavaSim {
         f.pingFrom = 0;
         f.pingTo = 500;
         f.jitter = 2;
-        f.dud = r.nextInt(3) == 0 ? 0.3 : 0.03;
+        f.dud = Double.parseDouble(System.getProperty("dud", r.nextInt(3) == 0 ? "0.3" : "0.03"));
         f.burst = 0.1;
         f.eatsLonger = 8;
         f.eatFails = 0.02;
