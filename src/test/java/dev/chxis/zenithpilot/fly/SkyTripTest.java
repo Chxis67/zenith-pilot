@@ -75,7 +75,7 @@ class SkyTripTest {
             assertEquals("", s.server.wrong(), this::told);
             assertEquals(SkyServer.OBSIDIAN - 10, s.server.obsidian());
             assertFalse(s.plate, "the elytra stays on while nothing is below");
-            assertTrue(s.server.airClicks() <= 8, "one below itself, and those of the frame with nothing beside them: " + s.server.airClicks());
+            assertTrue(s.server.airClicks() <= 9, "one below itself, three beside that, and those of the frame with nothing beside them: " + s.server.airClicks());
             assertEquals(0, s.server.unseen(), "it looks at what it clicks, or an anti-cheat counts it");
         }
     }

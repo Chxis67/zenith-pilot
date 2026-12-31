@@ -150,7 +150,7 @@ final class SkySim implements Sky {
             guessed.put(put, n);
         }
         // Against nothing it is a block in the air, trusted or not.
-        boolean air = at0(spot.on()) == Kind.AIR && (put == null || put.equals(spot.on())) && with == Stuff.OBSIDIAN;
+        boolean air = at0(spot.on()) == Kind.AIR && (put == null || put.equals(spot.on())) && (with == Stuff.OBSIDIAN || with == Stuff.FILLER);
         if (air) send(() -> inAir(spot, with, n, put != null));
         else {
             clicks++;
@@ -199,7 +199,7 @@ final class SkySim implements Sky {
         } else {
             airTaken++;
             bag.merge(with, -1, Integer::sum);
-            set(c, Kind.OBSIDIAN);
+            set(c, with == Stuff.OBSIDIAN ? Kind.OBSIDIAN : Kind.BLOCK);
         }
         reply(n);
     }

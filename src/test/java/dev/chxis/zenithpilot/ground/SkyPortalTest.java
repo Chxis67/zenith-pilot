@@ -57,7 +57,7 @@ class SkyPortalTest {
         assertEquals(all.tries, all.done, all.toString());
         assertEquals(0, all.falls + all.hurt + all.wrong + all.bumps + all.nothing, all.toString());
         assertEquals(all.taken, all.clicks, "nothing is refused");
-        assertTrue(all.clicks <= 8 * all.tries, "one below itself, and those of the frame with nothing beside them");
+        assertTrue(all.clicks <= 9 * all.tries, "one below itself, three beside that, and those of the frame with nothing beside them");
         assertTrue(all.used.stream().allMatch(n -> n == 12), "ten for the frame and two to stand on");
     }
 

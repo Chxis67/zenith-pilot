@@ -242,7 +242,7 @@ final class SkyWork {
     /** One tick of work on the bottom, or null when that is there. */
     Act base(Frame f, boolean alive) {
         if (base == null && (!hangs(f) || SkyBase.ready(ground, f, corners()))) return null;
-        if (base == null) base = new SkyBase(f, config.groundPace, corners());
+        if (base == null) base = new SkyBase(f, config.groundPace, corners(), pace(), side);
         Act act = base.tick(ground, alive);
         if (base.state() == SkyBase.State.DONE) base = null;
         return act;
