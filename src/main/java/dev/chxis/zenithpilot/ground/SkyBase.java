@@ -1,0 +1,218 @@
+package dev.chxis.zenithpilot.ground;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * The bottom of a portal that hangs in the air, from the one block it stands on: the lowest row of the frame, and two blocks
+ * in front of it, for stepping out and taking off again. Everything else is up to {@link Builder}, as on the ground.
+ * <pre>
+ * from above:  h O A h     A is the block it came down on, O the other obsidian
+ *              . h h .     h any full block
+ * </pre>
+ * Each block goes on the side of the one it stands on. For that it leans over the edge, always sneaking, and looks back down.
+ */
+public final class SkyBase {
+    public enum State { WORKING, DONE, FAILED }
+
+    /** Other blocks than obsidian that one takes: four here, and for the upper corner and the step. */
+    public static final int FILLER = 6;
+    /** From the middle of the block it leans over the edge. It falls at 0.8, and closer than 0.55 it doesn't see the side. */
+    private static final double LEAN = 0.67, LEAST = 0.6, MOST = 0.74, SIDEWAYS = 0.2, STILL = 0.004;
+    private static final double SLIDE = 2.2, FALLS = -0.2;
+    private static final int CLOSE = 2;
+    private static final int TRIES = 4, NO_ANSWER = 100, AFTER = 20, LONGEST = 400;
+
+    private record Piece(Cell cell, Stuff with) { }
+    /** @param on what it stands on and clicks at, on this side */
+    private record Job(Piece piece, Cell on, Side side) { }
+
+    private final Frame frame;
+    private final int pace;
+    private final List<Piece> pieces;
+    private Job job;
+    private int waiting = -1, waited, since = 1000, ticks, tries;
+    private State state = State.WORKING;
+    private String why = "";
+
+    public SkyBase(Frame frame, int pace) {
+        this.frame = frame;
+        this.pace = pace;
+        pieces = pieces(frame);
+    }
+
+    public State state() { return state; }
+    public String why() { return why; }
+    /** Nothing is half done, so there is time to eat. */
+    public boolean calm() { return waiting < 0; }
+
+    /** The first ones make it wide, so that a push isn't a fall. */
+    private static List<Piece> pieces(Frame f) {
+        return List.of(new Piece(f.cell(2, 0), Stuff.OBSIDIAN), new Piece(f.before(2, 0, 1), Stuff.FILLER), new Piece(f.cell(1, 0), Stuff.OBSIDIAN), new Piece(f.before(1, 0, 1), Stuff.FILLER),
+            new Piece(f.cell(0, 0), Stuff.FILLER), new Piece(f.cell(3, 0), Stuff.FILLER));
+    }
+
+    // ---- which portal ----
+
+    /** The one to build around this block, or null when something is in the way. */
+    public static Frame around(Blocks b, Cell first) {
+        for (int along = 0; along < 2; along++) {
+            Frame f = with(first, 2, 0, along == 0);
+            if (fits(b, f)) return f;
+        }
+        return null;
+    }
+
+    /** The one that somebody stands on who came back in the middle of the work, or null. Everything there has to be part of it. */
+    public static Frame at(Blocks b, Cell feet) {
+        Cell on = feet.up(-1);
+        if (!b.at(on).firm()) return null;
+        Frame best = null;
+        int most = 0;
+        for (int along = 0; along < 2; along++) for (int[] p : new int[][]{{2, 0, 0}, {1, 0, 0}, {2, 0, 1}, {1, 0, 1}, {0, 0, 0}, {3, 0, 0}, {2, 1, 0}}) {
+            Frame f = with(on.add(along == 0 ? 0 : -p[2], -p[1], along == 0 ? -p[2] : 0), p[0], 0, along == 0);
+            if (!hangs(b, f) || b.at(f.cell(2, 0)) != Kind.OBSIDIAN || !fits(b, f)) continue;
+            int n = f.done(b);
+            for (Piece q : pieces(f)) if (b.at(q.cell).firm()) n++;
+            if (n <= most) continue;
+            most = n;
+            best = f;
+        }
+        return best;
+    }
+
+    private static Frame with(Cell c, int column, int row, boolean alongX) { return new Frame(c.add(alongX ? -column : 0, -row, alongX ? 0 : -column), alongX); }
+
+    /** Whether nothing is below it, so that it needs all this. */
+    public static boolean hangs(Blocks b, Frame f) {
+        for (int c = 0; c < Frame.WIDE; c++) if (b.at(f.cell(c, -1)).firm()) return false;
+        return true;
+    }
+
+    /** Whether there is room for it, or what is in the way is a part of it. */
+    private static boolean fits(Blocks b, Frame f) {
+        List<Cell> ours = new ArrayList<>(), helpers = new ArrayList<>(List.of(f.cell(0, 4), f.cell(2, 1)));
+        for (int[] o : Frame.OBSIDIAN) ours.add(f.cell(o));
+        for (Piece p : pieces(f)) if (p.with == Stuff.FILLER) helpers.add(p.cell);
+        for (int c = -1; c <= Frame.WIDE; c++) for (int r = 0; r <= Frame.HIGH; r++) for (int off = -1; off <= 1; off++) {
+            Cell at = f.before(c, r, off);
+            Kind k = b.at(at);
+            if (k == Kind.AIR || (k == Kind.PORTAL || k == Kind.FIRE) && off == 0) continue;
+            if (!(k == Kind.OBSIDIAN && ours.contains(at)) && !(k.firm() && helpers.contains(at))) return false;
+        }
+        return true;
+    }
+
+    /** Whether all of it is there, or not needed any more. */
+    public static boolean ready(Blocks b, Frame f) { return f.lit(b) || !hangs(b, f) || missing(b, f, pieces(f)) == null; }
+
+    private static Piece missing(Blocks b, Frame f, List<Piece> pieces) {
+        for (Piece p : pieces) {
+            Kind k = b.at(p.cell);
+            if (p.with == Stuff.OBSIDIAN ? k != Kind.OBSIDIAN : !k.firm()) return p;
+        }
+        return null;
+    }
+
+    /** Whether it has left the platform and needs the elytra. In a jump there is always something close below. */
+    public static boolean falls(Sky g) {
+        if (g.onGround() || g.vy() > FALLS) return false;
+        for (int i = 0; i < 4; i++) for (int down = 0; down <= CLOSE; down++)
+            if (g.at(Cell.at(g.x() + (i < 2 ? -0.3 : 0.3), g.y() - down, g.z() + (i % 2 == 0 ? -0.3 : 0.3))).firm()) return false;
+        return true;
+    }
+
+    // ---- the work ----
+
+    /**
+     * Once per tick, before the account moves.
+     * @param alive whether the server still sends things
+     */
+    public Act tick(Game g, boolean alive) {
+        since++;
+        if (state != State.WORKING) return Act.still(g);
+        if (!g.onGround()) return Act.still(g);
+        if (waiting >= 0) return await(g, alive);
+        if (job == null) {
+            Piece p = missing(g, frame, pieces);
+            if (p == null) return end(g, State.DONE, "");
+            if (since < pace * (1 + tries)) return sneak(g);
+            job = find(g, p);
+            ticks = 0;
+            if (job == null) return end(g, State.FAILED, "the bottom of the portal can't be reached");
+        }
+        if (g.has(job.piece.with) == 0) return end(g, State.FAILED, "it has no " + job.piece.with.name + " left");
+        if (++ticks > LONGEST) return again(g, "it couldn't get to the edge");
+        // Nobody can click in the inventory with a key down.
+        if (!g.hold(job.piece.with)) return Math.hypot(g.vx(), g.vz()) > STILL ? sneak(g) : Act.still(g);
+        Act go = lean(g);
+        if (go != null) return go;
+        Reach.Spot spot = Reach.side(g, g.x(), g.eye(), g.z(), job.on, job.side);
+        if (spot == null) return sneak(g);
+        Act look = new Act(spot.yaw(g.x(), g.z()), spot.pitch(g.x(), g.eye(), g.z()), false, false, true, null);
+        var hit = Reach.looking(g, g.x(), g.eye(), g.z(), g.yaw(), g.pitch());
+        if (since < pace || hit == null || !hit.on().equals(job.on) || hit.side() != job.side) return look;
+        g.click(hit, job.piece.cell, job.piece.with == Stuff.OBSIDIAN ? Kind.OBSIDIAN : Kind.BLOCK);
+        waiting = g.sequence();
+        waited = since = 0;
+        return look;
+    }
+
+    private Job find(Game g, Piece p) {
+        Cell feet = Walk.feet(g);
+        Job best = null;
+        for (Side s : Side.FLAT) {
+            Cell on = p.cell.to(s), stand = on.up(1);
+            if (!g.at(on).firm() || Walk.next(g, feet, stand) == null) continue;
+            if (best == null || stand.distance(feet) < best.on.up(1).distance(feet)) best = new Job(p, on, s.opposite());
+        }
+        return best;
+    }
+
+    private static Act sneak(Game g) { return new Act(g.yaw(), g.pitch(), false, false, true, null); }
+
+    /** Goes to where it sees that side. Null when it is there and stands still. */
+    private Act lean(Game g) {
+        Cell feet = Walk.feet(g), stand = job.on.up(1);
+        if (!feet.equals(stand)) {
+            Cell next = Walk.next(g, feet, stand);
+            return next == null ? again(g, "the way over the platform is gone") : to(g, next.middleX(), next.middleZ());
+        }
+        double dx = g.x() - stand.middleX(), dz = g.z() - stand.middleZ();
+        double out = dx * job.side.x + dz * job.side.z, across = Math.abs(dx * job.side.z + dz * job.side.x);
+        if (out > LEAST && out < MOST && across < SIDEWAYS) return Math.hypot(g.vx(), g.vz()) > STILL ? sneak(g) : null;
+        return to(g, stand.middleX() + LEAN * job.side.x, stand.middleZ() + LEAN * job.side.z);
+    }
+
+    private static Act to(Game g, double x, double z) {
+        double dx = x - g.x() - g.vx() * SLIDE, dz = z - g.z() - g.vz() * SLIDE;
+        if (Math.hypot(dx, dz) < 0.03) return sneak(g);
+        return new Act((float) Math.toDegrees(Math.atan2(-dx, dz)), 30, true, false, true, null);
+    }
+
+    private Act await(Game g, boolean alive) {
+        if (alive) waited++;
+        boolean answered = g.answered(waiting);
+        if (answered && g.at(job.piece.cell).firm()) {
+            waiting = -1;
+            job = null;
+            tries = 0;
+            return sneak(g);
+        }
+        if (waited < (answered ? AFTER : NO_ANSWER)) return sneak(g);
+        return again(g, "the server didn't accept a block of the platform");
+    }
+
+    private Act again(Game g, String text) {
+        waiting = -1;
+        job = null;
+        since = 0;
+        return ++tries >= TRIES ? end(g, State.FAILED, text + " " + TRIES + " times") : sneak(g);
+    }
+
+    private Act end(Game g, State how, String text) {
+        state = how;
+        why = text;
+        return Act.still(g);
+    }
+}
