@@ -344,6 +344,30 @@ class NetherFlightTest {
         }
     }
 
+    /** An effect takes one health at a time and is still there after a login. A hit takes more, and then it is better to be gone. */
+    @Test void doesntLeaveForAnEffect() {
+        for (int lost = 1; lost <= 4; lost += 3) {
+            air();
+            var f = another();
+            f.tick(now(false, true, body(9), new Bag(0, 16, 0, 0, 0, false), false));
+            var order = f.tick(now(false, true, body(9 - lost), new Bag(0, 16, 0, 0, 0, false), false));
+            assertEquals(lost == 1 ? Kind.FLY : Kind.LOG_OUT, order.kind());
+        }
+    }
+
+    /** Hangs, move-backs, fireballs, a skull and slow land at once, without a totem. Standing still it once let the wither go on, with 16 apples. */
+    @Test void eatsInsteadOfStandingStill() {
+        for (long seed = 1; seed <= 4; seed++) {
+            var g = new FakeGame(caves(seed), NetherSim.faults("rough"), seed, new RouteSearch(), 128.5, 66, 100.5, 128, 1200, 20);
+            g.skullAt = 200;
+            g.totems = 0;
+            g.totemInHand = false;
+            assertFalse(NetherSim.fly(g), "took too long");
+            assertTrue(g.flight.arrived(), g.end);
+            assertTrue(g.least >= 5, "lowest " + g.least);
+        }
+    }
+
     @Test void waitsForTheNewsOfATotem() {
         air();
         flight.tick(now(false, true, body(20), new Bag(64, 16, 8, 0, 1, true), false));

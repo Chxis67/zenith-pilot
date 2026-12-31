@@ -13,7 +13,7 @@ import java.util.Arrays;
 final class Care {
     /** Ticks eating takes, and how long to wait for the news of it on top of the ping before trying again. */
     static final int EATS = 32, EATS_SURELY = 35, EAT_LATE = 20;
-    private static final int FULL = 20, FOOD_KEPT = 18, HURT = 3, HURT_MUCH = 8, LOW = 10, BADLY = 8, LAST = 4, STILL_HURT = 60;
+    private static final int FULL = 20, FOOD_KEPT = 18, HURT = 3, HURT_MUCH = 8, LOW = 10, BADLY = 8, LAST = 4, LAST_MEAL = 2, STILL_HURT = 60;
     /** So many times hurt within so many ticks is an effect like that of a wither, which goes on. Then it doesn't wait until it is that bad. */
     private static final int DROPS = 3, DROPS_WITHIN = 100, BADLY_SOON = 12;
     /** After so many such meals within two minutes eating doesn't solve it. */
@@ -27,7 +27,7 @@ final class Care {
     private final int totemLimit;
     private Use eating = Use.NOTHING;
     private int since, had, ticks, totemAsked = -99, poppedAt = -9999, hurtAt = -999, recoverSince, betterAt, lavaAt = -999, sinksUntil, inHandAt = -999, burntAt = -999;
-    private double lastHealth, lastExtra;
+    private double lastHealth, lastExtra, lost;
     private final int[] drops = new int[DROPS], saves = new int[SAVES];
     private int dropped, saved;
     private boolean judged = true, gaveUp;
@@ -52,6 +52,7 @@ final class Care {
         if (health < lastHealth - 0.01 || extra > 0 && extra < lastExtra - 0.01) {
             hurtAt = ticks;
             drops[dropped++ % DROPS] = ticks;
+            lost = lastHealth + lastExtra - health - extra;
         }
         if (health > lastHealth + 0.01) betterAt = ticks;
         if (now.bag().totemInHand()) inHandAt = ticks;
@@ -108,7 +109,8 @@ final class Care {
         double health = body.health() + body.extra();
         if (ticks - hurtAt > STILL_HURT || now.bag().totems() > 0) return null;
         // An effect lasts over a logout, and here is something against it. After a hard hit it is better to be gone.
-        if (goesOn() && health > LAST && now.bag().enchanted() + now.bag().apples() > 0 && ticks - saves[saved % SAVES] > SAVES_WITHIN) return null;
+        boolean apples = now.bag().enchanted() + now.bag().apples() > 0;
+        if (apples && (seeps() ? health > LAST_MEAL : goesOn() && health > LAST && ticks - saves[saved % SAVES] > SAVES_WITHIN)) return null;
         String left = "Only " + (int) Math.ceil(body.health()) + " health left";
         // In lava and on fire that is the very last thing to do: whoever joins again is still in it.
         if (now.inLava() || body.burning()) return health <= LAST && body.fireproof() == 0 ? left + (now.inLava() ? ", and it is in lava" : ", and it is burning") : null;
@@ -175,6 +177,12 @@ final class Care {
 
     /** Whether something takes a little again and again, as an effect does. */
     private boolean goesOn() { return dropped >= DROPS && ticks - drops[dropped % DROPS] < DROPS_WITHIN && ticks - burntAt > STILL_HURT; }
+
+    /** What an effect takes: one health at a time, where a hit takes more. It is still there after a login, only eating helps. */
+    private boolean seeps() { return lost < 1.1 && ticks - burntAt > STILL_HURT; }
+
+    /** Whether it would eat now if it could. */
+    boolean wants(Now now) { return wanted(now) != Use.NOTHING; }
 
     private boolean badly(Now now) {
         return now.body().health() + now.body().extra() <= (goesOn() ? BADLY_SOON : BADLY) && (now.inLava() || now.body().burning() || ticks - hurtAt < STILL_HURT);

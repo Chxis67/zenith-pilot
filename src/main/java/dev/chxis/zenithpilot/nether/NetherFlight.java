@@ -349,7 +349,9 @@ public final class NetherFlight {
         doing = "Waiting for the world to load";
         jumped = false;
         if (++held > WAIT_MOST) return again("The land here doesn't load", ADVICE_WAIT);
-        return new Order(Kind.HOLD, (float) glide.yaw(), 0, false, false, care.eat(now, false), care.totem(now), swap(now), null, false);
+        // Whoever stands still can't eat.
+        care.stop();
+        return new Order(Kind.HOLD, (float) glide.yaw(), 0, false, false, Use.NOTHING, care.totem(now), swap(now), null, false);
     }
 
     private void movedBack() {
@@ -660,7 +662,7 @@ public final class NetherFlight {
         stays = arrived || !well;
         // Circling takes a rocket every few seconds and is where it gets hit. At the edge of the land it can stand still instead,
         // as in the overworld. So it flies on to there.
-        boolean stands = standsStill && stay && waiting && closedSince == 0 && well && !arrived && ticks >= slowUntil && !climbs && care.done() && now.fireballs.isEmpty();
+        boolean stands = standsStill && stay && waiting && closedSince == 0 && well && !arrived && ticks >= slowUntil && !climbs && care.done() && !care.wants(now) && now.fireballs.isEmpty();
         // Once there it stays until there is enough of it. Going on with every bit is what costs the rockets.
         boolean edge = stands && (standing || atEdge(now));
         standing = false;
