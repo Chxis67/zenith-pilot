@@ -49,11 +49,13 @@ public final class SkyServer {
         sim.start(x, y, z, 0, 0, 0, 0);
         sim.onGround = false;
     }
-    public void rocket() { boost = 25; }
+    /** As long as one with three powder burns. */
+    public void rocket() { boost = 40 + sim.random.nextInt(6) + sim.random.nextInt(7); }
     public int boost;
     public void boost() {
-        if (boost <= 0 || !sim.gliding) return;
+        if (boost <= 0) return;
         boost--;
+        if (!sim.gliding) return;
         double yaw = Math.toRadians(sim.g.yaw), pitch = Math.toRadians(sim.g.pitch), lx = -Math.sin(yaw) * Math.cos(pitch), ly = -Math.sin(pitch), lz = Math.cos(yaw) * Math.cos(pitch);
         sim.g.vx += lx * 0.1 + (lx * 1.5 - sim.g.vx) * 0.5;
         sim.g.vy += ly * 0.1 + (ly * 1.5 - sim.g.vy) * 0.5;

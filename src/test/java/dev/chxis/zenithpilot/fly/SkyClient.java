@@ -1,5 +1,6 @@
 package dev.chxis.zenithpilot.fly;
 
+import com.zenith.cache.data.entity.EntityStandard;
 import com.zenith.feature.player.ClickTarget;
 import com.zenith.feature.player.Input;
 import com.zenith.feature.player.InputRequest;
@@ -10,11 +11,16 @@ import dev.chxis.zenithpilot.ground.Cell;
 import dev.chxis.zenithpilot.ground.Frame;
 import dev.chxis.zenithpilot.ground.Kind;
 import dev.chxis.zenithpilot.ground.SkyServer;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.MetadataTypes;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.Pose;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.type.ObjectEntityMetadata;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.type.EntityType;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundUseItemOnPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundUseItemPacket;
 
 import java.nio.file.Path;
+import java.util.OptionalInt;
+import java.util.UUID;
 
 import static com.zenith.Globals.*;
 
@@ -90,6 +96,7 @@ final class SkyClient {
         // The module takes the land away from Zenith for a tick to stand still.
         boolean moves = CACHE.getChunkCache().get((int) Math.floor(server.x()) >> 4, (int) Math.floor(server.z()) >> 4) != null;
         if (moves) server.boost();
+        else server.boost = Math.max(0, server.boost - 1);
         if (!moves) server.stands();
         else server.tick(request == null || request.yaw() == null ? BOT.getYaw() : request.yaw(), request == null || request.pitch() == null ? BOT.getPitch() : request.pitch(),
             in != null && in.isPressingForward(), in != null && in.isJumping(), in != null && in.isSneaking(),
@@ -100,8 +107,23 @@ final class SkyClient {
         CACHE.getPlayerCache().getThePlayer().setHealth(c.health);
     }
 
+    /** The client sees each rocket that pushes it, and the wings look for that. Without it they take every rocket for a dud and go on firing. */
+    private void rocket() {
+        var all = CACHE.getEntityCache().getEntities();
+        if (server.boost <= 0) all.remove(ROCKET);
+        else if (!all.containsKey(ROCKET)) {
+            var e = new EntityStandard();
+            e.setEntityType(EntityType.FIREWORK_ROCKET).setEntityId(ROCKET).setUuid(new UUID(0, ROCKET));
+            e.setX(server.x()).setY(server.y()).setZ(server.z());
+            e.getMetadata().put(9, new ObjectEntityMetadata<>(9, MetadataTypes.OPTIONAL_VARINT, OptionalInt.of(CACHE.getPlayerCache().getEntityId())));
+            CACHE.getEntityCache().add(e);
+        }
+    }
+    private static final int ROCKET = 4242;
+
     /** What the server tells and Zenith works out. */
     void see() {
+        rocket();
         server.blocks().forEach((cell, name) -> c.block(cell.x(), cell.y(), cell.z(), name));
         CACHE.getPlayerCache().setX(server.x()).setY(server.y()).setZ(server.z()).setYaw(server.yaw()).setPitch(server.pitch());
         BOT.syncFromCache(true);
