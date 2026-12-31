@@ -598,6 +598,8 @@ final class TripWork {
             wings.stop();
             fly.landed();
         }
+        // Not down to the same block again.
+        if (next.what() == What.FLY && BOT.isOnGround()) ground.sky().again();
         switch (next.what()) {
             case WAIT -> ground.linger(next.text());
             case PORTAL -> ground.build(trip.saved().leg == Trip.Leg.GOING ? 1 : 0);

@@ -142,18 +142,7 @@ public final class SkyDown {
         return true;
     }
 
-    private Lander.Look toSite(Sky g, boolean may, Predicate<Cell> allowed) {
-        if (Double.isNaN(aroundX)) sites.look(g, g.x(), g.z());
-        else sites.look(g, aroundX, aroundZ);
-        if (!may && chute.site() == null) return pushed ? spin(g, allowed) : null;
-        // Right after that it brakes at once. A pause would hand it back to the wings.
-        boolean turned = spun > 0 && chute.site() == null;
-        List<Cell> places = sites.found().stream().filter(c -> allowed.test(c) && (bad == null || bad.distance(c) > SAME)).toList();
-        if (places.stream().anyMatch(liked)) places = places.stream().filter(liked).toList();
-        if (chute.site() == null) {
-            if (++ticks % LOOK_EVERY != 0 && !turned) return null;
-            places = places.stream().map(c -> below(g, c)).filter(java.util.Objects::nonNull).toList();
-        }
+    private static Glide now(Sky g) {
         Glide now = new Glide();
         now.x = g.x();
         now.y = g.y();
@@ -163,10 +152,26 @@ public final class SkyDown {
         now.vz = g.vz();
         now.yaw = g.yaw();
         now.pitch = g.pitch();
+        return now;
+    }
+
+    private Lander.Look toSite(Sky g, boolean may, Predicate<Cell> allowed) {
+        if (Double.isNaN(aroundX)) sites.look(g, g.x(), g.z());
+        else sites.look(g, aroundX, aroundZ);
+        if (!may && chute.site() == null) return pushed ? spin(g, now(g), allowed) : null;
+        // Right after that it brakes at once. A pause would hand it back to the wings.
+        boolean turned = spun > 0 && chute.site() == null;
+        List<Cell> places = sites.found().stream().filter(c -> allowed.test(c) && (bad == null || bad.distance(c) > SAME)).toList();
+        if (places.stream().anyMatch(liked)) places = places.stream().filter(liked).toList();
+        if (chute.site() == null) {
+            if (++ticks % LOOK_EVERY != 0 && !turned) return null;
+            places = places.stream().map(c -> below(g, c)).filter(java.util.Objects::nonNull).toList();
+        }
+        Glide now = now(g);
         if (chute.site() == null) here(g, now, allowed);
         Lander.Look way = chute.tick(g, now, places);
         // Slower it stops sooner, and right here there is room.
-        if (way == null && turned) way = spin(g, allowed);
+        if (way == null && turned) way = spin(g, now, allowed);
         else spun = 0;
         if (way != null && chute.site() == null) return way;
         Cell to = chute.site();
@@ -188,18 +193,25 @@ public final class SkyDown {
     public void pushed(boolean now) { pushed = now; }
     private boolean pushed;
     private int spun;
-    /** Longer than any rocket. How far it turns in a tick, and how many ticks ahead it looks for room. */
-    private static final int SPINS = 60, ON = 2;
+    /** Longer than any rocket. How far it turns in a tick, in how many it hardly moves any more, and how fast that is. */
+    private static final int SPINS = 60, STOPPED = 20;
     private static final float QUARTER = 90;
+    private static final double SLOW = 0.15;
 
     /** A rocket pushes the way it looks. A quarter of a turn each tick keeps it on the spot, until the rocket is out and it can brake. */
-    private Lander.Look spin(Sky g, Predicate<Cell> allowed) {
-        if (spun >= SPINS) {
+    private Lander.Look spin(Sky g, Glide now, Predicate<Cell> allowed) {
+        // Slower than that nothing changes any more by waiting.
+        if (spun >= SPINS || !pushed && Math.hypot(g.vx(), g.vz()) < SLOW) {
             spun = 0;
             return null;
         }
         if (spun == 0) {
-            Cell c = Cell.at(g.x() + g.vx() * ON, g.y() - START - 2, g.z() + g.vz() * ON);
+            for (int t = 0; t < STOPPED; t++) {
+                now.yaw += QUARTER;
+                now.pitch = 0;
+                now.tick(true);
+            }
+            Cell c = Cell.at(now.x, now.y - START - 2, now.z);
             if (c.y() > SkySites.HIGHEST) c = c.up(SkySites.HIGHEST - c.y());
             if (c.y() < SkySites.LOWEST || !allowed.test(c) || bad != null && bad.distance(c) <= SAME || !sites.fine(g, c)) return null;
         }

@@ -17,7 +17,7 @@ public final class SkySites {
     /** No lava or fire this close, also not under the free space, and none in the rock above it, where it could begin to run. */
     private static final int LAVA = 9, LAVA_ABOVE = 16, UNDER = 4, STEP = 3, ROOF = 126;
     private static final int REACH = 186, GRID = 6, LAYER = 5, PER_TICK = 48, MOST = 32;
-    /** So far around it has seen all of it when {@link #complete}, but for land that isn't loaded further away than LOADED. */
+    /** So far around it has seen all of it when {@link #complete}, but for land further away than LOADED that doesn't come. */
     private static final int INNER = 150, LOADED = 64;
     /** Every column, the nearest first. */
     private static final int[][] COLUMNS = columns();
@@ -31,6 +31,8 @@ public final class SkySites {
     private final List<Cell> found = new ArrayList<>();
     private int cx, cz, at = -1, rounds;
     private boolean gaps, complete;
+    /** Columns that weren't there, this time and the time before. */
+    private int missing, before = Integer.MAX_VALUE;
 
     /** @param below free blocks under it, for tries that fail */
     public SkySites(int below) { this.below = below; }
@@ -58,6 +60,7 @@ public final class SkySites {
         at = -1;
         rounds = 0;
         complete = false;
+        before = Integer.MAX_VALUE;
     }
 
     public void look(Blocks b, double x, double z) {
@@ -66,10 +69,15 @@ public final class SkySites {
             cz = Math.floorDiv((int) Math.floor(z), GRID) * GRID;
             at = 0;
             gaps = false;
+            missing = 0;
             found.removeIf(c -> Math.hypot(c.x() - x, c.z() - z) > REACH + GRID || !good(b, c));
         }
         for (int i = 0; i < PER_TICK; i++, at++) {
-            if (at == inner) complete = !gaps;
+            if (at == inner) {
+                // As long as more of it comes it is worth waiting for the rest.
+                complete = !gaps && (missing == 0 || missing >= before);
+                before = missing;
+            }
             if (at >= COLUMNS.length) {
                 at = -1;
                 rounds++;
@@ -90,6 +98,7 @@ public final class SkySites {
 
     private void column(Blocks b, int x, int z) {
         if (b.at(x, HIGHEST, z) == Kind.UNKNOWN) {
+            missing++;
             gaps |= Math.max(Math.abs(x - cx), Math.abs(z - cz)) <= LOADED;
             return;
         }
