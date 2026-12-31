@@ -67,5 +67,16 @@ class RunwayTest {
         }
     }
 
+    private static boolean open(double x, Runway.Blocks blocks) { return Runway.openAbove(x, 64, 0.5, 320, blocks); }
+
+    @Test void aCeilingAtAnyHeightIsNotOpen() {
+        assertTrue(open(0.5, (x, y, z) -> y < 64 || y >= 320));
+        assertFalse(open(0.5, (x, y, z) -> y == 300));
+        assertFalse(open(0.5, (x, y, z) -> y == 66), "in a corridor two blocks high");
+        // Half under an edge, and beside a wall.
+        assertFalse(open(0.8, (x, y, z) -> y == 70 && x == 1));
+        assertTrue(open(0.5, (x, y, z) -> x == 1));
+    }
+
     @Test void noWayOutOfADeepHole() { assertTrue(Float.isNaN(find(0, (x, y, z) -> y < 80 && !(x == 0 && z == 0)))); }
 }

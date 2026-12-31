@@ -648,9 +648,11 @@ public final class FlyModule extends Module implements Pilot {
         if (danger(airborne) || stranded(airborne)) return;
         if (airborne && flying && !mayMoveOn()) return;
         missingTicks = 0;
-        // Without an order a hop or a step down is no flight: AntiAFK walks about, and a glide right above the ground is moved back.
-        stood = !airborne || stood && !flying && floorBelow();
-        if (!airborne || stood && !ordered && !afterTrip || hangs()) {
+        // A hop or a step down is no flight, also not while it gets ready for one: AntiAFK walks about, and a glide right above
+        // the ground is moved back. And without an order nothing starts below a ceiling: the rocket flies it into that, and
+        // falling costs less, unless it is deep.
+        stood = !airborne || stood && !flying && floorBelow(HOP);
+        if (!airborne || stood && !launching || !flying && !ordered && !openAbove() && floorBelow(DEEP) || hangs()) {
             boolean landed = flying;
             steady.tick(false, config.restartTicks, false, false, 0, 0, BOT.getYaw(), BOT.getPitch());
             stop();
@@ -732,17 +734,21 @@ public final class FlyModule extends Module implements Pilot {
         return hung >= HANGS;
     }
 
-    /** Whether there is something to stand on close below. Lava and water are not. */
-    private static boolean floorBelow() {
-        for (int i = 0; i < 4; i++) for (int d = 0; d <= HOP; d++) {
+    private static boolean openAbove() { return Runway.openAbove(BOT.getX(), BOT.getY(), BOT.getZ(), World.getCurrentDimension().buildHeight(), FlyModule::wall); }
+
+    /** Whether there is something to land on that close below. Lava is not. */
+    private static boolean floorBelow(int blocks) {
+        for (int i = 0; i < 4; i++) for (int d = 0; d <= blocks; d++) {
             int state = World.getBlockStateId((int) Math.floor(BOT.getX() + (i < 2 ? -0.3 : 0.3)), (int) Math.floor(BOT.getY()) - d, (int) Math.floor(BOT.getZ() + (i % 2 == 0 ? -0.3 : 0.3)));
-            if (World.isFluid(state)) break;
+            if (World.isFluid(state) && !World.isWater(state)) break;
             if (solid(state)) return true;
         }
         return false;
     }
-    /** A fall that doesn't hurt. */
-    private static final int HOP = 3;
+    /** A fall of less than that costs half a heart at most. */
+    private static final int HOP = 4;
+    /** A longer fall costs as much as a ceiling, which is about 14 of the 20 health. */
+    private static final int DEEP = 14;
 
     /** Ticks without the chunk it is in, and the most health it had in that time. */
     private int alone;
