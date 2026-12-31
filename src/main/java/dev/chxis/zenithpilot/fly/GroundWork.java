@@ -427,7 +427,7 @@ public final class GroundWork extends Module implements Game {
             if (want == Care.Do.OUT || eat.failed() >= MEALS_MAX && sinceHurt < HURT_TICKS) return leave("health was " + Math.round(body().health()), 0);
             if (meal(want)) return true;
             if (fly.shaken() && body().health() < FULL) return still("Healing after a totem");
-            if (World.getCurrentDimension().name().contains("overworld") && order.what != What.OUT && !winged && dress()) return still("Putting the chestplate on");
+            if (World.getCurrentDimension().name().contains("overworld") && order.what != What.OUT && !winged && !leaving() && dress()) return still("Putting the chestplate on");
         }
         if (order.what == What.PORTAL) return hold && order.trip ? held() : portal();
         if (!order.trip) return standing();
@@ -580,6 +580,9 @@ public final class GroundWork extends Module implements Game {
         return new Care.Body(me.getHealth(), extra == null ? 0 : extra, me.getFood(), flags != null && (flags & 1) != 0, BOT.isTouchingLava(), !BOT.isOnGround(),
             sinceHurt < HURT_TICKS, me.getPotionEffectMap().containsKey(Effect.FIRE_RESISTANCE));
     }
+
+    /** It is gone through the portal in a few seconds, and needs the elytra there. Changing twice would take longer than building. */
+    private boolean leaving() { return order.what == What.PORTAL && order.through && config.portalPace > 0 && (builder == null || builder.quick()); }
 
     /** The chestplate, once it stands still. */
     private boolean dress() {
