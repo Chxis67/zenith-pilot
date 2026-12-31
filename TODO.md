@@ -19,7 +19,7 @@ It builds a portal, flies through the nether, builds another one and goes on in 
 ## Next: the owner's own ideas
 
 - [ ] **Highways with elytra bounce.** Fast travel along the nether highways. Nothing there yet. Trips stay away from highways on purpose now, because that is where other players are, so this needs its own safety rules.
-- [ ] **A base finder in the nether.** Follow trails there, and where one ends, check the places where a portal was probably used to skip ahead. The stash and base check already reads chunks in every dimension. Following a trail below the nether roof and checking portals are missing.
+- [ ] **A base finder in the nether.** Follow trails there, and check the places where a portal was probably used to skip ahead: more land loaded around one spot, also when the trail goes on. The stash and base check already reads chunks in every dimension. Following a trail below the nether roof and checking portals are missing.
 - [x] **Come back to split trails later.** It saves the other way at a split, keeps it over restarts, and flies there when its own trail ends.
 - [ ] **Never forget a split.** When it is sent to a trail far away, the old splits stay in a file, but nothing reads that file again.
 - [ ] **Remember nether land on disk.** Now it forgets what it saw when a new trip begins or the program stops. With the land saved, the way back and later trips could be shorter.
