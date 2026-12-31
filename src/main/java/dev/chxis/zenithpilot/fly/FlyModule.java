@@ -31,6 +31,7 @@ import dev.chxis.zenithpilot.core.Pilot;
 import dev.chxis.zenithpilot.core.PilotState;
 import dev.chxis.zenithpilot.core.Tasks.Answer;
 import dev.chxis.zenithpilot.ground.Ascent;
+import dev.chxis.zenithpilot.ground.Cell;
 import dev.chxis.zenithpilot.ground.Lander;
 import dev.chxis.zenithpilot.ground.Totems;
 import dev.chxis.zenithpilot.task.Disk;
@@ -372,6 +373,7 @@ public final class FlyModule extends Module implements Pilot {
     void landed() {
         steady.tick(false, config.restartTicks, false, false, 0, 0, BOT.getYaw(), BOT.getPitch());
         stop();
+        safety.low();
         ordered = launching = false;
     }
 
@@ -792,8 +794,13 @@ public final class FlyModule extends Module implements Pilot {
         return wrong.isEmpty() ? null : String.join(", ", wrong);
     }
 
-    private float runway() {
-        return Runway.find(BOT.getX(), BOT.getY(), BOT.getZ(), wanted(BOT.getYaw()), World.getCurrentDimension().buildHeight(),
+    /** Whether it can take off from there. */
+    boolean runway(Cell c) { return !Float.isNaN(runway(c.x() + 0.5, c.y(), c.z() + 0.5)); }
+
+    private float runway() { return runway(BOT.getX(), BOT.getY(), BOT.getZ()); }
+
+    private float runway(double from, double feet, double at) {
+        return Runway.find(from, feet, at, wanted(BOT.getYaw()), World.getCurrentDimension().buildHeight(),
             (x, y, z) -> World.isChunkLoadedBlockPos(x, z) && solid(World.getBlockStateId(x, y, z)));
     }
 

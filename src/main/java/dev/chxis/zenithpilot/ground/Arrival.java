@@ -5,8 +5,8 @@ import java.util.function.Predicate;
 
 /** Whether the other side of a portal is a place to go on from, and where to stand for that. */
 public final class Arrival {
-    /** COMPANY may go away by itself. */
-    public enum How { GOOD, BAD, COMPANY, UNKNOWN }
+    /** COMPANY may go away by itself. CAVE is bad too, but there may be a way up from it. */
+    public enum How { GOOD, BAD, CAVE, COMPANY, UNKNOWN }
 
     /** @param out where to stand for taking off, or when it isn't good, for a moment before going back in. Null without such a place */
     public record Verdict(How how, Cell out, String why) { }
@@ -24,7 +24,10 @@ public final class Arrival {
      * @param mobs  that can see it
      * @param built whether people or the game built that block, other than the portal
      */
-    public static Verdict judge(Blocks b, Cell feet, boolean sky, List<Site.Thing> mobs, Predicate<Cell> built) {
+    public static Verdict judge(Blocks b, Cell feet, boolean sky, List<Site.Thing> mobs, Predicate<Cell> built) { return judge(b, feet, sky, mobs, built, c -> open(b, c)); }
+
+    /** @param runway whether it can take off from there under the open sky, so that it doesn't step out below a tree */
+    public static Verdict judge(Blocks b, Cell feet, boolean sky, List<Site.Thing> mobs, Predicate<Cell> built, Predicate<Cell> runway) {
         for (int dx = -LOOK; dx <= LOOK; dx += LOOK) for (int dz = -LOOK; dz <= LOOK; dz += LOOK)
             if (b.at(feet.add(dx, 0, dz)) == Kind.UNKNOWN) return new Verdict(How.UNKNOWN, null, "the world isn't loaded");
         for (Site.Thing m : mobs) if (Math.hypot(Math.hypot(m.x() - feet.middleX(), m.z() - feet.middleZ()), m.y() - feet.y()) < MOB) return new Verdict(How.COMPANY, aside(b, feet), "something dangerous is near");
@@ -38,8 +41,10 @@ public final class Arrival {
         boolean hurts = false;
         for (Cell c : ways) {
             if (hurts(b, c, HURTS)) hurts = true;
-            else if (sky ? open(b, c) : roomy(b, c)) return new Verdict(How.GOOD, c, "");
+            else if (sky ? runway.test(c) : roomy(b, c)) return new Verdict(How.GOOD, c, "");
         }
+        Cell aside = aside(b, feet);
+        if (sky && aside != null && !hurts(b, aside, 1)) return new Verdict(How.CAVE, aside, "it came out in a cave");
         return bad(b, feet, hurts ? "lava or fire is at the portal" : sky ? "it came out in a cave" : "there is no room to take off");
     }
 

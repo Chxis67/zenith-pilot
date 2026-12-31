@@ -40,7 +40,7 @@ class ChuteTest {
                 g.z = r.nextDouble(-60, 60);
             } while (Walk.space(c, Cell.at(g.x, g.y, g.z), 6, 900) < 900 && ++tries < 200);
             NetherSites s = new NetherSites();
-            while (s.rounds() == 0) s.look(c, g.x, g.z);
+            while (s.rounds() == 0) s.look(c, g.x, g.z, true);
             if (tries == 200 || s.found().isEmpty()) {
                 noSite++;
                 continue;

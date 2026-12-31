@@ -34,6 +34,8 @@ class TripTest {
         final List<Pair> portals = new ArrayList<>();
         boolean nether, air = true, inPortal, cooled;
         double x, z;
+        /** Nether blocks around the mark that no way leads into. */
+        double closed;
         int obsidian = 30, join, busy, inside, crossings;
         Pair at;
         Trip trip;
@@ -71,6 +73,7 @@ class TripTest {
             f.x = x;
             f.z = z;
             f.obsidian = obsidian;
+            f.closed = closed;
             f.at = at;
             return f;
         }
@@ -92,9 +95,10 @@ class TripTest {
             load();
         }
 
-        Verdict verdict() {
+        Verdict verdict(boolean inOverworld) {
             if (r.nextDouble() >= badly) return new Verdict(How.GOOD, new Cell(3, 65, 3), "");
             if (r.nextInt(4) == 0) return new Verdict(How.COMPANY, new Cell(1, 65, 1), "something dangerous is near");
+            if (inOverworld && r.nextInt(3) == 0) return new Verdict(How.CAVE, new Cell(1, 65, 1), "it came out in a cave");
             return new Verdict(How.BAD, r.nextInt(10) == 0 ? null : new Cell(1, 65, 1), "there is lava");
         }
 
@@ -168,7 +172,7 @@ class TripTest {
                         } else {
                             if (nether) assertFalse(trip.spoiled(x, z), "built at a bad place again");
                             obsidian -= 10;
-                            at = nether ? new Pair(x * 8 + r.nextInt(-16, 17), z * 8 + r.nextInt(-16, 17), x, z, verdict(), good()) : new Pair(x, z, x / 8, z / 8, good(), verdict());
+                            at = nether ? new Pair(x * 8 + r.nextInt(-16, 17), z * 8 + r.nextInt(-16, 17), x, z, verdict(true), good()) : new Pair(x, z, x / 8, z / 8, good(), verdict(false));
                             portals.add(at);
                         }
                         return;
@@ -184,6 +188,15 @@ class TripTest {
                     else if (d.what() == What.STEP_OUT) end(Work.DONE, "");
                     else if (busy > 120) through();
                 }
+                case DIG_UP -> {
+                    assertFalse(nether, "digs up in the nether");
+                    assertFalse(air);
+                    assertNotNull(d.at());
+                    if (busy > 20) inPortal = false;
+                    // Often it knows at once that there is no way, and sometimes only further up.
+                    if (busy == 40 && r.nextInt(4) == 0) end(Work.FAILED, "there is no safe way up");
+                    if (busy > 400) end(r.nextInt(20) == 0 ? Work.FAILED : Work.DONE, "the way up kept changing");
+                }
                 case FLY -> {
                     assertTrue(nether, "the nether flight outside of it");
                     assertFalse(inPortal, "it can't take off inside a portal");
@@ -192,7 +205,13 @@ class TripTest {
                     inPortal = false;
                     at = null;
                     double dx = d.x() - x, dz = d.z() - z, far = Math.hypot(dx, dz);
+                    double wall = Math.hypot(x - trip.saved().x / 8, z - trip.saved().z / 8);
+                    if (closed > 0 && Math.hypot(d.x() - trip.saved().x / 8, d.z() - trip.saved().z / 8) < closed && wall < closed + 10) {
+                        if (busy > 600) end(Work.FAILED, "Found no way");
+                        return;
+                    }
                     if (far < 20) end(Work.DONE, "");
+                    else if (far < 40 && r.nextDouble() < failing) end(Work.FAILED, "Found no way");
                     else {
                         x += dx / far * 10;
                         z += dz / far * 10;
@@ -250,6 +269,18 @@ class TripTest {
         assertEquals(10, f.obsidian);
         assertTrue(Math.hypot(f.x - 100_000, f.z + 40_000) < 1000);
         assertEquals(Map.of(What.PORTAL, 2, What.WAIT, 2, What.STEP_OUT, 2, What.FLY, 1, What.LAND, 1, What.FINISH, 1), f.done);
+    }
+
+    /** No way to the mark: it comes out where it was nearest, or where it came in when that was hardly nearer. */
+    @Test void closedIn() {
+        for (int run = 0; run < 400; run++) {
+            Fake f = new Fake(new Random(run), 0, 0);
+            f.closed = 400;
+            Do d = run(f, run % 2 == 0 ? 0 : 1.0 / 3000, 400_000);
+            assertNotNull(d, "run " + run + " never ended: " + f.file + " " + f.doing);
+            assertEquals(What.FINISH, d.what(), "run " + run + " " + d.text());
+            assertFalse(f.nether);
+        }
     }
 
     @Test void everythingThatCanGoWrong() {

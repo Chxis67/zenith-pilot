@@ -6,11 +6,13 @@ import java.util.List;
 
 /**
  * Looks for places in the nether to land and build on, a bit at a time while the account circles. The height carries over to
- * the overworld, so the good ones are where the ground is there. Lower down comes out in a cave more often.
+ * the overworld, and the server takes the place nearest to that. So higher is better: lower down it is a cave more often.
  */
 public final class NetherSites {
-    private static final int REACH = 56, PER_TICK = 24, MOST = 8;
-    private static final int LOW = 70, HIGH = 100, LOWEST = 45, HIGHEST = 112;
+    private static final int REACH = 56, PER_TICK = 60, MOST = 12, SAME = 10;
+    private static final int HIGH = 90, LOWEST = 45, HIGHEST = 112;
+    /** Below this the ground of the overworld is hardly ever the nearest place. */
+    private static final int ENOUGH = 64;
     private static final int ROOM = 10, LAVA = 4;
 
     private final List<Cell> found = new ArrayList<>();
@@ -27,7 +29,9 @@ public final class NetherSites {
         rounds = 0;
     }
 
-    public void look(Blocks b, double x, double z) {
+    /** @param low whether low places will do as well */
+    public void look(Blocks b, double x, double z, boolean low) {
+        int lowest = low ? LOWEST : ENOUGH;
         if (at < 0) {
             cx = (int) Math.floor(x);
             cz = (int) Math.floor(z);
@@ -43,12 +47,12 @@ public final class NetherSites {
             }
             // Every second column, in an order that jumps around, so that the first ones aren't all in one corner.
             int n = (int) ((long) at * 1009 % ((long) wide * wide));
-            column(b, cx - REACH + n % wide * 2, cz - REACH + n / wide * 2);
+            column(b, lowest, cx - REACH + n % wide * 2, cz - REACH + n / wide * 2);
         }
     }
 
-    private void column(Blocks b, int x, int z) {
-        for (int y = HIGHEST, free = 0; y >= LOWEST; y--) {
+    private void column(Blocks b, int lowest, int x, int z) {
+        for (int y = HIGHEST, free = 0; y >= lowest; y--) {
             Kind k = b.at(x, y, z);
             if (k == Kind.UNKNOWN) return;
             if (k == Kind.AIR) {
@@ -57,6 +61,12 @@ public final class NetherSites {
             }
             Cell c = new Cell(x, y + 1, z);
             if (free >= ROOM && !found.contains(c) && good(b, c)) {
+                // One for each spot, so that they don't all have the same thing in the way.
+                if (found.stream().anyMatch(o -> o.distance(c) < SAME && cost(o) <= cost(c))) {
+                    free = 0;
+                    continue;
+                }
+                found.removeIf(o -> o.distance(c) < SAME);
                 found.add(c);
                 found.sort(Comparator.comparingInt(NetherSites::cost));
                 if (found.size() > MOST) found.removeLast();
@@ -65,7 +75,7 @@ public final class NetherSites {
         }
     }
 
-    private static int cost(Cell c) { return c.y() < LOW ? LOW - c.y() : Math.max(0, c.y() - HIGH); }
+    private static int cost(Cell c) { return Math.max(0, HIGH - c.y()); }
 
     static boolean good(Blocks b, Cell feet) {
         for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {

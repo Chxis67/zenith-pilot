@@ -43,6 +43,7 @@ final class WorldBlocks implements Blocks {
     static Kind kind(Block b, int state) {
         String name = b.name();
         if (b.isAir()) return Kind.AIR;
+        if (b.destroySpeed() < 0 && !name.equals("nether_portal")) return Kind.PART; // bedrock
         if (name.equals("obsidian")) return Kind.OBSIDIAN;
         if (name.equals("nether_portal")) return Kind.PORTAL;
         if (name.equals("fire") || name.equals("soul_fire")) return Kind.FIRE;

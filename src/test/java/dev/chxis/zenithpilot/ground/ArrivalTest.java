@@ -37,6 +37,15 @@ class ArrivalTest {
         }
     }
 
+    /** Under a tree it goes on to where it can take off. */
+    @Test void stepsOutFromUnderATree() {
+        Flat f = new Flat();
+        Cell here = new Cell(1, 64, 0);
+        assertEquals(Arrival.How.GOOD, Arrival.judge(f, here, true, List.of(), NATURAL, c -> c.distance(here) > 7).how());
+        assertTrue(Arrival.judge(f, here, true, List.of(), NATURAL, c -> c.distance(here) > 7).out().distance(here) > 7);
+        assertEquals("it came out in a cave", Arrival.judge(f, here, true, List.of(), NATURAL, c -> false).why());
+    }
+
     private static Arrival.Verdict judge(Blocks b, boolean sky) { return Arrival.judge(b, IN, sky, List.of(), NATURAL); }
 
     /** The floor that the server lays when there is none. */

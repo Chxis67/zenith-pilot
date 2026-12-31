@@ -26,6 +26,7 @@ import dev.chxis.zenithpilot.ground.Care;
 import dev.chxis.zenithpilot.ground.Cell;
 import dev.chxis.zenithpilot.ground.Danger;
 import dev.chxis.zenithpilot.ground.Descent;
+import dev.chxis.zenithpilot.ground.DigUp;
 import dev.chxis.zenithpilot.ground.Frame;
 import dev.chxis.zenithpilot.ground.Game;
 import dev.chxis.zenithpilot.ground.Kind;
@@ -85,7 +86,7 @@ public final class GroundWork extends Module implements Game {
     private static final int STIR = 900;
     private static final float FIT = 16;
     private static final double SLOWEST_TPS = 8;
-    private static final int SOMETHING_LEFT = 20;
+    private static final int SOMETHING_LEFT = 20, FOR_PORTALS = 200;
 
     private static final Set<EntityType> ARCHERS = EnumSet.of(EntityType.SKELETON, EntityType.STRAY, EntityType.BOGGED, EntityType.PILLAGER, EntityType.WITCH, EntityType.BLAZE, EntityType.GHAST,
         EntityType.BREEZE, EntityType.SHULKER, EntityType.PHANTOM, EntityType.WITHER, EntityType.DROWNED, EntityType.WARDEN, EntityType.ILLUSIONER, EntityType.EVOKER);
@@ -94,8 +95,8 @@ public final class GroundWork extends Module implements Game {
         EntityType.PIGLIN, EntityType.PIGLIN_BRUTE, EntityType.RAVAGER, EntityType.SILVERFISH, EntityType.SLIME, EntityType.VEX, EntityType.VINDICATOR, EntityType.WITHER_SKELETON,
         EntityType.ZOGLIN, EntityType.ZOMBIE, EntityType.ZOMBIE_VILLAGER, EntityType.CREAKING);
 
-    /** The last two are only for a trip. */
-    enum What { STAND, PORTAL, OUT, BACK }
+    /** The last three are only for a trip. */
+    enum What { STAND, PORTAL, OUT, BACK, UP }
 
     /** Kept in a file, so that it goes on after a disconnect or a restart. What has been done is seen from the world. */
     private static final class Order {
@@ -125,6 +126,8 @@ public final class GroundWork extends Module implements Game {
     private Descent descent;
     private Builder builder;
     private StepOut stepOut;
+    /** The height it began to dig at. */
+    private double from;
     private Swim swim = new Swim();
     /** Zenith keeps how long an effect lasted when it came, not how much is left. */
     private PotionEffect fire;
@@ -195,6 +198,9 @@ public final class GroundWork extends Module implements Game {
     void stepOut(Cell to) { job(What.OUT, to, "Stepping out of the portal"); }
     /** Out of the portal for a moment, and back through it. */
     void back(Cell aside) { job(What.BACK, aside, "Going back through the portal"); }
+
+    /** Up through the rock, from a place beside the portal. */
+    void digUp(Cell aside) { job(What.UP, aside, "Stepping out of the portal"); }
 
     void build(int later) {
         this.later = later;
@@ -407,6 +413,7 @@ public final class GroundWork extends Module implements Game {
         if (order.what == What.PORTAL) return portal();
         if (order.what == What.OUT) return outside(order.text) || done();
         if (order.what == What.BACK) return outside(order.text) || again();
+        if (order.what == What.UP) return builder == null && outside(order.text) || up();
         return still(order.text != null ? order.text : "On the ground. It takes off when you start or resume it");
     }
 
@@ -433,6 +440,23 @@ public final class GroundWork extends Module implements Game {
         builder = null;
         save();
         return order.frame == null ? finished(Work.FAILED, "The portal behind it went out") : portal();
+    }
+
+    private boolean up() {
+        working++;
+        if (builder == null) {
+            // What the pickaxe has left is for the portals first.
+            if (Bag.count(s -> stuff(Stuff.PICKAXE).test(s) && Bag.left(s) > FOR_PORTALS) == 0) return finished(Work.FAILED, "The pickaxe has too little left for digging up");
+            builder = new Builder(new DigUp(fly::runway), config.groundPace);
+            from = y();
+        }
+        fly.doing("Digging up out of a cave, " + Math.round(y() - from) + " blocks so far");
+        input(builder.tick(this, silent < ALIVE), false);
+        return switch (builder.state()) {
+            case WORKING -> true;
+            case FAILED -> finished(Work.FAILED, "It can't dig up: " + builder.why() + ".");
+            case DONE -> finished(Work.DONE, "It is out of the cave.");
+        };
     }
 
     private static boolean nether() { return World.getCurrentDimension().name().contains("nether"); }

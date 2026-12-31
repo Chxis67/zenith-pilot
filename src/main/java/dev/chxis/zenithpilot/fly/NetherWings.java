@@ -20,8 +20,12 @@ import static com.zenith.Globals.CACHE;
  * on all the time. All of this runs on the client's own thread.
  */
 final class NetherWings implements Wings {
-    /** Nether blocks. The landing begins 40 blocks away, and wants it close to the places it finds. */
-    private static final double NEAR_ENOUGH = 10;
+    /** How the flight says that the goal was the problem, and nothing else. */
+    private static final String NO_WAY = "Found no way";
+    /** Blocks beside a place on the ground, and above it. */
+    private static final double ABOVE = 10, ABOVE_FROM = 4, ABOVE_TO = 24;
+    /** Ticks on top of the ping until one shows up. */
+    private static final int ROCKET_COMES = 10;
     private static final int BACK_IN = 2, DRESS_EVERY = 10;
 
     private final FlyModule fly;
@@ -33,9 +37,9 @@ final class NetherWings implements Wings {
     /** Whether the land has everything Zenith has, and gets the news. */
     private boolean fed;
     private NetherFlight flight;
-    private double goalX, goalZ;
+    private double goalX, goalZ, floor;
     private boolean movedBack;
-    private int lastSlot = -1, sinceDressed;
+    private int lastSlot = -1, sinceDressed, sinceFired = 1000;
     private String why = "";
 
     NetherWings(FlyModule fly) { this.fly = fly; }
@@ -65,13 +69,18 @@ final class NetherWings implements Wings {
 
     // ---- flying ----
 
-    @Override public Work tick(double x, double z) {
+    @Override public Work tick(double x, double z, double near) { return tick(x, z, near, 0, Land.HEIGHT); }
+    @Override public Work above(double x, double y, double z) { return tick(x, z, ABOVE, y + ABOVE_FROM, y + ABOVE_TO); }
+
+    private Work tick(double x, double z, double near, double lowest, double highest) {
         if (!fed) feed();
-        if (flight == null || x != goalX || z != goalZ) {
+        if (flight == null || x != goalX || z != goalZ || lowest != floor) {
             stop();
-            flight = new NetherFlight(land, goalX = x, goalZ = z, NEAR_ENOUGH);
+            flight = new NetherFlight(land, goalX = x, goalZ = z, near);
+            flight.between(floor = lowest, highest);
         }
         land.settle(fly::counts);
+        sinceFired++;
         if (BOT.isOnGround() && !Bag.usable(Bag.worn())) return dress();
         var order = flight.tick(now());
         movedBack = false;
@@ -90,7 +99,11 @@ final class NetherWings implements Wings {
         if (o.kind() == NetherFlight.Kind.LOG_OUT) {
             why = o.why();
             // In lava it would come back in there, so whoever has it on the ground gets it out first.
-            if (!o.comeBack() || BOT.isTouchingLava()) return Work.FAILED;
+            if (!o.comeBack() || BOT.isTouchingLava()) {
+                boolean elsewhere = why.startsWith(NO_WAY);
+                stop();
+                return elsewhere ? Work.FAILED : Work.NEVER;
+            }
             fly.out(why, BACK_IN);
             return Work.BUSY;
         }
@@ -105,7 +118,10 @@ final class NetherWings implements Wings {
         if (o.rocket()) {
             // Nobody can click in the inventory with a key down.
             int slot = fly.mayClick() && !o.jump() ? Bag.fetchHand(Bag::rocket) : Bag.atHand(Bag::rocket) ? Bag.fetchHand(Bag::rocket) : -1;
-            if (slot >= 0) Bag.use(slot, yaw, pitch);
+            if (slot >= 0) {
+                Bag.use(slot, yaw, pitch);
+                sinceFired = 0;
+            }
         }
         if (hold) fly.freeze();
         else fly.wing(yaw, pitch, o.jump());
@@ -124,7 +140,7 @@ final class NetherWings implements Wings {
             return Work.BUSY;
         }
         why = "No elytra left";
-        return Work.FAILED;
+        return Work.NEVER;
     }
 
     private void swap() {
@@ -154,6 +170,7 @@ final class NetherWings implements Wings {
     }
 
     @Override public String why() { return why; }
+    @Override public boolean pushed() { return sinceFired < Glider.pingTicks() + ROCKET_COMES || rocketBurns(); }
 
     @Override public void stop() {
         if (flight != null) flight.close();

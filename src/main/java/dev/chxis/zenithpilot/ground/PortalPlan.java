@@ -11,7 +11,7 @@ final class PortalPlan {
         STEP,
         /** Jump and put it from up there. */
         TOP,
-        DIG, LIGHT, DONE, STUCK
+        DIG, LIGHT, WAIT, DONE, STUCK
     }
 
     /** @param cell where to walk to, or what to put, dig or light */

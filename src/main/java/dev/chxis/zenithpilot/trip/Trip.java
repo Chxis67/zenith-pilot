@@ -28,6 +28,8 @@ public final class Trip {
         STEP_OUT,
         /** The same, and then back in and through. */
         BACK,
+        /** Walks to {@link Do#at} and digs up from there until it can take off. */
+        DIG_UP,
         /** Through the nether to x and z, also from the ground. */
         FLY,
         /** Looks for a building place in the nether around x and z, and lands there. */
@@ -69,8 +71,16 @@ public final class Trip {
         /** Whether it has to get out of the portal it stands in before anything else. */
         public boolean leave;
         public int badArrivals, badExits, failed;
+        /** There is no way up out of this cave. */
+        public boolean noWayUp;
         /** Where it goes in the nether, when that isn't right at the mark. */
         public Spot goal;
+        /** Where it came in, and the nearest to the mark it has been since. */
+        public Spot entered, nearest;
+        /** Where it looks for the way out instead of at the mark, because it can't get there. */
+        public Spot instead;
+        /** 1 for the nearest place it got to, 2 for where it came in. */
+        public int settled;
         /** Where it shouldn't build again, for each side in its own blocks. */
         public List<Spot> spoiledHere = new ArrayList<>(), spoiledNether = new ArrayList<>();
         /** Why it stopped, or null. */
@@ -85,8 +95,13 @@ public final class Trip {
     public static final int SCALE = 8;
     /** Nether blocks between two places to build. Closer than 17 the same bad exit would catch it again. */
     public static final int APART = 48;
-    private static final int NEAR = 40;
+    /** It begins to look for ground this far away, and goes back when it is carried off further than that. Every block here is eight out there, and the mark is on land where a place further off may be under the sea. */
+    private static final int LOOK_FROM = 48, TOO_FAR = 120;
     private static final int TRIES = 3, EXITS = 2;
+    /** Places it tries in the nether for the way out. */
+    private static final int PLACES = 12, WAYS = 3;
+    /** Nether blocks nearer to the mark that make another way out worth it, and between two places it remembers. */
+    private static final int NEARER = 100, STEP = 16;
     /** For one portal in and one out. */
     private static final int OBSIDIAN = 20;
     private static final int SURE = 40, COMPANY = 200, UNKNOWN = 1200;
@@ -139,6 +154,7 @@ public final class Trip {
                 forget();
                 work = Work.BUSY;
             }
+            if (s.nether()) nearest(s);
             if (s.nether() && spoiled(goal().x, goal().z)) elsewhere(s);
             next = next(s, work);
             // Nothing takes off inside a portal, and it would be carried away while it tries.
@@ -167,7 +183,8 @@ public final class Trip {
             case IN, FLY -> {
                 if (nether) return false;
                 saved.leg = Leg.GOING;
-                saved.goal = null;
+                saved.goal = saved.instead = saved.entered = saved.nearest = null;
+                saved.settled = 0;
             }
             case LAST -> { if (!nether) saved.leg = Leg.OUT; }
             case OUT -> {
@@ -176,7 +193,7 @@ public final class Trip {
             }
         }
         if (saved.leg == now) return false;
-        saved.leave = false;
+        saved.leave = saved.noWayUp = false;
         // Without having wanted it, the portal only carried it over while it was logging in.
         if (saved.back && saved.leg == Leg.GOING) saved.badArrivals++;
         if (saved.back && saved.leg == Leg.LAST) saved.badExits++;
@@ -232,7 +249,15 @@ public final class Trip {
     }
 
     private Do out(Seen s, Work work) {
-        if (s.airborne() || did(What.STEP_OUT) && work == Work.DONE) return finish("Through the nether. It flies the rest to the mark");
+        if (did(What.DIG_UP)) {
+            if (work == Work.BUSY) return last;
+            if (failed(work)) {
+                saved.noWayUp = true;
+                save.run();
+                news = "It came out in a cave, and it can't dig up from there: " + s.why() + ".";
+            }
+        }
+        if (s.airborne() || did(What.STEP_OUT) && work == Work.DONE || did(What.DIG_UP) && work == Work.DONE) return finish("Through the nether. It flies the rest to the mark");
         return judge(s, work, "in the overworld");
     }
 
@@ -250,6 +275,10 @@ public final class Trip {
             bad = 0;
             return new Do(What.STEP_OUT, v.out(), 0, 0, "Stepping out of the portal " + where);
         }
+        if (v.how() == How.CAVE && !s.nether() && !saved.noWayUp && bad >= SURE - 1) {
+            bad = 0;
+            return new Do(What.DIG_UP, v.out(), 0, 0, "Digging up out of a cave");
+        }
         if (++bad < (v.how() == How.COMPANY ? COMPANY : SURE)) return plain(What.WAIT, "Looking round " + where + ", " + v.why());
         bad = 0;
         if (saved.leg == Leg.OUT && saved.badExits + 1 >= EXITS) return stop("it came out at a bad place " + EXITS + " times, now because " + v.why());
@@ -258,9 +287,16 @@ public final class Trip {
     }
 
     private Do flying(Seen s, Work work) {
-        if (did(What.FLY) && failed(work)) return stop("the flight through the nether ended: " + s.why());
+        if (did(What.FLY) && work == Work.NEVER) return stop("the flight through the nether ended: " + s.why());
+        if (did(What.FLY) && work == Work.FAILED) {
+            // Looking for a way takes minutes each time.
+            saved.failed += PLACES / WAYS;
+            if (saved.failed >= PLACES) {
+                if (!settle()) return stop("there is no way out of there in the nether");
+            } else elsewhere(s);
+        }
         Spot g = goal();
-        if (did(What.FLY) && work == Work.DONE || s.airborne() && g.away(s.x(), s.z()) < NEAR) {
+        if (did(What.FLY) && work == Work.DONE || s.airborne() && g.away(s.x(), s.z()) < LOOK_FROM) {
             leg(Leg.LAST);
             return last(s, Work.BUSY);
         }
@@ -271,28 +307,28 @@ public final class Trip {
         if (s.airborne()) {
             if (did(What.LAND) && work == Work.NEVER) return stop("it can't land in the nether: " + s.why());
             if (did(What.LAND) && work == Work.FAILED) {
-                if (++saved.failed >= 2 * TRIES) return stop("there is no place to land near the mark in the nether");
-                elsewhere(s);
+                if (++saved.failed < PLACES) elsewhere(s);
+                else if (!settle()) return stop("there is no place to land in the nether");
                 leg(Leg.FLY);
                 return flying(s, Work.BUSY);
             }
             // Blown or carried far off, or cut off on the way to another place.
-            if (goal().away(s.x(), s.z()) > 4 * NEAR) {
+            if (goal().away(s.x(), s.z()) > TOO_FAR) {
                 leg(Leg.FLY);
                 return flying(s, Work.BUSY);
             }
             return new Do(What.LAND, null, goal().x, goal().z, "Looking for a place for the second portal");
         }
         // The second happens when the server went back in time.
-        if (!did(What.PORTAL) && (goal().away(s.x(), s.z()) > 4 * NEAR || spoiled(s.x(), s.z()))) {
+        if (!did(What.PORTAL) && (goal().away(s.x(), s.z()) > TOO_FAR || spoiled(s.x(), s.z()))) {
             leg(Leg.FLY);
             return flying(s, Work.BUSY);
         }
         if (did(What.PORTAL) && failed(work)) {
             if (work == Work.NEVER) return stop("the second portal can't be built. " + s.why());
-            if (++saved.failed >= 2 * TRIES) return stop("building the second portal failed too often, the last time because " + s.why());
             spoil(s);
-            elsewhere(s);
+            if (++saved.failed < PLACES) elsewhere(s);
+            else if (!settle()) return stop("building the second portal failed too often, the last time because " + s.why());
             leg(Leg.FLY);
             return flying(s, Work.BUSY);
         }
@@ -316,18 +352,59 @@ public final class Trip {
 
     // ---- places ----
 
-    private Spot goal() { return saved.goal != null ? saved.goal : new Spot(saved.x / SCALE, saved.z / SCALE); }
+    private Spot mark() { return new Spot(saved.x / SCALE, saved.z / SCALE); }
+    /** Around where it looks for the way out. */
+    private Spot around() { return saved.instead != null ? saved.instead : mark(); }
+    private Spot goal() { return saved.goal != null ? saved.goal : around(); }
+
+    private void nearest(Seen s) {
+        Spot here = new Spot(s.x(), s.z());
+        if (saved.entered == null) saved.entered = here;
+        double left = mark().away(s.x(), s.z());
+        if (saved.nearest != null && left > mark().away(saved.nearest.x, saved.nearest.z) - STEP) return;
+        saved.nearest = here;
+        save.run();
+    }
+
+    /**
+     * It can't get to the mark, or not down there. Then the way out is where it was nearest, when that is clearly nearer than
+     * where it came in, and otherwise there: that side is known to be good. The rest it flies through the overworld.
+     * @return whether there is something left to try
+     */
+    private boolean settle() {
+        Spot in = saved.entered, near = saved.nearest;
+        if (saved.settled == 0 && near.away(mark().x, mark().z) < in.away(mark().x, mark().z) - NEARER) {
+            saved.settled = 1;
+            saved.instead = near;
+            news = "It can't get to the mark in the nether, so it comes out where it was nearest and flies the rest through the overworld.";
+        } else if (saved.settled < 2) {
+            saved.settled = 2;
+            saved.instead = in;
+            news = "It can't get to the mark in the nether, so it goes back out where it came in.";
+        } else return false;
+        saved.goal = null;
+        saved.failed = 0;
+        return true;
+    }
+
+    /** What to tell the owner, once, or null. */
+    public String news() {
+        String now = news;
+        news = null;
+        return now;
+    }
+    private String news;
 
     private void spoil(Seen s) { (s.nether() ? saved.spoiledNether : saved.spoiledHere).add(new Spot(s.x(), s.z())); }
 
     /** Whether it shouldn't build there in the nether. */
     public boolean spoiled(double x, double z) { return saved.spoiledNether.stream().anyMatch(p -> p.away(x, z) < APART); }
 
-    /** Another place around the mark, away from here and from all bad ones, in rings that get wider. */
+    /** Another place around there, away from here and from all bad ones, in rings that get wider. */
     private void elsewhere(Seen s) {
         for (int i = 0; ; i++) {
             double far = 1.5 * APART * (1 + i / 8), a = Math.PI / 4 * i + saved.failed;
-            Spot p = new Spot(saved.x / SCALE + Math.sin(a) * far, saved.z / SCALE + Math.cos(a) * far);
+            Spot p = new Spot(around().x + Math.sin(a) * far, around().z + Math.cos(a) * far);
             if (p.away(s.x(), s.z()) < APART || spoiled(p.x, p.z)) continue;
             saved.goal = p;
             return;

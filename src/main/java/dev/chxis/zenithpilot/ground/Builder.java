@@ -1,23 +1,28 @@
 package dev.chxis.zenithpilot.ground;
 
 /**
- * Builds and lights a portal, one step after the other. A step only counts when the server has answered and the world is
- * like that, and then {@link PortalPlan} looks at the world again for the next one.
+ * Builds and lights a portal, or digs a way up, one step after the other. A step only counts when the server has answered
+ * and the world is like that, and then the plan looks at the world again for the next one.
  */
 public final class Builder {
     public enum State { WORKING, DONE, FAILED }
+
+    /** What to do next, seen from where it stands. */
+    interface Plan { PortalPlan.Job next(Game g, Cell feet); }
 
     /** The same step this often without anything changing. */
     private static final int TRIES = 3;
     /** Without an answer for this long, although the server is there, it is asked again. */
     private static final int NO_ANSWER = 100;
     /** Obsidian takes 9 seconds without Efficiency. */
-    private static final int LONGEST_DIG = 600, LONGEST_WALK = 200, LONGEST_STEP = 400, LONGEST_JUMP = 40, LIGHT_WAIT = 40;
+    private static final int LONGEST_DIG = 600, LONGEST_PLANT = 150, LONGEST_WALK = 200, LONGEST_STEP = 400, LONGEST_JUMP = 40, LIGHT_WAIT = 40;
+    private static final int IN_FRONT = 6;
     /** The portal comes with the fire, but gets here with the block updates. */
     private static final int AFTER_TRY = 20;
 
+    /** Null when it isn't about a portal. */
     private final Frame frame;
-    private final boolean inside;
+    private final Plan plan;
     private final int pace;
 
     private PortalPlan.Job job;
@@ -36,7 +41,13 @@ public final class Builder {
      */
     public Builder(Frame frame, boolean inside, int pace) {
         this.frame = frame;
-        this.inside = inside;
+        plan = (g, feet) -> PortalPlan.next(g, frame, feet, inside);
+        this.pace = pace;
+    }
+
+    public Builder(DigUp up, int pace) {
+        frame = null;
+        plan = up;
         this.pace = pace;
     }
 
@@ -81,13 +92,17 @@ public final class Builder {
         if (stood < 2) return Act.still(g);
         if (job == null || job.what() == PortalPlan.What.WALK && ticks % 5 == 0) {
             if (since < pace * tries && job == null) return Act.still(g);
-            var next = PortalPlan.next(g, frame, Walk.feet(g), inside);
+            var next = plan.next(g, Walk.feet(g));
             if (job == null || !job.equals(next)) ticks = job != null && next.what() == job.what() ? ticks : 0;
             job = next;
         }
-        if (++ticks > (job.what() == PortalPlan.What.DIG ? LONGEST_DIG : LONGEST_STEP)) return failed(g, job.what() == PortalPlan.What.DIG ? "a block didn't break" : "a step took too long");
+        if (++ticks > (job.what() != PortalPlan.What.DIG ? LONGEST_STEP : job.with() == null ? LONGEST_PLANT : LONGEST_DIG)) return failed(g, job.what() == PortalPlan.What.DIG ? "a block didn't break" : "a step took too long");
         return switch (job.what()) {
             case DONE -> end(g, State.DONE, "");
+            case WAIT -> {
+                job = null;
+                yield Act.still(g);
+            }
             case STUCK -> end(g, State.FAILED, job.why());
             case WALK -> walk(g);
             case DIG -> dig(g);
@@ -170,17 +185,24 @@ public final class Builder {
         if (job.with() != null && g.has(job.with()) == 0) return end(g, State.FAILED, "it has no " + job.with().name + " left");
         Act settle = settle(g);
         if (settle != null) return settle;
-        var spot = job.spot();
-        if (job.with() == null) {
-            double[] m = g.middle(job.cell());
-            spot = new Reach.Spot(job.cell(), spot.side(), m[0], m[1], m[2]);
+        var spot = job.with() == null ? thin(g, job.cell(), job.spot().side()) : job.spot();
+        // A plant in front of it is in the way too. It goes first, and has to be looked at itself: it may be as flat as snow.
+        for (int i = 0; i < IN_FRONT; i++) {
+            var first = Reach.ray(g, g.x(), g.eye(), g.z(), spot.x() - g.x(), spot.y() - g.eye(), spot.z() - g.z());
+            if (first == null || first.on().equals(spot.on()) || g.at(first.on()) != Kind.PLANT) break;
+            spot = thin(g, first.on(), first.side());
         }
         Act look = aim(g, spot, g.eye());
         if (job.with() != null && !g.hold(job.with()) || since < pace) return look;
         var hit = Reach.looking(g, g.x(), g.eye(), g.z(), g.yaw(), g.pitch());
-        // Another plant may stand in front of it, and is just as much in the way.
-        boolean digs = hit != null && (hit.on().equals(job.cell()) || g.at(hit.on()) == Kind.PLANT);
+        boolean there = Math.abs(look.pitch() - g.pitch()) < 0.3 && Math.abs(Math.IEEEremainder(look.yaw() - g.yaw(), 360)) < 0.3;
+        boolean digs = there && hit != null && hit.on().equals(spot.on());
         return digs ? new Act(look.yaw(), look.pitch(), false, false, false, hit.on()) : look;
+    }
+
+    private static Reach.Spot thin(Game g, Cell c, Side side) {
+        double[] m = g.middle(c);
+        return new Reach.Spot(c, side, m[0], m[1], m[2]);
     }
 
     /** Looks where it will click, and jumps. */

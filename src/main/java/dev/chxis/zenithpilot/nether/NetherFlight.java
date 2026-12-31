@@ -61,6 +61,7 @@ public final class NetherFlight {
     private final Steer steer;
     private final Squeeze squeeze;
     private final double goalX, goalZ, tolerance;
+    private double lowest, highest = Land.HEIGHT;
     private final Glide glide = new Glide();
     private final Glide.Look look = new Glide.Look();
     private final List<double[]> avoid = new ArrayList<>();
@@ -110,6 +111,12 @@ public final class NetherFlight {
      */
     public void mayStop(boolean may) { mayStop = may; }
 
+    /** The goal is only between these heights. The nether has several floors, and without this it may arrive on any of them. */
+    public void between(double lowest, double highest) {
+        this.lowest = lowest;
+        this.highest = highest;
+    }
+
     /** It is near the goal and circles there until someone else takes over. */
     public boolean arrived() { return arrived; }
     /** Why it can't go on, or null. */
@@ -151,7 +158,7 @@ public final class NetherFlight {
         if (ticks % TIDY_EVERY == 0) land.tidy(now.x, now.z);
         rockets(now);
         way(now);
-        if (!arrived && Math.hypot(now.x - goalX, now.z - goalZ) <= tolerance) {
+        if (!arrived && Math.hypot(now.x - goalX, now.z - goalZ) <= tolerance && now.y >= lowest - RouteSearch.CELL && now.y <= highest + RouteSearch.CELL) {
             arrived = true;
             rest = null;
         }
@@ -257,7 +264,7 @@ public final class NetherFlight {
                 sinceAsked = 0;
                 askedAt = land.count();
                 avoid.removeIf(p -> p[3] < ticks);
-                router.ask(new RouteSearch.Want(land, starts, goalX, goalZ, Math.max(6, tolerance - 3), List.copyOf(avoid)));
+                router.ask(new RouteSearch.Want(land, starts, goalX, goalZ, Math.max(6, tolerance - 3), List.copyOf(avoid), lowest, highest));
             }
         }
         boolean open = way.length > 0 && wayArrives && last == way.length - 1;

@@ -80,6 +80,7 @@ final class World implements Game {
     /** Obsidian that is left over when this portal and those after it are done. */
     private int spare() { return Math.max(0, bag.get(Stuff.OBSIDIAN) - (frame == null ? Frame.PIECES : Frame.PIECES - frame.done(this)) - later * Frame.PIECES); }
     int later;
+    @Override public double[] middle(Cell c) { return new double[]{c.middleX(), c.y() + (at(c) == Kind.PLANT ? 0.06 : 0.5), c.middleZ()}; }
     @Override public int sequence() { return sequence; }
     @Override public boolean answered(int sequence) { return answered >= sequence; }
 
@@ -145,6 +146,48 @@ final class World implements Game {
         reply(n);
     }
 
+    private final Map<Cell, Integer> fallsAt = new HashMap<>();
+    int dug;
+
+    /** Whatever is beside a hole comes in, and what lies loose above it falls. */
+    private void opened(Cell c) {
+        dug++;
+        for (Side s : Side.values()) {
+            Kind k = real(c.to(s));
+            if (s != Side.DOWN && (k == Kind.LAVA || k == Kind.WATER)) throw new Wrong("lets in " + k + " at " + c);
+        }
+        if (DigUp.loose(real(c.up(1)))) fallsAt.put(c.up(1), tick + 2);
+    }
+
+    private void falling() {
+        for (var e : new HashMap<>(fallsAt).entrySet()) {
+            if (e.getValue() > tick) continue;
+            fallsAt.remove(e.getKey());
+            Cell from = e.getKey(), to = from;
+            Kind k = real(from);
+            if (!DigUp.loose(k)) continue;
+            while (real(to.up(-1)).free()) to = to.up(-1);
+            if (to.equals(from)) continue;
+            set(from, Kind.AIR);
+            if (DigUp.loose(real(from.up(1)))) fallsAt.put(from.up(1), tick + 2);
+            Cell lands = to;
+            int n = tick + 4 + 2 * (from.y() - to.y());
+            landsAt.put(lands, n);
+            lands(k, lands);
+        }
+        for (var e : new HashMap<>(landing).entrySet()) {
+            if (landsAt.get(e.getKey()) > tick) continue;
+            Cell c = e.getKey();
+            while (!real(c).free()) c = c.up(1);
+            if (Reach.overlaps(c, x, y, z)) throw new Wrong("something falls on it at " + c);
+            set(c, e.getValue());
+            landing.remove(e.getKey());
+        }
+    }
+    private final Map<Cell, Integer> landsAt = new HashMap<>();
+    private final Map<Cell, Kind> landing = new HashMap<>();
+    private void lands(Kind k, Cell c) { landing.put(c, k); }
+
     private void set(Cell c, Kind k) {
         real.put(c, k);
         answer(() -> seen.put(c, k));
@@ -189,17 +232,25 @@ final class World implements Game {
             toServerAt.remove();
             toServer.remove().run();
         }
+        if (falls) falling();
         while (!toClient.isEmpty() && toClientAt.peek() <= tick) {
             toClientAt.remove();
             toClient.remove().run();
         }
     }
 
+    /** Whether digging lets things fall and flow. */
+    boolean falls;
+
     boolean alive() { return silence == 0; }
 
     private void dig(Cell c) {
         var hit = Reach.looking(this, x, eye(), z, yaw, pitch);
         if (hit == null || !hit.on().equals(c)) throw new Wrong("digs " + c + " but looks at " + hit);
+        // As flat as snow.
+        double[] m = middle(c);
+        double off = Math.toDegrees(-Math.atan2(m[1] - eye(), Math.hypot(m[0] - x, m[2] - z))) - pitch;
+        if (at(c) == Kind.PLANT && Math.abs(off) > 1) throw new Wrong("looks over " + c + " by " + off);
         if (!c.equals(digging)) digTicks = 0;
         digging = c;
         if (at(c) == Kind.AIR || ++digTicks < (at(c) == Kind.OBSIDIAN ? 190 : 8)) return;
@@ -210,7 +261,13 @@ final class World implements Game {
         digTicks = 0;
         send(() -> {
             if (random.nextDouble() < refuse) refused++;
-            else set(c, Kind.AIR);
+            else {
+                Kind was = real(c);
+                set(c, Kind.AIR);
+                if (falls) opened(c);
+                // Leaves drop nothing, and what falls isn't for building.
+                if (falls && was == Kind.GROUND && random.nextInt(10) > 0) bag.merge(Stuff.FILLER, 1, Integer::sum);
+            }
             reply(n);
         });
     }
