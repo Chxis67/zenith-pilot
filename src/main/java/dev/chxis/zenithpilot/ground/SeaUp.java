@@ -252,13 +252,13 @@ public final class SeaUp {
         Cell eyes = Cell.at(g.x(), g.eye(), g.z());
         int top = g.at(eyes) == Kind.WATER ? surface(g, eyes.x(), eyes.y(), eyes.z()) : eyes.y();
         if (g.at(eyes) != Kind.WATER) return surfaced(g, feet, now);
-        if (back != null) return sink(g, feet, now);
+        if (back != null && !now.flees) return sink(g, feet, now);
         doing = "Swimming up through the sea";
         if (g.y() > highest + 0.3) {
             highest = g.y();
             since = ticks;
         }
-        double up = top - g.eye(), low = step == null ? Double.POSITIVE_INFINITY : g.y() - step.y();
+        double up = top < 0 ? Double.POSITIVE_INFINITY : top - g.eye(), low = step == null ? Double.POSITIVE_INFINITY : g.y() - step.y();
         boolean blocked = top < 0 || ticks - since > STUCK, late = up / RISES > now.breath - SPARE / 3;
         // Whatever is nearer has air.
         if (now.flees) return up / RISES <= low / SINKS ? toward(g, column, true) : sink(g, feet, now);
@@ -290,7 +290,8 @@ public final class SeaUp {
         }
         Cell in = side == null ? column : step.to(side);
         if (feet.y() > step.y() || g.y() > step.y() + 0.4) return new Act(toward(g, in, false).yaw(), 0, toward(g, in, false).forward(), false, true, null);
-        return toward(g, step, false);
+        // It may have sunk past it, into the part of the hole for the gravel.
+        return toward(g, step, g.y() < step.y() + 0.1);
     }
 
     private Act surfaced(Game g, Cell feet, Now now) {
@@ -347,11 +348,16 @@ public final class SeaUp {
             side = null;
         }
         if (feet.equals(door)) return failed(g, back);
+        // The server may put back what it has just dug, and then it would stand in that.
+        if (feet.equals(step) && !g.answered(g.sequence())) return Act.still(g);
         Cell to = next(g, feet, door);
         if (to != null) return Walk.to(g, to, feet);
         // After a disconnect it only sees that the steps go on behind there.
         if (closed.isEmpty()) for (Side s : Side.FLAT) if (g.at(feet.to(s).up(-1)).free() && g.at(feet.to(s)).full()) closed.addAll(List.of(feet.to(s).up(1), feet.to(s)));
-        for (Cell c : closed) if (g.at(c).full() && feet.distance(c) < 3) return backHand(g, hands.dig(g, c));
+        for (Cell c : closed) if (g.at(c).full() && feet.distance(c) < 3) {
+            Act middle = middle(g, feet);
+            return middle != null ? middle : backHand(g, hands.dig(g, c));
+        }
         return failed(g, back + ", and the way back down is gone");
     }
 

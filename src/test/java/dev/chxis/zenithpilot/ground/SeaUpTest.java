@@ -103,6 +103,43 @@ class SeaUpTest {
         assertTrue(up > RUNS / 3);
     }
 
+    /** Hurt somewhere in the water it goes to whatever air is nearer. After a login it doesn't know the way down, so it looks for it. */
+    @Test void fleesToTheNearestAir() {
+        int up = 0, down = 0;
+        for (int run = 0; run < RUNS; run++) {
+            Random r = new Random(run);
+            Sea sea = new Sea(r);
+            World w = new World(sea, r);
+            w.falls = w.sea = true;
+            w.bag.put(Stuff.FILLER, 10);
+            w.bag.put(Stuff.OBSIDIAN, 34);
+            w.stand(0.5, sea.cave, 0.5);
+            for (int i = 0; i < 10; i++) w.run(Act.look(0, 0));
+            Cell door = new Cell(0, sea.cave, 0);
+            SeaUp s = new SeaUp(door, c -> true, 6);
+            double hurtAt = sea.bed + r.nextDouble(TOP - 1 - sea.bed);
+            for (int t = 0; t < 30_000 && s.state() == SeaUp.State.WORKING && !(s.doing().startsWith("Swimming") && w.y > hurtAt); t++) w.run(s.tick(w, true, new SeaUp.Now(w.breath, true, true, false, false)));
+            if (!s.doing().startsWith("Swimming")) continue;
+            if (run % 2 == 0) {
+                w.cut(false);
+                s = new SeaUp(door, c -> true, 6);
+            }
+            double from = w.y;
+            int t = 0;
+            while (w.at(Cell.at(w.x, w.eye(), w.z)) == Kind.WATER && t++ < 400) try {
+                w.run(s.tick(w, true, new SeaUp.Now(w.breath, true, false, true, true)));
+            } catch (RuntimeException e) {
+                throw new AssertionError("run " + run + ", floor at " + sea.bed + ", from " + from + " to " + w.x + " " + w.y + " " + w.z + " in " + t + ", " + s.doing() + around(w), e);
+            }
+            String at = "run " + run + ", floor at " + sea.bed + ", from " + from + " to " + w.y + " in " + t;
+            assertTrue(t < 200, at);
+            if (w.y > from) up++;
+            else down++;
+        }
+        System.out.println("sea: fled up " + up + ", down " + down);
+        assertTrue(up > 20 && down > 20);
+    }
+
     /** What is around it, for finding out what went wrong. */
     private static String around(World w) {
         StringBuilder s = new StringBuilder();

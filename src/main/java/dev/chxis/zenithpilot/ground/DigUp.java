@@ -15,7 +15,7 @@ import java.util.function.Predicate;
  * Every step is looked at again right before it, because the way there may have changed the world.
  */
 public final class DigUp implements Builder.Plan {
-    private static final int AROUND = 16, MOST = 30_000, SEARCHES = 12;
+    private static final int AROUND = 16, MOST = 30_000, MOST_STAIRS = 100_000, SEARCHES = 12;
     /** Of ten blocks that it digs, at least this many tenths end up in the bag. */
     private static final double GIVES = 0.8;
     /** What falls needs this long until it lies again. */
@@ -95,7 +95,8 @@ public final class DigUp implements Builder.Plan {
             gathered = 0;
             return new PortalPlan.Job(PortalPlan.What.STEP, feet, Stuff.FILLER, null, null);
         }
-        if (to.y() == feet.y() + 1 && stairs != null && Walk.next(g, feet, to) == null) {
+        // Not a way round either, because then it would leave this one.
+        if (to.y() == feet.y() + 1 && stairs != null && !to.equals(Walk.next(g, feet, to))) {
             if (stair(g, feet, to) == null) return null;
             for (Cell c : List.of(feet.up(2), to, to.up(1))) if (g.at(c) != Kind.AIR) return dig(g, feet, c);
             return null;
@@ -160,7 +161,7 @@ public final class DigUp implements Builder.Plan {
         Place first = new Place(start, false);
         costs.put(first, 0.0);
         open.add(new Open(first, 0, 0));
-        for (int n = 0; !open.isEmpty() && n < MOST; n++) {
+        for (int n = 0; !open.isEmpty() && n < (stairs == null ? MOST : MOST_STAIRS); n++) {
             Open o = open.remove();
             Place p = o.place;
             if (o.cost > costs.get(p)) continue;

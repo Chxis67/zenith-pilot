@@ -903,7 +903,7 @@ public final class GroundWork extends Module implements Sky {
             if (!pickaxe()) return finished(Work.FAILED, "The pickaxe has too little left for digging up");
             sea = new SeaUp(order.at, fly::runway, config.groundPace);
         }
-        input(sea.tick(this, silent < ALIVE, new SeaUp.Now(breath(), Site.day(timeOfDay(), thunder()), healthKnown && body().health() >= WELL_FOR_SEA, swimmers(), flees)), false);
+        input(sea.tick(this, silent < ALIVE, new SeaUp.Now(breath(), Site.day(timeOfDay(), thunder()), healthKnown && body().health() >= WELL_FOR_SEA, swimmers(), flees || healthKnown && body().health() < FLEES)), false);
         fly.doing(sea.doing());
         return switch (sea.state()) {
             case WORKING -> true;
@@ -920,7 +920,7 @@ public final class GroundWork extends Module implements Sky {
         boolean dies = health <= DIES && sinceHurt < HURT_TICKS, air = at(Cell.at(x(), eye(), z())) != Kind.WATER;
         if (!dies && !(flees && air)) return sea();
         flees = false;
-        return leave("something hurt it badly in the sea" + beware(body), SEA_MINUTES, true);
+        return fly.totemOut() || leave("something hurt it badly in the sea" + beware(body), SEA_MINUTES, true);
     }
     private boolean flees;
     private static final int FLEES = 8, DIES = 5, SEA_MINUTES = 5;
