@@ -16,6 +16,8 @@ final class Care {
     private static final int FULL = 20, FOOD_KEPT = 18, HURT = 3, HURT_MUCH = 8, LOW = 10, BADLY = 8, LAST = 4, LAST_MEAL = 2, STILL_HURT = 60;
     /** So many times hurt within so many ticks is an effect like that of a wither, which goes on. Then it doesn't wait until it is that bad. */
     private static final int DROPS = 3, DROPS_WITHIN = 100, BADLY_SOON = 12;
+    /** How long we burn after lava, and after anything else, and that it takes a health each second. */
+    private static final int LAVA_FIRE = 300, FIRE = 160, FIRE_TAKES = 20;
     /** After so many such meals within two minutes eating doesn't solve it. */
     private static final int SAVES = 4, SAVES_WITHIN = 2400;
     /** Fireproof for less than this isn't worth counting on, and eaten less than this much is worth stopping for. */
@@ -26,7 +28,7 @@ final class Care {
 
     private final int totemLimit;
     private Use eating = Use.NOTHING;
-    private int since, had, ticks, totemAsked = -99, poppedAt = -9999, hurtAt = -999, recoverSince, betterAt, lavaAt = -999, sinksUntil, inHandAt = -999, burntAt = -999;
+    private int since, had, ticks, totemAsked = -99, poppedAt = -9999, hurtAt = -999, recoverSince, betterAt, lavaAt = -999, sinksUntil, inHandAt = -999, burntAt = -999, burnsSince;
     private double lastHealth, lastExtra, lost;
     private final int[] drops = new int[DROPS], saves = new int[SAVES];
     private int dropped, saved;
@@ -77,7 +79,10 @@ final class Care {
             lavaAt = ticks;
         }
         if (now.inLava() && !urgent) stop();
-        if (now.inLava() || now.body().burning()) burntAt = ticks;
+        if (now.inLava() || now.body().burning()) {
+            if (burntAt < ticks - 1) burnsSince = ticks;
+            burntAt = ticks;
+        }
         if (hurtAt == ticks) gaveUp = false;
         if (now.inLava() || now.body().health() <= LOW && !gaveUp) recover();
         else if (recovering && now.body().health() >= FULL - 1 && !now.body().burning()) recovering = false;
@@ -159,7 +164,11 @@ final class Care {
         var bag = now.bag();
         if (eating != Use.NOTHING) {
             since++;
-            boolean eaten = has(now, eating) < had, stop = !now.inLava() && !sinks() && eating == Use.ENCHANTED_APPLE && since < HARDLY_BEGUN && !badly(now);
+            if (better(now)) {
+                stop();
+                return eating;
+            }
+            boolean eaten = has(now, eating) < had, stop = !now.inLava() && !sinks() && eating == Use.ENCHANTED_APPLE && since < HARDLY_BEGUN && (!badly(now) || bag.apples() > 0 && now.body().health() + now.body().extra() > LOW);
             if (!eaten && !stop && since < EATS + now.pingTicks() + EAT_LATE) return eating;
             eating = Use.NOTHING;
             // The use key has to be let go in between.
@@ -172,6 +181,16 @@ final class Care {
         since = 0;
         had = has(now, use);
         return use;
+    }
+
+    /** Whether what it eats has to make way for what saves it. A carrot takes as long as an apple and does nothing against fire. */
+    private boolean better(Now now) {
+        if (eating != Use.FOOD && (eating != Use.GOLDEN_APPLE || since >= HARDLY_BEGUN) || since >= EATS_SURELY) return false;
+        boolean before = urgent;
+        Use use = wanted(now);
+        boolean better = urgent && use != eating && use != Use.FOOD && use != Use.NOTHING;
+        if (!better) urgent = before;
+        return better;
     }
 
     /** A rocket is used instead. What wasn't eaten to the end has to be begun again. */
@@ -189,8 +208,16 @@ final class Care {
     boolean wants(Now now) { return wanted(now) != Use.NOTHING; }
 
     private boolean badly(Now now) {
+        var body = now.body();
+        double health = body.health() + body.extra();
+        // What the fire will still take is as good as lost. An ordinary apple has to have time to work.
+        if (body.burning() && !now.inLava() && health > LOW) return body.fireproof() == 0 && body.extra() == 0 && (health <= BADLY_SOON || health - fireLeft() / FIRE_TAKES < LOW);
+        if (body.burning() && body.fireproof() == 0) return true;
         return now.body().health() + now.body().extra() <= (goesOn() ? BADLY_SOON : BADLY) && (now.inLava() || now.body().burning() || ticks - hurtAt < STILL_HURT);
     }
+
+    /** Ticks we will still burn. The game doesn't tell, only how long at most. */
+    private double fireLeft() { return Math.max(0, ticks - lavaAt < LAVA_FIRE ? LAVA_FIRE - ticks + lavaAt : FIRE - ticks + burnsSince); }
 
     private Use wanted(Now now) {
         var body = now.body();
@@ -200,7 +227,7 @@ final class Care {
         if (urgent) {
             if (fire && bag.potions() > 0) return Use.FIRE_POTION;
             // Not that bad yet, so an ordinary one will do.
-            boolean bad = fire || sinks() || body.health() + body.extra() <= BADLY;
+            boolean bad = now.inLava() || sinks() || body.health() + body.extra() <= (fire ? LOW : BADLY);
             if (bag.apples() > 0 && (!bad || bag.enchanted() == 0)) return Use.GOLDEN_APPLE;
             if (bag.enchanted() > 0) return Use.ENCHANTED_APPLE;
         }

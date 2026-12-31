@@ -611,6 +611,33 @@ class NetherFlightTest {
         assertEquals(Use.NOTHING, ordinary(new Body(11, 0, 20, 0, 0, false), new Bag(64, 0, 8, 0, 5, true)), "not for that");
     }
 
+    /** After lava at a portal it burned from 15.7 health down to 7.7 with 64 good apples in the bag, and ate carrots. */
+    @Test void eatsAnAppleBeforeTheFireTakesTooMuch() {
+        var good = new Bag(64, 0, 64, 0, 5, true);
+        assertEquals(Use.NOTHING, ordinary(new Body(20, 0, 20, 5, 0, true), good), "the fire doesn't take that much");
+        assertEquals(Use.ENCHANTED_APPLE, ordinary(new Body(15.7, 0, 20, 5, 0, true), good));
+        assertEquals(Use.GOLDEN_APPLE, ordinary(new Body(15.7, 0, 20, 5, 0, true), BAG), "an ordinary one will do");
+        assertEquals(Use.ENCHANTED_APPLE, ordinary(new Body(10, 0, 20, 5, 0, true), BAG));
+        assertNotEquals(Use.ENCHANTED_APPLE, ordinary(new Body(10, 0, 20, 5, 300, true), good), "fireproof already");
+        assertNotEquals(Use.ENCHANTED_APPLE, ordinary(new Body(10, 0, 20, 5, 0, false), good), "nothing burns");
+    }
+
+    @Test void dropsTheCarrotForTheApple() {
+        var care = new Care(2);
+        var hungry = now(false, true, new Body(16, 0, 17, 0, 0, false), BAG, false);
+        for (int i = 0; i < 10; i++) {
+            care.look(hungry);
+            assertEquals(Use.FOOD, care.eat(hungry, true));
+        }
+        var burning = now(false, true, new Body(9, 0, 17, 0, 0, true), BAG, false);
+        care.look(burning);
+        assertEquals(Use.NOTHING, care.eat(burning, false), "the key has to be let go");
+        for (int i = 0; i < 32; i++) {
+            care.look(burning);
+            assertEquals(Use.ENCHANTED_APPLE, care.eat(burning, false));
+        }
+    }
+
     private NetherFlight.Order popped(int limit, int left) {
         air();
         flight.keepTotems(limit);
