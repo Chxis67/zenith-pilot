@@ -100,9 +100,9 @@ public final class Fight {
         waits++;
         fought++;
         Act look = look(g, f);
-        // A sword only hits those beside it too when it is swung from the ground. So with one of them there it jumps for it.
+        // A sword only hits those beside it too when it is swung from the ground. So with one of them there it jumps for it. Only on the way up: the hit gets there a little later, and by then it may have landed.
         boolean jumps = safe(g, feet(g), push(g, foes)), alone = !hitsToo(g, f, others, jumps ? SWEEP : SWEEP_SURELY);
-        if (charge >= CHARGE && aims(g, f, g.yaw(), g.pitch()) && (alone || up >= IN_AIR)) {
+        if (charge >= CHARGE && aims(g, f, g.yaw(), g.pitch()) && (alone || up >= IN_AIR && up <= IN_AIR + 1)) {
             g.hit(f.id);
             charge = waits = blocked = 0;
             return look;

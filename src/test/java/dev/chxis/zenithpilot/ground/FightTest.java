@@ -53,6 +53,21 @@ class FightTest {
     /** With lag that one was closer than it looked, and got angry. */
     @Test void hitsFromAJumpAlsoWhenItStandsALittleFurtherAway() { besideIt(2.9, 5.1); }
 
+    /** The hit gets there a little later than it is sent. On its way down the server had it on the ground by then, and the sword hit a friend too. */
+    @Test void doesNotHitOnTheWayDownWhenAFriendStandsBesideIt() {
+        w.stand(0.5, 64, 0.5);
+        int[] up = {0};
+        w.struck = i -> { hits.add(w.tick); assertTrue(up[0] <= 3, "hit after " + up[0] + " ticks in the air"); };
+        Fight fight = new Fight();
+        for (int i = 0; i < 200; i++) {
+            up[0] = w.onGround() ? 0 : up[0] + 1;
+            // The first jumps come too early, because what it fights isn't there yet.
+            var f = foe(0.5, i < 50 && up[0] > 0 && up[0] < 5 ? 9 : 3);
+            w.run(fight.wants(w, List.of(f)) ? fight.tick(w, List.of(f), List.of(foe(1.8, 3))) : Act.still(w));
+        }
+        assertFalse(hits.isEmpty());
+    }
+
     private void besideIt(double x, double z) {
         w.stand(0.5, 64, 0.5);
         w.struck = i -> { hits.add(w.tick); assertFalse(w.onGround); };
