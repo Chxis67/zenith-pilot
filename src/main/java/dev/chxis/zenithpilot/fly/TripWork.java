@@ -95,8 +95,6 @@ final class TripWork {
     private static final int TAKE_OFF = 1200, STARTS = 3;
     /** What it takes to go on after it landed because of that, a bit more than when it does land. */
     private static final int ROCKETS = 30, WEAR = 120, HUNGRY = 14;
-    /** Blocks. A wither starts shooting at 20, follows up to 40, and its other heads shoot up to 30. */
-    private static final int AWAY = 80, PAST = 110;
     /** For two portals, on the ground and in the air, and all it takes along for three in the air. */
     private static final int FILLER = 8, SKY_FILLER = 2 * SkyBase.FILLER, SKY_BLOCKS = 3 * (Frame.PIECES + SkyBase.FILLER);
     private static final Gson GSON = new Gson();
@@ -471,8 +469,8 @@ final class TripWork {
             case FLY -> {
                 // The flight looks after its health itself, and knows when it is worth staying for.
                 if (!BOT.isTouchingLava() && (fly.totemLeave() || stranger())) yield true;
-                var aside = aside(next);
-                flown = aside == null ? wings.tick(next.x(), next.z(), GOAL) : around(aside);
+                // Straight past a wither, too: a detour takes longer than it needs to be out of its reach.
+                flown = wings.tick(next.x(), next.z(), GOAL);
                 if (flown == Work.FAILED && wings.tight() && trip.tooTight()) {
                     flown = Work.BUSY;
                     lookAgain();
@@ -485,10 +483,7 @@ final class TripWork {
                     landAgain(next);
                     yield true;
                 }
-                var aside = chute.site() == null && !ground.sky().trying() ? aside(next) : null;
-                if (aside != null) ground.sky().leave();
-                if (aside == null) land(next);
-                else if (around(aside) == Work.NEVER) flown = Work.NEVER;
+                land(next);
                 yield true;
             }
             case FINISH -> {
@@ -601,21 +596,6 @@ final class TripWork {
     private int obsidian() { return Bag.count(GroundWork.stuff(Stuff.OBSIDIAN)) - Math.max(0, (config.skyPortal ? SKY_FILLER : FILLER) - Bag.count(GroundWork::filler)); }
 
     private boolean stranger() { return fly.strangerOut(Math.max(STRANGER, config.strangerBlocks)); }
-
-    /** Around a wither: past it on the side it is on already, too far off for it to shoot. Null without one. */
-    private Trip.Spot aside(Do to) {
-        var w = ground.wither(AWAY);
-        if (w == null) return null;
-        double gx = to.x() - w.x(), gz = to.z() - w.z(), far = Math.max(1, Math.hypot(gx, gz)), px = BOT.getX() - w.x(), pz = BOT.getZ() - w.z();
-        double side = gx * pz - gz * px >= 0 ? 1 : -1;
-        return new Trip.Spot(w.x() - gz / far * side * PAST, w.z() + gx / far * side * PAST);
-    }
-
-    private Work around(Trip.Spot aside) {
-        Work way = wings.tick(aside.x(), aside.z(), GOAL);
-        fly.doing("Flying around a wither");
-        return way == Work.NEVER ? way : Work.BUSY;
-    }
 
     /** In lava leaving is the last thing, and whoever has it there decides about that. */
     private boolean unsafe() { return !BOT.isTouchingLava() && (fly.totemLeave() || stranger()); }

@@ -255,4 +255,47 @@ class SkyTripTest {
         double away = Math.hypot(Math.hypot(s.server.x() - 30, s.server.z() - 8), s.server.y() - 100);
         assertTrue(away > 60, away + " blocks from it " + told());
     }
+
+    private int flights;
+    private Object flight;
+
+    /** It moves a bit all the time, and the flight has to keep what it knows. */
+    private boolean withWither(double x, double y, BooleanSupplier what) {
+        var w = CACHE.getEntityCache().get(77);
+        w.setX(x + 6 * Math.sin(s.ticks / 40.0)).setY(y).setZ(6 * Math.cos(s.ticks / 40.0));
+        Object now = FakeClient.get(FakeClient.get(s.c.fly, "wings"), "flight");
+        if (now != null && now != flight) flights++;
+        flight = now;
+        return what.getAsBoolean();
+    }
+
+    @Test void fliesPastAWitherLikeWithoutOne() {
+        first(8, 50);
+        s.c.config.highwayBlocks = s.c.config.spawnBlocks = 0;
+        s.c.saved().leg = Trip.Leg.FLY;
+        s.c.saved().x = 40_000;
+        s.world(true, 100, 8, 50);
+        s.c.monster(EntityType.WITHER, 40, 60, 0);
+        reaches(400, () -> withWither(40, 60, () -> s.server.x() > 90));
+        assertTrue(flights <= 2, flights + " times it forgot the way: " + told());
+        assertEquals("", s.server.wrong(), this::told);
+    }
+
+    /** It tries one place after the other. The land here ends before there is one, so it leaves in the end, but never near the wither. */
+    @Test void neverBuildsNearAWitherAndDoesNotCircleForever() {
+        second(100, 8);
+        s.c.monster(EntityType.WITHER, 60, 100, 0);
+        until(20_000, () -> withWither(60, 100, s::inPortal));
+        assertTrue(s.inPortal() || !s.c.outs.isEmpty(), this::told);
+        assertTrue(Math.hypot(s.server.x() - 60, s.server.z()) > 90, this::told);
+        assertTrue(flights <= s.ticks / 100, flights + " times it forgot the way: " + told());
+    }
+
+    @Test void looksSomewhereElseWhenAWitherIsRightAtTheGoal() {
+        second(100, 8);
+        s.c.monster(EntityType.WITHER, 20, 100, 0);
+        reaches(2000, () -> withWither(20, 100, () -> s.c.saved().goal != null && s.c.saved().goal.away(20, 0) > 100));
+        assertEquals(0, s.server.airClicks(), this::told);
+        assertTrue(flights <= 12, flights + " times it forgot the way: " + told());
+    }
 }

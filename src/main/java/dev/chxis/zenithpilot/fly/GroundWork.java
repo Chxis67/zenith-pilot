@@ -1302,19 +1302,6 @@ public final class GroundWork extends Module implements Sky {
         return true;
     }
 
-    /** The nearest wither within that many blocks, or null. */
-    Site.Thing wither(double within) {
-        Site.Thing nearest = null;
-        for (var e : CACHE.getEntityCache().getEntities().values()) {
-            if (e.getEntityType() != EntityType.WITHER) continue;
-            double far = Math.hypot(Math.hypot(e.getX() - BOT.getX(), e.getZ() - BOT.getZ()), e.getY() - BOT.getY());
-            if (far >= within) continue;
-            within = far;
-            nearest = new Site.Thing(e.getX(), e.getY(), e.getZ());
-        }
-        return nearest;
-    }
-
     /** The ones that see it. */
     List<Site.Thing> seen() { return mobs().stream().filter(m -> visible(m.x(), m.y() + 1.4, m.z())).toList(); }
 
