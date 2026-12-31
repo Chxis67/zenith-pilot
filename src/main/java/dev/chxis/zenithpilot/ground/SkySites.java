@@ -20,8 +20,8 @@ public final class SkySites {
     /** From here up the portal hardly ever leads into a cave. A lower place is only for when there is no such one. */
     public static final int GOOD = 90;
 
-    /** Blazes come up from one that is this far below. */
-    private static final int FORTRESS = 24;
+    /** Blazes shoot from one that is this far below, and come up. */
+    private static final int FORTRESS = (int) Danger.BLAZE;
 
     private final int below;
     private final List<Cell> found = new ArrayList<>();
