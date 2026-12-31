@@ -16,11 +16,11 @@ final class Care {
     private static final int SOON_OVER = 60, HARDLY_BEGUN = 16;
     /** Below this food heals a health only every 4 seconds. */
     private static final double SATED = 1.5;
-    private static final int TOTEM_AGAIN = 6, POP_KNOWN = 10, POPS_APART = 2400, LEAVE_ANYWAY = 600, BACK_IN = 60, RECOVER_MOST = 2400;
+    private static final int TOTEM_AGAIN = 6, POP_KNOWN = 10, POPS_APART = 2400, LEAVE_ANYWAY = 600, BACK_IN = 60, NEWS_APART = 5, RECOVER_MOST = 2400;
 
     private final int totemLimit;
     private Use eating = Use.NOTHING;
-    private int since, had, ticks, totemAsked = -99, poppedAt = -9999, hurtAt = -999, recoverSince, lavaAt = -999, sinksUntil;
+    private int since, had, ticks, totemAsked = -99, poppedAt = -9999, hurtAt = -999, recoverSince, lavaAt = -999, sinksUntil, lowSince, inHandAt = -999;
     private double lastHealth = FULL;
     private boolean judged = true;
     /** Why it is going to log out as soon as it is out of danger, or null. */
@@ -38,6 +38,7 @@ final class Care {
         ticks++;
         double health = now.body().health() + now.body().extra();
         if (health < lastHealth - 0.01) hurtAt = ticks;
+        if (now.bag().totemInHand()) inHandAt = ticks;
         lastHealth = health;
         if (now.popped()) {
             pops++;
@@ -74,8 +75,13 @@ final class Care {
         boolean fire = now.inLava() || body.burning(), proof = body.fireproof() > 0;
         if (fire && !proof && health <= LAST && now.bag().totems() == 0) return "Only " + (int) Math.ceil(body.health()) + " health left" + (now.inLava() ? ", and it is in lava" : ", and it is burning");
         if (leaving != null && (!now.inLava() && (!body.burning() || proof && body.fireproof() < SOON_OVER) || ticks - poppedAt > LEAVE_ANYWAY && ticks - poppedAt < POPS_APART)) return leaving;
-        if (fire || recovering && (proof || ticks - poppedAt < LEAVE_ANYWAY)) return null;
-        return body.health() <= healthOut ? "Only " + (int) Math.ceil(body.health()) + " health left" : null;
+        if (fire || recovering && (proof || ticks - poppedAt < LEAVE_ANYWAY)) {
+            lowSince = ticks;
+            return null;
+        }
+        if (body.health() > healthOut) lowSince = ticks;
+        // The news that a totem went off may come right after that of the health it left us with. One in the hand gives us the time.
+        return ticks - lowSince > (ticks - inHandAt <= NEWS_APART ? NEWS_APART : 0) ? "Only " + (int) Math.ceil(body.health()) + " health left" : null;
     }
 
     /** It came out of lava and fell back in, as when rockets fail. Then nothing but what makes it fireproof helps. */

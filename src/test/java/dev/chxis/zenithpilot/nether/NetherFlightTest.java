@@ -169,9 +169,16 @@ class NetherFlightTest {
 
     @Test void logsOutBeforeItDies() {
         air();
-        assertEquals("Only 8 health left", flight.tick(now(true, 7.5, 100, 400, 2, false)).why());
+        // One in the bag doesn't help, so it goes at once.
+        assertEquals("Only 8 health left", flight.tick(now(false, true, body(7.5), new Bag(64, 16, 8, 0, 5, false), false)).why());
         // And stays with it.
         assertEquals(Kind.LOG_OUT, flight.tick(now(true)).kind());
+    }
+
+    @Test void waitsForTheNewsOfATotem() {
+        air();
+        for (int i = 0; i < 5; i++) assertEquals(Kind.FLY, flight.tick(now(false, true, body(1), BAG, false)).kind());
+        assertEquals("Only 1 health left", flight.tick(now(false, true, body(1), BAG, false)).why());
     }
 
     @Test void changesTheElytraInTime() {
