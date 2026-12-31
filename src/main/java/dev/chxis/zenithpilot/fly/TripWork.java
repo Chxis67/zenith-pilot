@@ -411,7 +411,8 @@ final class TripWork {
         if (out || fly.leaving()) return true; // the connection is about to close
         ground.count();
         if (last != null) return leaves();
-        boolean air = inTheAir(airborne), nether = World.getCurrentDimension().name().contains("nether");
+        // Up and down at the surface it leaves the water for a moment.
+        boolean air = inTheAir(airborne) && !ground.swims(), nether = World.getCurrentDimension().name().contains("nether");
         if (World.getCurrentDimension().name().contains("end")) {
             // Only a queue is like that, and the trip goes on after it.
             fly.doing("Waiting, because this isn't a world for the trip");
@@ -459,7 +460,7 @@ final class TripWork {
             return false;
         }
         Work work = now == null ? Work.BUSY : switch (now.what()) {
-            case PORTAL, STEP_OUT, BACK, OPEN, DIG_UP, TUNNEL, RETURN -> ground.work();
+            case PORTAL, STEP_OUT, BACK, OPEN, DIG_UP, SEA_UP, TUNNEL, RETURN -> ground.work();
             case FLY, LAND, SETTLE -> flown;
             case ONWARD -> fly.refused() != null ? fly.lacking() ? Work.NEVER : Work.FAILED : starts >= STARTS ? Work.FAILED : Work.BUSY;
             default -> Work.BUSY;
@@ -470,6 +471,7 @@ final class TripWork {
         if (now != null && now.what() == What.TUNNEL && work == Work.FAILED) lookAgain();
         chart();
         trip.roads(roads());
+        trip.seas(config.seaUp);
         trip.enough(far -> NetherTrip.back(far, Bag.all()));
         if (nether) hollow(air);
         boolean fled = trip.saved().fled;
@@ -485,7 +487,7 @@ final class TripWork {
         now = next;
         fly.doing(next.text());
         return switch (next.what()) {
-            case WAIT, PORTAL, STEP_OUT, BACK, OPEN, DIG_UP, TUNNEL, RETURN -> ground.tick(airborne);
+            case WAIT, PORTAL, STEP_OUT, BACK, OPEN, DIG_UP, SEA_UP, TUNNEL, RETURN -> ground.tick(airborne);
             case ONWARD -> {
                 if (air) down = starts = 0;
                 else if (++down > TAKE_OFF) {
@@ -605,6 +607,7 @@ final class TripWork {
             case BACK -> ground.back(next.at());
             case OPEN -> ground.open();
             case DIG_UP -> ground.digUp(next.at());
+            case SEA_UP -> ground.seaUp(next.at());
             case TUNNEL -> {
                 tunnelled = true;
                 ground.tunnel(hollow.way());
