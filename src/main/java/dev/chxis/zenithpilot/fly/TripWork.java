@@ -301,7 +301,7 @@ final class TripWork {
         trip = null;
         forget();
         wings.stop();
-        ground.cancel();
+        ground.callOff();
         save();
     }
 
@@ -391,9 +391,7 @@ final class TripWork {
         ground.hold(paused);
         if (paused && air) {
             if (now != null) {
-                boolean landing = ground.landing();
-                ground.cancel();
-                if (landing) fly.climbAway();
+                ground.callOff();
                 trip.forget();
                 now = null;
             }

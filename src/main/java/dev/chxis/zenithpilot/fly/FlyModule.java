@@ -222,7 +222,7 @@ public final class FlyModule extends Module implements Pilot {
         onBot(() -> {
             if (trip.deep()) return;
             trip.cancel();
-            ground.cancel();
+            ground.callOff();
             order();
         });
     }
@@ -371,7 +371,7 @@ public final class FlyModule extends Module implements Pilot {
             if (!on) trip.cancel();
             config.ground = on;
             saveConfigAsync();
-            if (!on) ground.cancel();
+            if (!on) ground.callOff();
             ground.syncEnabledFromConfig();
         });
     }
@@ -832,7 +832,7 @@ public final class FlyModule extends Module implements Pilot {
     private void fromGround() {
         doing = "Getting ready to take off";
         // Nothing takes off inside a portal, and that would carry it to the nether meanwhile.
-        if (config.ground && ground.inPortal()) {
+        if (config.ground && !inNether() && ground.inPortal()) {
             ordered = false;
             ground.stand(doing, true);
             stayPut();
@@ -894,7 +894,7 @@ public final class FlyModule extends Module implements Pilot {
         if (rockets < needed) wrong.add("only " + rockets + " rockets without stars, and it needs " + needed);
         if (config.saveElytra && Bag.count(Bag::chestplate) == 0 && !Bag.chestplate(Bag.worn())) wrong.add("no chestplate for saving the elytra");
         lacking = !wrong.isEmpty() && !wrong.getFirst().startsWith("it isn't on");
-        if (World.getCurrentDimension().name().contains("nether") && BOT.getY() < 128) wrong.add("it is under the Nether roof");
+        if (World.getCurrentDimension().name().contains("nether") && BOT.getY() < 128) wrong.add("it is under the Nether roof, and it only flies there on a trip");
         else {
             launchYaw = runway();
             if (Float.isNaN(launchYaw)) wrong.add("something is above it");

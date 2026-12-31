@@ -224,8 +224,6 @@ public final class GroundWork extends Module implements Sky {
 
     int sinceJoin() { return sinceJoin; }
 
-    /** On its way down to a place. */
-    boolean landing() { return descent != null; }
     /** Doesn't go through the portal for now. */
     void hold(boolean on) { hold = on; }
 
@@ -310,6 +308,13 @@ public final class GroundWork extends Module implements Sky {
         order = null;
         forget();
         save();
+    }
+
+    /** In the middle of a landing it has to climb first. Otherwise it is only too low for the flight, and logs out for that. */
+    void callOff() {
+        boolean low = descent != null && !fly.offline() && Steady.gliding() && !nether();
+        cancel();
+        if (low) fly.climbAway();
     }
 
     private void save() { disk.replace(file, () -> gson.toJson(order)); }

@@ -133,6 +133,20 @@ class HandoverTest {
         assertTrue(c.fly.ground().onFoot(), "it can't take off there, and then stands again");
     }
 
+    /** It went through while someone ended the trip, and doesn't get ready for ever in there. */
+    @Test void saysThatItOnlyFliesThereOnATrip() {
+        c.world(true);
+        c.portal();
+        c.joinAgain();
+        c.tick(60);
+        c.fly.takeOff();
+        c.settle();
+        c.tick(60);
+        assertTrue(c.fly.refused().contains("only flies there on a trip"), c.doing());
+        assertTrue(c.fly.ground().onFoot(), c.doing());
+        assertEquals(List.of(), c.outs);
+    }
+
     @Test void leavesTheAirOfTheNetherWithoutATrip() {
         c.world(true);
         c.at(8.5, FakeClient.FLOOR + 3, 8.5);
