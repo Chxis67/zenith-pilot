@@ -80,6 +80,8 @@ final class TripWork {
     private static final int REACH_BACK = 5;
     /** Rockets that are worth trying it with. */
     private static final int OUT_OF_LAVA = 4;
+    /** Ticks in lava after which the block beside it doesn't help. */
+    private static final int STUCK = 40;
     private static final int TAKE_OFF = 1200, STARTS = 3;
     /** What it takes to go on after it landed because of that, a bit more than when it does land. */
     private static final int ROCKETS = 30, WEAR = 120, HUNGRY = 14;
@@ -365,7 +367,7 @@ final class TripWork {
                 air = true;
             }
             rises = sinks = false;
-        } else if (nether && !flies() && !sinks && (rises || ground.ready() && Walk.out(ground) == null && fly.good(Bag.worn()) && Bag.count(Bag::rocket) >= OUT_OF_LAVA)) {
+        } else if (nether && !flies() && !sinks && (rises || ground.ready() && (Walk.out(ground) == null || ground.soaked() > STUCK) && fly.good(Bag.worn()) && Bag.count(Bag::rocket) >= OUT_OF_LAVA)) {
             if (!rises) {
                 ground.cancel();
                 chute.stop();
@@ -578,6 +580,8 @@ final class TripWork {
         if (verdict == null || ++looked >= LOOK_EVERY) {
             looked = 0;
             Cell feet = Walk.at(ground, BOT.getX(), BOT.getY(), BOT.getZ());
+            // On the edge of the block that got it out of the lava, too.
+            if (ground.at(feet) != Kind.PORTAL) feet = Walk.feet(ground);
             // In a cave the rest of the rock arrives later than the block it stands on, and until then there seems to be nothing above.
             verdict = !nether && !loaded(feet) ? new Arrival.Verdict(Arrival.How.UNKNOWN, null, "the world isn't loaded") : Arrival.judge(ground, feet, !nether, back() ? List.of() : ground.seen(), c -> WorldBlocks.built(c.x(), c.y(), c.z()), fly::runway);
         }

@@ -116,7 +116,8 @@ public final class FlyModule extends Module implements Pilot {
     /** Health, items and where we are have to arrive first. */
     private static final int JOIN_WAIT = 40;
     /** In the nether: ticks until it is clear that nobody flies it, and blocks that are more than a jump. */
-    private static final int LEFT_THERE = 5, HIGH = 6;
+    private static final int LEFT_THERE = 5, HIGH = 6, BETWEEN = 10;
+    private int between;
     private static final long GUEST_MS = 1200, GUEST_CHECK_MS = 25;
 
     private final Config.Fly config;
@@ -618,7 +619,10 @@ public final class FlyModule extends Module implements Pilot {
         inAir = airborne;
         steady.early(airborne);
         steady.atEdge(!landAround(0));
-        if (trip.busy() ? trip.tick(airborne) : ground.tick(airborne)) return;
+        if (trip.busy() ? trip.tick(airborne) : ground.tick(airborne)) {
+            between = 0;
+            return;
+        }
         if (danger(airborne) || stranded(airborne)) return;
         if (airborne && flying && !mayMoveOn()) return;
         missingTicks = 0;
@@ -1036,8 +1040,10 @@ public final class FlyModule extends Module implements Pilot {
     private boolean stranded(boolean airborne) {
         if (!inNether() || BOT.getY() >= 128) return false;
         if (airborne) {
+            // On a trip nothing is wrong yet. That can be one tick between two steps.
+            if (trip.busy() && ++between < BETWEEN) return true;
             if (sinceJoin < LEFT_THERE || !high()) return false;
-            dangerOut("it is in the air in the nether without a trip, and it would fall. Join and land it");
+            dangerOut("it is in the air in the nether and nothing flies it, and it would fall. Join and land it");
             return true;
         }
         if (!config.ground || ordered) return false;

@@ -24,6 +24,8 @@ public final class Arrival {
     /** Free blocks around that a take-off in the nether needs. The flyer finds its own way from there. */
     private static final int ROOM = 160, ROOM_REACH = 7, HEAD = 4;
     private static final int AWAY = 4;
+    /** A cave without a way out, up to that size. */
+    private static final int CAVE_REACH = 24, CAVE = 12_000;
 
     private Arrival() { }
 
@@ -50,7 +52,7 @@ public final class Arrival {
         boolean hurts = false;
         for (Cell c : ways) {
             if (hurts(b, c, HURTS)) hurts = true;
-            else if (sky ? runway.test(c) : roomy(b, c)) return new Verdict(How.GOOD, c, "");
+            else if (sky ? runway.test(c) : roomy(b, c)) return !sky && Walk.closed(b, c, CAVE_REACH, CAVE) ? bad(b, feet, "it is a cave without a way out") : new Verdict(How.GOOD, c, "");
         }
         Cell aside = aside(b, feet);
         if (sky && aside != null && !hurts(b, aside, 1)) return new Verdict(How.CAVE, aside, sea(b, feet) ? "it came out in a cave under the sea" : "it came out in a cave", null, sea(b, feet));
