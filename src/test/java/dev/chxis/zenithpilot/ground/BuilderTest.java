@@ -181,6 +181,23 @@ class BuilderTest {
         }
     }
 
+    /** Digging needs a long look, so it waits until no enderman's eyes are behind the block. */
+    @Test void doesNotDigWhileThatIsIntoTheEyesOfAnEnderman() {
+        Flat f = new Flat();
+        World w = new World(f, new Random(5));
+        w.stand(0.5, 64, 0.5);
+        w.frame = Frame.near(w, Walk.feet(w), 4);
+        w.set(w.frame.cell(1, 1), Kind.GROUND);
+        w.eyes = 90;
+        Builder b = new Builder(w.frame, false, 6, 0);
+        for (int i = 0; i < 5000 && b.state() == Builder.State.WORKING; i++) {
+            assertTrue(w.tick >= 250 || w.real(w.frame.cell(1, 1)) == Kind.GROUND, "dug at " + w.tick);
+            w.run(b.tick(w, w.alive()));
+        }
+        assertEquals(Builder.State.DONE, b.state(), b.why());
+        assertNotEquals(Kind.GROUND, w.real(w.frame.cell(1, 1)));
+    }
+
     /** A calm enderman once stood where the next block had to go, and it gave the whole portal up. */
     @Test void waitsUntilWhoeverStandsInTheFrameWalksOn() {
         for (int quick = 0; quick <= 1; quick++) {

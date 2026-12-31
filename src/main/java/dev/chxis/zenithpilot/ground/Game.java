@@ -23,6 +23,8 @@ public interface Game extends Blocks {
     void click(Reach.Spot spot, Cell put, Kind as);
     /** Hits a monster with what is in the hand. Must be right for where the server knows us to be and to look. */
     void hit(int id);
+    /** Whether that is into the eyes of an enderman, which makes it angry after a few ticks. */
+    default boolean stares(float yaw, float pitch) { return false; }
     /** Whether someone else stands in there, so that no block can go there. */
     default boolean taken(Cell c) { return false; }
     /** Where to look for hitting something that doesn't fill its block, such as a flower. */

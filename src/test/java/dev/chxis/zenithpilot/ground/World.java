@@ -30,6 +30,9 @@ final class World implements Game {
     /** Where someone stands. */
     java.util.function.Predicate<Cell> taken = c -> false;
     @Override public boolean taken(Cell c) { return taken.test(c); }
+    /** Pitch below which an enderman is, for a while. */
+    float eyes = -99;
+    @Override public boolean stares(float yaw, float pitch) { return tick < 250 && pitch < eyes; }
     /** Ticks from one block of a portal to the next, or 0 for the way with corners and steps, and whether an anti-cheat takes no blocks in the air. */
     int quick, inAir;
     boolean noAir;

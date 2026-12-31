@@ -255,6 +255,19 @@ class DangerTest {
         return ((List<?>) m.invoke(c.fly.ground())).size();
     }
 
+    /** While it aimed at a block of the portal, the eyes of one far behind it were in line, and it came. */
+    @Test void knowsWhenItLooksIntoTheEyesOfAnEnderman() {
+        across();
+        c.at(8.5, FakeClient.FLOOR, 13.5);
+        c.monster(EntityType.ENDERMAN, 5, 8.5, FakeClient.FLOOR, 22.1, false);
+        assertTrue(c.fly.ground().stares(0, -6.2f));
+        assertTrue(c.fly.ground().stares(3.5f, -9), "it isn't that exact");
+        assertFalse(c.fly.ground().stares(0, 20), "at its feet");
+        assertFalse(c.fly.ground().stares(90, -6.2f));
+        for (int y = 0; y < 4; y++) c.block(8, FakeClient.FLOOR + y, 18, "netherrack");
+        assertFalse(c.fly.ground().stares(0, -6.2f), "behind a wall");
+    }
+
     /** Down there it is always as dark. */
     @Test void doesNotWaitForTheMorningInACave() {
         cave();

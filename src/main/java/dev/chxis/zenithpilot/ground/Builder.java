@@ -19,6 +19,7 @@ public final class Builder {
     private static final int IN_FRONT = 6;
     /** Someone who stands where a block has to go mostly walks on. */
     private static final int WALKS_ON = 400;
+    private static final float DOWN = 40;
     /** The portal comes with the fire, but gets here with the block updates. */
     private static final int AFTER_TRY = 20;
 
@@ -245,6 +246,12 @@ public final class Builder {
             spot = thin(g, first.on(), first.side());
         }
         Act look = aim(g, spot, g.eye());
+        // This one takes long, and an enderman mostly doesn't stay where it is.
+        if (held < WALKS_ON && g.stares(look.yaw(), look.pitch())) {
+            held++;
+            ticks--;
+            return Act.look(g.yaw(), DOWN);
+        }
         if (job.with() != null && !g.hold(job.with()) || since < pace) return look;
         var hit = Reach.looking(g, g.x(), g.eye(), g.z(), g.yaw(), g.pitch());
         boolean there = Math.abs(look.pitch() - g.pitch()) < 0.3 && Math.abs(Math.IEEEremainder(look.yaw() - g.yaw(), 360)) < 0.3;

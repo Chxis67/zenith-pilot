@@ -92,6 +92,7 @@ public final class GroundWork extends Module implements Sky {
     private static final int NEAR = 16, SEES = 24, FOE_NEAR = 4, CLOSE = 5;
     /** Degrees. Nobody has eyes down there. */
     private static final float DOWN = 40;
+    private static final double ENDERMAN_EYES = 2.55, STARES = 64;
     private static final int SPOILED_MAX = 3, OUTS_MAX = 3, FALLEN = 8, PORTAL_WAIT = 600;
     /** Whoever comes out of a portal, or logs in inside one, may have to leave it before it carries them. */
     private static final int CARRIED = 140;
@@ -153,6 +154,7 @@ public final class GroundWork extends Module implements Sky {
     private final WorldBlocks blocks = new WorldBlocks();
     private final Eat eat = new Eat();
     private final Fire burns = new Fire();
+    private int staring, aside;
     private final Fight fight = new Fight();
     private final SiteSearch search = new SiteSearch();
     private final SkyWork sky;
@@ -944,7 +946,28 @@ public final class GroundWork extends Module implements Sky {
         return still(text);
     }
 
-    private void input(Act a, boolean use) {
+    /** The game's rule for it, with twice the room. It begins at once, but only comes after about five ticks. */
+    @Override public boolean stares(float yaw, float pitch) {
+        double p = Math.toRadians(pitch), t = Math.toRadians(yaw), lx = -Math.sin(t) * Math.cos(p), ly = -Math.sin(p), lz = Math.cos(t) * Math.cos(p);
+        for (var e : CACHE.getEntityCache().getEntities().values()) {
+            if (e.getEntityType() != EntityType.ENDERMAN || !(e instanceof EntityLiving l) || angry(l)) continue;
+            double dx = e.getX() - x(), dy = e.getY() + ENDERMAN_EYES - eye(), dz = e.getZ() - z(), d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+            if (d < STARES && (dx * lx + dy * ly + dz * lz) / d > 1 - 0.05 / d && visible(e.getX(), e.getY() + ENDERMAN_EYES, e.getZ())) return true;
+        }
+        return false;
+    }
+
+    /** The same, but down for two ticks when it has looked into its eyes for two. That often it looks whether someone still does. */
+    private Act aside(Act a) {
+        staring = stares(BOT.getYaw(), BOT.getPitch()) ? staring + 1 : 0;
+        if (staring >= 2) aside = 2;
+        if (aside == 0 || a.dig() != null) return a;
+        aside--;
+        return new Act(a.yaw(), stares(a.yaw(), DOWN) ? 2 * DOWN : DOWN, a.forward(), a.jump(), a.sneak(), null);
+    }
+
+    private void input(Act wanted, boolean use) {
+        Act a = aside(wanted);
         moving = a.forward() || a.jump() || a.sneak();
         // The short way round, like someone with a mouse.
         float yaw = Angles.yaw(BOT.getYaw() + FlyModule.wrap(a.yaw() - BOT.getYaw()), BOT.getYaw()), pitch = Math.abs(a.pitch()) >= 90 ? a.pitch() : Angles.pitch(a.pitch());
