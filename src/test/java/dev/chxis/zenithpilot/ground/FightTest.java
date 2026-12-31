@@ -53,6 +53,12 @@ class FightTest {
         assertTrue(fights > 300 && fights < 700, fights + " of 1000 ticks");
     }
 
+    /** A server that is behind can leave one standing there that no hit does anything to. */
+    @Test void doesNotHitTheSameOneForEver() {
+        fight(3000, foe(0.5, 3));
+        assertTrue(hits.getLast() < 1300, "still at it after " + hits.getLast() + " ticks");
+    }
+
     @Test void doesNotFightWithLavaBehindIt() {
         for (int x = -9; x <= 9; x++) for (int z = -9; z < -1; z++) flat.set(x, 63, z, Kind.LAVA);
         for (int x = -9; x <= 9; x++) for (int z = 2; z < 9; z++) flat.set(x, 63, z, Kind.LAVA);

@@ -4,7 +4,8 @@ import java.util.List;
 
 /**
  * Hits back at monsters that came for it, with a sword, one after the other. Each hit throws them back further than they get
- * until the next one, so mostly they never reach it. Magma cubes aren't worth it, because they turn into more of them. Not where a hit of theirs could push it into lava or over an edge.
+ * until the next one, so mostly they never reach it. Not where a hit of theirs could push it into lava or over an edge. Magma
+ * cubes aren't worth it, because they turn into more of them.
  */
 public final class Fight {
     /** From how far it gets ready for them, and whether their hits are hard enough for an apple before. */
@@ -31,6 +32,8 @@ public final class Fight {
     private static final int LINGER = 15;
     /** Without a chance to hit one for this long it goes on with the work for as long, and then looks again. */
     private static final int PATIENCE = 100;
+    /** Ticks. Nothing takes that long, so by then its hits don't count, or it hits something that is only there for us. */
+    private static final int LONGEST = 1200;
     /** More of them hit it faster than it can throw them back. */
     private static final int MOST = 3;
     /** Blocks. Closer than that there is no time for walking to a better place. */
@@ -43,16 +46,16 @@ public final class Fight {
     /** A sword also hits what is this close to the one it is meant for. */
     private static final double SWEEP = 1.5;
 
-    private int charge, linger, waits;
+    private int charge, linger, waits, fought;
 
     /** Whether there is someone to fight now, and nothing against it. */
     public boolean wants(Game g, List<Foe> foes) {
         if (near(g, foes) == null) {
-            waits = 0;
+            waits = fought = 0;
             return linger > 0 && linger-- > 0;
         }
         if (waits >= PATIENCE) waits = waits < 2 * PATIENCE ? waits + 1 : 0;
-        return waits < PATIENCE && able(g, foes);
+        return waits < PATIENCE && fought < LONGEST && able(g, foes);
     }
 
     /** Whether it could, when they come. */
@@ -77,6 +80,7 @@ public final class Fight {
         if (f == null) return Act.still(g);
         linger = LINGER;
         waits++;
+        fought++;
         double y = Math.clamp(g.eye(), f.y + 0.2 * f.tall, f.y + 0.6 * f.tall); // not into the eyes of an enderman
         Act look = Act.look((float) Math.toDegrees(Math.atan2(g.x() - f.x, f.z - g.z())), (float) Math.toDegrees(-Math.atan2(y - g.eye(), Math.hypot(f.x - g.x(), f.z - g.z()))));
         if (charge >= CHARGE && aims(g, f) && !hitsToo(g, f, others)) {
@@ -92,7 +96,7 @@ public final class Fight {
         return step == null ? look : Walk.to(g, step, feet);
     }
 
-    public void reset() { charge = linger = waits = 0; }
+    public void reset() { charge = linger = waits = fought = 0; }
 
     /** Whether it should eat an apple before they are there. */
     public static boolean hard(Game g, List<Foe> foes) { return foes.stream().anyMatch(f -> f.type.hard && away(g, f) < f.type.from); }
