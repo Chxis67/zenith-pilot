@@ -90,6 +90,8 @@ public final class Trip {
         public boolean noWayUp;
         /** It came out where the way on is narrow and tries to fly out, and whether that didn't work. */
         public boolean tight, trapped;
+        /** Next to the portal it came out of, until it is away from there. */
+        public Cell beside;
         /** How often it went back because of that. */
         public int hollows;
         /** What it says at the end. It is over once it is in the air, and not before. */
@@ -312,8 +314,8 @@ public final class Trip {
             }
         }
         if (saved.leg == now) return false;
-        saved.leave = saved.noWayUp = saved.fled = saved.tight = saved.trapped = false;
-        beside = null;
+        saved.leave = saved.noWayUp = saved.fled = saved.tight = saved.trapped = given = false;
+        saved.beside = null;
         saved.ends = null;
         stuck = 0;
         saved.outAt = null;
@@ -513,7 +515,7 @@ public final class Trip {
         }
         saved.sea = v.sea();
         // After another landing it stands somewhere else than beside the portal.
-        return new Do(What.BACK, saved.trapped && beside != null ? beside : v.out(), 0, 0, "Going back, because " + v.why());
+        return new Do(What.BACK, saved.trapped && saved.beside != null ? saved.beside : v.out(), 0, 0, "Going back, because " + v.why());
     }
 
     /** How narrow it is where it came out, or null as long as that isn't known. */
@@ -525,8 +527,15 @@ public final class Trip {
     private boolean measures;
     /** The flight out of there is over, one way or the other. */
     public void away() {
-        saved.tight = saved.trapped = false;
+        saved.tight = saved.trapped = given = false;
+        saved.beside = null;
         save.run();
+    }
+    /** The flight says that it is too narrow to fly. @return whether there is something else that it hasn't tried yet */
+    public boolean tooTight() {
+        if (given) return false;
+        trapped();
+        return true;
     }
     public void trapped() {
         if (saved.trapped) return;
@@ -535,36 +544,40 @@ public final class Trip {
     }
     private int looks;
     private boolean dug;
-    /** Next to the portal it came out of. */
-    private Cell beside;
+    /** Digging and going back didn't help, so only flying is left. */
+    private boolean given;
     /** Ticks for the land around to arrive. */
     private static final int LOOKS = 100;
 
     /** What it does instead of just taking off, or null. */
     private Do narrow(Seen s, Verdict v) {
         if (hollow == null) return measures && ++looks <= LOOKS ? plain(What.WAIT, "Looking for the way out in the nether") : null;
-        if (beside == null) beside = v.out();
         boolean stuck = saved.trapped;
+        Cell out = hollow.out() != null ? hollow.out() : v.out();
+        if (!stuck && saved.beside == null) saved.beside = out;
         Hollow.Do now = hollow.next(stuck);
         if (now == Hollow.Do.DIG && !dug) {
             dug = true;
             return new Do(What.TUNNEL, hollow.way().start(), 0, 0, "Digging to where there is room to fly");
         }
         // After digging has failed, too.
-        if (now != Hollow.Do.FLY && (stuck || hollow.low()) && saved.hollows < Hollow.BACKS && s.obsidian() >= OBSIDIAN) {
+        if (now != Hollow.Do.FLY && (stuck || hollow.low() || hollow.shut()) && saved.beside != null && saved.hollows < Hollow.BACKS && s.obsidian() >= OBSIDIAN) {
             saved.hollows++;
             save.run();
-            return new Do(What.BACK, beside, 0, 0, "Going back, because the way out is too narrow to fly");
+            return new Do(What.BACK, saved.beside, 0, 0, "Going back, because the way out is too narrow to fly");
         }
         // Trying it a second time is all that is left then.
         saved.tight = hollow.narrow() && !stuck;
         saved.trapped = false;
+        given = stuck;
         save.run();
-        return null;
+        // The other side of the portal may be a pocket.
+        return new Do(What.STEP_OUT, out, 0, 0, "Stepping out of the portal in the nether");
     }
 
     private Do anyway(Verdict v) {
         saved.tight = saved.trapped = false;
+        given = true;
         save.run();
         return new Do(What.STEP_OUT, v.out(), 0, 0, "Stepping out of the portal in the nether");
     }
@@ -578,14 +591,14 @@ public final class Trip {
         }
         if (did(What.SETTLE)) {
             if (!failed(work)) return last;
-            away();
+        }
+        if (did(What.SETTLE) || saved.beside == null) {
+            saved.tight = saved.trapped = false;
+            given = true;
+            save.run();
             return null;
         }
-        if (beside == null) {
-            away();
-            return null;
-        }
-        return new Do(What.SETTLE, beside, s.x(), s.z(), "It is too narrow to fly there, so it lands again");
+        return new Do(What.SETTLE, saved.beside, s.x(), s.z(), "It is too narrow to fly there, so it lands again");
     }
 
     /** Whether what it carries is enough for so many nether blocks and the way out there. */

@@ -126,6 +126,35 @@ class HollowTest {
         }
     }
 
+    /** One free block after the other leads far away, but nobody flies through there. */
+    @Test void aCrackIsNoWayOut() {
+        Nest n = new Nest();
+        n.box(-12, 60, -12, 12, 74, 12, Kind.AIR);
+        assertTrue(look(n).shut());
+        n.box(13, 62, 0, WIDE, 62, 0, Kind.AIR);
+        assertTrue(look(n).shut(), "one wide and one high");
+        n.box(13, 62, 0, WIDE, 70, 0, Kind.AIR);
+        assertTrue(look(n).shut(), "one wide and high");
+        n.box(13, 62, 0, WIDE, 63, 1, Kind.AIR);
+        assertFalse(look(n).shut());
+    }
+
+    /** The frame cuts the hollow in two. It has to come out on the side that leads on, whichever that is. */
+    @Test void takesTheSideThatLeadsOn() {
+        for (int side = -1; side <= 1; side += 2) {
+            Nest n = new Nest();
+            n.box(-1, 60, -4, 2, 64, 4, Kind.AIR);
+            n.box(-WIDE, 55, side > 0 ? 2 : -WIDE, WIDE, 75, side > 0 ? WIDE : -2, Kind.AIR);
+            n.box(-1, 59, -4, 2, 59, 4, Kind.GROUND);
+            n.box(-1, 60, 0, 2, 64, 0, Kind.GROUND);
+            n.box(0, 60, 0, 1, 62, 0, Kind.PORTAL);
+            var v = look(n);
+            assertFalse(v.narrow() || v.shut(), v.toString());
+            assertEquals(Hollow.Do.FLY, v.next(false));
+            assertEquals(side, Integer.signum(v.out().z()), v.out().toString());
+        }
+    }
+
     /** With lava behind the shortest wall it goes round that, and with lava everywhere not at all. */
     @Test void keepsAwayFromLava() {
         Nest n = nest(4);

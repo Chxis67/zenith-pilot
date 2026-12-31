@@ -60,6 +60,7 @@ final class NetherWings implements Wings {
     private volatile int silent;
     private int lastSlot = -1, sinceDressed, sinceFired = 1000;
     private String why = "";
+    private boolean tight;
 
     NetherWings(FlyModule fly) { this.fly = fly; }
 
@@ -106,6 +107,7 @@ final class NetherWings implements Wings {
         if (flight == null || x != goalX || z != goalZ || lowest != floor) {
             stop();
             flight = new NetherFlight(land, goalX = x, goalZ = z, near);
+            tight = false;
             flight.between(floor = lowest, highest);
             // Too few left means landing, and the trip looks after that. After every one means leaving at once.
             flight.keepTotems(fly.totemLimit() == Integer.MAX_VALUE ? Integer.MAX_VALUE : 0);
@@ -156,7 +158,9 @@ final class NetherWings implements Wings {
             why = o.why();
             // In lava it would come back in there, so whoever has it on the ground gets it out first.
             if (!o.comeBack() || BOT.isTouchingLava()) {
-                boolean elsewhere = why.startsWith(NO_WAY);
+                tight = why.startsWith(NetherFlight.TIGHT);
+                boolean elsewhere = tight || why.startsWith(NO_WAY);
+                if (tight) fly.info("{}", why);
                 stop();
                 return elsewhere ? Work.FAILED : Work.NEVER;
             }
@@ -263,6 +267,7 @@ final class NetherWings implements Wings {
     }
 
     @Override public String why() { return why; }
+    @Override public boolean tight() { return tight; }
     @Override public String low() { return flight == null ? null : flight.mustLand(); }
     @Override public boolean pushed() { return sinceFired < Glider.pingTicks() + ROCKET_COMES || rocketBurns(); }
 

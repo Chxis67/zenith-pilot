@@ -78,9 +78,9 @@ class TripTest {
         Pair came;
 
         private Hollow.View view() {
-            if (r.nextDouble() >= narrow) return new Hollow.View(10, 3, false, null);
+            if (r.nextDouble() >= narrow) return new Hollow.View(10, 3, false, null, null);
             var way = r.nextInt(3) == 0 ? null : new Hollow.Way(List.of(new Cell(1, 65, 1), new Cell(2, 65, 1)), 1 + r.nextInt(12), 8);
-            return new Hollow.View(r.nextBoolean() ? 4 : 9, r.nextBoolean() ? -1 : 20, r.nextInt(6) == 0, way);
+            return new Hollow.View(r.nextBoolean() ? 4 : 9, r.nextBoolean() ? -1 : 20, r.nextInt(6) == 0, way, r.nextBoolean() ? null : new Cell(1, 65, -1));
         }
 
         /** How often something is above it where it comes out, and for each such place whether walking (1), digging (2) or only going back helps, or nothing is there to fly with (5). */

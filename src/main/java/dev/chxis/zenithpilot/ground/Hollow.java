@@ -63,8 +63,17 @@ public final class Hollow {
      * @param steps blocks to the next wide place from where it goes on, or -1 without one
      * @param shut  whether nothing leads out that is wide enough to fly through
      * @param way   to a wide place, or null
+     * @param out   where to take off on that side of the portal, or null when there is no room for it
      */
-    public record View(int high, int steps, boolean shut, Way way) {
+    public record View(int high, int steps, boolean shut, Way way, Cell out) {
+        /** The side that leads on goes before one that is only wide enough, and that before a hollow. */
+        private boolean better(View o) {
+            if ((out == null) != (o.out == null)) return out != null;
+            if (shut != o.shut) return !shut;
+            if (narrow() != o.narrow()) return !narrow();
+            return steps >= 0 && o.steps < 0 || steps >= 0 && steps < o.steps || steps == o.steps && high > o.high;
+        }
+
         public boolean narrow() { return steps < 0 || steps >= NARROW; }
         public boolean low() { return high <= LOW; }
 
@@ -126,9 +135,15 @@ public final class Hollow {
      */
     public static View look(Blocks b, Facts facts, Cell feet, boolean digs, boolean late) {
         var h = new Hollow(b, facts, feet);
-        int steps = h.steps();
-        if (!h.loaded && !late && (steps < 0 || steps >= NARROW)) return null;
-        return new View(h.high(), steps, steps < 0 && h.shut(), digs ? h.dig() : null);
+        View best = null;
+        for (Cell c : Walk.exits(b, feet)) {
+            View v = h.side(c);
+            if (best == null || v.better(best)) best = v;
+        }
+        // Closed in. Whoever opens it looks again then.
+        if (best == null) return new View(0, -1, true, null, null);
+        if (!h.loaded && !late && best.narrow()) return null;
+        return new View(best.high, best.steps, best.shut, digs ? h.dig() : null, best.out);
     }
 
     private static int sum(int x, int y, int z) { return (y * (N + 1) + z) * (N + 1) + x; }
@@ -141,22 +156,24 @@ public final class Hollow {
         return sums[sum(X, Y, Z)] - sums[sum(x, Y, Z)] - sums[sum(X, y, Z)] - sums[sum(X, Y, z)] + sums[sum(x, y, Z)] + sums[sum(x, Y, z)] + sums[sum(X, y, z)] - sums[sum(x, y, z)] == w * w * w;
     }
 
-    private int high() {
-        // Only what belongs to the same room, and not the one behind the wall. Seen from the portal's own place, which isn't free.
+    /** One side of the portal by itself. The frame can stand between a pocket and the way out. */
+    private View side(Cell exit) {
+        int x = exit.x() - at.x() + R, y = exit.y() - at.y() + R, z = exit.z() - at.z() + R;
         boolean[] seen = new boolean[N * N * N];
         var next = new ArrayDeque<int[]>();
-        for (int up = 0; up < 3; up++) for (Side s : Side.values()) near(seen, next, R + s.x, R + up + s.y, R + s.z);
-        int most = 0;
+        near(seen, next, x, y, z);
+        int high = 0;
         while (!next.isEmpty()) {
             int[] p = next.remove();
-            if (p[1] == R) {
+            if (p[1] == y) {
                 int n = 1;
-                while (cube(p[0], R + n, p[2], 1)) n++;
-                most = Math.max(most, n);
+                while (cube(p[0], y + n, p[2], 1)) n++;
+                high = Math.max(high, n);
             }
             for (Side s : Side.values()) near(seen, next, p[0] + s.x, p[1] + s.y, p[2] + s.z);
         }
-        return most;
+        int steps = steps(seen, x, y, z);
+        return new View(high, steps, steps < 0 && shut(seen, x, y, z), null, Arrival.start(b, exit));
     }
 
     private void near(boolean[] seen, ArrayDeque<int[]> next, int x, int y, int z) {
@@ -166,10 +183,10 @@ public final class Hollow {
     }
 
     /** Blocks that something as wide as {@link #WAY} moves from beside the portal to the middle of a wide place. */
-    private int steps() {
+    private int steps(boolean[] seen, int x, int y, int z) {
         int[] far = new int[N * N * N];
         var next = new ArrayDeque<int[]>();
-        for (int dx = -BESIDE; dx <= BESIDE; dx++) for (int dz = -BESIDE; dz <= BESIDE; dz++) for (int dy = 0; dy < 4; dy++) go(far, next, R + dx, R + dy, R + dz, 1);
+        for (int dx = -BESIDE; dx <= BESIDE; dx++) for (int dz = -BESIDE; dz <= BESIDE; dz++) for (int dy = 0; dy < 4; dy++) if (in(seen, x + dx, y + dy, z + dz)) go(far, next, x + dx, y + dy, z + dz, 1);
         int in = (ROOM - WAY) / 2;
         while (!next.isEmpty()) {
             int[] p = next.remove();
@@ -179,6 +196,8 @@ public final class Hollow {
         }
         return -1;
     }
+
+    private static boolean in(boolean[] seen, int x, int y, int z) { return x >= 0 && y >= 0 && z >= 0 && x < N && y < N && z < N && seen[cell(x, y, z)]; }
 
     private void go(int[] far, ArrayDeque<int[]> next, int x, int y, int z, int d) {
         if (!cube(x, y, z, WAY) || far[cell(x, y, z)] != 0) return;
@@ -252,8 +271,9 @@ public final class Hollow {
         return -1;
     }
 
-    private boolean shut() {
-        for (int dx = -BESIDE; dx <= BESIDE; dx++) for (int dz = -BESIDE; dz <= BESIDE; dz++) for (int dy = 0; dy < 4; dy++) if (cube(R + dx, R + dy, R + dz, LEAST) && leads(R + dx, R + dy, R + dz, LEAST, OUT)) return false;
+    private boolean shut(boolean[] seen, int x, int y, int z) {
+        for (int dx = -BESIDE; dx <= BESIDE; dx++) for (int dz = -BESIDE; dz <= BESIDE; dz++) for (int dy = 0; dy < 4; dy++)
+            if (in(seen, x + dx, y + dy, z + dz) && cube(x + dx, y + dy, z + dz, LEAST) && leads(x + dx, y + dy, z + dz, LEAST, OUT)) return false;
         return true;
     }
 

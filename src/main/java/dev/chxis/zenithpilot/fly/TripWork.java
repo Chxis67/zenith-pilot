@@ -36,6 +36,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -451,6 +452,10 @@ final class TripWork {
                 if (!BOT.isTouchingLava() && (fly.totemLeave() || stranger())) yield true;
                 var aside = aside(next);
                 flown = aside == null ? wings.tick(next.x(), next.z(), GOAL) : around(aside);
+                if (flown == Work.FAILED && wings.tight() && trip.tooTight()) {
+                    flown = Work.BUSY;
+                    lookAgain();
+                }
                 yield true;
             }
             case LAND, SETTLE -> {
@@ -609,7 +614,9 @@ final class TripWork {
 
     // ---- narrow places ----
 
+    private static final WorldBlocks LAND = new WorldBlocks();
     private Hollow.View hollow;
+    private CompletableFuture<Hollow.View> looking;
     private Hollow.Watch watch;
     private String did;
     private long cameOut;
@@ -626,17 +633,25 @@ final class TripWork {
         boolean in = trip.saved().leg == Trip.Leg.IN;
         if (!air) {
             Cell feet = Walk.at(ground, BOT.getX(), BOT.getY(), BOT.getZ());
-            if (in && hollow == null && ground.ready() && hollowFor++ % LOOK_NEW == 0) {
-                long since = System.nanoTime();
-                hollow = Hollow.look(ground, FACTS, feet, ground.digs(), hollowFor > WAIT_FOR_LAND);
+            if (looking != null && looking.isDone()) {
+                hollow = looking.join();
+                looking = null;
                 if (hollow != null) {
                     if (watch == null) {
                         watch = new Hollow.Watch(feet);
                         cameOut = System.currentTimeMillis();
                     }
                     did = hollow.next(trip.saved().trapped).name();
-                    fly.info("Came out at Y {}: {}. So {} ({} ms)", feet.y(), hollow, did, (System.nanoTime() - since) / 1_000_000);
+                    fly.info("Came out at Y {}: {}. So {}", feet.y(), hollow, did);
                 }
+            }
+            if (in && hollow == null && looking == null && ground.ready() && hollowFor++ % LOOK_NEW == 0) {
+                boolean digs = ground.digs(), late = hollowFor > WAIT_FOR_LAND;
+                // That takes longer than a tick.
+                looking = CompletableFuture.supplyAsync(() -> Hollow.look(LAND, FACTS, feet, digs, late), EXECUTOR).exceptionally(e -> {
+                    fly.error("It can't measure the place it came out at", e);
+                    return null;
+                });
             }
             trip.hollow(hollow);
             return;
@@ -652,15 +667,20 @@ final class TripWork {
         watch.tick();
         if (!watch.stuck()) return;
         fly.info("It lands again, because {}", watch.why());
-        hollow = null; // it may stand somewhere else then
-        hollowFor = 0;
+        lookAgain();
         trip.trapped();
     }
 
-    private void noHollow() {
+    /** It may stand somewhere else now. */
+    private void lookAgain() {
         hollow = null;
-        watch = null;
+        looking = null;
         hollowFor = 0;
+    }
+
+    private void noHollow() {
+        lookAgain();
+        watch = null;
     }
 
     /** It flew into something. */
