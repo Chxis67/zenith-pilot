@@ -42,8 +42,9 @@ public final class GoalSim {
         }
 
         void show(String name) {
-            System.out.printf("%-7s %4d flights: arrived %d, no way %d, asks to be landed %d, other %d, DEAD %d%n   middle / 95%% / most. After it was nearest: seconds %s, blocks flown %s, blocks from the goal %s | in all: seconds %s, rockets %s%n",
-                name, flights, arrived, no, lands, other, dead, spread(seconds), spread(blocks), spread(strayed), spread(total), spread(rockets));
+            System.out.printf("%-7s %4d flights: arrived %d, no way %d, asks to be landed %d, other %d, DEAD %d%n   middle / 95%% / most. After it was nearest: seconds %s, blocks flown %s, blocks from the goal %s | in all: seconds %s, rockets %s | over a minute after it was nearest: %d, two: %d, over 300 blocks away: %d%n",
+                name, flights, arrived, no, lands, other, dead, spread(seconds), spread(blocks), spread(strayed), spread(total), spread(rockets),
+                seconds.stream().filter(v -> v > 60).count(), seconds.stream().filter(v -> v > 120).count(), strayed.stream().filter(v -> v > 300).count());
         }
     }
 
