@@ -751,9 +751,9 @@ public final class GroundWork extends Module implements Sky {
         return true;
     }
 
-    /** Ticks, for coming down after a hit. In water it would never. */
-    private static final int FALL_WAIT = 40;
-    private int falling;
+    /** Ticks. Then there really is none. */
+    private static final int LOOKS = 40;
+    private int looks;
 
     private boolean portal() {
         working++;
@@ -764,14 +764,14 @@ public final class GroundWork extends Module implements Sky {
         }
         if (!World.getCurrentDimension().name().equals(order.dimension)) return finished(Work.DONE, "It went through the portal and stands on the other side.");
         if (builder == null) {
-            // A hit can have thrown it into the air, and from up there it finds no place that it could walk to.
-            if (order.frame == null && !BOT.isOnGround() && ++falling < FALL_WAIT) return still("Coming down for the portal");
-            falling = 0;
             Cell feet = Cell.at(x(), y() + 0.01, z());
             if (order.frame != null && order.frame.left(this, feet)) order.frame = null; // the server went back in time, or something pushed it far away
             if (order.frame == null) {
                 if (order.through) order.frame = Frame.burning(this, feet, REACH_BACK);
                 if (order.frame == null) order.frame = Frame.near(this, feet, Frame.REACH);
+                // A hit can have thrown it into the air, and from up there it finds no place that it could walk to.
+                if (order.frame == null && ++looks < LOOKS) return still("Looking for a place for the portal");
+                looks = 0;
                 if (order.frame == null) fly.info("No place: height {}, on ground {}, in {} on {}, right here {}", y() - Math.floor(y()), BOT.isOnGround(), at(feet), at(feet.x(), feet.y() - 1, feet.z()), Frame.whyNot(this, feet));
                 if (order.frame == null) return finished(Work.FAILED, "There is no level place for a portal here.");
                 save();
