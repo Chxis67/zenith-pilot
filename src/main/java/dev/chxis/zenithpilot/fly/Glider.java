@@ -1,5 +1,6 @@
 package dev.chxis.zenithpilot.fly;
 
+import com.zenith.Proxy;
 import com.zenith.util.math.MathHelper;
 import dev.chxis.stashfinder.pitch.Pitch40Logic;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.MetadataTypes;
@@ -171,7 +172,7 @@ final class Glider {
         if (seen && v.getY() >= PROVEN) {
             useless = 0;
             unproven = -1;
-        } else if (unproven >= 0 && ++unproven > FRESH_WAIT + 2 * pingTicks() && fresh && !seen) {
+        } else if (unproven >= 0 && ++unproven > FRESH_WAIT + 2 * (listed() / 50) && fresh && !seen) {
             // The server ignored that one, so it wasn't used up. Try again right away.
             used--;
             useless++;
@@ -184,10 +185,21 @@ final class Glider {
         return rocketSeen > PUSH_TICKS && speed >= PUSHED || seen && rocketSeen <= PUSH_TICKS;
     }
 
-    static int pingTicks() {
-        var me = CACHE.getTabListCache().get(CACHE.getPlayerCache().getThePlayer().getUuid());
-        return me.map(e -> Math.max(0, e.getLatency()) / 50).orElse(0);
+    private static final Pings PINGS = new Pings();
+    static int pingTicks() { return PINGS.ticks(listed(), measured(), System.currentTimeMillis()); }
+
+    private static long listed() {
+        return CACHE.getTabListCache().get(CACHE.getPlayerCache().getThePlayer().getUuid()).map(e -> Math.max(0L, e.getLatency())).orElse(0L);
     }
+
+    private static long measured() {
+        var client = Proxy.getInstance().getClient();
+        return client == null ? 0 : client.getPing();
+    }
+
+    /** Ticks from using a rocket until the server showed it, the last time, or -1. What the ping really is for us. */
+    static int answered = -1;
+    static String pings() { return pingTicks() + " list=" + listed() + "ms proxy=" + measured() + "ms rocket=" + answered; }
 
     /**
      * The server keeps a rocket half a block beside us, 80 degrees from the way we look. When we move fast it takes the
