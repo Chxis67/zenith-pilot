@@ -4,6 +4,8 @@ import dev.chxis.zenithpilot.task.Disk;
 import dev.chxis.zenithpilot.task.FlightTasks;
 import dev.chxis.zenithpilot.task.Link;
 import dev.chxis.zenithpilot.trip.Trip;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.MetadataTypes;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.type.ByteEntityMetadata;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -241,6 +243,20 @@ class HandoverTest {
         c.tick(5);
         assertEquals("coming out", c.fly.trip());
         assertFalse(tasks().pause().ok());
+    }
+
+    /** On the way down to the second portal a fire is no reason to leave. That heals, and leaving there means coming back into the air. */
+    @Test void aFireDoesNotEndTheLanding() {
+        across();
+        c.saved().x = c.saved().z = 64;
+        c.leg(Trip.Leg.LAST);
+        c.at(8.5, 100, 8.5);
+        c.glide(true);
+        CACHE.getPlayerCache().getThePlayer().getMetadata().put(0, new ByteEntityMetadata(0, MetadataTypes.BYTE, (byte) 0x81));
+        c.health = 7;
+        c.tick(80);
+        assertEquals("to the second portal", c.fly.trip(), c.doing());
+        assertEquals(List.of(), c.outs, c.doing());
     }
 
     @Test void stopsInTheQueue() {
