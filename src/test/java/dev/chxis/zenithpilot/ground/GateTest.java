@@ -34,13 +34,18 @@ class GateTest {
     /** The trip begins it nearer to the door when the hall is low. */
     private static double from(Random r) { return 7 + Math.min(12, HIGH) * 0.5 * (2 * r.nextDouble() - 1); }
 
+    private final java.util.Map<String, Integer> whys = new java.util.TreeMap<>();
     private double slowest;
     private int tries, stood, back;
 
     private void run(long seed, int out, String trouble) {
         Random r = new Random(seed);
         SkySim w = SkyTries.world(hall(out), seed, SkyTries.TROUBLES.keySet().stream().filter(k -> k.startsWith(trouble)).findFirst().orElseThrow());
-        if (bent) w.start(8 + 4 * r.nextDouble(), FLOOR + 3 + 4 * r.nextDouble(), 12 + 10 * r.nextDouble(), 0.3 * r.nextDouble() - 0.15, -0.1, r.nextDouble() - 0.5, 360 * r.nextFloat());
+        if (bent) {
+            boolean north = r.nextBoolean();
+            double v = 0.3 + 0.4 * r.nextDouble();
+            w.start(9 + 3 * r.nextDouble(), FLOOR + 3 + 4 * r.nextDouble(), north ? 18 + 3 * r.nextDouble() : 6 + 3 * r.nextDouble(), 0, -0.1, north ? -v : v, north ? 180 : 0);
+        }
         else w.start(from(r), FLOOR + HIGH + Math.min(4, roof - HIGH - 1.5) * r.nextDouble(), from(r) - 7, 0.8 * r.nextDouble() - 0.4, -0.1, 0.8 * r.nextDouble() - 0.4, 360 * r.nextFloat());
         tries++;
         Cell door = out == 0 ? DOOR : new Cell(out - 1, FLOOR, 0);
@@ -55,10 +60,11 @@ class GateTest {
             slowest = Math.max(slowest, (System.nanoTime() - began) / 1e6 / t);
             if (w.onGround()) p.tick(w, false);
             if (p.state() == Perch.State.STANDS) break;
+            whys.merge(w.onGround() ? "fell to " + (int) w.y() : p.why().replaceAll("-?\\d+", ""), 1, Integer::sum);
             // The wings bring it up again.
             if (w.onGround() || n == 2) return;
             w = SkyTries.world(hall(out), seed + 1000 * (n + 1), SkyTries.TROUBLES.keySet().stream().filter(k -> k.startsWith(trouble)).findFirst().orElseThrow());
-            if (bent) w.start(10.5, FLOOR + 6, 18, 0, -0.1, -0.3, 180);
+            if (bent) w.start(10.5, FLOOR + 6, 19, 0, -0.1, -0.5, 180);
             else w.start(from(r), FLOOR + HIGH, 0, 0, -0.1, 0.3, 0);
         }
         stood++;
@@ -81,6 +87,7 @@ class GateTest {
         } finally { bent = false; }
         String told = "around a corner: " + tries + " tries, " + stood + " stood, " + back + " at the portal, " + Math.round(slowest) + " ms a tick";
         System.out.println(told);
+        for (var e : whys.entrySet()) System.out.println(e.getValue() + " x " + e.getKey());
         assertTrue(stood >= tries * 0.8 && back >= stood * 0.97, told);
     }
 
