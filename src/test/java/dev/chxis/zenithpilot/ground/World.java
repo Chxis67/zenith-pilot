@@ -128,6 +128,14 @@ final class World implements Game {
 
     // ---- the server's side ----
 
+    /** Whoever stands in a portal sees through it. */
+    private static Blocks through(Blocks b) {
+        return new Blocks() {
+            @Override public Kind at(int x, int y, int z) { return b.at(x, y, z) == Kind.PORTAL ? Kind.AIR : b.at(x, y, z); }
+            @Override public int top(int x, int z) { return b.top(x, z); }
+        };
+    }
+
     private void clicked(Reach.Spot spot, Cell put, Stuff with, int n, double px, double py, double pz, double ey, float a, float p) {
         Blocks world = new Blocks() {
             @Override public Kind at(int x, int y, int z) { return real(new Cell(x, y, z)); }
@@ -155,7 +163,7 @@ final class World implements Game {
             double[] to = {spot.x() - px, spot.y() - ey, spot.z() - pz};
             double off = Math.abs(Math.toDegrees(-Math.atan2(to[1], Math.hypot(to[0], to[2]))) - p) + Math.abs(Math.IEEEremainder(Math.toDegrees(Math.atan2(-to[0], to[2])) - a, 360));
             if (off > 0.7 && refused == 0) throw new Wrong("looks past " + spot + " by " + off);
-            var first = Reach.ray(world, px, ey, pz, to[0], to[1], to[2]);
+            var first = Reach.ray(through(world), px, ey, pz, to[0], to[1], to[2]);
             if (first != null && refused == 0 && Reach.distance(first, px, ey, pz) < Reach.distance(spot, px, ey, pz)) throw new Wrong("something is before " + spot);
             boolean seen = spot.side() == Side.SOUTH && pz > spot.on().z() + 1 || spot.side() == Side.NORTH && pz < spot.on().z() || spot.side() == Side.EAST && px > spot.on().x() + 1 || spot.side() == Side.WEST && px < spot.on().x();
             if (!seen && put.equals(spot.on()) && refused == 0) throw new Wrong("clicks the far side of " + spot);

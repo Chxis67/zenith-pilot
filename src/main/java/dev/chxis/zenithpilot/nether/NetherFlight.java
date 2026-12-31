@@ -82,8 +82,10 @@ public final class NetherFlight {
     private static final int HANGS = 60, HANGS_NEAR = 10, SQUEEZED = 30;
     /** After so long there it looks for another way, and then it asks to be landed. The same when so many rockets went within so many blocks. */
     private static final int HANGS_LONG = 300, HANGS_MOST = 600, PLACE = 40, PLACE_MOST = 1200, PLACE_ROCKETS = 40;
-    private static final int NO_PROGRESS = 1200, NO_NEARER = 24000, STRIKES = 3, NEARER = 8, NEW_LAND = 30;
+    private static final int NO_PROGRESS = 1200, NO_NEARER = 24000, NO_NEARER_CLOSE = 3600, CLOSE = 60, STRIKES = 3, NEARER = 8, NEW_LAND = 30;
     private static final int BOXED_IN = 1200, CLOSED = 600, BOXED_NEAR = 6;
+    /** Searches in a row that find the goal closed in, and ticks without any way when it is near already. */
+    private static final int CLOSED_IN = 4, CLOSED_SOON = 300, STRAYS = 150, STRAYS_TIMES = 5;
     private static final double[] OFF = {0, 0.06, -0.06};
     private static final int LOOK_AHEAD = 11, UNDER_CEILING = 5, SHORTEST_BURN = 40, FIRE_AGAIN = 6, STOP_BEFORE = 2, STOP_MOST = 60, SWAP_LATE = 4, SWAP_AGAIN = 6, TIDY_EVERY = 100;
     /** Lava falls a block in this many ticks, and a slow server can tell us this much late on top of the ping. */
@@ -147,7 +149,7 @@ public final class NetherFlight {
     private double placeX = 1e9, placeZ;
     private int placeSince, placeRockets;
     private boolean bending, stays, standing;
-    private int lastReady;
+    private int lastReady, closedIn;
     private double waitX = 1e9, waitZ;
     /** Only the simulator turns it off, to compare. */
     boolean standsStill = true;
@@ -241,7 +243,7 @@ public final class NetherFlight {
         way = new double[0][];
         rest = null;
         waitedFor.clear();
-        waitedInAll = held = closedSince = narrow = failedKinds = 0;
+        waitedInAll = held = closedSince = narrow = failedKinds = closedIn = 0;
         backs.clear();
         boxedSince = nearerAt = newLandAt = ticks;
     }
@@ -347,7 +349,9 @@ public final class NetherFlight {
         doing = "Waiting for the world to load";
         jumped = false;
         if (++held > WAIT_MOST) return again("The land here doesn't load", ADVICE_WAIT);
-        return new Order(Kind.HOLD, (float) glide.yaw(), 0, false, false, care.eat(now, false), care.totem(now), swap(now), null, false);
+        // Whoever stands still can't eat.
+        care.stop();
+        return new Order(Kind.HOLD, (float) glide.yaw(), 0, false, false, Use.NOTHING, care.totem(now), swap(now), null, false);
     }
 
     private void movedBack() {
@@ -380,6 +384,7 @@ public final class NetherFlight {
         var found = router.take();
         if (found != null) {
             newRest = found.rest();
+            closedIn = found.closed() ? closedIn + 1 : 0;
             searchTook = (int) (found.nanos() / 1_000_000 * SEARCH_SHARE / 50);
             // An old way is better than none, but not for long.
             if (found.points().length > 0) {
@@ -426,7 +431,9 @@ public final class NetherFlight {
                 shut = false;
                 askedAt = land.count();
                 avoid.removeIf(p -> p[3] < ticks);
-                router.ask(new RouteSearch.Want(land, starts, goalX, goalZ, Math.max(6, tolerance - 3), List.copyOf(avoid), lowest, highest));
+                router.ask(new RouteSearch.Want(land, starts, goalX, goalZ, Math.max(6, tolerance - 3), List.copyOf(avoid), lowest, highest,
+                    // The land that isn't known yet has no end, so around a goal it can't get to it would stray ever farther.
+                    Math.max(STRAYS + STRAYS_TIMES * nearest, Math.hypot(now.x - goalX, now.z - goalZ) + RouteSearch.CELL)));
             } else {
                 sinceAsked = 0;
                 noWay(false);
@@ -561,7 +568,10 @@ public final class NetherFlight {
             newLandAt = ticks;
         }
         // Waiting for land has its own end.
-        if (waiting && waitedInAll > 0) newLandAt++;
+        if (waiting && waitedInAll > 0) {
+            newLandAt++;
+            nearerAt++;
+        }
         if (!now.onGround && Math.hypot(now.x - boxX, now.z - boxZ) > BOXED_NEAR || boxedSince == 0) {
             boxX = now.x;
             boxZ = now.z;
@@ -583,11 +593,14 @@ public final class NetherFlight {
                 sinceAsked = ROUTE_CALM;
             }
         }
-        String no = "Found no way to the goal. The nearest it came is " + (int) nearest + " blocks";
-        if (closedSince > 0 && ticks - closedSince > CLOSED) return no;
+        String no = "Found no way to the goal" + (closedIn > 0 ? ", it is closed in" : "") + ". The nearest it came is " + (int) nearest + " blocks";
+        if (closedIn >= CLOSED_IN || closedSince > 0 && ticks - closedSince > (nearest < STRAYS ? CLOSED_SOON : CLOSED)) return no;
         if (now.onGround && ticks - boxedSince > BOXED_IN) return "There is no room to take off";
-        if (ticks - newLandAt <= NO_PROGRESS && ticks - nearerAt <= NO_NEARER) return null;
-        if (++strikes > STRIKES || ticks - nearerAt > NO_NEARER) return no;
+        // The closer it was, the shorter the detour that is worth it. Then another place is easier to get to than this one.
+        // Unless it knows the whole way there by now.
+        double most = Math.min(NO_NEARER, Math.max(1, nearest / CLOSE) * NO_NEARER_CLOSE * (wayArrives && way.length > 0 ? 3 : 1));
+        if (ticks - newLandAt <= NO_PROGRESS && ticks - nearerAt <= most) return null;
+        if (++strikes > STRIKES || ticks - nearerAt > most) return no;
         newLandAt = ticks;
         avoid.add(new double[]{now.x, now.y, now.z, ticks + 2 * NO_PROGRESS});
         lookAgain();
@@ -649,7 +662,7 @@ public final class NetherFlight {
         stays = arrived || !well;
         // Circling takes a rocket every few seconds and is where it gets hit. At the edge of the land it can stand still instead,
         // as in the overworld. So it flies on to there.
-        boolean stands = standsStill && stay && waiting && closedSince == 0 && well && !arrived && ticks >= slowUntil && !climbs && care.done() && now.fireballs.isEmpty();
+        boolean stands = standsStill && stay && waiting && closedSince == 0 && well && !arrived && ticks >= slowUntil && !climbs && care.done() && !care.wants(now) && now.fireballs.isEmpty();
         // Once there it stays until there is enough of it. Going on with every bit is what costs the rockets.
         boolean edge = stands && (standing || atEdge(now));
         standing = false;

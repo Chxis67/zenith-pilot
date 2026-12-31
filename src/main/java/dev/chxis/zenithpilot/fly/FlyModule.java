@@ -170,7 +170,7 @@ public final class FlyModule extends Module implements Pilot {
     private float heading;
     /** Taken away for a moment, so that Zenith doesn't move the account. */
     private Chunk hidden;
-    private int missingTicks, waited, forLand, climbingTo, looks, sinceJoin, sinceChange, sinceFetch, noWayUp, groundTicks, ticks;
+    private int missingTicks, waited, forLand, climbingTo, looks, sinceJoin, sinceChange, sinceFetch, noWayUp, groundTicks, bare, ticks;
     private double blocksPerSecond, lastX, lastZ, movedX, movedY, movedZ;
 
     /** @param records where move backs are written to */
@@ -388,6 +388,7 @@ public final class FlyModule extends Module implements Pilot {
     /** One tick of the flight through the nether, which looks after everything itself. */
     void wing(float yaw, float pitch, boolean jump, boolean use) {
         missingTicks = 0;
+        steady.moved();
         flying = true;
         ticks++;
         measure();
@@ -824,13 +825,15 @@ public final class FlyModule extends Module implements Pilot {
             checked = true;
         }
         if (!good(Bag.worn())) {
-            if (groundTicks % SETTLED == 0) {
+            // Not right away: AntiAFK may have been walking until now, and the server refuses a click with a key still down.
+            if (++bare % SETTLED == 0) {
                 int slot = Bag.fetch(this::good);
                 if (slot >= 0) Bag.changeWorn(slot);
             }
             stayPut();
             return;
         }
+        bare = 0;
         float turn = wrap(launchYaw - BOT.getYaw()), tilt = Runway.PITCH - BOT.getPitch();
         float yaw = Angles.yaw(BOT.getYaw() + Math.clamp(turn, -LOOK_STEP, LOOK_STEP), BOT.getYaw());
         float pitch = BOT.getPitch() + Math.clamp(tilt, -LOOK_STEP, LOOK_STEP);

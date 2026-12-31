@@ -130,6 +130,19 @@ class NetherFlightTest {
         }
     }
 
+    /** Around a goal in rock it once went for all the land that wasn't loaded yet, for minutes and 800 blocks away. */
+    @Test void doesntStrayAroundAGoalItCantGetTo() {
+        for (long seed = 1; seed <= 3; seed++) {
+            var g = new FakeGame(caves(seed).walled(128, 500, 40, 6, Double.NaN), NetherSim.faults("normal"), seed, new RouteSearch(), 128.5, 66, 200.5, 128, 500, 12);
+            assertFalse(NetherSim.fly(g), "took too long");
+            assertTrue(g.end.startsWith("Found no way"), g.end);
+            assertTrue(g.t < 1500, g.t + " ticks");
+            var in = new FakeGame(caves(seed).walled(128, 500, 40, 6, 1.6), NetherSim.faults("normal"), seed, new RouteSearch(), 128.5, 66, 200.5, 128, 500, 20);
+            assertFalse(NetherSim.fly(in), "took too long");
+            assertTrue(in.flight.arrived(), in.end);
+        }
+    }
+
     @Test void saysSoWhereItCantGetOut() {
         for (int wide = 2; wide <= 3; wide++) {
             // Of two blocks the way is known, but nothing flies round those corners.
@@ -328,6 +341,30 @@ class NetherFlightTest {
             }
             assertEquals(apples > 0 ? Use.GOLDEN_APPLE : Use.ENCHANTED_APPLE, ate);
             assertEquals(12, at, 1);
+        }
+    }
+
+    /** An effect takes one health at a time and is still there after a login. A hit takes more, and then it is better to be gone. */
+    @Test void doesntLeaveForAnEffect() {
+        for (int lost = 1; lost <= 4; lost += 3) {
+            air();
+            var f = another();
+            f.tick(now(false, true, body(9), new Bag(0, 16, 0, 0, 0, false), false));
+            var order = f.tick(now(false, true, body(9 - lost), new Bag(0, 16, 0, 0, 0, false), false));
+            assertEquals(lost == 1 ? Kind.FLY : Kind.LOG_OUT, order.kind());
+        }
+    }
+
+    /** Hangs, move-backs, fireballs, a skull and slow land at once, without a totem. Standing still it once let the wither go on, with 16 apples. */
+    @Test void eatsInsteadOfStandingStill() {
+        for (long seed = 1; seed <= 4; seed++) {
+            var g = new FakeGame(caves(seed), NetherSim.faults("rough"), seed, new RouteSearch(), 128.5, 66, 100.5, 128, 1200, 20);
+            g.skullAt = 200;
+            g.totems = 0;
+            g.totemInHand = false;
+            assertFalse(NetherSim.fly(g), "took too long");
+            assertTrue(g.flight.arrived(), g.end);
+            assertTrue(g.least >= 5, "lowest " + g.least);
         }
     }
 
