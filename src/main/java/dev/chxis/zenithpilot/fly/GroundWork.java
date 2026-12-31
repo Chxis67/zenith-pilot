@@ -110,6 +110,10 @@ public final class GroundWork extends Module implements Sky {
 
     private static final Set<EntityType> ARCHERS = EnumSet.of(EntityType.SKELETON, EntityType.STRAY, EntityType.BOGGED, EntityType.PILLAGER, EntityType.WITCH, EntityType.BLAZE, EntityType.GHAST,
         EntityType.BREEZE, EntityType.SHULKER, EntityType.PHANTOM, EntityType.WITHER, EntityType.DROWNED, EntityType.WARDEN, EntityType.ILLUSIONER, EntityType.EVOKER);
+    /** They hit only what is beside them, and don't climb. */
+    private static final Set<EntityType> STAY_BELOW = EnumSet.of(EntityType.CREEPER, EntityType.ZOMBIE, EntityType.HUSK, EntityType.ZOMBIE_VILLAGER, EntityType.WITHER_SKELETON, EntityType.HOGLIN, EntityType.ZOGLIN, EntityType.PIGLIN_BRUTE);
+    /** So far above them they can't reach it, and a creeper doesn't go off. */
+    private static final double TOO_HIGH = 2.95;
     private static final Set<EntityType> BOWS = EnumSet.of(EntityType.SKELETON, EntityType.STRAY, EntityType.BOGGED);
     /** Zombified piglins and endermen leave whoever leaves them alone. See {@link #monster}. */
     private static final Set<EntityType> MONSTERS = EnumSet.of(EntityType.CAVE_SPIDER, EntityType.SPIDER, EntityType.ENDERMITE, EntityType.HOGLIN, EntityType.HUSK, EntityType.MAGMA_CUBE,
@@ -996,12 +1000,15 @@ public final class GroundWork extends Module implements Sky {
         return new Fight.Foe(e.getEntityId(), type, e.getX(), e.getY(), e.getZ(), size.getX(), size.getY());
     }
 
+    /** Whether it can do nothing from down there, as when it digs itself up out of a cave. Going on brings it further away. */
+    private boolean below(Entity e) { return STAY_BELOW.contains(e.getEntityType()) && y() - e.getY() >= TOO_HIGH; }
+
     private List<Fight.Foe> foes() {
         var all = new ArrayList<Fight.Foe>();
         for (var e : CACHE.getEntityCache().getEntities().values()) {
             if (!(e instanceof EntityLiving l) || !l.isAlive()) continue;
             var type = type(l);
-            if (type == null) continue;
+            if (type == null || below(e)) continue;
             double d = Math.hypot(Math.hypot(e.getX() - x(), e.getZ() - z()), e.getY() - y());
             // Behind a block, a near one is there again in a moment.
             if (d < FOE_NEAR || d < SEES && visible(e.getX(), e.getY() + 1.4, e.getZ())) all.add(foe(l, type));
@@ -1062,7 +1069,7 @@ public final class GroundWork extends Module implements Sky {
                 // It breaks what is in between.
                 if (far < Danger.WITHER || visible(e.getX(), e.getY() + 2, e.getZ())) wither = Math.min(wither, far);
             }
-            if (!monster(e) || able && !shoots && e instanceof EntityLiving l && type(l) != null) continue;
+            if (!monster(e) || below(e) || able && !shoots && e instanceof EntityLiving l && type(l) != null) continue;
             double d = Math.hypot(Math.hypot(e.getX() - x(), e.getZ() - z()), e.getY() - y());
             if (d > SEES || !visible(e.getX(), e.getY() + 1.4, e.getZ())) continue;
             if (e.getEntityType() == EntityType.CREEPER) {

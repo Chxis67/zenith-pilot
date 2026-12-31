@@ -236,6 +236,25 @@ class DangerTest {
         assertEquals(List.of(5, 5), c.outs, "it is about to go off: " + c.doing());
     }
 
+    /** On its way up out of a cave it once stood on its pillar until the end of time, because of the creepers around it. */
+    @Test void leavesThoseAloneThatStandFarBelow() throws ReflectiveOperationException {
+        across();
+        c.at(8.5, FakeClient.FLOOR + 3, 13.5);
+        c.monster(EntityType.CREEPER, 5, 9.6, FakeClient.FLOOR, 13.5, false);
+        c.monster(EntityType.HOGLIN, 6, 7.2, FakeClient.FLOOR, 13.5, false);
+        assertEquals(0, near());
+        c.monster(EntityType.SPIDER, 7, 8.5, FakeClient.FLOOR, 14.5, false);
+        assertEquals(1, near(), "that one climbs");
+        c.at(8.5, FakeClient.FLOOR + 2, 13.5);
+        assertEquals(3, near());
+    }
+
+    private int near() throws ReflectiveOperationException {
+        var m = GroundWork.class.getDeclaredMethod("foes");
+        m.setAccessible(true);
+        return ((List<?>) m.invoke(c.fly.ground())).size();
+    }
+
     /** Down there it is always as dark. */
     @Test void doesNotWaitForTheMorningInACave() {
         cave();
