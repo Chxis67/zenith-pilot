@@ -476,7 +476,7 @@ final class TripWork {
         chart();
         trip.roads(roads());
         trip.tight(wings::bad);
-        if (config.skyPortal) trip.another(() -> Trip.missing(Bag.count(GroundWork.stuff(Stuff.OBSIDIAN)), Bag.count(GroundWork::filler)));
+        if (config.skyPortal) trip.blocks(Bag.count(GroundWork.stuff(Stuff.OBSIDIAN)), Bag.count(GroundWork::filler));
         if (wings.badPlaces().size() != trip.saved().narrow.size()) {
             trip.saved().narrow = List.copyOf(wings.badPlaces());
             save();

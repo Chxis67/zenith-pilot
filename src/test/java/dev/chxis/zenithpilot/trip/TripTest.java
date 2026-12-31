@@ -615,6 +615,22 @@ class TripTest {
         }
     }
 
+    /** Something took the obsidian in the nether. It doesn't look for a place then, but goes back at once. */
+    @Test void turnsAroundWithoutObsidian() {
+        Trip.Saved s = new Trip.Saved();
+        s.x = 8000;
+        s.leg = Trip.Leg.LAST;
+        s.entered = s.nearest = new Trip.Spot(0, 0);
+        s.goal = new Trip.Spot(1000, 0);
+        Trip t = new Trip(s, () -> { });
+        t.blocks(9, 64);
+        Do d = t.tick(new Seen(true, true, true, 990, 0, Work.BUSY, "", null, 9, false, null, false));
+        assertEquals(What.FLY, d.what());
+        assertEquals(0, d.x());
+        assertTrue(t.goesHome());
+        assertTrue(t.news().contains("too few blocks"));
+    }
+
     @Test void saysWhatIsMissing() {
         assertNull(Trip.missing(16, 0));
         assertNull(Trip.missing(10, 6));

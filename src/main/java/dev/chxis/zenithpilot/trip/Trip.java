@@ -786,10 +786,16 @@ public final class Trip {
         return new Do(What.SETTLE, saved.beside, s.x(), s.z(), "It is too narrow to fly there, so it lands again");
     }
 
+    /** The obsidian and the other full blocks in the bag. */
+    public void blocks(int obsidian, int others) {
+        real = obsidian;
+        this.others = others;
+    }
+    private int real = -1, others;
+    /** Not even for the frame. */
+    private boolean none(Seen s) { return s.ready() && (real < 0 ? s.obsidian() : real) < OBSIDIAN / 2; }
     /** What is missing for one more whole portal, wherever that stands, or null. */
-    public void another(java.util.function.Supplier<String> missing) { another = missing; }
-    private java.util.function.Supplier<String> another;
-    private String missing(Seen s) { return another != null ? another.get() : s.obsidian() < OBSIDIAN / 2 ? OBSIDIAN / 2 - s.obsidian() + " obsidian" : null; }
+    private String missing(Seen s) { return real >= 0 ? missing(real, others) : s.obsidian() < OBSIDIAN / 2 ? OBSIDIAN / 2 - s.obsidian() + " obsidian" : null; }
     private boolean another(Seen s) { return missing(s) == null; }
     /** The same for a bag with so much in it. */
     public static String missing(int obsidian, int others) {
@@ -829,7 +835,7 @@ public final class Trip {
         saved.instead = saved.entered;
         saved.goal = null;
         saved.failed = saved.badExits = 0;
-        news = "It came out at a bad place " + (often ? EXITS + " times" : "and has no obsidian for another portal") + ", so it goes back to where it came in and flies the rest through the overworld.";
+        news = (often ? "It came out at a bad place " + EXITS + " times" : "It has too few blocks for another portal") + ", so it goes back to where it came in and flies the rest through the overworld.";
     }
 
     /** Whether it can take off there although the place isn't good. */
@@ -916,6 +922,12 @@ public final class Trip {
                 if (!failed(work)) return last;
                 saved.gates++;
                 save.run();
+            }
+            // It would only find out down there that it can't build. The first portal still burns.
+            if (!saved.home && none(s) && saved.entered != null && enough.test(saved.entered.away(s.x(), s.z()))) {
+                home(s);
+                leg(Leg.FLY);
+                return flying(s, Work.BUSY);
             }
             if (goesHome() && saved.door != null && saved.gates < TRIES) return new Do(What.GATE, saved.door, saved.door.middleX(), saved.door.middleZ(), "Going back into the portal it came in through, try " + (saved.gates + 1));
             return new Do(What.LAND, null, goal().x, goal().z, goesHome() ? "Landing at the portal it came in through, try " + (saved.failed + 1) : "Looking for a place for the second portal");
