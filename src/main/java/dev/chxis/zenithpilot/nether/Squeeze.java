@@ -17,10 +17,17 @@ final class Squeeze {
     /** With this the player only fits where 2 by 2 by 2 blocks are free. */
     private static final double MARGIN = 0.5;
     private static final double SLOWER = 1.5;
+    /** Where only the nearest room counts, not how good the way from there is. And cells to each side to look for it in rock. */
+    private static final double NEAREST = 4;
+    private static final int AROUND = 8, STEPS_ASIDE = 2;
 
     private final Land land;
     private int x0, z0, wide;
     private int[] from = new int[0];
+    /** Whether the last look came to an end by itself: rock all around, and no land that isn't there yet. */
+    private boolean closed;
+    /** How many free cells it got to then. */
+    private int size;
     /** The first place reached in each free cell. */
     private final Map<Long, Integer> cells = new HashMap<>();
 
@@ -52,7 +59,9 @@ final class Squeeze {
             from[n] = -1;
             queue[tail++] = n;
         }
+        if (tail == 0) tail = beside(x, y, z, queue);
         List<double[]> starts = new ArrayList<>();
+        closed = tail > 0;
         for (int head = 0; head < tail && (every || starts.size() < ENOUGH); head++) {
             int u = queue[head], cx = RouteSearch.cell(x(u)), cy = RouteSearch.cell(y(u)), cz = RouteSearch.cell(z(u));
             var seen = land.seen(cx >> 2, cz >> 2);
@@ -60,12 +69,103 @@ final class Squeeze {
                 starts.add(new double[]{RouteSearch.middle(cx), RouteSearch.level(cy), RouteSearch.middle(cz), steps[head] * SLOWER});
             for (int k = 0; k < 6 && tail < most; k++) {
                 int a = (int) x(u) + (k == 0 ? 1 : k == 1 ? -1 : 0), b = u % Land.HEIGHT + (k == 2 ? 1 : k == 3 ? -1 : 0), c = (int) z(u) + (k == 4 ? 1 : k == 5 ? -1 : 0);
-                if (a < x0 || c < z0 || a >= x0 + wide || c >= z0 + wide || b < 1 || b > 125) continue;
+                if (b < 1 || b > 125) continue;
+                if (a < x0 || c < z0 || a >= x0 + wide || c >= z0 + wide) {
+                    closed = false;
+                    continue;
+                }
                 int v = node(a, b, c);
-                if (from[v] != -2 || !land.clear(a, b + 0.7, c, MARGIN)) continue;
+                if (from[v] != -2) continue;
+                if (!land.clear(a, b + 0.7, c, MARGIN)) {
+                    closed &= land.readyAround(a, c, MARGIN + 0.3);
+                    continue;
+                }
                 from[v] = u;
                 steps[tail] = steps[head] + 1;
                 queue[tail++] = v;
+            }
+        }
+        closed &= tail < most && (every || starts.size() < ENOUGH);
+        size = tail == 0 ? -1 : starts.size();
+        return starts.toArray(new double[0][]);
+    }
+
+    /** Pressed into a corner, as beside a portal, there may be room only a step or two away. Fills the queue and returns how many. */
+    private int beside(double x, double y, double z, int[] queue) {
+        List<int[]> steps = new ArrayList<>(List.of(new int[]{(int) Math.floor(x), (int) Math.floor(y + 0.3), (int) Math.floor(z)}));
+        int tail = 0;
+        for (int far = 0, i = 0; far <= STEPS_ASIDE; far++) for (int end = steps.size(); i < end; i++) {
+            int[] s = steps.get(i);
+            for (int k = 0; k < 8; k++) {
+                int a = s[0] + (k & 1), b = s[1] + (k >> 2), c = s[2] + (k >> 1 & 1);
+                if (b < 1 || b > 125 || !land.clear(a, b + 0.7, c, MARGIN) || from[node(a, b, c)] != -2) continue;
+                from[queue[tail++] = node(a, b, c)] = -1;
+            }
+            for (int k = 0; k < 5; k++) {
+                int[] next = {s[0] + (k == 0 ? 1 : k == 1 ? -1 : 0), s[1] + (k == 4 ? 1 : 0), s[2] + (k == 2 ? 1 : k == 3 ? -1 : 0)};
+                if (land.clear(next[0] + 0.5, next[1] + 0.2, next[2] + 0.5, 0.05) && steps.stream().noneMatch(o -> Arrays.equals(o, next))) steps.add(next);
+            }
+        }
+        return tail;
+    }
+
+    /** Whether we are in a room that is known all around, with at most so many free cells. Where nothing begins at all only standing says that. */
+    boolean closed(int most, boolean stands) { return size < 0 ? stands : closed && size <= most; }
+
+    /**
+     * The free cells one gets to on foot, also through gaps one block wide, where nobody can fly. Only to say where there is
+     * room, so how it gets up a wall doesn't matter.
+     */
+    double[][] onFoot(double x, double y, double z) {
+        wide = NEAR;
+        x0 = (int) Math.floor(x) - wide / 2;
+        z0 = (int) Math.floor(z) - wide / 2;
+        cells.clear();
+        int all = wide * wide * Land.HEIGHT;
+        if (from.length != all) from = new int[all];
+        Arrays.fill(from, -2);
+        int[] queue = new int[MOST_NEAR], steps = new int[MOST_NEAR];
+        int tail = 0;
+        for (int i = 0; i < 27; i++) {
+            int a = (int) Math.floor(x) + i % 3 - 1, b = (int) Math.floor(y) + i / 9 - 1, c = (int) Math.floor(z) + i / 3 % 3 - 1;
+            if (b < 1 || !stands(a, b, c)) continue;
+            from[queue[tail++] = node(a, b, c)] = -1;
+        }
+        List<double[]> starts = new ArrayList<>();
+        for (int head = 0; head < tail && starts.size() < ENOUGH; head++) {
+            int u = queue[head], a = u / Land.HEIGHT % wide + x0, b = u % Land.HEIGHT, c = u / Land.HEIGHT / wide + z0;
+            int cx = RouteSearch.cell(a), cy = RouteSearch.cell(b), cz = RouteSearch.cell(c);
+            var seen = land.seen(cx >> 2, cz >> 2);
+            if (cy >= 1 && cy <= 30 && seen != null && (seen.free[(cz & 3) * 4 + (cx & 3)] >>> cy & 1) != 0 && cells.putIfAbsent(key(cx, cy, cz), u) == null)
+                starts.add(new double[]{RouteSearch.middle(cx), RouteSearch.level(cy), RouteSearch.middle(cz), steps[head] * NEAREST});
+            for (int k = 0; k < 6 && tail < queue.length; k++) {
+                int d = a + (k == 0 ? 1 : k == 1 ? -1 : 0), e = b + (k == 2 ? 1 : k == 3 ? -1 : 0), f = c + (k == 4 ? 1 : k == 5 ? -1 : 0);
+                if (d < x0 || f < z0 || d >= x0 + wide || f >= z0 + wide || e < 1 || e > 124) continue;
+                int v = node(d, e, f);
+                if (from[v] != -2 || !stands(d, e, f)) continue;
+                from[v] = u;
+                steps[tail] = steps[head] + 1;
+                queue[tail++] = v;
+            }
+        }
+        return starts.toArray(new double[0][]);
+    }
+
+    /** Whether the player fits into this block and the one above. */
+    private boolean stands(int x, int y, int z) { return land.clear(x + 0.5, y + 0.2, z + 0.5, 0.05) && land.clear(x + 0.5, y + 1.2, z + 0.5, 0.05); }
+
+    /** Every free cell around, also behind rock. */
+    double[][] behindRock(double x, double y, double z) {
+        List<double[]> starts = new ArrayList<>();
+        int cx = RouteSearch.cell(x), cy = RouteSearch.cell(y), cz = RouteSearch.cell(z);
+        for (int c = cz - AROUND; c <= cz + AROUND; c++) for (int a = cx - AROUND; a <= cx + AROUND; a++) {
+            var seen = land.seen(a >> 2, c >> 2);
+            if (seen == null) continue;
+            for (int b = Math.max(1, cy - AROUND); b <= Math.min(30, cy + AROUND); b++) {
+                if ((seen.free[(c & 3) * 4 + (a & 3)] >>> b & 1) == 0) continue;
+                double[] p = {RouteSearch.middle(a), RouteSearch.level(b), RouteSearch.middle(c), 0};
+                p[3] = Math.sqrt((p[0] - x) * (p[0] - x) + (p[1] - y) * (p[1] - y) + (p[2] - z) * (p[2] - z)) * NEAREST;
+                starts.add(p);
             }
         }
         return starts.toArray(new double[0][]);

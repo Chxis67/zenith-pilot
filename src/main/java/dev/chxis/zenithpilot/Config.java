@@ -37,7 +37,7 @@ public class Config {
         /** Ticks from one block of a portal to the next. It puts them all from one place then, some into the air. 0 builds it with corners and steps instead. */
         public int portalPace = 2;
         /** Builds portals in the air, from a block that it puts below itself while it glides. On the ground only when that fails. */
-        public boolean skyPortal = false;
+        public boolean skyPortal = true;
         /** Ticks from one such block to the next, at least. Twice as long at each further place. */
         public int skyPace = 10;
         /** With a ghast near it builds elsewhere in the nether, and with one that comes later it closes the portal in at eye height before it lights it. */

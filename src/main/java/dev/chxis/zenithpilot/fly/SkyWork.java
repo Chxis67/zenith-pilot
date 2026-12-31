@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Predicate;
 
+import static com.zenith.Globals.BOT;
 import static com.zenith.Globals.CACHE;
 
 /**
@@ -25,7 +26,9 @@ import static com.zenith.Globals.CACHE;
  */
 final class SkyWork {
     /** Ticks to stay level for between two places, and to look for open space in the nether. */
-    private static final int BETWEEN = 100, SEARCH = 1200;
+    private static final int BETWEEN = 100, SEARCH = 300, LONGEST = 600;
+    /** How often it climbs back up for it in the overworld, how long that may take, and with how many rockets left. */
+    private static final int CLIMBS = 2, CLIMBING = 1200, TO_CLIMB = 64;
     /** A ghast shoots from this far away when it sees someone, and ticks between two looks. */
     private static final double GHAST = 64;
     private static final int LOOK_EVERY = 5;
@@ -39,8 +42,13 @@ final class SkyWork {
 
     private SkyDown down;
     private SkyBase base;
+    private int climbs, climbing, looking;
     private int places, held, searched, builds, looked, falls;
     private boolean low, quiet = true, falling;
+    /** The server takes no blocks in the air. Then it stays with the ground for the rest of the trip. */
+    private boolean refuses;
+    /** The way of clicking that has worked last, see {@link SkyDown#begin}. */
+    private boolean side;
     private String dimension = "";
 
     SkyWork(FlyModule fly, GroundWork ground, Config.Fly config) {
@@ -51,6 +59,8 @@ final class SkyWork {
 
     /** Whether to try it in the air. */
     boolean wanted() { return config.skyPortal && places < SkyDown.PLACES; }
+    /** Not in the air this time. */
+    boolean gaveUp() { return config.skyPortal && places >= SkyDown.PLACES; }
     /** Whether it is on the way down to a place, or just above it. */
     boolean coming() { return down != null && down.state() == SkyDown.State.COMING; }
 
@@ -59,12 +69,28 @@ final class SkyWork {
     /** Something came up, so not here. */
     void leave() { if (down != null) down.leave(); }
 
+    /** It stands on something. When it had clicked, that was the block, and the next one is clicked the same way. */
+    void stood() {
+        if (down == null || !down.trying() && down.state() != SkyDown.State.STANDS) return;
+        if (down.side() != side) {
+            side = !side;
+            fly.info("Blocks in the air: this server takes clicks at {}", side ? "a side" : "the top");
+        }
+        places = 0;
+        refuses = false;
+        down = null;
+    }
+
+    /** A new trip, which finds out for itself. */
+    void begin() { refuses = false; }
+
     /** Another portal, with every try again. */
     void again() {
+        if (BOT.isOnGround()) stood();
         String now = World.getCurrentDimension().name();
         if (!now.equals(dimension)) falls = 0;
         dimension = now;
-        places = falls < FALLS ? 0 : SkyDown.PLACES;
+        places = falls < FALLS && !refuses ? 0 : SkyDown.PLACES;
         fresh();
     }
 
@@ -77,8 +103,9 @@ final class SkyWork {
     private void fresh() {
         down = null;
         base = null;
-        low = falling = false;
-        held = searched = builds = looked = 0;
+        low = falling = slow = false;
+        quick = 0;
+        held = searched = builds = looked = climbs = climbing = looking = 0;
     }
 
     // ---- down ----
@@ -115,6 +142,7 @@ final class SkyWork {
     private Lander.Look tick(boolean nether, boolean may, Predicate<Cell> allowed) {
         if (down == null) {
             down = new SkyDown(nether, places, config.skyPace);
+            down.begin(side);
             if (nether) down.prefer(SkyWork::forest, c -> WorldBlocks.built(c.x(), c.y(), c.z()));
         }
         ground.letGo();
@@ -124,7 +152,8 @@ final class SkyWork {
         places = down.places();
         if (down.state() != SkyDown.State.FAILED) return look;
         places = SkyDown.PLACES;
-        fly.say("It can't build the portal in the air, because " + down.why() + ". It looks for a place on the ground.");
+        refuses = down.refuses();
+        fly.say("It can't build the portal in the air, because " + down.why() + ". It builds " + (refuses ? "on the ground for the rest of the trip." : "this one on the ground."));
         return null;
     }
 
@@ -134,6 +163,16 @@ final class SkyWork {
      * @return whether it is taken care of. If not, the usual flight goes on.
      */
     boolean overworld(boolean may) {
+        if (ground.y() >= SkyDown.LOW || coming()) climbing = 0;
+        else if (climbing > 0 && --climbing > 0) return false;
+        else if (!low && climbs < CLIMBS && Bag.count(Bag::rocket) > TO_CLIMB) {
+            // There is height to be had, and nothing else speaks against it up there.
+            climbs++;
+            climbing = CLIMBING;
+            fly.info("Too low for a portal in the air, so it climbs first");
+            fly.climbAway();
+            return false;
+        }
         Lander.Look look = tick(false, may && !fly.pushed(), c -> true);
         if (look != null) {
             low = true;
@@ -153,10 +192,18 @@ final class SkyWork {
         return false;
     }
 
-    /** One tick in the air in the nether. @return how to look, or null when the wings go on */
-    Lander.Look nether(boolean may, Predicate<Cell> allowed) {
+    /**
+     * One tick in the air in the nether.
+     * @param going whether it is on its way to one of the places
+     * @return how to look, or null when the wings go on
+     */
+    Lander.Look nether(boolean may, boolean going, Predicate<Cell> allowed) {
         Lander.Look look = tick(true, may, allowed);
-        if (look == null && down.found().stream().noneMatch(allowed) && ++searched > SEARCH) places = SkyDown.PLACES;
+        if (look == null && down.found().stream().noneMatch(allowed)) searched++;
+        if (look == null && wanted() && (searched > SEARCH || !going && ++looking > LONGEST)) {
+            places = SkyDown.PLACES;
+            fly.info("No place for a portal in the air here, so it looks for one on the ground");
+        }
         return look;
     }
 
@@ -184,10 +231,18 @@ final class SkyWork {
         return obsidian >= later * Frame.PIECES && obsidian + Bag.count(GroundWork::filler) >= later * (Frame.PIECES + SkyBase.FILLER);
     }
 
+    /** Ticks from one block of the frame to the next when it is built from one place, or 0. */
+    int pace() { return corners() ? 0 : SkyBase.pace(config.portalPace, quick); }
+    private boolean corners() { return slow || config.portalPace <= 0; }
+    /** The frame didn't work that way. After some more tries it goes with corners and steps. */
+    void slow(Frame f) { slow = SkyBase.slowly(ground, f, ++quick); }
+    private boolean slow;
+    private int quick;
+
     /** One tick of work on the bottom, or null when that is there. */
     Act base(Frame f, boolean alive) {
-        if (base == null && (!hangs(f) || SkyBase.ready(ground, f))) return null;
-        if (base == null) base = new SkyBase(f, config.groundPace);
+        if (base == null && (!hangs(f) || SkyBase.ready(ground, f, corners()))) return null;
+        if (base == null) base = new SkyBase(f, config.groundPace, corners());
         Act act = base.tick(ground, alive);
         if (base.state() == SkyBase.State.DONE) base = null;
         return act;

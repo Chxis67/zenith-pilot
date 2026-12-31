@@ -22,6 +22,12 @@ final class SkyRun {
     boolean covers = Boolean.parseBoolean(System.getProperty("covers", "true"));
     private boolean watched;
     private Cover cover;
+    /** Ticks between two blocks of the frame from one place, and whether that didn't work here. */
+    static final int QUICK = Integer.getInteger("quick", 2);
+    private boolean slow = QUICK == 0;
+    int slowed;
+    private int beside;
+    private int quicks;
     int places, falls, joined = 1000, downTicks, baseTicks, frameTicks, stood = -1, builders;
     double off, cut, startY = Double.NaN, lowest = Double.POSITIVE_INFINITY;
     String why = "";
@@ -45,6 +51,8 @@ final class SkyRun {
         builder = null;
         cover = null;
         watched = false;
+        slow = QUICK == 0;
+        quicks = 0;
         down = new SkyDown(nether, places, pace, new Chute(new Random(w.random.nextLong())));
     }
 
@@ -149,7 +157,7 @@ final class SkyRun {
                 return;
             }
         }
-        if (base != null || builder == null && !SkyBase.ready(w, frame)) {
+        if (base != null || builder == null && !SkyBase.ready(w, frame, slow)) {
             baseTicks++;
             if (w.ghasts > 0 && w.ghast(64)) {
                 flownOn++;
@@ -157,7 +165,7 @@ final class SkyRun {
                 wings.accept(this);
                 return;
             }
-            if (base == null) base = new SkyBase(frame, 6);
+            if (base == null) base = new SkyBase(frame, 6, slow);
             w.run(base.tick(w, w.alive()));
             if (base.state() == SkyBase.State.FAILED) {
                 failed = true;
@@ -173,9 +181,13 @@ final class SkyRun {
             return;
         }
         frameTicks++;
-        if (builder == null) builder = new Builder(frame, true, 6, 0);
+        if (builder == null) builder = new Builder(frame, true, 6, slow ? 0 : SkyBase.pace(QUICK, quicks));
         watched |= w.ghasts > 0 && w.ghast(64);
         if (watched && covers && builder.lights()) {
+            if (builder.quick()) {
+                builder = new Builder(frame, true, 6, 0);
+                return;
+            }
             if (cover == null) cover = new Cover(frame, Cover.CELLS, 6, pace);
             if (!cover.done()) {
                 w.run(cover.tick(w));
@@ -183,13 +195,22 @@ final class SkyRun {
             }
         }
         if (builder.state() == Builder.State.DONE) {
-            if (frame.lit(w)) {
+            // Put back beside it in the last step, it goes in again like the plugin.
+            beside = w.at(Walk.feet(w)) != Kind.PORTAL && w.onGround() ? beside + 1 : 0;
+            if (frame.lit(w) && beside <= 20) {
                 w.run(Act.still(w));
                 return;
             }
-            builder = new Builder(frame, true, 6, 0);
+            builder = new Builder(frame, true, 6, slow ? 0 : SkyBase.pace(QUICK, quicks));
         }
+        boolean quick = builder.quick();
         w.run(builder.tick(w, w.alive()));
+        if (quick && !builder.quick()) {
+            slowed++;
+            slow = SkyBase.slowly(w, frame, ++quicks);
+            builder = null;
+            return;
+        }
         if (builder.state() != Builder.State.FAILED) return;
         why = builder.why();
         builder = null;

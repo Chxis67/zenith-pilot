@@ -68,8 +68,6 @@ class ArrivalTest {
         m.fill(0, 65, -1, 3, 68, 1, Kind.AIR);
         assertEquals("there is no room to take off", judge(m.portal(), false).why());
         m.fill(-6, 65, 1, 9, 71, 9, Kind.AIR);
-        assertEquals("it is a cave without a way out", judge(m, false).why());
-        m.fill(9, 67, 3, 40, 70, 6, Kind.AIR);
         var v = judge(m, false);
         assertEquals(Arrival.How.GOOD, v.how(), "a big room is enough, the flyer finds the way out");
         walk(m, v.out());

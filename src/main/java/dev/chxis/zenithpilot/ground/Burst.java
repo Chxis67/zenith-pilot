@@ -14,6 +14,8 @@ final class Burst {
 
     /** Only the first of a side and of the top have nothing beside them. One of those is the very first, so that its answer is there early. */
     private static final int[][] ORDER = {{0, 3}, {1, 0}, {2, 0}, {0, 2}, {0, 1}, {3, 3}, {3, 2}, {3, 1}, {1, 4}, {2, 4}};
+    /** The same for who stands one higher, on a platform in the air: from there a block hides the one below it. */
+    private static final int[][] HIGHER = {{0, 1}, {1, 0}, {2, 0}, {0, 2}, {0, 3}, {3, 1}, {3, 2}, {3, 3}, {1, 4}, {2, 4}};
     private static final int REFUSED = 2, LOST = 8;
     /** The blocks come a little after the answer. Without one for longer than this it was lost. */
     private static final int AFTER = 5, NO_ANSWER = 100;
@@ -122,7 +124,7 @@ final class Burst {
     private Next next(Game g) {
         boolean asked = false;
         for (Click k : open) asked |= k.air && !air;
-        for (int[] o : ORDER) {
+        for (int[] o : g.y() < f.start().y() + 0.9 ? ORDER : HIGHER) {
             Cell c = f.cell(o);
             if (g.at(c) != Kind.AIR || open(c) || Reach.overlaps(c, g.x(), g.y(), g.z())) continue;
             Reach.Spot beside = Reach.put(g, g.x(), g.eye(), g.z(), c);

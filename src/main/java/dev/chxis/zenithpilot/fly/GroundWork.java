@@ -2,9 +2,10 @@ package dev.chxis.zenithpilot.fly;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
+import com.zenith.cache.data.entity.Entity;
+import com.zenith.mc.damage_type.DamageTypeRegistry;
 import com.zenith.Proxy;
 import com.zenith.cache.data.entity.EntityStandard;
-import com.zenith.cache.data.entity.Entity;
 import com.zenith.cache.data.entity.EntityLiving;
 import com.zenith.cache.data.entity.PotionEffect;
 import com.zenith.feature.player.ClickTarget;
@@ -35,6 +36,7 @@ import dev.chxis.zenithpilot.ground.Fight;
 import dev.chxis.zenithpilot.ground.Fire;
 import dev.chxis.zenithpilot.ground.Foot;
 import dev.chxis.zenithpilot.ground.Frame;
+import dev.chxis.zenithpilot.ground.Hollow;
 import dev.chxis.zenithpilot.ground.Kind;
 import dev.chxis.zenithpilot.ground.Reach;
 import dev.chxis.zenithpilot.ground.Site;
@@ -44,6 +46,7 @@ import dev.chxis.zenithpilot.ground.SkyBase;
 import dev.chxis.zenithpilot.ground.StepOut;
 import dev.chxis.zenithpilot.ground.Stuff;
 import dev.chxis.zenithpilot.ground.Swim;
+import dev.chxis.zenithpilot.ground.Tunnel;
 import dev.chxis.zenithpilot.ground.Walk;
 import dev.chxis.zenithpilot.trip.Trip;
 import dev.chxis.zenithpilot.ground.WayOut;
@@ -59,6 +62,7 @@ import org.geysermc.mcprotocollib.protocol.data.game.entity.EquipmentSlot;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.type.EntityType;
 import org.geysermc.mcprotocollib.protocol.data.game.item.ItemStack;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.ClientboundLoginPacket;
+import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.entity.ClientboundDamageEventPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.ClientboundRespawnPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.entity.player.ClientboundBlockChangedAckPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.entity.player.ClientboundSetHealthPacket;
@@ -110,6 +114,8 @@ public final class GroundWork extends Module implements Sky {
     private static final float FIT = 16;
     private static final double SLOWEST_TPS = 8;
     private static final int SOMETHING_LEFT = 20, FOR_PORTALS = 200;
+    /** Blocks. With a monster nearer than that it doesn't go on digging. */
+    private static final int COMPANY = 16;
 
     private static final Set<EntityType> ARCHERS = EnumSet.of(EntityType.SKELETON, EntityType.STRAY, EntityType.BOGGED, EntityType.PILLAGER, EntityType.WITCH, EntityType.BLAZE, EntityType.GHAST,
         EntityType.BREEZE, EntityType.SHULKER, EntityType.PHANTOM, EntityType.WITHER, EntityType.DROWNED, EntityType.WARDEN, EntityType.ILLUSIONER, EntityType.EVOKER);
@@ -127,8 +133,8 @@ public final class GroundWork extends Module implements Sky {
     private static final Set<EntityType> CALM = EnumSet.of(EntityType.PLAYER, EntityType.ZOMBIFIED_PIGLIN, EntityType.ENDERMAN, EntityType.PIGLIN, EntityType.HOGLIN, EntityType.IRON_GOLEM, EntityType.WOLF,
         EntityType.BEE, EntityType.POLAR_BEAR, EntityType.PANDA, EntityType.LLAMA, EntityType.TRADER_LLAMA);
 
-    /** The last four are only for a trip. */
-    enum What { STAND, PORTAL, OUT, BACK, OPEN, UP }
+    /** The last five are only for a trip. */
+    enum What { STAND, PORTAL, OUT, BACK, OPEN, UP, TUNNEL }
 
     /** Kept in a file, so that it goes on after a disconnect or a restart. What has been done is seen from the world. */
     private static final class Order {
@@ -173,6 +179,7 @@ public final class GroundWork extends Module implements Sky {
     private boolean watched;
     private StepOut stepOut;
     private WayOut wayOut;
+    private Tunnel tunnel;
     /** The height it began to dig at. */
     private double from;
     /** Ticks. Whatever is right beside it doesn't take longer. */
@@ -188,6 +195,9 @@ public final class GroundWork extends Module implements Sky {
     private int still, dressed, waitFull;
     /** It has the elytra on for the other side, so the chestplate stays off. */
     private boolean winged;
+    /** Ticks beside a portal that burns, while it should stand inside. */
+    private int beside;
+    private static final int BESIDE = 20;
     private int sinceJoin, sinceHurt = 1000, sinceApple = 1000, working, waitInPortal, stir, getting, soaked;
     private float lastHealth = -1, lastExtra;
     private int sinceTotem = 1000;
@@ -236,6 +246,7 @@ public final class GroundWork extends Module implements Sky {
         next.dimension = dimension;
         FlyModule.onBot(() -> {
             forget();
+            sky.begin();
             sky.again();
             order = next;
             save();
@@ -268,6 +279,16 @@ public final class GroundWork extends Module implements Sky {
 
     /** Up through the rock, from a place beside the portal. */
     void digUp(Cell aside) { job(What.UP, aside, "Stepping out of the portal"); }
+
+    /** Through the rock to where there is room to fly, from a place beside the portal. */
+    void tunnel(Hollow.Way way) {
+        job(What.TUNNEL, way.start(), "Stepping out of the portal");
+        tunnel = new Tunnel(way, config.groundPace);
+    }
+
+    /** Whether it has what it takes to dig a tunnel: a pickaxe that has enough left for the portals after that, and room for what it digs. */
+    boolean digs() { return pickaxe() && Bag.room(GroundWork::filler); }
+    private static boolean pickaxe() { return Bag.count(s -> stuff(Stuff.PICKAXE).test(s) && Bag.left(s) > FOR_PORTALS) > 0; }
 
     void build(int later) {
         this.later = later;
@@ -302,6 +323,7 @@ public final class GroundWork extends Module implements Sky {
         work = Work.BUSY;
         why = "";
         wayOut = null;
+        tunnel = null;
         order = next;
         save();
     }
@@ -329,6 +351,21 @@ public final class GroundWork extends Module implements Sky {
         if (TPS.getTPSValue() < SLOWEST_TPS) return "The server is too slow right now, " + TPS.getTPS() + " ticks a second";
         return null;
     }
+
+    /**
+     * Zenith's AntiAFK walks some blocks when nobody gives an order for a while. Up in the air and in the nether that can be
+     * the end, and there is always a tick without one: after a login, a pause or a trip that has ended. So this comes
+     * first in every tick, and whatever else the pilot wants goes before it.
+     */
+    void stay() {
+        if (!config.ground || !BOT.isOnGround() || !FlyModule.standing()) return;
+        boolean high = SkyBase.high(this, x(), y(), z());
+        if (!high && !nether()) return;
+        var in = InputRequest.builder().owner(this).priority(INPUT_PRIORITY - 1).input(Input.builder().sneaking(high).build());
+        if (++stayed % STIR == 0) in.yaw(BOT.getYaw() + (stayed / STIR % 2 == 0 ? 15 : -15)).pitch(BOT.getPitch());
+        INPUTS.submit(in.build());
+    }
+    private int stayed;
 
     boolean busy() { return config.ground && order != null; }
     boolean onFoot() { return busy() && order.landed; }
@@ -394,26 +431,38 @@ public final class GroundWork extends Module implements Sky {
     boolean tick(boolean airborne) {
         if (!busy()) return false;
         if (!order.trip) count();
-        if (order.landed && airborne && !BOT.isOnGround() && room() > FALLEN) order.landed = false; // the server went back in time
-        if (falls() && !nether()) {
+        boolean left = false;
+        if (order.landed && airborne && !BOT.isOnGround() && room() > FALLEN && !close()) {
+            order.landed = false; // the server went back in time
+            left = sky.hangs(order.frame); // or it was pushed off, and the elytra has opened before that looked like a fall
+        }
+        if (left || falls() && !nether()) {
             order.landed = false;
             order.frame = null;
             builder = null;
             stepOut = null;
             sky.forget();
         }
-        if (order.landed && order.what == What.PORTAL && order.frame == null && BOT.isOnGround()) order.frame = sky.frame(Walk.at(this, x(), y(), z()));
-        // Up there it keeps the elytra on.
-        if (sky.hangs(order.frame)) winged = true;
-        if (order.landed) return foot(airborne);
+        if (order.landed) {
+            upThere();
+            return foot(airborne);
+        }
         // At once, or it would try to get back into the glide.
         if (airborne && !(BOT.isOnGround() && FlyModule.standing())) return down();
         fly.landed();
+        sky.stood();
         order.landed = true;
         descent = null;
+        upThere(); // before anything looks for level ground
         save();
         if (!order.trip) fly.say(order.what == What.STAND ? "On the ground. It stays there until an order to fly, such as resume." : "On the ground. Now the portal.");
         return foot(true);
+    }
+
+    /** On a block in the air, the frame is the one that belongs to it, and the elytra stays on. */
+    private void upThere() {
+        if (order.what == What.PORTAL && order.frame == null && BOT.isOnGround()) order.frame = sky.frame(Walk.at(this, x(), y(), z()));
+        if (sky.hangs(order.frame)) winged = true;
     }
 
     /** Once per tick while there is something to do. */
@@ -444,6 +493,12 @@ public final class GroundWork extends Module implements Sky {
     private double room() {
         Cell c = Site.surface(blocks, (int) Math.floor(BOT.getX()), (int) Math.floor(BOT.getZ()));
         return c == null ? 0 : BOT.getY() - c.y();
+    }
+
+    /** Whether something is right below, also when it only stands on the edge of that. The surface is only looked up now and then, and a new block in the air isn't in there yet. */
+    private boolean close() {
+        for (int i = 0; i < 4; i++) for (int down = 0; down <= FALLEN; down++) if (at(Cell.at(x() + (i < 2 ? -0.3 : 0.3), y() - 0.01 - down, z() + (i % 2 == 0 ? -0.3 : 0.3))).floor()) return true;
+        return false;
     }
 
     private void health() {
@@ -535,11 +590,11 @@ public final class GroundWork extends Module implements Sky {
         }
         if ((healthKnown || BOT.isTouchingLava()) && getOut()) return true;
         if (stranger()) return true;
-        boolean ground = !airborne && BOT.isOnGround(), calm = builder == null || builder.calm();
+        boolean ground = !airborne && BOT.isOnGround(), calm = (builder == null || builder.calm()) && (tunnel == null || tunnel.calm());
         var body = body();
         List<Fight.Foe> foes = foes();
         boolean creeper = foes.stream().anyMatch(f -> f.type() == Fight.Type.CREEPER);
-        var stay = stay();
+        var stay = staying();
         // Each login beside those costs about 5 health, so it doesn't come back to them by itself. Into the portal beside it is quicker, unless they already hit it.
         var many = stay == Danger.Stay.PORTAL && !body.hurting() ? List.<Fight.Foe>of() : Fight.tooHard(this, foes);
         if (!many.isEmpty()) {
@@ -569,6 +624,7 @@ public final class GroundWork extends Module implements Sky {
         if (next.what() == Foot.What.FIGHT) {
             eat.reset();
             builder = null; // it may be pushed anywhere
+            if (tunnel != null) tunnel.again();
             input(fight.tick(this, foes, calm()), false);
             fly.doing("Fighting off " + (foes.size() == 1 ? "a monster" : foes.size() + " monsters"));
             return true;
@@ -596,11 +652,12 @@ public final class GroundWork extends Module implements Sky {
         if (order.what == What.BACK) return outside(order.text) || again();
         if (order.what == What.OPEN) return opening();
         if (order.what == What.UP) return builder == null && outside(order.text) || up();
+        if (order.what == What.TUNNEL) return outside(order.text) || digging();
         return still(order.text != null ? order.text : "On the ground. It takes off when you start or resume it");
     }
 
     private boolean held() {
-        if (builder != null) builder.again();
+        interrupted();
         if (stepOut == null && inPortal()) {
             Cell out = Arrival.aside(this, Walk.at(this, x(), y(), z()));
             if (out != null) stepOut = new StepOut(out);
@@ -682,7 +739,7 @@ public final class GroundWork extends Module implements Sky {
         working++;
         if (builder == null) {
             // What the pickaxe has left is for the portals first.
-            if (Bag.count(s -> stuff(Stuff.PICKAXE).test(s) && Bag.left(s) > FOR_PORTALS) == 0) return finished(Work.FAILED, "The pickaxe has too little left for digging up");
+            if (!pickaxe()) return finished(Work.FAILED, "The pickaxe has too little left for digging up");
             builder = new Builder(new DigUp(fly::runway), config.groundPace);
             from = y();
         }
@@ -693,6 +750,25 @@ public final class GroundWork extends Module implements Sky {
             case FAILED -> finished(Work.FAILED, "It can't dig up: " + builder.why() + ".");
             case DONE -> finished(Work.DONE, "It is out of the cave.");
         };
+    }
+
+    private boolean digging() {
+        if (tunnel == null) return finished(Work.FAILED, "It doesn't know the way any more");
+        working++;
+        if (seen().stream().anyMatch(m -> Math.hypot(Math.hypot(m.x() - x(), m.z() - z()), m.y() - y()) < COMPANY)) return finished(Work.FAILED, "Something dangerous came near while it was digging");
+        fly.doing("Digging to where there is room to fly");
+        input(tunnel.tick(this, silent < ALIVE), false);
+        return switch (tunnel.state()) {
+            case WORKING -> true;
+            case FAILED -> finished(Work.FAILED, "It can't dig there: " + tunnel.why());
+            case DONE -> finished(Work.DONE, "It has dug to where there is room to fly.");
+        };
+    }
+
+    /** Something else needs the hands for a while. */
+    private void interrupted() {
+        if (builder != null) builder.again();
+        if (tunnel != null) tunnel.again();
     }
 
     private static boolean nether() { return World.getCurrentDimension().name().contains("nether"); }
@@ -714,7 +790,7 @@ public final class GroundWork extends Module implements Sky {
         if (out == null) return leave("it couldn't get out of water, lava or fire. It is still beside it or in it, so be ready to get out at once before you start it or join", 0);
         if (eat.eating()) sinceApple = 1000; // that one was never finished
         eat.reset();
-        if (builder != null) builder.again();
+        interrupted();
         // On a platform the only way out may be over the edge.
         input(sky.hangs(order.frame) ? new Act(out.yaw(), out.pitch(), out.forward(), false, true, null) : out, false);
         fly.doing("Getting out of water, lava or fire");
@@ -727,7 +803,7 @@ public final class GroundWork extends Module implements Sky {
 
     /** Onto a dry block first, before anything else. In deep lava an enchanted apple on the way up, and then to the shore. */
     private boolean lava() {
-        if (builder != null) builder.again();
+        interrupted();
         // Eating takes longer than getting out.
         Act step = ++soaked > DASH ? null : Walk.out(this);
         if (step == null && soaked <= DASH && BOT.isOnGround() && has(Stuff.FILLER) > 0) {
@@ -766,7 +842,7 @@ public final class GroundWork extends Module implements Sky {
         if (!was && !eat.eating()) return false;
         // Not for one that it only wants, or it would wait for the next as if it had eaten it.
         if (eat.heals()) sinceApple = 0;
-        if (builder != null) builder.again();
+        interrupted();
         input(Act.look(BOT.getYaw(), BOT.getPitch()), click);
         fly.doing("Eating");
         return true;
@@ -872,12 +948,17 @@ public final class GroundWork extends Module implements Sky {
                 input(act, false);
                 return true;
             }
-            builder = new Builder(order.frame, order.through, config.groundPace, sky.hangs(order.frame) ? 0 : config.portalPace);
+            builder = new Builder(order.frame, order.through, config.groundPace, sky.hangs(order.frame) ? sky.pace() : config.portalPace);
         }
         if (order.through && order.frame.floods(this)) return finished(Work.FAILED, FLOODS);
         String shot = order.frame.lit(this) ? null : shot();
         if (shot != null) return finished(Work.FAILED, shot);
         if (config.coverPortals && nether() && order.through && watched && builder.lights() && !order.frame.lit(this)) {
+            // The quick way lights it from in front, but it is closed in from inside.
+            if (builder.quick()) {
+                builder = new Builder(order.frame, true, config.groundPace, 0);
+                return true;
+            }
             if (cover == null) cover = new Cover(order.frame, Math.min(Cover.CELLS, toSpare()), config.groundPace, config.skyPace);
             if (!cover.done()) {
                 fly.doing("Closing the portal in against ghasts");
@@ -894,7 +975,14 @@ public final class GroundWork extends Module implements Sky {
         int before = builder.took();
         boolean quick = builder.quick();
         input(builder.tick(this, silent < ALIVE), false);
-        if (quick && !builder.quick()) fly.info("No blocks in the air here, so it builds the portal with corners and steps");
+        if (quick && !builder.quick()) {
+            if (sky.hangs(order.frame)) sky.slow(order.frame);
+            if (!sky.hangs(order.frame) || sky.pace() == 0) fly.info("No blocks in the air here, so it builds the portal with corners and steps");
+        }
+        if (quick && !builder.quick() && sky.hangs(order.frame)) {
+            builder = null;
+            return true;
+        }
         if (before < 0 && builder.took() >= 0) fly.info("The portal burns {} ticks after its first block", builder.took());
         return switch (builder.state()) {
             case WORKING -> true;
@@ -909,6 +997,13 @@ public final class GroundWork extends Module implements Sky {
                     // A fireball has put it out. So it lights it again.
                     builder = null;
                     waitInPortal = 0;
+                    yield true;
+                }
+                // The server may have put it back beside it in the last step.
+                beside = !inside && BOT.isOnGround() ? beside + 1 : 0;
+                if (beside > BESIDE) {
+                    beside = 0;
+                    builder = null;
                     yield true;
                 }
                 fly.doing("Waiting in the portal");
@@ -1125,7 +1220,7 @@ public final class GroundWork extends Module implements Sky {
         return t == EntityType.CREEPER || ARCHERS.contains(t) || MONSTERS.contains(t) || (t == EntityType.ENDERMAN || t == EntityType.ZOMBIFIED_PIGLIN) && e instanceof EntityLiving l && angry(l);
     }
 
-    private Danger.Stay stay() {
+    private Danger.Stay staying() {
         boolean cornered = order.trip ? fly.tripWork().cornered() : order.mobs >= Trip.MOBS;
         if (cornered) return Danger.Stay.LAST;
         if (!(order.trip ? fly.tripWork().back() : order.fled)) return Danger.Stay.NEW;
@@ -1347,6 +1442,10 @@ public final class GroundWork extends Module implements Sky {
                     if (p.getHealth() <= 0) s.executeInEventLoop(fly.tripWork()::died);
                     return p;
                 })
+                .inbound(ClientboundDamageEventPacket.class, (p, s) -> {
+                    if (p.getEntityId() == CACHE.getPlayerCache().getEntityId()) s.executeInEventLoop(() -> hit(p));
+                    return p;
+                })
                 .inbound(ClientboundLoginPacket.class, (p, s) -> {
                     newWorld();
                     s.executeInEventLoop(fly.tripWork()::login);
@@ -1369,6 +1468,22 @@ public final class GroundWork extends Module implements Sky {
     }
 
     /** Zenith takes health and food to be full until the server tells. */
+    /** Tells what hurts it, but not every bit of fire. */
+    private void hit(ClientboundDamageEventPacket p) {
+        var type = DamageTypeRegistry.REGISTRY.get(p.getSourceTypeId());
+        if (type != null && type.name().endsWith("fly_into_wall")) fly.tripWork().wall();
+        Entity who = CACHE.getEntityCache().get(p.getSourceCauseId());
+        String what = (type == null ? "something" : type.name()) + (who == null ? "" : " from a " + who.getEntityType().name().toLowerCase(java.util.Locale.ROOT) + " "
+            + Math.round(Math.hypot(Math.hypot(who.getX() - x(), who.getZ() - z()), who.getY() - y())) + " blocks away");
+        long now = System.nanoTime();
+        if (type != null && type.name().equals(hitBy) && now - hitAt < 5_000_000_000L && who == null) return;
+        hitBy = type == null ? "" : type.name();
+        hitAt = now;
+        fly.info("Hurt by {}", what);
+    }
+    private String hitBy = "";
+    private long hitAt;
+
     private void newWorld() {
         healthKnown = false;
         healthWait = answered = 0;

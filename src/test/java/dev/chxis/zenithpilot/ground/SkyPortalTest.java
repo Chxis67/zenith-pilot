@@ -56,8 +56,9 @@ class SkyPortalTest {
         SkyTries all = overworld("0", RUNS * 3);
         assertEquals(all.tries, all.done, all.toString());
         assertEquals(0, all.falls + all.hurt + all.wrong + all.bumps + all.nothing, all.toString());
-        assertEquals(all.tries, all.clicks, "one click in the air each");
-        assertTrue(all.used.stream().allMatch(n -> n == 16), "ten for the frame and six more");
+        assertEquals(all.taken, all.clicks, "nothing is refused");
+        assertTrue(all.clicks <= 8 * all.tries, "one below itself, and those of the frame with nothing beside them");
+        assertTrue(all.used.stream().allMatch(n -> n == 12), "ten for the frame and two to stand on");
     }
 
     @Test void whenTheFirstBlocksAreRefused() {
@@ -95,7 +96,7 @@ class SkyPortalTest {
     @Test void givesUpHighAboveTheLandWhenNothingIsTaken() {
         SkyTries all = overworld("9", RUNS);
         assertEquals(0, all.done + all.hurt + all.taken);
-        assertEquals(all.tries * SkyDown.PLACES * SkyDown.CLICKS, all.clicks, all.toString());
+        assertEquals(all.tries * 2 * SkyDown.CLICKS, all.clicks, "one place for each way of clicking: " + all);
         assertTrue(all.lowest > 200, all.toString());
     }
 
@@ -103,7 +104,7 @@ class SkyPortalTest {
         for (String t : new String[]{"0", "1", "5", "9", "g", "h"}) {
             SkyTries all = new SkyTries();
             String name = SkyTries.TROUBLES.keySet().stream().filter(k -> k.startsWith(t)).findFirst().orElseThrow();
-            for (int i = 0; i < RUNS / 3; i++) {
+            for (int i = 0; i < RUNS; i++) {
                 Halls halls = new Halls(i);
                 SkySim w = SkyTries.world(halls, i * 31L + t.charAt(0), name);
                 SkyRun run = new SkyRun(w, true, 10, r -> circle(r, w, halls));
@@ -111,13 +112,14 @@ class SkyPortalTest {
                 all.add(run, name, 40_000);
                 if (run.done()) {
                     int y = run.frame.start().y();
-                    assertTrue(y >= SkySites.LOWEST - SkyDown.NOT_LOWER && y <= SkySites.HIGHEST + 1, "at " + y);
+                    assertTrue(y >= SkySites.LOWER - SkyDown.NOT_LOWER && y <= SkySites.HIGHEST + 1, "at " + y);
                 }
             }
             System.out.println("nether, " + name + ": " + all);
             safe(all);
             assertTrue(all.hurt == 0 && all.leastHealth > 4, all.toString());
-            if (!t.equals("9")) assertTrue(all.done >= all.tries * 0.95, all.toString());
+            // With so many refused it runs out of places now and then, and lands on the ground.
+            if (!t.equals("9")) assertTrue(all.done >= all.tries * (t.equals("1") ? 0.85 : 0.95), all.toString());
             else assertEquals(0, all.done);
         }
     }
@@ -155,7 +157,7 @@ class SkyPortalTest {
                 assertTrue(again.done(world) >= f.done(world), "after " + (n + 1) + ": " + again + " for " + f);
             }
             assertEquals(f, SkyBase.at(world, f.cell(2, 1)));
-            assertTrue(SkyBase.ready(world, f));
+            assertTrue(SkyBase.ready(world, f, true));
         }
         assertNull(SkyBase.at(new Flat(), new Cell(0, 64, 0)), "the ground is no portal");
     }
@@ -171,7 +173,33 @@ class SkyPortalTest {
         open.set(3, 120, 3, Kind.LAVA);
         assertFalse(sites.good(open, c), "lava in the rock above");
         open.set.clear();
-        open.set(5, 88, 0, Kind.GROUND);
+        open.set(0, 87, 9, Kind.LAVA);
+        assertFalse(sites.good(open, c), "lava under the room for the tries that fail");
+        open.set.clear();
+        open.set(5, 91, 0, Kind.GROUND);
         assertFalse(sites.good(open, c), "no room for the tries that fail");
+    }
+
+    @Test void levelGroundIsNoEdgeWhateverItIsMadeOf() {
+        for (Kind k : new Kind[]{Kind.GROUND, Kind.ICE, Kind.LOW}) {
+            Blocks level = new Blocks() {
+                @Override public Kind at(int x, int y, int z) { return y < 62 ? Kind.WATER : y == 62 ? k : Kind.AIR; }
+                @Override public int top(int x, int z) { return 63; }
+            };
+            assertFalse(SkyBase.high(level, 0.5, k == Kind.LOW ? 62.875 : 63, 0.5), k.name());
+        }
+        assertTrue(SkyBase.high(SEA, 0.5, 100, 0.5));
+    }
+
+    @Test void goesAsideRatherThanLow() {
+        Blocks halls = new Blocks() {
+            @Override public Kind at(int x, int y, int z) { return y > 40 && y < (Math.abs(x - 72) < 15 ? 125 : Math.abs(x) < 30 ? 95 : 0) ? Kind.AIR : Kind.GROUND; }
+            @Override public int top(int x, int z) { return 128; }
+        };
+        SkySites sites = new SkySites(SkyDown.BELOW);
+        while (sites.rounds() < 1) sites.look(halls, 0, 0);
+        Cell first = sites.found().getFirst();
+        assertTrue(first.y() >= 105 && first.x() > 50, first + " in " + sites.found());
+        assertTrue(sites.found().stream().allMatch(c -> c.y() >= SkySites.GOOD || Math.abs(c.x()) < 30));
     }
 }

@@ -14,14 +14,18 @@ public final class SkyDown {
     public static final int PLACES = 3, CLICKS = 5;
     /** Where it slows down in the overworld: the portal needs six blocks of the 319. Lower than this it lands on the ground instead. */
     private static final int OVERWORLD = 290, LOWEST = 200;
+    /** Too low to begin with it in the overworld. */
+    public static final int LOW = LOWEST + 17;
     /** Free space over the land there. */
     private static final int SPARE = 12, AROUND = 32, STEP = 4;
     private static final double AHEAD = 25, NEXT_START = 4;
     /** Blocks above the wanted height of the block at which it should be slow, and from where on it is over the place for sure. */
-    private static final int START = 5, TAKES_OVER = 4;
+    private static final int START = 5, TAKES_OVER = 4, RIGHT_ABOVE = 4;
+    /** Who circles over a place in the nether has to be this much higher than over one on the ground. The block goes as far down as it takes for that. */
+    public static final int OVER = START;
     /** Free blocks under a place in the nether, for the clicks that fail. */
-    static final int BELOW = 14, NOT_LOWER = 11;
-    private static final int SAME = 12;
+    static final int BELOW = 10, NOT_LOWER = 7;
+    private static final int SAME = 12, LOOK_EVERY = 4;
 
     private final boolean nether;
     private final int pace;
@@ -29,7 +33,7 @@ public final class SkyDown {
     private final Chute chute;
     private AirStep step;
     private Cell bad;
-    private int places, clicks;
+    private int places, clicks, refused;
     private String why = "";
     private State state = State.FLYING;
 
@@ -53,6 +57,8 @@ public final class SkyDown {
     public Cell block() { return step.block(); }
     /** Places where it has clicked in vain. */
     public int places() { return places; }
+    /** Whether the server has said no to both ways of clicking, each as often as it tries. More of the same only costs height. */
+    public boolean refuses() { return refused >= 2; }
     public int clicks() { return clicks + (step == null ? 0 : step.clicks()); }
     /** Whether it has clicked here, so that being thrown out now would count as a place that failed. */
     public boolean trying() { return state == State.COMING && step != null && step.clicks() > 0; }
@@ -78,10 +84,12 @@ public final class SkyDown {
         if (step.state() != AirStep.State.FAILED) return look;
         why = step.why();
         clicks += step.clicks();
+        refused = step.refused() ? refused + 1 : 0;
+        if (refuses()) why = "the server took none of " + clicks + " blocks in the air";
         bad = Cell.at(g.x(), g.y(), g.z());
         step = null;
         chute.stop();
-        state = ++places >= PLACES ? State.FAILED : State.FLYING;
+        state = ++places >= PLACES || refuses() ? State.FAILED : State.FLYING;
         return state == State.FAILED ? null : look;
     }
 
@@ -94,6 +102,12 @@ public final class SkyDown {
         sites.built(built);
     }
     private Predicate<Cell> liked = c -> false;
+
+    /** @param side which way of clicking it begins with, see {@link AirStep}. The other one gets its turn at the next place */
+    public void begin(boolean side) { sideFirst = side; }
+    private boolean sideFirst;
+    /** The way of clicking at the place it is at. */
+    public boolean side() { return sideFirst != (places % 2 == 1); }
 
     /** Something came up. It looks for another place, as long as it hasn't clicked here. */
     public void leave() {
@@ -109,14 +123,14 @@ public final class SkyDown {
 
     /** In the overworld nothing is up there, so it goes down right ahead. */
     private Lander.Look overLand(Sky g, boolean may, Predicate<Cell> allowed) {
-        if (g.y() < LOWEST + START + SPARE) {
+        if (g.y() < LOW) {
             state = State.FAILED;
             why = "it is too low for a portal in the air";
             return null;
         }
         if (!may) return null;
         Cell c = new Cell((int) Math.floor(g.x() + g.vx() * AHEAD), (int) Math.min(OVERWORLD, g.y() - NEXT_START), (int) Math.floor(g.z() + g.vz() * AHEAD));
-        if (empty(g, c) && allowed.test(c)) step = new AirStep(c, LOWEST, CLICKS, pause());
+        if (empty(g, c) && allowed.test(c)) step = new AirStep(c, LOWEST, CLICKS, pause(), side());
         return null;
     }
 
@@ -133,7 +147,10 @@ public final class SkyDown {
         if (!may && chute.site() == null) return null;
         List<Cell> places = sites.found().stream().filter(c -> allowed.test(c) && (bad == null || bad.distance(c) > SAME)).toList();
         if (places.stream().anyMatch(liked)) places = places.stream().filter(liked).toList();
-        places = places.stream().map(c -> c.up(START)).toList();
+        if (chute.site() == null) {
+            if (++ticks % LOOK_EVERY != 0) return null;
+            places = places.stream().map(c -> below(g, c)).filter(java.util.Objects::nonNull).toList();
+        }
         Glide now = new Glide();
         now.x = g.x();
         now.y = g.y();
@@ -145,9 +162,19 @@ public final class SkyDown {
         now.pitch = g.pitch();
         Lander.Look way = chute.tick(g, now, places);
         Cell to = chute.site();
-        if (way != null && g.y() - to.y() < TAKES_OVER) step = new AirStep(to, to.y() - START - NOT_LOWER, CLICKS, pause());
+        // Not from the side: only the way down looks at what is in between.
+        if (way != null && g.y() - to.y() < TAKES_OVER && Math.hypot(to.middleX() - g.x(), to.middleZ() - g.z()) < RIGHT_ABOVE) step = new AirStep(to, to.y() - START - NOT_LOWER, CLICKS, pause(), side());
         return way;
     }
+
+    /** Where it would be slow, above this place or lower in the same column, so that it can glide there from here. */
+    private Cell below(Sky g, Cell c) {
+        int y = Math.min(c.y(), (int) Math.floor(g.y()) - START - 2);
+        if (y < SkySites.LOWER) return null;
+        Cell lower = c.up(y - c.y());
+        return y == c.y() || sites.good(g, lower) ? lower.up(START) : null;
+    }
+    private int ticks;
 
     /** What it has found so far, best first. */
     public List<Cell> found() { return sites.found().stream().sorted(java.util.Comparator.comparing(c -> !liked.test(c))).toList(); }

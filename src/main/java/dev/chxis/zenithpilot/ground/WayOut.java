@@ -113,6 +113,16 @@ public final class WayOut {
         return dig(g, way.dig.getFirst());
     }
 
+    /** Puts a block into what has run in there. The answer to the last one comes first. */
+    Act close(Game g, Cell c) {
+        since++;
+        if (waiting >= 0) {
+            if (!g.answered(waiting) && ++waited < NO_ANSWER) return Act.still(g);
+            waiting = -1;
+        }
+        return put(g, c);
+    }
+
     private Act end(Game g, State how, String text) {
         state = how;
         why = text;

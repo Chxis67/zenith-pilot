@@ -2,6 +2,8 @@ package dev.chxis.zenithpilot.fly;
 
 import dev.chxis.zenithpilot.ground.Cell;
 import dev.chxis.zenithpilot.ground.Choice;
+import com.zenith.mc.block.BlockRegistry;
+import dev.chxis.zenithpilot.trip.Trip;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.MetadataTypes;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.type.BooleanEntityMetadata;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.type.EntityType;
@@ -58,6 +60,67 @@ class DangerTest {
 
     private List<Integer> hits() {
         return c.sent.stream().filter(p -> p instanceof ServerboundInteractPacket).map(p -> ((ServerboundInteractPacket) p).getEntityId()).toList();
+    }
+
+    /** In a low hollow of the nether, on its way through the rock to a wide place. */
+    private void digs() {
+        c.world(true, 3, (x, y, z) -> BlockRegistry.NETHERRACK.minStateId());
+        int up = FakeClient.FLOOR;
+        for (int x = 5; x <= 11; x++) for (int y = up; y < up + 4; y++) for (int z = 5; z <= 20; z++) c.block(x, y, z, "air");
+        for (int x = 16; x < 64; x++) for (int y = up - 10; y < up + 15; y++) for (int z = -4; z <= 20; z++) c.block(x, y, z, "air");
+        c.portal();
+        c.put(31, "netherite_sword", 1);
+        c.leg(Trip.Leg.IN);
+        for (int i = 0; i < 100 && !c.doing().contains("Digging to where"); i++) {
+            c.tick(2);
+            c.settle();
+            // Out of the portal to where the tunnel begins. Nothing moves by itself here.
+            if (c.doing().contains("Stepping out") && FakeClient.get(FakeClient.get(c.fly.ground(), "order"), "at") instanceof Cell to) c.at(to.middleX(), up, to.middleZ());
+        }
+        assertTrue(c.doing().contains("Digging to where"), c.doing());
+        c.sent.clear();
+    }
+
+    @Test void stopsDiggingWhenAMonsterComes() {
+        digs();
+        c.monster(EntityType.ZOMBIE, 5, 8.5, FakeClient.FLOOR, 20.5, false);
+        c.tick(5);
+        assertFalse(c.doing().contains("Digging"), c.doing());
+        for (int i = 0; i < 400 && !c.doing().contains("Going back"); i++) c.tick(1);
+        assertEquals(List.of(), c.outs, c.doing());
+        assertTrue(c.doing().contains("Going back"), "the portal is still beside it: " + c.doing());
+    }
+
+    @Test void hitsBackInTheMiddleOfDigging() {
+        digs();
+        c.monster(EntityType.ZOMBIE, 5, 8.5, FakeClient.FLOOR, 10.5, false);
+        c.tick(60);
+        assertEquals(List.of(), c.outs, c.doing());
+        assertTrue(hits().size() >= 2 && hits().stream().allMatch(i -> i == 5), hits() + c.doing());
+        CACHE.getEntityCache().getEntities().remove(5);
+        c.tick(100);
+        assertEquals(List.of(), c.outs, c.doing());
+        assertFalse(c.doing().contains("Fighting"), c.doing());
+        assertTrue(c.doing().contains("Digging") || c.doing().contains("Going back"), c.doing());
+    }
+
+    /** Whoever starts it again finds it beside the rock, with the way it wanted to dig forgotten. */
+    @Test void leavesTwoEndermenInTheMiddleOfDiggingAndGoesOnLater() {
+        digs();
+        for (int i = 5; i < 7; i++) c.monster(EntityType.ENDERMAN, i, 8.5 + (i - 5), FakeClient.FLOOR, 13.5, true);
+        c.tick(3);
+        assertEquals(List.of(0), c.outs, c.doing());
+        assertTrue(c.warning().contains("2 angry endermen"), c.warning());
+        CACHE.getEntityCache().getEntities().clear();
+        c.outs.clear();
+        c.joinAgain();
+        for (int i = 0; i < 60; i++) {
+            c.tick(3);
+            c.settle();
+        }
+        assertEquals(List.of(), c.outs, c.doing() + c.warning());
+        assertTrue(c.doing().contains("Digging") || c.doing().contains("Going back"), c.doing());
+        assertTrue(c.saved().hollows <= 1, "one way back at most for that: " + c.saved().hollows);
     }
 
     @Test void hitsBackAtAnAngryEnderman() {

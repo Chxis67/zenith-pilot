@@ -15,6 +15,8 @@ public interface Wings {
      */
     Trip.Work above(double x, double y, double z, boolean calm);
     String why();
+    /** Whether the last flight ended because it is too narrow there to fly. It is on the ground then, or nearly. */
+    default boolean tight() { return false; }
     /** What has nearly run out for flying, or null. */
     String low();
     /** Whether lava is going to run near a place, as soon as someone comes near enough that the server moves it. */

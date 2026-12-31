@@ -50,8 +50,9 @@ final class SkySim implements Sky {
     final Glide g = new Glide();
     boolean onGround, sneak, gliding = true;
     private boolean moving;
-    private int sequence, answered, sinceStart = 100, digTicks;
-    private Stuff hand;
+    private int sequence, sinceStart = 100, digTicks;
+    int answered;
+    Stuff hand;
     private Cell digging;
 
     // the server
@@ -183,6 +184,17 @@ final class SkySim implements Sky {
         }
         boolean no = back || airClicks <= firstRefused || now - lastAir < (long) gap * TICK || random.nextDouble() < refuseAir || real(c) != Kind.AIR || touches(body(), c);
         lastAir = now;
+        look = c;
+        double eye = sy + eyes(sglide, ssneak);
+        if (switch (spot.side()) {
+            case UP -> eye <= c.y() + 1;
+            case WEST -> sx >= c.x();
+            case EAST -> sx <= c.x() + 1;
+            case NORTH -> sz >= c.z();
+            case SOUTH -> sz <= c.z() + 1;
+            default -> eye >= c.y();
+        }) unseen++;
+        no |= unseen > unseenMost;
         if (no) {
             airRefused++;
             answer(() -> seen.put(c, real(c)));
@@ -252,7 +264,19 @@ final class SkySim implements Sky {
         return false;
     }
 
+    /** Clicks at a side nobody can see from there, and ones without looking there in that tick or right before. An anti-cheat counts them, and refuses when it has seen too many. */
+    int unseen, unlooked, unseenMost = Integer.MAX_VALUE;
+    private Cell look;
+
+    private static boolean looksAt(Cell c, double x, double y, double z, float yaw, float pitch) {
+        double a = Math.toRadians(yaw), p = Math.toRadians(pitch), dx = -Math.sin(a) * Math.cos(p), dy = -Math.sin(p), dz = Math.cos(a) * Math.cos(p);
+        for (double d = 0; d < 5; d += 0.02) if (Cell.at(x + dx * d, y + dy * d, z + dz * d).equals(c)) return true;
+        return false;
+    }
+
     private void moved(double x, double y, double z, float yaw, float pitch, boolean ground) {
+        if (look != null && !looksAt(look, x, y + eyes(sglide, ssneak), z, yaw, pitch) && !looksAt(look, sx, sy + eyes(sglide, ssneak), sz, syaw, spitch)) unlooked++;
+        look = null;
         if (back) return;
         double tall = sglide ? 0.6 : ssneak ? 1.5 : 1.8;
         for (int cx = (int) Math.floor(x - 0.3); cx <= (int) Math.floor(x + 0.3); cx++) for (int cz = (int) Math.floor(z - 0.3); cz <= (int) Math.floor(z + 0.3); cz++)
