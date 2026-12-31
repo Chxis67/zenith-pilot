@@ -32,13 +32,20 @@ final class FakeGame {
         /** Chance to be moved back for each time it stands still in the air away from missing land, and for each change of elytra to fail. */
         double stopRefused, swapFails;
         boolean startFalling;
+        /** Whether lava runs, how many flights go through land where it ran long ago, and in bundles of how many ticks we hear of it. */
+        boolean flow = Boolean.parseBoolean(System.getProperty("flow", "true"));
+        double oldLand = 0.25;
+        int bundle = 1;
+        /** On a slow server eating takes up to so many ticks more, and now and then it comes to nothing. */
+        int eatsLonger;
+        double eatFails;
         int routeTicks = 4;
     }
 
     private record Event(int tick, long order, Runnable what) { }
     private static final class Ball { double x, y, z, vx, vy, vz, ax, ay, az; int from, age; }
 
-    static final int CIRCLES = 300;
+    static final int CIRCLES = 300, FORGOTTEN = 24;
 
     final Terrain terrain;
     final Faults faults;
@@ -47,14 +54,34 @@ final class FakeGame {
     final NetherFlight flight;
     private final PriorityQueue<Event> events = new PriorityQueue<>((a, b) -> a.tick != b.tick ? Integer.compare(a.tick, b.tick) : Long.compare(a.order, b.order));
     private long eventOrder;
+    /** Lava as it is on the server when that hears where we are now, and as far as we have been told. */
+    final Flow flow;
+    private final Map<Long, long[]> toldLava = new HashMap<>();
+    private final int ticked;
+    private final boolean oldLand;
+    private int newsAt;
     private int session;
 
     int t;
-    double x, y, z, vx, vy, vz, fallen, health = 20;
+    double x, y, z, vx, vy, vz, fallen;
     boolean onGround, gliding, jumpHeld, inLava, movedBack;
-    int burningUntil, hurtAt = -99, onFireUntil;
+    int burningUntil, hurtAt = -99;
+    private double lastHurt;
     boolean burning;
     int rockets = 640, wear = 432, spares = 4;
+    /** Food, what is on top of the health, and until when the effects last. */
+    double health = 20, extra, saturation = 14.4, exhaustion;
+    int food = 20, healTimer, fireTicks, regenUntil, extraUntil, proofUntil, toughUntil;
+    int steaks = 64, apples = 16, enchanted = 8, potions, totems = 5;
+    boolean totemInHand = true;
+    private NetherFlight.Use eats = NetherFlight.Use.NOTHING;
+    private int eaten, eatsFor;
+    private boolean popped;
+    private record Known(NetherFlight.Body body, NetherFlight.Bag bag) { }
+    private final ArrayDeque<Known> known = new ArrayDeque<>();
+    private Known heard;
+    /** Netherite without the chestplate, and with plain or fire protection on it: how much of the damage of lava gets through. */
+    double lavaHurts = 4 * (1 - (12 - 4 / 4.25) / 25);
     private final ArrayDeque<double[]> past = new ArrayDeque<>();
     private final List<Ball> balls = new ArrayList<>();
     private final int ping;
@@ -70,8 +97,9 @@ final class FakeGame {
     // What came of it.
     String name = "", end, how = "";
     boolean dead;
-    int touches, landings, lavaTicks, lavaTouches, usedRockets, wornOff, backs, ownBacks, holds, stops, waits, noWayOut, rejoins, shots, ballHits, softTouches, stoodStill;
+    int touches, landings, lavaTicks, lavaTouches, ranTouches, usedRockets, wornOff, backs, ownBacks, holds, stops, waits, noWayOut, rejoins, shots, ballHits, softTouches, stoodStill;
     double flown, damage, least = 20;
+    int pops, ateFood, ateApples, ateEnchanted, drank, firstPop, leftInLava;
     long nanos, worstNanos, searchNanos, worstSearch;
     int searches;
     private long asked;
@@ -94,6 +122,16 @@ final class FakeGame {
         ping = (int) Math.round(between(faults.pingFrom, faults.pingTo) / 50.0);
         view = (int) Math.round(between(faults.viewFrom, faults.viewTo));
         chunksPerTick = between(faults.chunksFrom, faults.chunksTo) / 20;
+        // Other dice, so that the same seed starts the same with and without it.
+        Random r = new Random(seed * 31 + 7);
+        ticked = 3 + r.nextInt(Math.max(1, view - 2));
+        oldLand = r.nextDouble() < faults.oldLand;
+        flow = !faults.flow ? null : new Flow(terrain, seed, (bx, by, bz, lava) -> {
+            // As old as the whole way there and back: that much later the server judges where we are.
+            newsAt = Math.max(newsAt, t + Math.max(1, ping + (faults.jitter == 0 ? 0 : r.nextInt(faults.jitter + 1))));
+            newsAt = (newsAt + faults.bundle - 1) / faults.bundle * faults.bundle;
+            events.add(new Event(newsAt, eventOrder++, () -> told(bx, by, bz, lava)));
+        });
         flight = new NetherFlight(land, goalX, goalZ, tolerance, new Router() {
             private RouteSearch.Route found;
             private int at;
@@ -119,12 +157,63 @@ final class FakeGame {
             @Override public boolean busy() { return busy; }
         });
         flight.mayStop(!Boolean.getBoolean("neverStop"));
+        if (oldLand) {
+            runLava();
+            while (!events.isEmpty()) events.poll().what.run();
+        }
         if (faults.startFalling) join();
         else {
             // Everything in sight is there already, and it glides.
             gliding = true;
             for (int i = 0; i < 4; i++) serve(true);
         }
+    }
+
+    private void told(int bx, int by, int bz, boolean lava) {
+        long[] bits = toldLava.computeIfAbsent(key(bx >> 4, bz >> 4), k -> new long[Land.LONGS]);
+        int i = ((bz & 15) * 16 + (bx & 15)) * 2 + (by >> 6);
+        bits[i] = lava ? bits[i] | 1L << by : bits[i] & ~(1L << by);
+        if (sent.containsKey(key(bx >> 4, bz >> 4))) land.changed(bx, by, bz, lava, lava, false, false);
+    }
+
+    /** What is there. */
+    private int block(int bx, int by, int bz) { return flow != null && flow.lava(bx, by, bz) ? Terrain.LAVA : terrain.block(bx, by, bz); }
+
+    private boolean toldLava(int bx, int by, int bz) {
+        if (terrain.block(bx, by, bz) == Terrain.LAVA) return true;
+        if (by < 0 || by >= Land.HEIGHT) return false;
+        long[] bits = toldLava.get(key(bx >> 4, bz >> 4));
+        return bits != null && (bits[((bz & 15) * 16 + (bx & 15)) * 2 + (by >> 6)] >>> by & 1) != 0;
+    }
+
+    private void came(int px, int pz) {
+        var p = terrain.at(px, pz);
+        long[] ran = toldLava.get(key(px, pz));
+        if (ran == null) {
+            land.came(px, pz, p.blocks());
+            return;
+        }
+        var b = p.blocks();
+        long[] blocked = b.blocked().clone(), lava = b.lava().clone(), light = b.light().clone();
+        for (int i = 0; i < ran.length; i++) {
+            blocked[i] |= ran[i];
+            lava[i] |= ran[i];
+            light[i] &= ~ran[i];
+        }
+        land.came(px, pz, new Land.Blocks(blocked, lava, b.still(), light));
+    }
+
+    private void runLava() {
+        if (flow == null) return;
+        int cx = Land.chunk(x), cz = Land.chunk(z), far = view + 2;
+        if (oldLand) for (int dz = -far; dz <= far; dz++) for (int dx = -far; dx <= far; dx++) flow.old(cx + dx, cz + dz);
+        else {
+            flow.around(cx, cz, ticked);
+            flow.tick(t);
+        }
+        if (t % 200 != 0) return;
+        flow.forget(cx, cz, FORGOTTEN);
+        toldLava.keySet().removeIf(k -> Math.abs((int) (k >> 32) - cx) > FORGOTTEN || Math.abs((int) (long) k - cz) > FORGOTTEN);
     }
 
     private double between(double from, double to) { return from + random.nextDouble() * (to - from); }
@@ -153,29 +242,35 @@ final class FakeGame {
     /** One tick. Returns whether it goes on. */
     boolean tick() {
         t++;
+        runLava();
         while (t >= stalledUntil && !events.isEmpty() && events.peek().tick <= t) events.poll().what.run();
         serve(false);
         land.settle((cx, cz) -> sent.getOrDefault(key(cx, cz), Integer.MAX_VALUE) <= t);
         trouble();
         burning = t < burningUntil;
+        // Our health and what we have we know as late as everything else.
+        known.add(new Known(new NetherFlight.Body(health, extra, food, saturation, Math.max(0, proofUntil - t), fireTicks > 0), new NetherFlight.Bag(steaks, apples, enchanted, potions, totems, totemInHand)));
+        while (known.size() > (t < stalledUntil ? 1000 : ping + 1)) known.poll();
+        if (heard == null || t >= stalledUntil) heard = known.peek();
         List<NetherFlight.Fireball> seen = new ArrayList<>();
         for (Ball b : balls) if (b.age > oneWay()) seen.add(new NetherFlight.Fireball(b.x, b.y, b.z, b.vx, b.vy, b.vz));
         asked = 0;
         long began = System.nanoTime();
-        var order = flight.tick(new NetherFlight.Now(x, y, z, vx, vy, vz, onGround, inLava, gliding, burning, health, rockets, wear, spares, ping, movedBack, seen));
+        var order = flight.tick(new NetherFlight.Now(x, y, z, vx, vy, vz, onGround, inLava, gliding, burning, heard.body, heard.bag, rockets, wear, spares, ping, movedBack, popped, seen));
         long took = System.nanoTime() - began;
         nanos += took -= asked;
         worstNanos = Math.max(worstNanos, took);
         if ((t & 15) == 0) tickMicros.add((int) (took / 1000));
-        movedBack = false;
+        movedBack = popped = false;
         if (order.kind() != NetherFlight.Kind.LOG_OUT && !flight.wayOut() && !onGround) noWayOut++;
         if (flight.waiting()) waits++;
         if (keepLog) {
-            log.add(String.format("t%d %.2f %.2f %.2f v %.2f %.2f %.2f %s%s%s%s hp %.0f | %s %.0f %.0f%s%s%s %s way %d out %b", t, x, y, z, vx, vy, vz, gliding ? "G" : "-", burning ? "R" : "-", onGround ? "g" : "-", inLava ? "L" : "-", health,
-                order.kind(), order.yaw(), order.pitch(), order.jump() ? " jump" : "", order.rocket() ? " rocket" : "", order.swap() ? " swap" : "", flight.doing(), flight.way().length, flight.wayOut()));
+            log.add(String.format("t%d %.2f %.2f %.2f v %.2f %.2f %.2f %s%s%s%s hp %.0f | %s %.0f %.0f%s%s%s %s way %d out %b", t, x, y, z, vx, vy, vz, gliding ? "G" : "-", burning ? "R" : "-", onGround ? "g" : "-", inLava ? "L" : "-", health + extra,
+                order.kind(), order.yaw(), order.pitch(), order.jump() ? " jump" : "", order.rocket() ? " rocket" : "", (order.swap() ? " swap" : "") + (order.totem() ? " totem" : "") + (order.use() != NetherFlight.Use.NOTHING ? " " + order.use() : ""), flight.doing(), flight.way().length, flight.wayOut()));
             if (log.size() > 80) log.poll();
         }
         if (order.kind() == NetherFlight.Kind.LOG_OUT) {
+            if (inLava) leftInLava++;
             if (!order.comeBack()) {
                 end = order.why();
                 return false;
@@ -195,6 +290,8 @@ final class FakeGame {
             if (wear < 300) spares--;
             wear = 432;
         });
+        use(order.rocket() ? NetherFlight.Use.NOTHING : order.use());
+        if (order.totem() && totems > 0) later(1 + late(), () -> totemInHand = totems > 0);
         if (order.kind() == NetherFlight.Kind.HOLD) {
             holds++;
             if (order.rocket() && gliding) fire(order.yaw());
@@ -212,6 +309,7 @@ final class FakeGame {
         }
         past.add(new double[]{x, y, z, vx, vy, vz});
         while (past.size() > ping + 4) past.poll();
+        if (order.kind() == NetherFlight.Kind.HOLD) around();
         fireballs();
         life();
         if (dead) return false;
@@ -250,19 +348,18 @@ final class FakeGame {
             if (refused.computeIfAbsent(k, q -> !close && random.nextDouble() < faults.never)) continue;
             budget--;
             sent.put(k, Integer.MAX_VALUE);
-            var p = terrain.at(px, pz);
             if (atOnce) {
-                land.came(px, pz, p.blocked(), p.lava());
+                came(px, pz);
                 sent.put(k, 0);
                 continue;
             }
             later(oneWay() + late(), () -> {
                 if (!sent.containsKey(k)) return;
-                land.came(px, pz, p.blocked(), p.lava());
+                came(px, pz);
                 sent.put(k, t + 1 + late());
             });
         }
-        if (atOnce) land.settle((a, b) -> true);
+        if (atOnce) do land.settle((a, b) -> true); while (!land.followed());
     }
 
     private void trouble() {
@@ -343,9 +440,16 @@ final class FakeGame {
         boolean hit;
         if (inLava) {
             hit = shift(vx, vy, vz);
+            boolean falls = vy <= 0;
             vx *= 0.5;
-            vy = vy * 0.5 - 0.02;
+            if (lavaDepth() <= 0.4) {
+                vy *= 0.8;
+                vy = falls && Math.abs(vy - 0.005) >= 0.003 && Math.abs(vy - 0.005) < 0.003 ? -0.003 : vy - 0.005;
+            } else vy *= 0.5;
+            vy -= 0.02;
             vz *= 0.5;
+            // At the edge of a pool it is lifted out.
+            if (hit && (vx == 0 || vz == 0) && fits(x + vx, y + vy + 0.6, z + vz, tall())) vy = 0.3;
         } else if (gliding) {
             glide(lx, lz, p);
             hit = shift(vx, vy, vz);
@@ -491,43 +595,150 @@ final class FakeGame {
 
     /** What the player is in. */
     private void around() {
-        boolean lava = false, soft = false;
+        boolean lava = false, soft = false, told = false;
         double tall = tall();
         for (int bx = floor(x - 0.3); bx <= floor(x + 0.3); bx++) for (int bz = floor(z - 0.3); bz <= floor(z + 0.3); bz++) for (int by = floor(y); by <= floor(y + tall); by++) {
-            int kind = terrain.block(bx, by, bz);
+            int kind = block(bx, by, bz);
             lava |= kind == Terrain.LAVA;
+            told |= toldLava(bx, by, bz);
             soft |= kind == Terrain.SOFT;
         }
         // Vines are climbed, and that ends a glide.
         if (soft && terrain.block(floor(x), floor(y), floor(z)) == Terrain.SOFT) gliding = false;
         if (soft && t - touchedAt > 20) softTouches++;
         if (soft) touchedAt = t;
-        inLava = lava;
+        // We move as in the lava we know of, and are hurt by what is there.
+        inLava = told;
         if (!lava) return;
-        if (t - lavaAt > 200) lavaTouches++;
+        if (t - lavaAt > 200) {
+            lavaTouches++;
+            if (!stillLava(tall)) ranTouches++;
+        }
         lavaAt = t;
         lavaTicks++;
         fallen *= 0.5;
-        onFireUntil = t + 300;
-        hurt(4, "lava");
+        fireTicks = 300;
+        if (t >= proofUntil) hurt(lavaHurts, "lava");
+    }
+
+    /** How far the lava we know of stands above our feet. */
+    private double lavaDepth() {
+        double top = 0;
+        for (int bx = floor(x - 0.299); bx <= floor(x + 0.299); bx++) for (int bz = floor(z - 0.299); bz <= floor(z + 0.299); bz++) for (int by = floor(y); by <= floor(y + tall()); by++)
+            if (toldLava(bx, by, bz)) top = Math.max(top, by + (toldLava(bx, by + 1, bz) ? 1 : 8 / 9.0) - y);
+        return top;
+    }
+
+    private boolean stillLava(double tall) {
+        for (int bx = floor(x - 0.3); bx <= floor(x + 0.3); bx++) for (int bz = floor(z - 0.3); bz <= floor(z + 0.3); bz++) for (int by = floor(y); by <= floor(y + tall); by++)
+            if (terrain.block(bx, by, bz) == Terrain.LAVA) return true;
+        return false;
     }
 
     // ---- what hurts ----
 
     private void hurt(double d, String by) {
-        if (t - hurtAt < 10) return;
-        hurtAt = t;
-        health -= d;
+        if (t < toughUntil) d *= 0.8;
+        // For half a second only what hurts more than the last does, and only by that much.
+        double full = d;
+        if (t - hurtAt < 10) {
+            if (d <= lastHurt) return;
+            d -= lastHurt;
+        } else hurtAt = t;
+        lastHurt = full;
         damage += d;
+        double taken = Math.min(extra, d);
+        extra -= taken;
+        health -= d - taken;
         least = Math.min(least, health);
         if (health > 0) return;
+        if (totemInHand) {
+            pops++;
+            if (firstPop == 0) firstPop = t;
+            totems--;
+            totemInHand = false;
+            health = 1;
+            toughUntil = 0;
+            regenUntil = t + 900;
+            extra = 8;
+            extraUntil = t + 100;
+            proofUntil = t + 800;
+            later(ping + late(), () -> popped = true);
+            return;
+        }
         dead = true;
         end = "died of " + by;
     }
 
+    private void heal(double h) { health = Math.min(20, health + h); }
+
     private void life() {
-        if (t < onFireUntil && !inLava && t % 20 == 0) hurt(1, "fire");
-        if (health < 20 && t % 80 == 0) health = Math.min(20, health + 1);
+        if (fireTicks > 0 && t != lavaAt && fireTicks-- % 20 == 0 && t >= proofUntil) hurt(1, "fire");
+        if (t >= extraUntil) extra = 0;
+        if (t < regenUntil && (regenUntil - t) % 25 == 0) heal(1);
+        // As the game does it: a full stomach heals quickly for as long as it is sated, and then slowly.
+        if (exhaustion > 4) {
+            exhaustion -= 4;
+            if (saturation > 0) saturation = Math.max(0, saturation - 1);
+            else food = Math.max(0, food - 1);
+        }
+        boolean quick = saturation > 0 && food >= 20;
+        if (health < 20 && food >= 18) {
+            if (++healTimer >= (quick ? 10 : 80)) {
+                double h = quick ? Math.min(saturation, 6) : 6;
+                heal(h / 6);
+                exhaustion += h;
+                healTimer = 0;
+            }
+        } else healTimer = 0;
+    }
+
+    /** The key held on something to eat. It counts when it was held long enough without a break. */
+    private void use(NetherFlight.Use what) {
+        if (what != eats) {
+            eats = what;
+            eaten = 0;
+            eatsFor = 32 + (faults.eatsLonger == 0 ? 0 : random.nextInt(faults.eatsLonger + 1));
+        }
+        if (what == NetherFlight.Use.NOTHING || ++eaten != eatsFor || random.nextDouble() < faults.eatFails) return;
+        switch (what) {
+            case FOOD -> {
+                if (steaks == 0 || food >= 20) return;
+                steaks--;
+                ateFood++;
+                sate(8, 12.8);
+            }
+            case GOLDEN_APPLE -> {
+                if (apples == 0) return;
+                apples--;
+                ateApples++;
+                sate(4, 9.6);
+                regenUntil = Math.max(regenUntil, t + 100);
+                extra = Math.max(extra, 4);
+                extraUntil = t + 2400;
+            }
+            case ENCHANTED_APPLE -> {
+                if (enchanted == 0) return;
+                enchanted--;
+                ateEnchanted++;
+                sate(4, 9.6);
+                regenUntil = Math.max(regenUntil, t + 400);
+                extra = 16;
+                extraUntil = t + 2400;
+                proofUntil = toughUntil = t + 6000;
+            }
+            case FIRE_POTION -> {
+                if (potions == 0) return;
+                potions--;
+                drank++;
+                proofUntil = Math.max(proofUntil, t + 3600);
+            }
+        }
+    }
+
+    private void sate(int more, double sated) {
+        food = Math.min(20, food + more);
+        saturation = Math.min(food, saturation + sated);
     }
 
     /** Somewhere in sight a ghast shoots at where we are now. */
@@ -553,7 +764,7 @@ final class FakeGame {
     }
 
     private boolean free(double ax, double ay, double az, double bx, double by, double bz) {
-        for (double i = 0; i <= 1; i += 0.01) if (terrain.block(floor(ax + (bx - ax) * i), floor(ay + (by - ay) * i), floor(az + (bz - az) * i)) != Terrain.AIR) return false;
+        for (double i = 0; i <= 1; i += 0.01) if (block(floor(ax + (bx - ax) * i), floor(ay + (by - ay) * i), floor(az + (bz - az) * i)) != Terrain.AIR) return false;
         return true;
     }
 
@@ -567,7 +778,7 @@ final class FakeGame {
             b.vz = (b.vz + b.az) * 0.95;
             double dx = x - b.x, dy = y + 0.3 - b.y, dz = z - b.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz);
             boolean direct = d < 1.3;
-            if (!direct && terrain.block(floor(b.x), floor(b.y), floor(b.z)) == Terrain.AIR) return ++b.age > 200;
+            if (!direct && block(floor(b.x), floor(b.y), floor(b.z)) == Terrain.AIR) return ++b.age > 200;
             if (d < 3) {
                 ballHits++;
                 hurt(direct ? 9 : 4, "a fireball");

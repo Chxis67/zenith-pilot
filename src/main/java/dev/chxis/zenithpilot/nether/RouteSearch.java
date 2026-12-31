@@ -16,7 +16,7 @@ final class RouteSearch {
     private static final double EAGER = 1.15;
     /** The lava sea's top is at 31. Below LOW it costs extra, and so does flying low over any lava. */
     private static final int LOW = 13, OVER_LAVA = 5;
-    private static final double COST_LOW = 0.12, COST_LAVA = 0.35, COST_WALL = 0.25, COST_UNKNOWN = 1.3, COST_HEIGHT = 2, COST_AVOID = 5;
+    private static final double COST_LOW = 0.12, COST_LAVA = 0.35, COST_WALL = 0.25, COST_UNKNOWN = 1.3, COST_HEIGHT = 2, COST_AVOID = 5, COST_DRIPS = 15;
     private static final double AVOID_NEAR = 24;
     /** A place to wait has to be about this near. */
     private static final double REST_NEAR = 90;
@@ -62,8 +62,8 @@ final class RouteSearch {
     private float[] cost = new float[256 * PAGE], prices = new float[256 * PAGE];
     /** The step that led to a cell, -1 for a start. */
     private byte[] from = new byte[256 * PAGE];
-    /** Free and lava cells per column, and whether the chunk was ever seen: 0 no, 1 yes, 2 it doesn't come. */
-    private int[] free = new int[256 * 16], hot = new int[256 * 16];
+    /** Free cells per column, those with lava, and those one can pass, and whether the chunk was ever seen: 0 no, 1 yes, 2 it doesn't come. */
+    private int[] free = new int[256 * 16], hot = new int[256 * 16], open = new int[256 * 16];
     private byte[] seen = new byte[256];
     private Land land;
     /** The corner of the square, in cells. */
@@ -157,6 +157,7 @@ final class RouteSearch {
         from = Arrays.copyOf(from, pages * PAGE);
         free = Arrays.copyOf(free, pages * 16);
         hot = Arrays.copyOf(hot, pages * 16);
+        open = Arrays.copyOf(open, pages * 16);
         seen = Arrays.copyOf(seen, pages);
     }
 
@@ -177,6 +178,7 @@ final class RouteSearch {
         for (int i = 0; i < 16; i++) {
             free[page * 16 + i] = c == null ? -1 : c.free[i];
             hot[page * 16 + i] = c == null ? 0 : c.hot[i];
+            open[page * 16 + i] = c == null ? -1 : c.free[i] | c.drips[i];
         }
         Arrays.fill(from, page * PAGE, (page + 1) * PAGE, NEVER);
         return page;
@@ -191,7 +193,10 @@ final class RouteSearch {
         return free[column];
     }
 
-    private boolean open(int cx, int cy, int cz) { return (freeAt(cx, cz) >>> cy & 1) != 0; }
+    private boolean open(int cx, int cy, int cz) {
+        int column = column(cx, cz);
+        return (open[column] >>> cy & 1) != 0;
+    }
 
     /** About what is left from a cell to the goal. */
     private double ahead(Want w, int cx, int cz) {
@@ -206,6 +211,8 @@ final class RouteSearch {
         for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++)
             if (inside(cx + dx, cz + dz)) walls += Integer.bitCount(~freeAt(cx + dx, cz + dz) >>> cy - 1 & 7);
         double price = 1 + Math.min(8, walls) * COST_WALL;
+        // Close by falling lava only when there is no other way for a long distance.
+        if ((free[column] >>> cy & 1) == 0) price += COST_DRIPS;
         if (cy < LOW) price += (LOW - cy) * COST_LOW;
         int below = ~free[column] & (1 << cy) - 1;
         if (below != 0) {

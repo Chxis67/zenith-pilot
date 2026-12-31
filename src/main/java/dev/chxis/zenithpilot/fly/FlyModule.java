@@ -38,6 +38,7 @@ import dev.chxis.zenithpilot.task.Disk;
 import dev.chxis.zenithpilot.task.ZenithLink;
 import org.geysermc.mcprotocollib.protocol.data.ProtocolState;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.player.GameMode;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.player.Hand;
 import org.geysermc.mcprotocollib.protocol.data.game.item.ItemStack;
 import org.geysermc.mcprotocollib.protocol.packet.common.clientbound.ClientboundPingPacket;
 import org.geysermc.mcprotocollib.protocol.packet.common.serverbound.ServerboundPongPacket;
@@ -137,6 +138,7 @@ public final class FlyModule extends Module implements Pilot {
     private volatile boolean totemUsed;
     /** One went off in the nether, and that has its own rule. */
     private volatile boolean netherPop;
+    private boolean popped;
     private final Totems totems = new Totems();
     /** Someone is joining, so the elytra goes on until this time. */
     private volatile long guestUntil;
@@ -350,13 +352,13 @@ public final class FlyModule extends Module implements Pilot {
     }
 
     /** One tick of the flight through the nether, which looks after everything itself. */
-    void wing(float yaw, float pitch, boolean jump) {
+    void wing(float yaw, float pitch, boolean jump, boolean use) {
         missingTicks = 0;
         flying = true;
         ticks++;
         measure();
         INPUTS.submit(InputRequest.builder().owner(this).priority(INPUT_PRIORITY).yaw(yaw).pitch(pitch)
-            .input(Input.builder().jumping(jump).clickTarget(ClickTarget.None.INSTANCE).build()).build());
+            .input(Input.builder().jumping(jump).rightClick(use).hand(Hand.MAIN_HAND).clickTarget(ClickTarget.None.INSTANCE).build()).build());
     }
 
     /** A tick in which nothing moves, like the game does it where the land isn't loaded. */
@@ -408,11 +410,18 @@ public final class FlyModule extends Module implements Pilot {
 
     static boolean inNether() { return World.getCurrentDimension().name().contains("nether"); }
 
+    /** Whether a totem went off since the last tick. */
+    boolean popped() { return popped; }
+    /** With fewer than this left after one went off, it leaves. */
+    int totemLimit() { return config.netherTotems == Totems.ALWAYS ? Integer.MAX_VALUE : config.netherTotems; }
+    int fireTicks() { return ground.fireTicks(); }
+
     /** Whether it goes on after a totem went off a moment ago, and its health is still low from that. */
     boolean shaken() { return inNether() && totems.shaken(System.currentTimeMillis()); }
 
     private void countTotems() {
         long now = System.currentTimeMillis();
+        popped = netherPop;
         if (netherPop) {
             netherPop = false;
             totems.pop(now, strangerWithin(TOTEM_STRANGER) != null);
@@ -421,7 +430,7 @@ public final class FlyModule extends Module implements Pilot {
         if (d != null) tell("A totem went off in the nether, " + d.left() + " left. " + (d.out() == null ? "It gets out of there, eats and goes on." : "It gets out of there and then logs out, because " + d.out() + "."));
     }
 
-    private boolean totemLeave() {
+    boolean totemLeave() {
         String why = totems.out();
         if (why == null) return false;
         totems.reset();

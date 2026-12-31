@@ -14,19 +14,21 @@ final class Steer {
     private static final double SINKS = 0.17;
     private static final int TICKS = 13, ENOUGH = 24, WAIT_MOST = 16, AGAIN = 12, TRIES = 14, TRIES_ROCKET = 6;
     private static final double[] MARGINS = {0.5, 0.2, 0.02};
+    /** Right at a wall there is no margin left, and it still has to find the way off it. */
+    private static final double TOUCHING = -0.01;
     private static final double[] PITCHES = {0, -8, 8, -16, 16, -28, 28, -45, 45}, YAWS = {0, 15, -15, 35, -35, 70, -70, 120, -120, 180};
     /** Ways out without a rocket: turned from where we fly, up or down, and how much it turns on each tick. */
     private static final double[][] FREE = {{180, -30, 0}, {180, 0, 0}, {170, -50, 0}, {-170, -50, 0}, {90, -20, 0}, {-90, -20, 0},
         {0, -20, 9}, {0, -20, -9}, {0, 0, 12}, {0, 0, -12}, {0, -60, 0}, {180, 20, 0}, {0, -10, 25}, {0, -10, -25}};
     /** The same with one. It pushes so hard that looking back stops us within two blocks, and turning on the spot keeps us there. */
-    private static final double[][] PUSHED = {{180, 0, 0}, {180, -2, 90}, {180, -10, 0}, {90, -10, 0}, {-90, -10, 0}, {0, -5, 20}, {0, -5, -20}, {0, -60, 0}, {180, -45, 90}, {180, 20, 0}};
+    private static final double[][] PUSHED = {{180, 0, 0}, {180, -2, 90}, {180, -10, 0}, {90, -10, 0}, {-90, -10, 0}, {0, -5, 20}, {0, -5, -20}, {0, -60, 0}, {180, -45, 90}, {180, 20, 0}, {0, 88, 0}, {0, -88, 0}};
     /** Rockets used at speed burst on us with headings this far past a multiple of 90, see Glider. */
     private static final double BURST_FROM = 61, BURST_TO = 87, BURST_SPEED = 0.9;
     private static final double[] LAUNCH = {-50, -75, -30};
     private static final double TOO_FAST = 1.75, BALL_NEAR = 4;
 
     private final Land land;
-    private final Glide a = new Glide(), b = new Glide();
+    private final Glide a = new Glide(), b = new Glide(), slid = new Glide();
     private final Glide.Look turning = new Glide.Look();
     private final Glide.Look[] looks = new Glide.Look[PITCHES.length * YAWS.length];
     private final double[] scores = new double[looks.length], lasts = new double[looks.length];
@@ -36,7 +38,7 @@ final class Steer {
     private int lastFree, lastPushed;
     /** The way out kept from the tick before. */
     private double keptYaw, keptPitch, keptTurn;
-    private boolean kept;
+    private boolean kept, touching;
 
     /** The answer. */
     float yaw, pitch;
@@ -58,6 +60,8 @@ final class Steer {
      * @param wait    ticks until a rocket used now pushes
      */
     void choose(Glide now, double tx, double ty, double tz, boolean burning, boolean coming, boolean rocket, boolean early, boolean calm, int wait, List<NetherFlight.Fireball> fireballs) {
+        touching = !land.clear(now.x, now.y, now.z, MARGINS[MARGINS.length - 1]);
+        if (touching) now = slides(now);
         double dx = tx - now.x, dy = ty - now.y, dz = tz - now.z, flat = Math.sqrt(dx * dx + dz * dz), far = Math.max(1, Math.sqrt(flat * flat + dy * dy));
         double yaw0 = Math.toDegrees(Math.atan2(-dx, dz)), pitch0 = -Math.toDegrees(Math.atan2(dy, Math.max(1, flat)));
         double speed = now.speed();
@@ -84,16 +88,37 @@ final class Steer {
             for (; i > 0 && scores[order[i - 1]] < score; i--) order[i] = order[i - 1];
             order[i] = n - 1;
         }
+        int heed = land.heed();
+        // Flying where lava will be, but isn't yet, is still better than hitting something.
+        while (!safely(now, burning, coming, rocket, want, wait)) {
+            if (land.heed() > Land.SOON && land.fallsNear(now.x, now.z)) land.heed(Land.SOON);
+            else {
+                longest(now, burning, rocket);
+                break;
+            }
+        }
+        land.heed(heed);
+    }
+
+    /** Pressed against a wall, the game stops us only that way. Otherwise every direction would look as if it hit the wall first. */
+    private Glide slides(Glide now) {
+        double x = now.x, y = now.y, z = now.z;
+        return slid.set(x, y, z, land.clear(x, y, z, x + now.vx, y, z, TOUCHING) ? now.vx : 0, land.clear(x, y, z, x, y + now.vy, z, TOUCHING) ? now.vy : 0, land.clear(x, y, z, x, y, z + now.vz, TOUCHING) ? now.vz : 0);
+    }
+
+    /** Whether there is a direction after which there still is a way out. */
+    private boolean safely(Glide now, boolean burning, boolean coming, boolean rocket, boolean want, int wait) {
         int ticks = ENOUGH + Math.min(WAIT_MOST, wait);
         // One rocket may fail, and still be missed only after a while.
-        if (take(now, MARGINS[0], ticks + Math.min(WAIT_MOST, wait) + AGAIN, burning, coming, want)) return;
+        if (take(now, MARGINS[0], ticks + Math.min(WAIT_MOST, wait) + AGAIN, burning, coming, want)) return true;
         want |= rocket && !burning;
         for (double margin : MARGINS) {
-            if (take(now, margin, ticks, burning, coming, want)) return;
+            if (take(now, margin, ticks, burning, coming, want)) return true;
             // Without a rocket there is nothing left, but with one there is.
-            if (margin < MARGINS[0] && rocket && !burning && push(now, margin)) return;
+            if (margin < MARGINS[0] && rocket && !burning && push(now, margin)) return true;
         }
-        longest(now, burning, rocket);
+        if (!touching) return false;
+        return take(now, TOUCHING, ticks, burning, coming, want) || rocket && !burning && push(now, TOUCHING);
     }
 
     /** Room below for some rockets that fail, one after the other. */
@@ -136,7 +161,7 @@ final class Steer {
     /** No way out is known: whatever stays free the longest, first of all the way out kept from before, and a rocket to have a choice again. */
     private void longest(Glide now, boolean burning, boolean rocket) {
         double most = -1;
-        double margin = MARGINS[MARGINS.length - 1];
+        double margin = touching ? TOUCHING : MARGINS[MARGINS.length - 1];
         if (kept) {
             a.set(now);
             most = turn(keptYaw, keptPitch, keptTurn, burning, ENOUGH, margin) + 0.5;

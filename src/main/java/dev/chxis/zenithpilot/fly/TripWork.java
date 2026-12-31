@@ -253,7 +253,8 @@ final class TripWork {
                 yield false;
             }
             case FLY -> {
-                if (unsafe()) yield true;
+                // The flight looks after its health itself, and knows when it is worth staying for.
+                if (!BOT.isTouchingLava() && (fly.totemLeave() || fly.strangerOut(config.strangerBlocks))) yield true;
                 flown = wings.tick(next.x(), next.z(), GOAL);
                 yield true;
             }

@@ -20,6 +20,25 @@ public final class NetherFlight {
         LOG_OUT
     }
 
+    /** What to hold the use key on, in the main hand. Changing it or using a rocket means beginning again. */
+    public enum Use { NOTHING, FOOD, GOLDEN_APPLE, ENCHANTED_APPLE, FIRE_POTION }
+
+    /**
+     * @param extra     what golden apples and totems put on top of the health
+     * @param food      0 to 20
+     * @param fireproof ticks of fire resistance left
+     * @param burning   whether we are on fire
+     */
+    public record Body(double health, double extra, int food, double saturation, int fireproof, boolean burning) { }
+
+    /**
+     * How many we have.
+     * @param food        something ordinary that is good to eat
+     * @param totems      with the one in the hand
+     * @param totemInHand whether one is in either hand, where it has to be to work
+     */
+    public record Bag(int food, int apples, int enchanted, int potions, int totems, boolean totemInHand) { }
+
     /**
      * How things are at the start of a tick.
      * @param rocket    whether a rocket of ours is burning now
@@ -28,21 +47,24 @@ public final class NetherFlight {
      * @param spares    other elytras worth wearing
      * @param pingTicks from sending something to its answer
      * @param movedBack whether the server moved us since the last tick
+     * @param popped    whether a totem saved us since the last tick
      */
     public record Now(double x, double y, double z, double vx, double vy, double vz, boolean onGround, boolean inLava, boolean gliding,
-                      boolean rocket, double health, int rockets, int wearLeft, int spares, int pingTicks, boolean movedBack, List<Fireball> fireballs) { }
+                      boolean rocket, Body body, Bag bag, int rockets, int wearLeft, int spares, int pingTicks, boolean movedBack, boolean popped, List<Fireball> fireballs) { }
 
     public record Fireball(double x, double y, double z, double vx, double vy, double vz) { }
 
     /**
+     * @param use      what to eat or drink, never together with a rocket. It is held until this changes, and takes 32 ticks
+     * @param totem    put another totem into the hand
      * @param swap     put on another elytra, from another place in the inventory than the last time
      * @param why      for LOG_OUT, what to tell the user
      * @param comeBack for LOG_OUT, whether joining again after some minutes and going on is worth it
      */
-    public record Order(Kind kind, float yaw, float pitch, boolean jump, boolean rocket, boolean swap, String why, boolean comeBack) { }
+    public record Order(Kind kind, float yaw, float pitch, boolean jump, boolean rocket, Use use, boolean totem, boolean swap, String why, boolean comeBack) { }
 
     /** One more fireball still leaves something. */
-    static final int HEALTH_OUT = 10, ROCKETS_KEPT = 8, WEAR_CHANGE = 40, WEAR_BROKEN = 1;
+    static final int TOTEMS_KEPT = 2, HEALTH_OUT = 10, ROCKETS_KEPT = 8, WEAR_CHANGE = 40, WEAR_BROKEN = 1;
     /** Ticks after which a rocket that was used and doesn't show up counts as failed, on top of the ping. */
     static final int ROCKET_LATE = 8;
     private static final int ROUTE_EVERY = 20, ROUTE_SOON = 5, ROUTE_CALM = 600, STRAYED = 24, SEARCH_SHARE = 5;
@@ -53,6 +75,10 @@ public final class NetherFlight {
     private static final int NO_PROGRESS = 1200, NO_NEARER = 24000, STRIKES = 3, NEARER = 8, NEW_LAND = 30;
     private static final int BOXED_IN = 1200, CLOSED = 600, BOXED_NEAR = 6;
     private static final int LOOK_AHEAD = 11, UNDER_CEILING = 5, SHORTEST_BURN = 40, FIRE_AGAIN = 6, STOP_BEFORE = 2, STOP_MOST = 60, SWAP_LATE = 4, SWAP_AGAIN = 6, TIDY_EVERY = 100;
+    /** Lava falls a block in this many ticks, and a slow server can tell us this much late on top of the ping. */
+    private static final int LAVA_FALLS = 10, LAVA_LATE = 20;
+    /** In lava: how often to look for the way out, how long the first rocket may hold up the apple, and how far to climb after. */
+    private static final int UP_EVERY = 10, ROCKET_FIRST = 6, CLIMB = 14, CLIMB_MOST = 100, FAST_ENOUGH = 5;
     private static final long NO_CHUNK = Long.MIN_VALUE;
     private static final double SEE_MARGIN = 0.4;
 
@@ -78,7 +104,9 @@ public final class NetherFlight {
     /** Whether the last search began with the way out of a closed room, and how many points of the way that is. */
     private boolean squeezing;
     private int narrow;
-    private int at, sinceAsked = 1000, askedAt;
+    private int at, sinceAsked = 1000, askedAt, closedThen, closedOnWay;
+    /** Whether the way we fly has been closed. */
+    private boolean shut;
     /** Ticks to leave between two searches when they take long, so that one core has time for other things. */
     private int searchTook;
     private boolean waiting;
@@ -90,6 +118,13 @@ public final class NetherFlight {
     private int nearerAt, newLandAt, landThen, strikes, boxedSince, closedSince;
     private double tx, ty, tz;
     private double fellFrom = -1;
+    private Care care = new Care(TOTEMS_KEPT);
+    private final WayUp wayUp;
+    private double[][] up;
+    private int upAt = -99, inLavaSince = -99, lavaFrom, climbUntil;
+    private double climbTo;
+    /** For trying out which is better in lava. */
+    boolean eatFirst;
     private String doing = "Starting";
 
     /** @param tolerance how near is near enough, in nether blocks, at least 8 */
@@ -103,6 +138,7 @@ public final class NetherFlight {
         this.tolerance = Math.max(8, tolerance);
         steer = new Steer(land);
         squeeze = new Squeeze(land);
+        wayUp = new WayUp(land);
     }
 
     /**
@@ -116,6 +152,9 @@ public final class NetherFlight {
         this.lowest = lowest;
         this.highest = highest;
     }
+
+    /** With fewer totems than this left after one went off, it logs out and stays out. */
+    public void keepTotems(int limit) { care = new Care(limit); }
 
     /** It is near the goal and circles there until someone else takes over. */
     public boolean arrived() { return arrived; }
@@ -149,12 +188,16 @@ public final class NetherFlight {
         sinceAsked++;
         if (over != null) return out(over, false);
         glide.set(now.x, now.y, now.z, now.vx, now.vy, now.vz);
-        String wrong = wrong(now);
+        care.look(now);
+        String wrong = care.out(now, HEALTH_OUT);
+        // In lava it goes on with whatever it has, until it is out.
+        if (wrong == null && !now.inLava) wrong = wrong(now);
         if (wrong != null) return out(wrong, false);
         if (now.movedBack) movedBack();
-        if (backs.size() >= BACKS_MANY) return again("The server moved it back " + BACKS_MANY + " times in a minute");
+        if (backs.size() >= BACKS_MANY && !now.inLava) return again("The server moved it back " + BACKS_MANY + " times in a minute");
         if (!land.ready(now.x, now.z)) return hold(now);
         held = 0;
+        land.we(now.x, now.y, now.z, (now.pingTicks + LAVA_LATE) / LAVA_FALLS + 1);
         if (ticks % TIDY_EVERY == 0) land.tidy(now.x, now.z);
         rockets(now);
         way(now);
@@ -162,6 +205,7 @@ public final class NetherFlight {
             arrived = true;
             rest = null;
         }
+        if (now.inLava) return leaveLava(now);
         wrong = progress(now);
         if (wrong != null) return out(wrong, false);
         if (now.gliding || now.onGround || now.inLava || fellFrom < now.y) fellFrom = now.y;
@@ -171,7 +215,6 @@ public final class NetherFlight {
     }
 
     private String wrong(Now now) {
-        if (now.health <= HEALTH_OUT) return "Only " + (int) Math.ceil(now.health) + " health left";
         if (now.rockets <= ROCKETS_KEPT && !arrived) return "Only " + now.rockets + " rockets left";
         if (now.wearLeft <= WEAR_BROKEN && now.spares == 0) return "No elytra left";
         return null;
@@ -180,13 +223,13 @@ public final class NetherFlight {
     /** Whether hitting the ground in the next two ticks costs too much. The server only knows us to be where we last said we are. */
     private boolean deadlyFall(Now now) {
         double soon = now.y + 2 * now.vy - 0.3;
-        return !now.gliding && now.vy < 0 && now.health - (fellFrom - soon - 3) <= HEALTH_OUT && land.below(now.x, now.y, now.z, 6) < now.y - soon;
+        return !now.gliding && now.vy < 0 && now.body.health() + now.body.extra() - (fellFrom - soon - 3) <= HEALTH_OUT && land.below(now.x, now.y, now.z, 6) < now.y - soon;
     }
 
     private Order out(String why, boolean comeBack) {
         if (!comeBack) over = why;
         doing = why;
-        return new Order(Kind.LOG_OUT, 0, 0, false, false, false, why, comeBack);
+        return new Order(Kind.LOG_OUT, 0, 0, false, false, Use.NOTHING, false, false, why, comeBack);
     }
 
     private Order again(String why) {
@@ -198,7 +241,7 @@ public final class NetherFlight {
         doing = "Waiting for the world to load";
         jumped = false;
         if (++held > WAIT_MOST) return again("The land here doesn't load");
-        return new Order(Kind.HOLD, (float) glide.yaw(), 0, false, false, swap(now), null, false);
+        return new Order(Kind.HOLD, (float) glide.yaw(), 0, false, false, care.eat(now, false), care.totem(now), swap(now), null, false);
     }
 
     private void movedBack() {
@@ -256,12 +299,20 @@ public final class NetherFlight {
         boolean lost = way.length == 0 || distance(now, way[at]) > STRAYED;
         // Otherwise it keeps to the one it has. Going back and forth between two that are almost as good gets nowhere.
         // Where the old way ended there is land now.
+        // Something is there now that wasn't. Mostly it isn't in the way.
+        if (found != null || land.closed() != closedThen) {
+            int count = closed(false);
+            shut |= found == null && count > closedOnWay;
+            closedOnWay = count;
+        }
+        closedThen = land.closed();
         boolean news = !lost && !wayArrives && land.count() != askedAt && land.ready(way[way.length - 1][0], way[way.length - 1][2]);
-        if (!router.busy() && sinceAsked >= Math.max(closedSince > 0 ? ROUTE_EVERY : lost || news ? ROUTE_SOON : ahead < LOOK_AHEAD_BELOW || ticks % ROUTE_EVERY == 0 && blocked() ? ROUTE_EVERY : ROUTE_CALM, searchTook)) {
+        if (!router.busy() && sinceAsked >= Math.max(closedSince > 0 ? ROUTE_EVERY : lost || news || shut ? ROUTE_SOON : ahead < LOOK_AHEAD_BELOW || ticks % ROUTE_EVERY == 0 && closed(true) > 0 ? ROUTE_EVERY : ROUTE_CALM, searchTook)) {
             squeezing = narrow > 0 || closedSince > 0;
             double[][] starts = squeezing ? squeeze.starts(now.x, now.y, now.z) : starts(now);
             if (starts.length > 0) {
                 sinceAsked = 0;
+                shut = false;
                 askedAt = land.count();
                 avoid.removeIf(p -> p[3] < ticks);
                 router.ask(new RouteSearch.Want(land, starts, goalX, goalZ, Math.max(6, tolerance - 3), List.copyOf(avoid), lowest, highest));
@@ -308,16 +359,28 @@ public final class NetherFlight {
         return Math.sqrt(x * x + y * y + z * z);
     }
 
-    /** Whether something is in the way now that wasn't. */
-    private boolean blocked() {
-        for (int i = Math.max(at + 1, narrow); i < way.length; i++) if (!free(way[i])) return true;
-        return false;
+    /** How many cells of the way have something in them, without those where one can pass beside falling lava if that is what it is about. */
+    private int closed(boolean drips) {
+        int n = 0;
+        for (int i = Math.max(at + 1, narrow); i < way.length; i++) if (!free(way[i], drips)) n++;
+        return n;
     }
 
-    private boolean free(double[] p) {
-        int x = RouteSearch.cell(p[0]), y = RouteSearch.cell(p[1]), z = RouteSearch.cell(p[2]);
+    private boolean free(double[] p, boolean drips) {
+        int x = RouteSearch.cell(p[0]), y = RouteSearch.cell(p[1]), z = RouteSearch.cell(p[2]), i = (z & 3) * 4 + (x & 3);
         var c = land.seen(x >> 2, z >> 2);
-        return c == null || (c.free[(z & 3) * 4 + (x & 3)] >>> y & 1) != 0;
+        return c == null || ((drips ? c.free[i] | c.drips[i] : c.free[i]) >>> y & 1) != 0;
+    }
+
+    /** A point of the way, or where falling lava is in its cell a corner of it we can get to. Null when it can't be seen from here. */
+    private double[] seen(Now now, double[] p) {
+        if (land.sees(now.x, now.y, now.z, p[0], p[1], p[2], SEE_MARGIN)) return p;
+        if (free(p, false)) return null;
+        for (int k = 0; k < 4; k++) {
+            double x = p[0] + (k & 1) * 2 - 1, z = p[2] + (k >> 1) * 2 - 1;
+            if (land.sees(now.x, now.y, now.z, x, p[1], z, SEE_MARGIN)) return new double[]{x, p[1], z};
+        }
+        return null;
     }
 
     /** The free cells around that we get to in a straight line, or if there are none all free ones. */
@@ -327,7 +390,7 @@ public final class NetherFlight {
         for (int dz = -3; dz <= 3; dz++) for (int dx = -3; dx <= 3; dx++) {
             var c = land.seen(cx + dx >> 2, cz + dz >> 2);
             if (c == null) continue;
-            int free = c.free[(cz + dz & 3) * 4 + (cx + dx & 3)];
+            int i = (cz + dz & 3) * 4 + (cx + dx & 3), free = c.free[i] | c.drips[i];
             for (int dy = -3; dy <= 3; dy++) {
                 int y = cy + dy;
                 if (y < 1 || y > 30 || (free >>> y & 1) == 0) continue;
@@ -383,15 +446,12 @@ public final class NetherFlight {
             return;
         }
         rest = null;
-        int to = Math.min(way.length - 1, at + 1);
-        for (int i = Math.min(way.length - 1, at + LOOK_AHEAD); i > at; i--) {
-            if (!land.sees(now.x, now.y, now.z, way[i][0], way[i][1], way[i][2], SEE_MARGIN)) continue;
-            to = i;
-            break;
-        }
-        tx = way[to][0];
-        ty = way[to][1];
-        tz = way[to][2];
+        double[] to = null;
+        for (int i = Math.min(way.length - 1, at + LOOK_AHEAD); i > at && to == null; i--) to = seen(now, way[i]);
+        if (to == null) to = way[Math.min(way.length - 1, at + 1)];
+        tx = to[0];
+        ty = to[1];
+        tz = to[2];
     }
 
     /** Waiting is best done high up, so that there is time for another rocket when one fails. */
@@ -405,6 +465,13 @@ public final class NetherFlight {
         return Math.min(need - below, above * RouteSearch.CELL - UNDER_CEILING);
     }
 
+    /** Up into a hole in the ceiling is no way to get to safety. */
+    private boolean roomAbove(Now now) {
+        int x = RouteSearch.cell(now.x), y = RouteSearch.cell(now.y), z = RouteSearch.cell(now.z);
+        var c = land.seen(x >> 2, z >> 2);
+        return c != null && y < 30 && (c.free[(z & 3) * 4 + (x & 3)] >>> y + 1 & 1) != 0;
+    }
+
     /** Falling with a broken one it doesn't wait to hear whether that worked. The next one comes from another place, so it can't do harm. */
     private boolean swap(Now now) {
         if (swapping > 0) swapping--;
@@ -416,9 +483,14 @@ public final class NetherFlight {
     }
 
     private Order fly(Now now) {
-        boolean stay = arrived || waiting || way.length == 0 || ticks < slowUntil;
-        doing = arrived ? "Circling at the goal" : ticks < slowUntil ? "Going slowly, the server moved it back" : closedSince > 0 ? "Looking for a way" : stay ? "Waiting for land to load" : "Flying";
-        aim(now, stay);
+        boolean climbs = ticks < climbUntil && now.y < climbTo && !now.onGround && roomAbove(now), well = care.leaving == null && !care.recovering;
+        boolean stay = arrived || waiting || way.length == 0 || ticks < slowUntil || !well;
+        doing = climbs ? "Climbing away from lava" : care.leaving != null ? "Leaving: " + care.leaving : !well ? "Getting well again" : arrived ? "Circling at the goal" : ticks < slowUntil ? "Going slowly, the server moved it back" : closedSince > 0 ? "Looking for a way" : stay ? "Waiting for land to load" : "Flying";
+        if (climbs) {
+            tx = now.x + now.vx;
+            ty = climbTo + UNDER_CEILING;
+            tz = now.z + now.vz;
+        } else aim(now, stay);
         boolean swap = swap(now);
         // Jump has to be let go before it can be pressed again. Right after landing it is a tick in the air, and a glide
         // begun there ends at once.
@@ -426,36 +498,92 @@ public final class NetherFlight {
         boolean jump = !now.gliding && !jumped && !landed;
         if (now.onGround) {
             steer.launch(glide, tx, tz);
-            return order(jump, false, swap);
+            return order(now, jump, false, swap, true);
         }
         // When it gets tight it doesn't wait to hear that one failed. Two at once push no faster than one.
-        boolean mayFire = now.gliding && !now.rocket && now.rockets > 0 && (!coming || !steer.wayOut && sinceFired >= FIRE_AGAIN);
-        if (now.inLava) {
-            // Straight up and out. Holding jump helps.
-            steer.yaw = (float) Math.toDegrees(Math.atan2(-(tx - now.x), tz - now.z));
-            steer.pitch = -85;
-            return order(now.gliding || jump, mayFire, swap);
-        }
+        boolean mayFire = mayFire(now);
         boolean early = now.gliding && burned > SHORTEST_BURN - now.pingTicks && !coming && now.rockets > 0;
-        steer.choose(glide, tx, ty, tz, now.rocket, coming, mayFire, early, stay, now.pingTicks, now.fireballs);
+        steer.choose(glide, tx, ty, tz, now.rocket, coming, mayFire, early, stay && !climbs, now.pingTicks, now.fireballs);
         // Right before hitting something it stops in the air until the rocket that is on its way pushes.
         boolean stop = mayStop && now.gliding && !steer.wayOut && steer.left <= STOP_BEFORE && (coming || steer.fire) && stopped < STOP_MOST;
         stopped = stop ? stopped + 1 : steer.wayOut ? 0 : stopped;
-        if (stop) return new Order(Kind.HOLD, steer.yaw, steer.pitch, false, order(false, steer.fire, swap).rocket, swap, null, false);
+        // A rocket that burns lasts longer than eating takes.
+        boolean good = now.gliding && steer.wayOut && burned > 0 && burned <= FAST_ENOUGH + now.pingTicks;
+        if (stop) {
+            var order = order(now, false, steer.fire, swap, false);
+            return new Order(Kind.HOLD, steer.yaw, steer.pitch, false, order.rocket, order.use, order.totem, swap, null, false);
+        }
         glide.step(look.at(steer.yaw, steer.pitch));
         if (!land.readyAround(glide.x, glide.z, Land.HALF + 0.1)) {
-            jumped = jump;
-            return new Order(Kind.HOLD, steer.yaw, steer.pitch, false, false, false, null, false);
+            var order = order(now, jump, false, false, false);
+            return new Order(Kind.HOLD, steer.yaw, steer.pitch, false, false, order.use, order.totem, false, null, false);
         }
-        return order(jump, steer.fire, swap);
+        return order(now, jump, steer.fire, swap, good);
     }
 
-    private Order order(boolean jump, boolean rocket, boolean swap) {
+    private boolean mayFire(Now now) { return now.gliding && !now.rocket && now.rockets > 0 && (!coming || !steer.wayOut && sinceFired >= FIRE_AGAIN); }
+
+    /**
+     * Lava slows us so much that only a rocket gets us out. It pushes as long as the glide lasts, and the game lets one begin a
+     * glide in lava too. So first the rocket, which is one click, and then what makes us fireproof.
+     */
+    private Order leaveLava(Now now) {
+        doing = "Getting out of lava";
+        if (ticks - inLavaSince > 1) {
+            lavaFrom = ticks;
+            up = null;
+            upAt = -UP_EVERY;
+        }
+        inLavaSince = ticks;
+        climbUntil = ticks + CLIMB_MOST;
+        climbTo = now.y + CLIMB;
+        waiting = false;
+        double[] to = towardsAir(now);
+        if (to == null && ticks - upAt >= UP_EVERY) {
+            upAt = ticks;
+            up = wayUp.find(now.x, now.y, now.z);
+            to = towardsAir(now);
+        }
+        steer.pitch = -88;
+        if (to != null) {
+            climbTo = Math.max(climbTo, up[up.length - 1][1] + CLIMB);
+            double x = to[0] - now.x, y = to[1] - now.y, z = to[2] - now.z, flat = Math.hypot(x, z);
+            // Out at the top it goes on up.
+            if (to == up[up.length - 1]) y += 2;
+            if (flat > 0.3) steer.yaw = (float) Math.toDegrees(Math.atan2(-x, z));
+            steer.pitch = (float) Math.max(-88, Math.min(88, -Math.toDegrees(Math.atan2(y, flat))));
+        }
+        steer.wayOut = false;
+        boolean eats = !care.done(), first = !eatFirst && !eats && ticks - lavaFrom < ROCKET_FIRST;
+        boolean fire = now.gliding && !now.rocket && !coming && now.rockets > 0 && !eats;
+        var use = first && (fire || !coming && !now.rocket) ? Use.NOTHING : care.eat(now, false);
+        return order(now, now.gliding || !jumped, fire && care.done(), swap(now), use);
+    }
+
+    /** The last point of the way out of lava we can get to in a straight line, or null. */
+    private double[] towardsAir(Now now) {
+        if (up == null) return null;
+        // Along a wall it slides, so when there is no better one a line right beside it will do.
+        for (double half : new double[]{Land.HALF + 0.05, Land.HALF - 0.001})
+            for (int i = up.length - 1; i > 0; i--) if (land.swims(now.x, now.y, now.z, up[i][0], up[i][1], up[i][2], half)) return up[i];
+        return null;
+    }
+
+    private Order order(Now now, boolean jump, boolean rocket, boolean swap, boolean good) {
+        // In need of a rocket it eats later. In lava the apple comes first, see there.
+        if (rocket && !care.done()) {
+            if (care.urgent && steer.wayOut) rocket = false;
+            else care.stop();
+        }
+        return order(now, jump, rocket, swap, rocket ? Use.NOTHING : care.eat(now, good));
+    }
+
+    private Order order(Now now, boolean jump, boolean rocket, boolean swap, Use use) {
         jumped = jump;
         if (rocket) {
             coming = true;
             sinceFired = 0;
         }
-        return new Order(Kind.FLY, steer.yaw, steer.pitch, jump, rocket, swap, null, false);
+        return new Order(Kind.FLY, steer.yaw, steer.pitch, jump, rocket, use, care.totem(now), swap, null, false);
     }
 }

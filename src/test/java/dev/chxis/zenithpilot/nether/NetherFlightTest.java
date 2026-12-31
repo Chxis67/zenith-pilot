@@ -1,7 +1,10 @@
 package dev.chxis.zenithpilot.nether;
 
+import dev.chxis.zenithpilot.nether.NetherFlight.Bag;
+import dev.chxis.zenithpilot.nether.NetherFlight.Body;
 import dev.chxis.zenithpilot.nether.NetherFlight.Kind;
 import dev.chxis.zenithpilot.nether.NetherFlight.Now;
+import dev.chxis.zenithpilot.nether.NetherFlight.Use;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -109,13 +112,24 @@ class NetherFlightTest {
         @Override public boolean busy() { return true; }
     });
 
-    private void air() {
-        for (int x = -4; x <= 4; x++) for (int z = -4; z <= 4; z++) land.came(x, z, new long[Land.LONGS], new long[Land.LONGS]);
-        land.settle((x, z) -> true);
+    private void air() { ground(new long[Land.LONGS]); }
+
+    private void ground(long[] blocked) {
+        long[] none = new long[Land.LONGS];
+        for (int x = -4; x <= 4; x++) for (int z = -4; z <= 4; z++) land.came(x, z, new Land.Blocks(blocked, none, none, none));
+        do land.settle((x, z) -> true); while (!land.followed());
+    }
+
+    private static final Bag BAG = new Bag(64, 16, 8, 0, 5, true);
+    private static Body body(double health) { return new Body(health, 0, 20, 10, 0, false); }
+
+    /** Still in the air, or in lava. */
+    private static Now now(boolean inLava, boolean gliding, Body body, Bag bag, boolean popped) {
+        return new Now(8, 70, 8, 0, 0, 0, false, inLava, gliding, false, body, bag, 100, 400, 2, 4, false, popped, List.of());
     }
 
     private static Now now(boolean gliding, double health, int rockets, int wear, int spares, boolean back) {
-        return new Now(8, 70, 8, 0, 0, 0.8, false, false, gliding, false, health, rockets, wear, spares, 4, back, List.of());
+        return new Now(8, 70, 8, 0, 0, 0.8, false, false, gliding, false, body(health), BAG, rockets, wear, spares, 4, back, false, List.of());
     }
     private static Now now(boolean gliding) { return now(gliding, 20, 100, 400, 2, false); }
 
@@ -177,7 +191,7 @@ class NetherFlightTest {
             });
             air();
             int swaps = 0;
-            for (int t = 0; t < 30; t++) if (f.tick(new Now(8, 70, 8, 0, 0, 0, false, false, false, false, 20, 100, 1, 2, ping, false, List.of())).swap()) swaps++;
+            for (int t = 0; t < 30; t++) if (f.tick(new Now(8, 70, 8, 0, 0, 0, false, false, false, false, body(20), BAG, 100, 1, 2, ping, false, false, List.of())).swap()) swaps++;
             assertTrue(swaps >= 4 && swaps <= 8, swaps + " at " + ping);
         }
     }
@@ -185,12 +199,11 @@ class NetherFlightTest {
     @Test void leavesInTheAirInsteadOfHittingTheGround() {
         long[] ground = new long[Land.LONGS];
         for (int i = 0; i < ground.length; i += 2) ground[i] = (1L << 41) - 1;
-        for (int x = -4; x <= 4; x++) for (int z = -4; z <= 4; z++) land.came(x, z, ground, new long[Land.LONGS]);
-        land.settle((x, z) -> true);
+        ground(ground);
         double y = 90, vy = 0;
         NetherFlight.Order order;
         do {
-            order = flight.tick(new Now(8, y, 8, 0, vy, 0, false, false, false, false, 20, 100, 1, 1, 4, false, List.of()));
+            order = flight.tick(new Now(8, y, 8, 0, vy, 0, false, false, false, false, body(20), BAG, 100, 1, 1, 4, false, false, List.of()));
             y += vy;
             vy = (vy - 0.08) * 0.98;
         } while (order.kind() == Kind.FLY && y > 41);
@@ -201,11 +214,108 @@ class NetherFlightTest {
 
     @Test void getsOutOfLava() {
         air();
-        var order = flight.tick(new Now(8, 40, 8, 0, 0, 0, false, true, false, false, 16, 100, 400, 2, 4, false, List.of()));
+        var order = flight.tick(now(true, false, body(16), BAG, false));
         assertTrue(order.jump());
-        assertTrue(order.pitch() < -80);
-        order = flight.tick(new Now(8, 40, 8, 0, 0, 0, false, true, true, false, 16, 100, 400, 2, 4, false, List.of()));
+        assertTrue(order.pitch() < -70);
+        // First the rocket, since that is only one click, and then the apple until it is eaten.
+        order = flight.tick(now(true, true, body(16), BAG, false));
         assertTrue(order.jump() && order.rocket());
+        assertEquals(Use.NOTHING, order.use());
+        for (int i = 0; i < 34; i++) {
+            order = flight.tick(now(true, true, body(12), BAG, false));
+            assertEquals(Use.ENCHANTED_APPLE, order.use(), "tick " + i);
+            assertFalse(order.rocket());
+        }
+        // Fireproof it has better things to do than eating.
+        for (int i = 0; i < 20; i++) order = flight.tick(now(true, true, new Body(12, 16, 20, 5, 5900, true), new Bag(64, 16, 7, 0, 5, true), false));
+        assertEquals(Use.NOTHING, order.use());
+    }
+
+    @Test void drinksBeforeItEatsTheGoodApples() {
+        air();
+        var bag = new Bag(64, 16, 8, 1, 5, true);
+        flight.tick(now(true, true, body(20), bag, false));
+        assertEquals(Use.FIRE_POTION, flight.tick(now(true, true, body(20), bag, false)).use());
+    }
+
+    @Test void neverLogsOutInLavaBecauseOfItsHealth() {
+        air();
+        assertEquals(Kind.FLY, flight.tick(now(true, true, body(3), BAG, false)).kind());
+        assertEquals(Kind.FLY, flight.tick(now(false, true, new Body(3, 0, 20, 5, 0, true), BAG, false)).kind(), "still burning");
+        // Only when there is nothing else left at all.
+        assertEquals("Only 3 health left, and it is in lava", flight.tick(now(true, true, body(3), new Bag(0, 0, 0, 0, 0, false), false)).why());
+    }
+
+    /** What it eats when nothing hurts it. */
+    private static Use ordinary(Body body, Bag bag) {
+        var care = new Care(2);
+        var now = now(false, true, body, bag, false);
+        care.look(now);
+        return care.eat(now, true);
+    }
+
+    @Test void eatsOrdinaryFoodAndKeepsTheGoodApples() {
+        assertEquals(Use.NOTHING, ordinary(body(20), BAG));
+        assertEquals(Use.FOOD, ordinary(new Body(15, 0, 19, 0, 0, false), BAG));
+        assertEquals(Use.FOOD, ordinary(new Body(20, 0, 16, 0, 0, false), BAG));
+        assertEquals(Use.NOTHING, ordinary(new Body(15, 0, 20, 8, 0, false), BAG), "heals by itself");
+        assertEquals(Use.GOLDEN_APPLE, ordinary(new Body(11, 0, 20, 0, 0, false), BAG));
+        assertEquals(Use.NOTHING, ordinary(new Body(11, 0, 20, 0, 0, false), new Bag(64, 0, 8, 0, 5, true)), "not for that");
+    }
+
+    private NetherFlight.Order popped(int limit, int left) {
+        air();
+        flight.keepTotems(limit);
+        flight.tick(now(true));
+        var bag = new Bag(64, 16, 8, 0, left, false);
+        var order = flight.tick(now(false, true, new Body(1, 8, 20, 5, 800, false), bag, true));
+        assertTrue(left == 0 || order.totem(), "the next one goes into the hand at once");
+        for (int i = 0; i < 40 && order.kind() == Kind.FLY; i++) order = flight.tick(now(false, true, new Body(4, 8, 20, 5, 700, false), bag, false));
+        return order;
+    }
+
+    @Test void leavesAfterATotemOnlyWithTooFewLeft() {
+        assertEquals("A totem went off, and only 1 are left", popped(2, 1).why());
+    }
+
+    @Test void goesOnAfterATotemWithEnoughLeft() {
+        assertEquals(Kind.FLY, popped(2, 2).kind());
+        assertEquals("Getting well again", flight.doing());
+        flight.tick(now(true));
+        assertNotEquals("Getting well again", flight.doing());
+        // A second one so soon means that something is clearly wrong here.
+        assertEquals("Two totems went off within two minutes", flight.tick(now(false, true, body(1), BAG, true)).why());
+    }
+
+    @Test void canLeaveAfterTheFirstTotemWhateverIsLeft() {
+        assertFalse(popped(99, 30).comeBack());
+        assertNotNull(flight.over());
+    }
+
+    @Test void getsOutOfTheLavaBeforeItLeaves() {
+        air();
+        flight.tick(now(true));
+        var bag = new Bag(64, 16, 8, 0, 1, true);
+        var order = flight.tick(now(true, true, new Body(1, 8, 20, 5, 800, true), bag, true));
+        for (int i = 0; i < 500; i++) {
+            order = flight.tick(now(true, true, new Body(1, 8, 20, 5, 800 - i, true), bag, false));
+            assertEquals(Kind.FLY, order.kind());
+        }
+        assertEquals(Kind.LOG_OUT, flight.tick(now(false, true, new Body(10, 0, 20, 5, 300, false), bag, false)).kind());
+    }
+
+    @Test void livesInPoolsOfAnyDepth() {
+        // A lake 25 deep, half of it under a ceiling.
+        var lake = Terrain.made(12, 30, (x, y, z) -> y < 6 || y > 110 || y > 31 && y < 60 && z / 24 % 2 == 1 ? Terrain.SOLID : y < 32 ? Terrain.LAVA : Terrain.AIR).findRoom();
+        var search = new RouteSearch();
+        int used = 0;
+        for (int i = 0; i < 80; i++) {
+            var g = LavaSim.game(lake, i, "all", search, 1 + i % 20, i % 3 == 0, new boolean[1]);
+            assertTrue(LavaSim.fly(g), "start " + i + ": " + g.end);
+            assertFalse(g.dead);
+            used += g.pops;
+        }
+        assertTrue(used <= 2, used + " totems");
     }
 
     @Test void theGlideIsTheGames() {

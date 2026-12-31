@@ -1,6 +1,7 @@
 package dev.chxis.zenithpilot.fly;
 
 import com.zenith.cache.data.chunk.Chunk;
+import dev.chxis.zenithpilot.ground.Care;
 import dev.chxis.zenithpilot.nether.BlockKinds;
 import dev.chxis.zenithpilot.nether.Land;
 import dev.chxis.zenithpilot.nether.NetherFlight;
@@ -30,6 +31,7 @@ final class NetherWings implements Wings {
 
     private final FlyModule fly;
     private final Balls balls = new Balls();
+    private final Eat eat = new Eat();
     /** Takes a moment to make, and most sessions never see the nether. */
     private BlockKinds kinds;
     /** What it has seen of the nether, also in the flights before. */
@@ -78,6 +80,7 @@ final class NetherWings implements Wings {
             stop();
             flight = new NetherFlight(land, goalX = x, goalZ = z, near);
             flight.between(floor = lowest, highest);
+            flight.keepTotems(fly.totemLimit());
         }
         land.settle(fly::counts);
         sinceFired++;
@@ -89,9 +92,15 @@ final class NetherWings implements Wings {
 
     private NetherFlight.Now now() {
         var v = BOT.getVelocity();
+        var me = CACHE.getPlayerCache().getThePlayer();
+        Float extra = me.getMetadataValue(15, MetadataTypes.FLOAT, Float.class);
+        Byte flags = me.getMetadataValue(0, MetadataTypes.BYTE, Byte.class);
+        var body = new NetherFlight.Body(me.getHealth(), extra == null ? 0 : extra, me.getFood(), me.getSaturation(), fly.fireTicks(), flags != null && (flags & 1) != 0);
+        var has = Eat.carried();
+        var bag = new NetherFlight.Bag(has.food(), has.apples(), has.enchanted(), has.firePotions(), Bag.count(Bag::totem), Bag.totem(Bag.item(Bag.OFFHAND)) || Bag.totem(Bag.item(Bag.held())));
         return new NetherFlight.Now(BOT.getX(), BOT.getY(), BOT.getZ(), v.getX(), v.getY(), v.getZ(), BOT.isOnGround() && FlyModule.standing(), BOT.isTouchingLava(), Steady.gliding(),
-            rocketBurns(), CACHE.getPlayerCache().getThePlayer().getHealth(), Bag.count(Bag::rocket), Bag.elytra(Bag.worn()) ? Bag.left(Bag.worn()) : 0, Bag.count(fly::good),
-            Glider.pingTicks() + 1, movedBack, balls.tick());
+            rocketBurns(), body, bag, Bag.count(Bag::rocket), Bag.elytra(Bag.worn()) ? Bag.left(Bag.worn()) : 0, Bag.count(fly::good),
+            Glider.pingTicks() + 1, movedBack, fly.popped(), balls.tick());
     }
 
     /** One place for everything it can ask for, so that more can be added. */
@@ -115,6 +124,8 @@ final class NetherWings implements Wings {
         if (Math.abs(pitch - BOT.getPitch()) < 0.01f) pitch = BOT.getPitch();
         yaw = from + (yaw - from);
         if (o.swap()) swap();
+        if (o.totem()) totem();
+        boolean use = !o.rocket() && eats(o.use());
         if (o.rocket()) {
             // Nobody can click in the inventory with a key down.
             int slot = fly.mayClick() && !o.jump() ? Bag.fetchHand(Bag::rocket) : Bag.atHand(Bag::rocket) ? Bag.fetchHand(Bag::rocket) : -1;
@@ -124,14 +135,14 @@ final class NetherWings implements Wings {
             }
         }
         if (hold) fly.freeze();
-        else fly.wing(yaw, pitch, o.jump());
+        else fly.wing(yaw, pitch, o.jump(), use);
         return flight.arrived() ? Work.DONE : Work.BUSY;
     }
 
     /** With the chestplate on it can't take off. */
     private Work dress() {
         fly.doing("Putting on the elytra");
-        fly.wing(BOT.getYaw(), BOT.getPitch(), false);
+        fly.wing(BOT.getYaw(), BOT.getPitch(), false, false);
         if (--sinceDressed > 0 || !fly.mayClick()) return Work.BUSY;
         sinceDressed = DRESS_EVERY;
         int slot = best(-1);
@@ -141,6 +152,32 @@ final class NetherWings implements Wings {
         }
         why = "No elytra left";
         return Work.NEVER;
+    }
+
+    /** @return whether to hold the use key */
+    private boolean eats(NetherFlight.Use what) {
+        var want = switch (what) {
+            case NOTHING -> Care.Do.NOTHING;
+            case FOOD -> Care.Do.FOOD;
+            case GOLDEN_APPLE -> Care.Do.APPLE;
+            case ENCHANTED_APPLE -> Care.Do.ENCHANTED;
+            case FIRE_POTION -> Care.Do.FIRE_POTION;
+        };
+        if (want == Care.Do.NOTHING) {
+            eat.reset();
+            return false;
+        }
+        // Nobody can click in the inventory with a key down.
+        return (eat.eating() || Eat.atHand(want) || fly.mayClick()) && eat.tick(want);
+    }
+
+    private void totem() {
+        if (!fly.mayClick()) return;
+        for (int i = 9; i < Bag.OFFHAND; i++) if (Bag.totem(Bag.item(i))) {
+            Bag.click(i, Bag.OFFHAND);
+            Bag.closeWindow();
+            return;
+        }
     }
 
     private void swap() {
@@ -176,6 +213,7 @@ final class NetherWings implements Wings {
         if (flight != null) flight.close();
         flight = null;
         balls.forget();
+        eat.reset();
         movedBack = false;
         sinceDressed = 0;
         lastSlot = -1;

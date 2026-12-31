@@ -15,12 +15,20 @@ final class Terrain {
 
     interface Blocks { int at(int x, int y, int z); }
 
-    /** Arrays as {@link Land} wants them. Solid is what stops a player. */
-    record Piece(long[] solid, long[] blocked, long[] lava, int biome) { }
+    /** A bit for each block, as {@link Land} has them. Solid is what stops a player, light what is only in the way. */
+    record Piece(long[] solid, long[] light, long[] lava, int biome) {
+        /** All its lava is sources. */
+        Land.Blocks blocks() {
+            if (light == NONE && lava == NONE) return new Land.Blocks(solid, NONE, NONE, NONE);
+            long[] blocked = solid.clone();
+            for (int i = 0; i < blocked.length; i++) blocked[i] |= light[i] | lava[i];
+            return new Land.Blocks(blocked, lava, lava, light);
+        }
+    }
 
     private static final long[] NONE = new long[Land.LONGS], ALL = new long[Land.LONGS];
     static { Arrays.fill(ALL, -1); }
-    private static final Piece ROCK = new Piece(ALL, ALL, NONE, 5);
+    private static final Piece ROCK = new Piece(ALL, NONE, NONE, 5);
 
     final int x, z, width, length;
     private final Piece[] pieces;
@@ -31,6 +39,7 @@ final class Terrain {
         this.width = width;
         this.length = length;
         pieces = new Piece[width * length];
+        springs = new int[width * length][];
     }
 
     Piece at(int cx, int cz) {
@@ -43,7 +52,59 @@ final class Terrain {
     int block(int x, int y, int z) {
         if (y < 0 || y >= Land.HEIGHT) return y < 0 ? SOLID : AIR;
         Piece p = at(x >> 4, z >> 4);
-        return is(p.lava, x, y, z) ? LAVA : is(p.solid, x, y, z) ? SOLID : is(p.blocked, x, y, z) ? SOFT : AIR;
+        return is(p.lava, x, y, z) ? LAVA : is(p.solid, x, y, z) ? SOLID : is(p.light, x, y, z) ? SOFT : AIR;
+    }
+
+    private final int[][] springs;
+
+    /** Lava of a chunk that is held by nothing but air: z, x and y in 4, 4 and 7 bits. */
+    int[] springs(int cx, int cz) {
+        int a = cx - x, b = cz - z;
+        if (a < 0 || b < 0 || a >= width || b >= length) return new int[0];
+        int[] found = springs[b * width + a];
+        if (found != null) return found;
+        Piece p = pieces[b * width + a];
+        found = new int[8];
+        int n = 0;
+        for (int i = 0; i < 256; i++) for (int half = 0; half < 2; half++) for (long left = p.lava[i * 2 + half]; left != 0; left &= left - 1) {
+            int bx = cx * 16 + (i & 15), bz = cz * 16 + (i >> 4), y = half * 64 + Long.numberOfTrailingZeros(left);
+            if (!airy(bx, y - 1, bz) && !airy(bx + 1, y, bz) && !airy(bx - 1, y, bz) && !airy(bx, y, bz + 1) && !airy(bx, y, bz - 1)) continue;
+            if (n == found.length) found = Arrays.copyOf(found, n * 2);
+            found[n++] = i << 7 | y;
+        }
+        return springs[b * width + a] = Arrays.copyOf(found, n);
+    }
+
+    private boolean airy(int x, int y, int z) { int kind = block(x, y, z); return kind == AIR || kind == SOFT; }
+
+    /**
+     * More springs than the game makes, by its own rule: rock above and on all other sides but one, which is air. In the strips there
+     * is about one for every 9 chunks, and 5 tries here make as many.
+     */
+    int moreSprings(int times) {
+        int made = 0;
+        var random = new java.util.Random(times);
+        for (int i = 0; i < pieces.length; i++) for (int n = (times - 1) * 5; n > 0; n--) {
+            int bx = (x + i % width) * 16 + random.nextInt(16), bz = (z + i / width) * 16 + random.nextInt(16), y = 4 + random.nextInt(120);
+            int here = block(bx, y, bz);
+            if (here != AIR && here != SOLID || block(bx, y + 1, bz) != SOLID) continue;
+            int rock = 0, air = 0;
+            for (int k = 0; k < 5; k++) {
+                int kind = block(bx + (k == 0 ? 1 : k == 1 ? -1 : 0), y - (k == 4 ? 1 : 0), bz + (k == 2 ? 1 : k == 3 ? -1 : 0));
+                if (kind == SOLID) rock++;
+                else if (kind == AIR) air++;
+            }
+            if (rock != 4 || air != 1) continue;
+            Piece p = pieces[i];
+            // In the arrays of the chunk itself, or there would be no room for them all.
+            long[] lava = p.lava == NONE ? new long[Land.LONGS] : p.lava;
+            int at = ((bz & 15) * 16 + (bx & 15)) * 2 + (y >> 6);
+            p.solid[at] &= ~(1L << y);
+            lava[at] |= 1L << y;
+            pieces[i] = new Piece(p.solid, p.light, lava, p.biome);
+            made++;
+        }
+        return made;
     }
 
     /** The largest connected room, in the same cells the search uses: a bit for each one that belongs to it. */
@@ -70,7 +131,7 @@ final class Terrain {
         int[] free = new int[wide * along];
         Land land = new Land();
         for (int i = 0; i < pieces.length; i++) {
-            land.came(0, 0, pieces[i].blocked, pieces[i].lava);
+            land.came(0, 0, pieces[i].blocks());
             int[] cells = land.seen(0, 0).free;
             for (int k = 0; k < 16; k++) free[(i / width * 4 + k / 4) * wide + i % width * 4 + k % 4] = cells[k] & 0x7FFFFFFE;
         }
@@ -113,19 +174,15 @@ final class Terrain {
     }
 
     private static Piece piece(Blocks blocks, int biome) {
-        long[] solid = new long[Land.LONGS], blocked = new long[Land.LONGS], lava = new long[Land.LONGS];
-        boolean soft = false, hot = false;
+        long[] solid = new long[Land.LONGS], light = NONE, lava = NONE;
         for (int i = 0; i < 256; i++) for (int y = 0; y < Land.HEIGHT; y++) {
-            int kind = blocks.at(i & 15, y, i >> 4), at = i * 2 + (y >> 6);
+            int kind = blocks.at(i & 15, y, i >> 4);
             if (kind == AIR) continue;
-            blocked[at] |= 1L << y;
-            if (kind == SOLID) solid[at] |= 1L << y;
-            else soft = true;
-            if (kind != LAVA) continue;
-            lava[at] |= 1L << y;
-            hot = true;
+            if (kind == SOFT && light == NONE) light = new long[Land.LONGS];
+            if (kind == LAVA && lava == NONE) lava = new long[Land.LONGS];
+            (kind == SOLID ? solid : kind == SOFT ? light : lava)[i * 2 + (y >> 6)] |= 1L << y;
         }
-        return new Piece(solid, soft ? blocked : solid, hot ? lava : NONE, biome);
+        return new Piece(solid, light, lava, biome);
     }
 
     /** A strip made by the terrain generator, which isn't in the repo: a head of 4 ints, and per chunk its biome and 8 sections. */
