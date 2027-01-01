@@ -236,6 +236,97 @@ final class Legs {
     double laneLength() { return shape == Shape.SPIRAL ? 0 : far - near; }
     /** The middle of a spiral, where lanes begin, or a corner of the box. */
     Vec2 origin() { return new Vec2(x, z); }
+    /** Blocks left of the current leg. */
+    double left(double progress) { return Math.max(0, length() - Math.max(0, progress)); }
+    /** On the way from one lane to the next. */
+    boolean turning() { return shape != Shape.SPIRAL && leg % 2 == 1; }
+
+    /** Blocks of a lane and the way to the next one, which the last lane of a box doesn't have. */
+    double laneAndTurn() { return turning() ? far - near + length() : length() + (last() ? 0 : Math.abs(copyAfter().toS - s)); }
+
+    private Legs copyAfter() {
+        Legs l = copy();
+        l.next();
+        return l;
+    }
+
+    /** Blocks after this leg until all four sides of this round are flown. */
+    private double restOfRound() {
+        double sum = 0;
+        for (Legs l = copy(); l.leg % 4 != 3; sum += l.length()) l.next();
+        return sum;
+    }
+
+    /** Blocks of all four sides of the round that it is on. Each is longer than the one before. */
+    double round() {
+        int way = (int) (leg % 4);
+        double sum = length() + restOfRound();
+        // What the third side was before this round is no longer kept once that is flown, but it follows from the gap.
+        if (way > 0) sum += out[0] + out[2] - (way == 3 ? seen[2] * 16.0 : 0);
+        if (way > 1) sum += out[1] + out[3];
+        if (way > 2) sum += out[0] + out[2];
+        return sum;
+    }
+
+    double roundLeft(double progress) { return left(progress) + restOfRound(); }
+
+    double nextRound() {
+        Legs l = copy();
+        do l.next(); while (l.leg % 4 != 0);
+        return l.round();
+    }
+
+    /** How far from the middle a spiral has searched, on the side where that is least. */
+    private double reach() {
+        int side = (int) ((leg + 3) % 4);
+        double least = Double.MAX_VALUE;
+        for (int i = 0; i < 4; i++) least = Math.min(least, out[i] + (i == side ? -seen[i] : seen[i]) * 8.0);
+        return least;
+    }
+
+    /** The next of 1000, 2000, 5000, 10,000 and so on that a spiral will have searched to every side, and the blocks to fly for that after this leg. */
+    double[] further() {
+        double goal = 1000, now = reach();
+        for (int i = 0; goal <= now; i++) goal *= i % 3 == 1 ? 2.5 : 2;
+        Legs l = copy();
+        double sum = 0;
+        for (int i = 0; i < 100_000; i++) {
+            l.next();
+            if (l.reach() >= goal) return new double[]{goal, sum};
+            sum += l.length();
+        }
+        return new double[]{Double.NaN, Double.NaN};
+    }
+
+    /** Blocks flown before this leg, or NaN when the gap has changed underway or it began as a box, because then that isn't kept. */
+    double flown() {
+        if (besideBox()) return Double.NaN;
+        Legs l = new Legs(shape, x, z, yaw, right, gap);
+        l.far = far;
+        l.length = length;
+        l.depth = depth;
+        l.shifted = shifted;
+        if (shape == Shape.BOX) {
+            l.ends();
+            l.a = l.near;
+            l.s = shifted != 0 ? gap * 8.0 - shifted : Math.min(gap * 8.0, depth / 2);
+        }
+        l.aim();
+        double sum = 0;
+        while (l.leg < leg) {
+            sum += l.length();
+            if (!l.next()) return Double.NaN;
+        }
+        return l.laneGap == laneGap && l.start().distance(start()) < 0.01 && l.end().distance(end()) < 0.01 ? sum : Double.NaN;
+    }
+
+    /** Chunks that are searched. */
+    double chunks(double progress) {
+        double sum = 0;
+        for (double[] p : searched(progress)) sum += Math.hypot(p[2] - p[0], p[3] - p[1]) * Math.hypot(p[4] - p[2], p[5] - p[3]);
+        return sum / 256;
+    }
+
     /** Lanes that go on after a box that is done. */
     boolean besideBox() { return shape == Shape.LANES && length > 0; }
 
@@ -262,7 +353,8 @@ final class Legs {
         double end = shape == Shape.BOX ? Math.min(depth, before + lane) : before + lane;
         add(l, from, box ? 0 : -seen[0] * 8.0, to, before);
         if (way % 2 == 1) add(l, from, before, to, end);
-        else if (part > 0) add(l, way == 0 ? from : nowA, before, way == 0 ? nowA : to, end);
+        // The same part of the lane as in share, so the two always fit together.
+        else if (part > 0) add(l, way == 0 ? from : to - part * (to - from), before, way == 0 ? from + part * (to - from) : to, end);
         return l;
     }
 

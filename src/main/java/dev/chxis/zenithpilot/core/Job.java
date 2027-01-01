@@ -24,9 +24,27 @@ public record Job(Kind kind, boolean arriving, double[] back, Lines lines, Trail
      * @param across  blocks that a spiral has searched from side to side, or 0
      * @param x       where it began, which is the middle of a spiral
      * @param after   the box before these lanes is done
+     * @param times   how long its parts take
      * @param box     null when there is no end
      */
-    public record Lines(int gap, long lane, long done, double length, double across, double x, double z, boolean after, Box box) { }
+    public record Lines(int gap, long lane, long done, double length, double across, double x, double z, boolean after, Times times, Box box) { }
+
+    /**
+     * Seconds at the usual pace. NaN is not known or doesn't fit this kind.
+     *
+     * @param line      left on this side of a spiral or this lane, or on the way to the next lane. NaN while it isn't on it
+     * @param turning   it is between two lanes
+     * @param lane      a whole lane and the way to the next one
+     * @param round     all four sides of this round of a spiral
+     * @param roundLeft of it. NaN while it isn't on it
+     * @param nextRound the one after it
+     * @param reach     a round number of blocks that will be searched to every side of the middle
+     * @param reachIn   until then. NaN while it isn't on it
+     * @param flown     blocks on this pattern so far
+     * @param chunks    that it has searched
+     * @param anHour    chunks that it searches in an hour
+     */
+    public record Times(double line, boolean turning, double lane, double round, double roundLeft, double nextRound, double reach, double reachIn, double flown, double chunks, double anHour) { }
 
     /**
      * @param width blocks along x, and depth along z

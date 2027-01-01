@@ -73,13 +73,16 @@
       <button id="more" aria-expanded="false" aria-controls="rest">More</button>
     </header>
     <p id="doing"></p>
-    <button id="job" aria-label="Current job. Shows all of it on the map" aria-describedby="job-title job-note job-facts" hidden>
-      <small>Current job</small>
-      <b id="job-title"></b>
-      <span id="job-note" hidden></span>
-      <span id="job-bar" hidden><span></span></span>
-      <span id="job-facts"></span>
-    </button>
+    <div id="job" hidden>
+      <button id="job-show" aria-label="Current job. Shows all of it on the map" aria-describedby="job-title job-note job-facts">
+        <small>Current job</small>
+        <b id="job-title"></b>
+        <span id="job-note" hidden></span>
+        <span id="job-bar" hidden><span></span></span>
+        <span id="job-facts" class="facts"></span>
+      </button>
+      <details id="job-more"><summary>More about the job</summary><div id="job-rest" class="facts"></div></details>
+    </div>
     <p id="warning" hidden></p>
     <dl id="queue" hidden>
       <div><dt>Place in the queue</dt><dd id="queue-place"></dd></div>

@@ -222,12 +222,15 @@ public final class FlightTasks implements Tasks {
         });
         String then = switch (there.after()) {
             case SPIRAL -> "a spiral with gap " + gap;
-            case LANES -> "lanes with gap " + gap;
+            case LANES -> "lanes with gap " + gap + each(to, gap, length);
             case CIRCLE -> "circling there";
             case STRAIGHT -> "straight on";
         };
         return yes("Flying to " + Flight.text(to) + way(from, to) + ", then " + then + "." + offline() + careful());
     }
+
+    /** How long one lane takes, for the answer. */
+    private String each(Vec2 start, int gap, int length) { return ", about " + Times.text(Legs.lanes(start, 0, gap, length * 16.0).laneAndTurn() / Math.max(1, pace)) + " each"; }
 
     private String way(Vec2 from, Vec2 to) {
         return from == null ? "" : String.format(Locale.ROOT, " (%,d blocks, about %s)", Math.round(from.distance(to)), Times.text(from.distance(to) / pace));

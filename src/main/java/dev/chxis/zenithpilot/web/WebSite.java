@@ -428,6 +428,7 @@ public final class WebSite {
             put(out, "length", l.length());
             put(out, "across", l.across());
             boolean here = s.online() && !s.inQueue() && where != null && where.equals(SavedWorldMap.dimension(s.dimension()));
+            times(out, l.times(), here && !s.paused() && !s.playerInControl() && pilot.trip() == null);
             put(out, "out", here && job.kind() == Job.Kind.SPIRAL ? Math.hypot(s.x() - l.x(), s.z() - l.z()) : Double.NaN);
             Job.Box b = l.box();
             if (b != null) {
@@ -445,6 +446,22 @@ public final class WebSite {
             put(out, "followed", t.followed());
             if (t.at() != null) pair(out.putObject("at"), t.at());
         }
+    }
+
+    /** @param on it is flying this now. Otherwise nothing is left of a line, only how long one takes */
+    private static void times(ObjectNode job, Job.Times t, boolean on) {
+        if (t == null) return;
+        ObjectNode out = job.putObject("times").put("on", on).put("turning", t.turning());
+        put(out, "line", on ? t.line() : Double.NaN);
+        put(out, "lane", t.lane());
+        put(out, "round", t.round());
+        put(out, "roundLeft", on ? t.roundLeft() : Double.NaN);
+        put(out, "nextRound", t.nextRound());
+        put(out, "reach", t.reach());
+        put(out, "reachIn", on ? t.reachIn() : Double.NaN);
+        put(out, "flown", t.flown());
+        put(out, "chunks", t.chunks());
+        put(out, "anHour", t.anHour());
     }
 
     private static void pair(ObjectNode out, double[] place) {

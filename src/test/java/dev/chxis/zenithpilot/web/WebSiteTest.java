@@ -189,6 +189,10 @@ class WebSiteTest {
         assertEquals(8, job.path("lanes").asInt());
         assertEquals(6.5, job.path("back").path("z").asDouble());
         assertTrue(job.path("seconds").isNull() && job.path("out").isNull());
+        JsonNode times = job.path("times");
+        assertEquals(120, times.path("lane").asInt());
+        assertTrue(!times.path("on").asBoolean() && times.path("line").isNull(), "it isn't in the End, so nothing is left of a lane");
+        assertTrue(times.path("round").isNull());
         assertTrue(state.path("loggedOut").asBoolean());
         assertEquals(1234, state.path("backAt").asInt());
         JsonNode shape = json(send(to("/api/plan").header("Cookie", cookie))).path("job");
@@ -440,7 +444,7 @@ class WebSiteTest {
             @Override public Goal goal() { return new Goal("minecraft:overworld", 80_000, -800, 1234, Double.NaN, false); }
             @Override public String planDimension() { return "minecraft:the_end"; }
             @Override public Job job() {
-                return new Job(Job.Kind.BOX, false, new double[]{5, 6.5}, new Job.Lines(13, 3, 2, 3000, 0, 0, 0, false, new Job.Box(3200, 1600, 8, 0.99996, Double.POSITIVE_INFINITY)), null,
+                return new Job(Job.Kind.BOX, false, new double[]{5, 6.5}, new Job.Lines(13, 3, 2, 3000, 0, 0, 0, false, new Job.Times(60, false, 120, Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN, 6000, 9000, 80_000), new Job.Box(3200, 1600, 8, 0.99996, Double.POSITIVE_INFINITY)), null,
                     new Job.Shape(new double[]{0, 0, 3200, 0, 3200, 1600, 0, 1600}, List.of(new double[]{0, 0, 3200, 0, 3200, 400, 0, 400}), List.of(), new double[0]));
             }
             @Override public boolean isLoggedOut() { return true; }

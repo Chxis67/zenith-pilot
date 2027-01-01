@@ -105,6 +105,9 @@ function time(seconds) {
   return hours ? `${hours} h ${minutes % 60} min` : `${minutes} min`;
 }
 
+/** Only for numbers that aren't exact. */
+const about = seconds => seconds < 60 ? 'under a minute' : 'about ' + time(seconds);
+
 function stat(id, value, unit, low) {
   const at = $(id);
   at.textContent = value;
@@ -173,7 +176,7 @@ function showState() {
 /** The place it was sent to, on the map. */
 function showGoal(s) {
   const g = s.goal ?? null;
-  map.goal = g && {...g, text: g.there ? 'It is here' : g.blocks === null ? '' : `${number(g.blocks)} blocks` + (g.seconds === null ? '' : `, about ${time(g.seconds)}`)};
+  map.goal = g && {...g, text: g.there ? 'It is here' : g.blocks === null ? '' : `${number(g.blocks)} blocks` + (g.seconds === null ? '' : `, ${about(g.seconds)}`)};
   $('trip').hidden = !s.trip;
   if (!s.trip) $('trip-sure').hidden = true;
   $('trip-text').textContent = s.tripInNether ? 'In the air in the nether it can\u2019t wait, so this logs the account out. When you start it again, it goes on with the trip. On the ground the trip ends, and it stays there.'
@@ -197,48 +200,64 @@ function jobNote(s, j) {
   return none ? s.gliding ? 'It flies straight on until you give it one.' : 'It waits until you give it one.' : '';
 }
 
-/** What is known about it, as names and texts. */
+/** What is known about it, as names and texts. Those with more are less important. */
 function jobFacts(s, j) {
-  const g = s.goal, blocks = n => `${number(n)} blocks`, at = p => `${number(p.x)}, ${number(p.z)}`, facts = [];
-  const add = (name, text, wide) => facts.push({name, text, wide});
-  const lines = j.kind === 'SPIRAL' || j.kind === 'LANES', going = s.trip || j.arriving && j.kind !== 'BOX';
+  const g = s.goal, t = j.times ?? {}, blocks = n => `${number(n)} blocks`, at = p => `${number(p.x)}, ${number(p.z)}`, facts = [], known = n => n !== null && n !== undefined;
+  const add = (name, text, wide) => facts.push({name, text, wide}), more = (name, text, wide) => facts.push({name, text, wide, more: true});
   if (s.trip) add('Step', s.trip[0].toUpperCase() + s.trip.slice(1), true);
   if (g && j.kind !== 'BOX') add(g.there ? 'Place' : 'Goal', at(g), g.there);
   if (g && !g.there && g.blocks !== null) {
     if (j.kind === 'BOX') add('Flying to where it begins', map.goal.text, true);
     else {
       add('To go', blocks(g.blocks));
-      if (g.seconds !== null) add('Time left', `about ${time(g.seconds)}`);
+      if (g.seconds !== null) add('Time left', about(g.seconds));
     }
   }
   if (j.back) add('Flying back to where it stopped', at(j.back), true);
-  if (going) {
+  if (s.trip || j.arriving && j.kind !== 'BOX') {
     add('After that', {SPIRAL: `A spiral with gap ${j.gap}`, LANES: `Lanes of ${blocks(j.length)}, gap ${j.gap}`, CIRCLE: 'Circle there', STRAIGHT: 'Fly straight on'}[j.kind], true);
     return facts;
   }
+  const line = () => { if (known(t.line)) add(j.kind === 'SPIRAL' ? 'This side' : t.turning ? 'To the next lane' : 'This lane', `${about(t.line)} left`); };
   if (j.kind === 'BOX') {
-    add('Size', `${number(j.width)} \u00d7 ${blocks(j.depth)}`, true);
     add('Done', `${j.percent} %`);
+    if (j.seconds !== null) add(t.on ? 'Time left' : 'Still to fly', about(j.seconds));
     add('Lanes done', `${number(j.done)} of ${number(j.lanes)}`);
-    if (j.seconds !== null) add('Time left', `about ${time(j.seconds)}`);
+    line();
+    more('Size', `${number(j.width)} \u00d7 ${blocks(j.depth)}`, true);
   }
-  if (j.gap) add('Gap', `${j.gap} chunks`);
-  if (lines) add('Lane', number(j.lane));
-  if (j.kind === 'LANES') add('Each lane', blocks(j.length));
+  if (j.kind === 'LANES') {
+    add('Lane', number(j.lane));
+    line();
+  }
+  if (known(t.lane)) (j.kind === 'LANES' ? add : more)('One lane, with the turn', about(t.lane));
+  if (j.kind === 'LANES') more('Each lane', blocks(j.length));
   if (j.kind === 'SPIRAL') {
-    if (j.out !== null) add('From the centre', blocks(j.out));
-    add('Searched', `about ${blocks(j.across)} across`);
+    line();
+    if (known(t.round)) add(`This round, number ${number(Math.ceil(j.lane / 4))}`, known(t.roundLeft) ? `${about(t.roundLeft)} left of ${time(t.round)}` : about(t.round));
+    if (known(t.nextRound)) add('The next round', about(t.nextRound));
+    if (known(j.out)) add('From the centre', blocks(j.out));
+    more('Searched', `about ${blocks(j.across)} across`);
+    if (known(t.reachIn) && known(t.reach)) more(`${blocks(t.reach)} to each side`, `in ${about(t.reachIn)}`);
+    more('Side', number(j.lane));
   }
+  if (j.gap) more('Gap', `${j.gap} chunks`);
   if (j.besideBox) add('Before this', 'The box is done. These lanes go on beside it.', true);
+  if (known(t.flown)) more('Flown on this job', `about ${blocks(rough(t.flown))}`);
+  if (known(t.chunks)) more('Land searched', `about ${number(rough(t.chunks))} chunks`);
+  if (known(t.anHour)) more('Land in an hour', `about ${number(rough(t.anHour))} chunks`);
   if (j.kind === 'TRAIL') {
     add('Now', j.doing, true);
     if (j.followed !== null) add('Followed', blocks(j.followed));
     add('Splits saved', number(j.splits));
-    if (j.at) add('Last on it at', at(j.at));
+    if (j.at) more('Last on it at', at(j.at));
   }
-  if ((lines || j.kind === 'TRAIL') && j.since) add('Started', new Date(j.since).toLocaleString('en-GB', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'}));
+  if (j.gap || j.kind === 'TRAIL') if (j.since) more('Started', new Date(j.since).toLocaleString('en-GB', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'}));
   return facts;
 }
+
+/** Three digits are enough for something that is only about right. */
+const rough = n => n < 1000 ? Math.round(n) : +n.toPrecision(3);
 
 /** What it works on, in words. Pressing it shows all of it on the map. */
 function showJob(s) {
@@ -251,11 +270,14 @@ function showJob(s) {
   $('job-note').hidden = !note;
   $('job-bar').hidden = j.kind !== 'BOX';
   $('job-bar').firstElementChild.style.width = (j.percent ?? 0) + '%';
-  $('job-facts').replaceChildren(...facts.map(f => {
+  const list = some => some.map(f => {
     const one = make('span', '', {className: f.wide ? 'wide' : ''});
     one.append(make('small', f.name), f.text);
     return one;
-  }));
+  });
+  $('job-facts').replaceChildren(...list(facts.filter(f => !f.more)));
+  $('job-rest').replaceChildren(...list(facts.filter(f => f.more)));
+  $('job-more').hidden = !facts.some(f => f.more);
 }
 
 /** The whole job in view, with the bot, its goal and what is done so far. */
@@ -673,7 +695,7 @@ function boxCard(b) {
     try {
       const answer = await ask(`/api/estimate?x1=${box.x1}&z1=${box.z1}&x2=${box.x2}&z2=${box.z2}&gap=${gap}`);
       if (now !== mine) return;
-      text.textContent = answer.seconds == null ? 'The time can\u2019t be worked out.' : `Takes about ${time(answer.seconds)}, without the way there. ${spaced(answer.text ?? '')}`;
+      text.textContent = answer.seconds == null ? 'The time can\u2019t be worked out.' : `Takes ${about(answer.seconds)}, without the way there. ${spaced(answer.text ?? '')}`;
       takes.replaceChildren(...[answer.needs && needsList(answer.needs)].filter(Boolean));
     } catch { text.textContent = 'The time can\u2019t be worked out right now.'; }
   };
@@ -823,7 +845,10 @@ function listen() {
     $('power-sure').hidden = false;
     $('power-yes').focus();
   });
-  $('job').addEventListener('click', toJob);
+  $('job-show').addEventListener('click', toJob);
+  // Open from the start where there is room for it.
+  $('job-more').open = (localStorage.getItem('job-more') ?? String(window.innerWidth > 760)) === 'true';
+  $('job-more').addEventListener('toggle', () => localStorage.setItem('job-more', $('job-more').open));
   $('trip-stop').addEventListener('click', () => {
     $('trip-sure').hidden = false;
     $('trip-no').focus();

@@ -383,6 +383,7 @@ class FlightTasksTest {
         t = tasks();
         fly(t, 2);
         assertEquals(since, t.jobSince());
+        assertTrue(Double.isNaN(t.job().lines().times().line()) && t.job().lines().times().lane() > 0, "not on the lane, so nothing is left of it");
         assertNotNull(t.job().back());
 
         t.spiral(HERE, HERE, 10);
@@ -390,6 +391,16 @@ class FlightTasksTest {
         j = t.job();
         assertEquals(Job.Kind.SPIRAL, j.kind());
         assertTrue(j.lines().box() == null && j.lines().across() > 160 && j.back() == null);
+        Job.Times times = j.lines().times();
+        assertTrue(times.line() > 0 && times.line() <= times.roundLeft() && times.roundLeft() < times.round() && times.round() < times.nextRound(), times.toString());
+        assertEquals(300 * t.pace(), times.flown(), 900, "about what it flew");
+        // A round that is flown takes as long as was told, give or take the corners.
+        long round = (j.lines().lane() - 1) / 4;
+        double next = times.nextRound();
+        int seconds = 0;
+        while ((t.job().lines().lane() - 1) / 4 == round) fly(t, 1);
+        for (; (t.job().lines().lane() - 1) / 4 == round + 1; seconds++) fly(t, 1);
+        assertEquals(next, seconds, next * 0.15);
         t.flyTo(sim.x + 2000, sim.z, After.CIRCLE);
         assertTrue(t.job().kind() == Job.Kind.CIRCLE && t.job().arriving());
         fly(t, 120);

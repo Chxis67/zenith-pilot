@@ -28,6 +28,9 @@ final class PatternFlight extends Flight {
     /** Blocks after the current leg, worked out once a leg. */
     private double after;
     private long lanes;
+    /** More about that leg, which also takes a while to work out. */
+    private double flown;
+    private double[] further;
     private long afterLeg = -1;
 
     PatternFlight(Legs legs, Vec2 spot, boolean arriving, DoubleSupplier pace) {
@@ -83,13 +86,27 @@ final class PatternFlight extends Flight {
         afterLeg = -1;
     }
 
+    private void workOut() {
+        if (afterLeg == legs.leg()) return;
+        after = legs.after();
+        lanes = legs.lanes();
+        flown = legs.flown();
+        further = legs.shape() == Legs.Shape.SPIRAL ? legs.further() : new double[]{Double.NaN, Double.NaN};
+        afterLeg = legs.leg();
+    }
+
+    private Job.Times times(double progress) {
+        workOut();
+        boolean spiral = legs.shape() == Legs.Shape.SPIRAL, on = !joining && !catchingUp && last != null;
+        double speed = Math.max(1, pace.getAsDouble()), no = Double.NaN;
+        return new Job.Times(on ? legs.left(progress) / speed : no, legs.turning(), spiral ? no : legs.laneAndTurn() / speed, spiral ? legs.round() / speed : no,
+                spiral && on ? legs.roundLeft(progress) / speed : no, spiral ? legs.nextRound() / speed : no, further[0], on ? (legs.left(progress) + further[1]) / speed : no,
+                arriving ? 0 : flown + legs.length() - legs.left(progress), arriving ? 0 : legs.chunks(progress), speed * 3600 * legs.gap() / 16);
+    }
+
     /** Seconds to the end of the box, or infinite. */
     synchronized double secondsLeft() {
-        if (afterLeg != legs.leg()) {
-            after = legs.after();
-            lanes = legs.lanes();
-            afterLeg = legs.leg();
-        }
+        workOut();
         double way = joining && last != null ? last.distance(spot) : 0;
         return (way + Math.max(0, legs.length() - Math.max(0, legs.progress(spot))) + after) / Math.max(1, pace.getAsDouble());
     }
@@ -104,7 +121,7 @@ final class PatternFlight extends Flight {
             size = new Job.Box(Math.abs(outline[4] - outline[0]), Math.abs(outline[5] - outline[1]), lanes, legs.share(progress), seconds);
         }
         Vec2 from = legs.origin();
-        var lines = new Job.Lines(legs.gap(), legs.lane(), legs.lanesDone(), legs.laneLength(), legs.shape() == Legs.Shape.SPIRAL ? legs.across() * 16.0 : 0, from.x(), from.z(), legs.besideBox(), size);
+        var lines = new Job.Lines(legs.gap(), legs.lane(), legs.lanesDone(), legs.laneLength(), legs.shape() == Legs.Shape.SPIRAL ? legs.across() * 16.0 : 0, from.x(), from.z(), legs.besideBox(), times(progress), size);
         return new Job(switch (legs.shape()) { case SPIRAL -> Job.Kind.SPIRAL; case LANES -> Job.Kind.LANES; case BOX -> Job.Kind.BOX; },
                 arriving, joining && !arriving ? new double[]{spot.x(), spot.z()} : null, lines, null,
                 new Job.Shape(outline, arriving ? List.of() : legs.searched(progress), List.of(), new double[0]));
