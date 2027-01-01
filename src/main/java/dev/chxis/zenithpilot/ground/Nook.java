@@ -88,6 +88,26 @@ public final class Nook {
     /** Only the portal itself, which takes the fewest blocks. For when they are there already. */
     public static Nook alone(Blocks b, Cell feet, List<Cell> from) { return new Nook(feet, walls(b, portal(b, feet), from), 0, List.of()); }
 
+    /** @param way to the step in front of it */
+    public record In(Cell portal, Hollow.Way way) { }
+    private static final int STEPS = 8;
+
+    /** The shortest way on foot into a portal close by, around its frame but not past them, or null. One of them in there would go along. */
+    public static In in(Blocks b, Cell feet, List<Cell> from, int far) {
+        if (from.stream().anyMatch(c -> b.at(c) == Kind.PORTAL)) return null;
+        In best = null;
+        for (int dx = -far; dx <= far; dx++) for (int dz = -far; dz <= far; dz++) for (int dy = -1; dy <= 1; dy++) {
+            Cell c = feet.add(dx, dy, dz);
+            if (b.at(c) != Kind.PORTAL || b.at(c.up(-1)) == Kind.PORTAL) continue;
+            for (Side s : Side.FLAT) {
+                if (b.at(c.to(s)) != Kind.AIR) continue;
+                var way = Hollow.back(b, feet, c.to(s));
+                if (way != null && way.way().size() <= STEPS && (best == null || way.way().size() < best.way.way().size()) && way.way().stream().noneMatch(from::contains)) best = new In(c, way);
+            }
+        }
+        return best;
+    }
+
     private static List<Cell> portal(Blocks b, Cell feet) {
         List<Cell> portal = new ArrayList<>(List.of(feet));
         for (int i = 0; i < portal.size() && i < 24; i++) for (Side s : Side.FLAT) {

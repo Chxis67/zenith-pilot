@@ -685,7 +685,7 @@ public final class GroundWork extends Module implements Sky {
             }
             if (!nook.in(this, Walk.at(this, x(), y(), z()))) {
                 fly.doing(retreat ? "Back into the portal, because monsters are near" : "Back into the portal, a hit pushed it out");
-                input(Walk.back(this, home), false);
+                input(retreat && toPortal != null && toPortal.state() == Tunnel.State.WORKING ? toPortal.tick(this, silent < ALIVE) : Walk.back(this, home), false);
                 return true;
             }
             fly.doing(burrow ? "Closing the tunnel in against monsters" : "Closing the portal in against monsters");
@@ -1001,17 +1001,14 @@ public final class GroundWork extends Module implements Sky {
     /** Ticks outside of it. Only after some of those a portal takes it again. */
     private int out;
     private static final int OUT = 15, RETREATS = 200;
+    private Tunnel toPortal;
 
     /** Right beside the portal that is the better place, and its own walls out here would only stand in the way there. */
     private boolean retreats(List<Fight.Foe> many, Cell feet, List<Cell> there) {
-        Cell portal = null;
-        for (int dx = -REACH_BACK; dx <= REACH_BACK; dx++) for (int dz = -REACH_BACK; dz <= REACH_BACK; dz++) {
-            Cell c = feet.add(dx, 0, dz);
-            if (at(c) == Kind.PORTAL && (portal == null || c.distance(feet) < portal.distance(feet)) && straight(c, there)) portal = c;
-        }
-        if (portal == null) return false;
+        var in = Nook.in(this, feet, there, REACH_BACK);
+        if (in == null) return false;
         if (out < OUT) return true;
-        var next = Nook.alone(this, portal, there);
+        var next = Nook.alone(this, in.portal(), there);
         if (blocksLeft() < next.walls().size()) return false;
         burrows++;
         fly.say(near(many) + "so it goes back into the portal and closes that");
@@ -1019,21 +1016,12 @@ public final class GroundWork extends Module implements Sky {
         walls = wall(next);
         cell = null;
         opens = null;
-        home = portal;
+        home = in.portal();
         rose = lined = burrow = false;
         again = shelled = 0;
         retreat = true;
+        toPortal = in.way().way().size() > 1 ? new Tunnel(in.way(), config.groundPace) : null;
         fly.tripWork().turnsBack();
-        return true;
-    }
-
-    /** Whether it just walks there, with nothing in the way. */
-    private boolean straight(Cell to, List<Cell> there) {
-        double dx = to.middleX() - x(), dz = to.middleZ() - z(), all = Math.hypot(dx, dz);
-        for (double d = 0; d < all; d += 0.2) for (int i = 0; i < 4; i++) {
-            Cell c = Cell.at(x() + dx * d / all + (i < 2 ? -0.3 : 0.3), to.y(), z() + dz * d / all + (i % 2 == 0 ? -0.3 : 0.3));
-            if (!at(c).free() || !at(c.add(0, 1, 0)).free() || !at(c.add(0, -1, 0)).floor() || there.contains(c)) return false;
-        }
         return true;
     }
 

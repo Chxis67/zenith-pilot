@@ -200,11 +200,12 @@ class TunnelMobsTest {
     }
 
     /** Beside the portal after the first try has failed, with two of them in the room. For that moment it isn't digging. */
-    private void looksRound() {
+    private void looksRound() { looksRound(8.5, 7.5, 11.5, 9.5); }
+    private void looksRound(double x, double z, double theirX, double theirZ) {
         c.saved().digging = false;
-        c.at(8.5, FLOOR, 7.5);
+        c.at(x, FLOOR, z);
         for (int i = 0; i < 2; i++) {
-            c.monster(EntityType.PIGLIN, 5 + i, 11.5, FLOOR, 9.5 + i, false);
+            c.monster(EntityType.PIGLIN, 5 + i, theirX, FLOOR, theirZ + i, false);
             ((EntityLiving) CACHE.getEntityCache().get(5 + i)).getEquipment().put(EquipmentSlot.MAIN_HAND, new ItemStack(ItemRegistry.REGISTRY.get("crossbow").id(), 1));
         }
         c.fly.ground().linger("Looking round first");
@@ -216,6 +217,9 @@ class TunnelMobsTest {
      */
     private void backThroughThePortal() {
         looksRound();
+        backThrough();
+    }
+    private void backThrough() {
         ground(30);
         assertEquals(List.of(), c.outs, c.warning());
         assertTrue(c.doing().contains("Back into the portal"), c.doing());
@@ -240,6 +244,12 @@ class TunnelMobsTest {
     }
 
     @Test void goesBackThroughThePortalWhileItLooksRoundBesideIt() { backThroughThePortal(); }
+
+    /** A tunnel often begins beside the frame, and from there the portal is around the corner. */
+    @Test void goesBackThroughThePortalAroundItsFrame() {
+        looksRound(11.5, 7.5, 6.5, 6.3);
+        backThrough();
+    }
 
     /** That takes four blocks. */
     @Test void goesBackThroughThePortalWithFewBlocks() {
