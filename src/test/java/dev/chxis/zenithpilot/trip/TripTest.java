@@ -569,6 +569,93 @@ class TripTest {
     }
 
     private static final Hollow.View WIDE = new Hollow.View(15, 0, false, null, new Cell(3, 65, 3));
+
+    private static Trip looking(Leg leg) {
+        var s = new Trip.Saved();
+        s.x = s.z = leg == Leg.GOING ? 100_000 : 0;
+        s.shortest = 1000;
+        s.leg = leg;
+        if (leg == Leg.LAST) s.entered = s.nearest = new Trip.Spot(3000, 0);
+        Trip t = new Trip(s, () -> { });
+        t.blocks(64, 64);
+        return t;
+    }
+    private static Seen seen(boolean nether, boolean air, double x, double z, Work work) { return new Seen(nether, true, air, x, z, work, "", air ? null : new Verdict(How.GOOD, new Cell(3, 65, 3), ""), 64, false, null, false); }
+
+    /** Wherever it goes it comes down too close to the bad place and leaves. Once it did that forever at one spot. */
+    @Test void leavesTheSamePlaceThreeTimesAtMost() {
+        Trip t = looking(Leg.LAST);
+        t.saved().spoiledNether.add(new Trip.Spot(50, 0));
+        Map<Trip.Spot, Integer> times = new java.util.HashMap<>();
+        Do d = null;
+        int downs = 0;
+        for (; downs < 200; downs++) {
+            Trip.Spot g = t.goal();
+            d = t.tick(seen(true, true, g.x(), g.z(), Work.BUSY));
+            if (d.what() != What.LAND) break;
+            g = t.goal();
+            Trip.Spot at = g, bad = t.saved().spoiledNether.stream().min(java.util.Comparator.comparingDouble(p -> p.away(at.x(), at.z()))).orElseThrow();
+            double k = 30 / Math.max(1, bad.away(g.x(), g.z()));
+            double x = bad.x() + (g.x() - bad.x()) * k, z = bad.z() + (g.z() - bad.z()) * k;
+            d = t.tick(seen(true, false, x, z, Work.BUSY));
+            times.merge(new Trip.Spot(Math.round(x), Math.round(z)), 1, Integer::sum);
+            if (d.what() != What.FLY) break;
+        }
+        assertTrue(times.values().stream().allMatch(n -> n <= 3), times.toString());
+        assertTrue(downs < 60, downs + " times down, " + d);
+        assertTrue(d.what() == What.SETTLE || d.what() == What.STOP, d.toString());
+    }
+
+    @Test void goesOnWithoutTheNetherAfterThreeTimesAtOnePlace() {
+        Trip t = looking(Leg.GOING);
+        t.saved().spoiledHere.add(new Trip.Spot(300, 0));
+        for (int i = 1; i <= 3; i++) {
+            t.tick(seen(false, true, 700, 0, Work.BUSY));
+            Do d = t.tick(seen(false, false, 600, i, Work.BUSY));
+assertEquals(What.ONWARD, d.what());
+            assertEquals(i == 3, t.saved().ends != null);
+        }
+    }
+
+    /** What pushes it off isn't its own choice, and monsters are counted where it leaves because of them. */
+    @Test void onlyItsOwnChoiceCounts() {
+        Trip t = looking(Leg.LAST);
+        for (int i = 0; i < 9; i++) {
+            assertEquals(What.LAND, t.tick(seen(true, true, 0, 0, Work.BUSY)).what());
+            assertEquals(What.PORTAL, t.tick(seen(true, false, 0, 0, Work.BUSY)).what());
+        }
+        assertTrue(t.saved().lefts.isEmpty() && t.saved().spoiledNether.isEmpty());
+        for (int i = 1; i <= 6; i++) {
+            t.tick(seen(true, true, 0, 0, Work.BUSY));
+            t.saved().leg = Leg.LAST;
+            t.fled();
+            assertEquals(What.FLY, t.tick(seen(true, false, 0, 0, Work.BUSY)).what());
+            assertEquals(i, t.saved().failed);
+        }
+    }
+
+    @Test void keepsEnoughForTheWayBack() {
+        Trip t = looking(Leg.LAST);
+        t.saved().failed = 1;
+        t.enough(far -> true);
+        assertEquals(What.LAND, t.tick(seen(true, true, 0, 0, Work.BUSY)).what());
+        t.enough(far -> false);
+        assertEquals(What.FLY, t.tick(seen(true, true, 0, 0, Work.BUSY)).what());
+        assertTrue(t.goesHome());
+        // It never was enough for that, so it goes on looking.
+        t = looking(Leg.LAST);
+        t.saved().failed = 1;
+        t.enough(far -> false);
+        for (int i = 0; i < 5; i++) assertEquals(What.LAND, t.tick(seen(true, true, 0, 0, Work.BUSY)).what());
+    }
+
+    @Test void readsAnOlderFile() {
+        var old = GSON.toJsonTree(new Trip.Saved()).getAsJsonObject();
+        assertNotNull(old.remove("lefts"));
+        var s = GSON.fromJson(old, Trip.Saved.class);
+        assertTrue(s.valid() && s.lefts.isEmpty());
+    }
+
     private static final Hollow.View SHUT = new Hollow.View(3, -1, true, null, new Cell(1, 65, 1));
     private static Seen at(Work work) { return new Seen(true, true, false, 0, 0, work, "", new Verdict(How.GOOD, new Cell(3, 65, 3), ""), 40, true, null, false); }
     private static Trip arrives() {

@@ -44,6 +44,8 @@ final class SkySim implements Sky {
     }
 
     int tick, later;
+    /** A click that was on its way when something pushed it can't fit any more. */
+    int pushedUntil;
     Frame frame;
 
     // the account
@@ -228,7 +230,7 @@ final class SkySim implements Sky {
         boolean no = back || random.nextDouble() < refuse, fits = hit != null && hit.on().equals(spot.on()) && hit.side() == spot.side();
         if (no) refusals++;
         // The world may have changed under it only when something went wrong before.
-        if (!fits && refusals + airRefused + cuts + pushed + movedBack == 0) bad("clicked " + spot + " but looks at " + hit);
+        if (!fits && tick > pushedUntil && refusals + airRefused + cuts + pushed + movedBack == 0) bad("clicked " + spot + " but looks at " + hit);
         if (fits && !no) {
             if (put == null) {
                 if (with != Stuff.LIGHTER) bad("lights with " + with);

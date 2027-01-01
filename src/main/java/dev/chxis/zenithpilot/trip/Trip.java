@@ -123,6 +123,8 @@ public final class Trip {
         public int settled;
         /** Where it shouldn't build again, for each side in its own blocks. */
         public List<Spot> spoiledHere = new ArrayList<>(), spoiledNether = new ArrayList<>();
+        /** Where it came down for a portal and then left without one, on this side. */
+        public List<Spot> lefts = new ArrayList<>();
         /** Where in the nether it came out under the sea from, and whether it is coming back from such a place now. */
         public List<Spot> seas = new ArrayList<>();
         public boolean sea;
@@ -313,6 +315,9 @@ public final class Trip {
             save.run();
         }
         Work work = last == null ? Work.BUSY : s.work();
+        Leg from = saved.leg;
+        boolean fled = saved.fled;
+        int failed = saved.failed;
         if (s.airborne()) saved.leave = false;
         air = s.airborne() ? air + 1 : 0;
         Do next = low(s, work);
@@ -338,6 +343,7 @@ public final class Trip {
                 next = leave(s, Work.BUSY);
             }
         }
+        next = onceMore(s, from, fled, failed, next);
         if (next.what == What.FINISH || next.what == What.STOP || !next.equals(last)) {
             if (next.what == What.BACK) saved.back = true;
             if (next.what == What.STOP) {
@@ -348,6 +354,35 @@ public final class Trip {
         }
         return last = next;
     }
+
+    /**
+     * Whatever makes it leave a place where it came down for a portal: that costs rockets, and at the same place it ends the same
+     * way again. Being pushed off doesn't count, and the way home has its own counts.
+     */
+    private Do onceMore(Seen s, Leg from, boolean fled, int failed, Do next) {
+        if (s.airborne()) flew = true;
+        if (!flew || s.airborne() || goesHome() || !(from == Leg.LAST && next.what == What.FLY || from == Leg.GOING && next.what == What.ONWARD)) return next;
+        flew = false;
+        saved.lefts.add(new Spot(s.x(), s.z()));
+        save.run();
+        if (saved.lefts.stream().filter(p -> p.away(s.x(), s.z()) < SAME).count() < TRIES) return next;
+        saved.lefts.removeIf(p -> p.away(s.x(), s.z()) < SAME);
+        if (from == Leg.GOING) {
+            // Over once it is in the air, like every other end.
+            saved.ends = "It came down at the same place " + TRIES + " times and built no portal, so it goes on through the overworld";
+            return plain(What.ONWARD, "Taking off");
+        }
+        spoil(s);
+        // Monsters alone don't make it run out of places, and no try counts twice.
+        if (!fled && saved.failed == failed && ++saved.failed >= PLACES) {
+            if (!settle()) return nowhere(s);
+        } else elsewhere(s);
+        leg(Leg.FLY);
+        return flying(s, Work.BUSY);
+    }
+    /** Whether it was in the air since it left the last time. */
+    private boolean flew = true;
+    private static final int SAME = 24;
 
     /** Running out of something in the nether: down to the ground, out, and staying there until someone has put more in the bag. */
     private Do low(Seen s, Work work) {
@@ -441,6 +476,7 @@ public final class Trip {
         saved.leave = saved.noWayUp = saved.fled = saved.tight = saved.trapped = saved.digging = given = false;
         tunnels = 0;
         saved.beside = null;
+        saved.lefts.clear();
         saved.ends = null;
         stuck = 0;
         saved.outAt = null;
@@ -1010,6 +1046,16 @@ public final class Trip {
                 leg(Leg.FLY);
                 return flying(s, Work.BUSY);
             }
+            // Each place costs rockets. The last ones are for the way back to the first portal.
+            boolean now = !saved.home && saved.failed > 0 && saved.entered != null && enough.test(saved.entered.away(s.x(), s.z()));
+            if (reaches && !now && !saved.home && saved.failed > 0) {
+                reaches = false;
+                home(s);
+                news = "Looking for a place for the second portal has cost so much that it goes back to the first one.";
+                leg(Leg.FLY);
+                return flying(s, Work.BUSY);
+            }
+            reaches = now;
             if (goesHome() && saved.door != null && saved.gate != null && saved.gates < TRIES && bridges()) return new Do(What.GATE, saved.door, saved.door.middleX(), saved.door.middleZ(), "Going back into the portal it came in through, try " + (saved.gates + 1));
             return new Do(What.LAND, null, goal().x, goal().z, goesHome() ? "Landing at the portal it came in through, try " + (saved.failed + 1) : "Looking for a place for the second portal");
         }
@@ -1046,6 +1092,9 @@ public final class Trip {
         }
         return s.ready() || did(What.PORTAL) ? plain(What.PORTAL, "Making the second portal") : plain(What.WAIT, "Waiting for the world");
     }
+
+    /** Whether what it carries was enough for the way back a moment ago. */
+    private boolean reaches;
 
     /** Out of the portal it stands in. @return null once it is out */
     private Do leave(Seen s, Work work) {
