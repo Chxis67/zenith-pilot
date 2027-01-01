@@ -676,18 +676,41 @@ public final class FlightTasks implements Tasks {
 
     @Override public List<Kept> kept() {
         PilotState s = pilot.state();
-        return kept.all().stream().map(one -> {
+        List<KeptPatterns.One> all = kept.all();
+        return all.stream().map(one -> {
             Vec2 to = one.spot();
             double blocks = isIn(s) && name(s.dimension()).equals(one.dimension()) ? to.distance(new Vec2(s.x(), s.z())) : Double.NaN;
-            String nether = blocks >= netherFrom() ? throughNether(to) : null;
+            String nether = blocks >= netherFrom() ? throughNether(to, all.indexOf(one) + 1 + " nether") : null;
             return new Kept(one.kept(), one.dimension(), text(one), to.x(), to.z(), blocks, blocks / Math.max(1, pace), nether);
         }).toList();
     }
 
     /** Why the nether is the better way to where a pattern goes on, and how to order that, or null. Nothing takes it by itself. */
-    private String throughNether(Vec2 to) {
+    private String throughNether(Vec2 to, String order) {
         Choice way = choose(to.x(), to.z());
-        return way.nether() ? way.why() + String.format(Locale.ROOT, " For that: pilot goto %.0f %.0f nether circle, and when it is there: pilot continue.", to.x(), to.z()) : null;
+        return way.nether() ? way.why() + " For that: pilot continue " + order : null;
+    }
+
+    @Override public synchronized Answer goOnThroughNether(long at) {
+        if (inside() != null) return inside();
+        KeptPatterns.One one = at == 0 ? now() : kept.get(at);
+        if (at == 0 ? job().back() == null || one == null : one == null) return no(at == 0 ? "It isn't flying back to a pattern now. Nothing was changed." : "That one isn't kept any more. Nothing was changed.");
+        place();
+        if (!one.dimension().equals(current)) return otherDimension(one);
+        Vec2 to = one.spot();
+        String why = pilot.refuseTrip(to.x(), to.z());
+        if (why != null) return no(why + " Nothing was changed.");
+        PatternFlight next = flight(one);
+        replaced = "";
+        if (at != 0) fly(next, one);
+        else if (paused) resume();
+        String but = pilot.warnTrip(to.x(), to.z());
+        pilot.beginTrip(to.x(), to.z());
+        return yes("Through the nether to about " + Flight.text(to) + ", and then it goes on with this: " + next.describe() + ". End the trip with: pilot nether stop." + replaced + (but == null ? "" : "\n\nCareful: " + but));
+    }
+
+    private Answer otherDimension(KeptPatterns.One one) {
+        return no("That one is in the " + plain(one.dimension()) + ", and the account " + (place() == null ? "was last in the " : "is in the ") + plain(current) + ". Go on with it when the account is there. Nothing was changed.");
     }
 
     @Override public synchronized Answer goOnWith(long at) {
@@ -696,11 +719,10 @@ public final class FlightTasks implements Tasks {
         if (one == null) return no("That one isn't kept any more. Nothing was changed.");
         if (pilot.trip() != null) return no("It is on a trip through the nether. Wait until that is over, or end it with: pilot nether stop. Nothing was changed.");
         Vec2 from = place(), to = one.spot();
-        if (!one.dimension().equals(current)) return no("That one is in the " + plain(one.dimension()) + ", and the account " + (from == null ? "was last in the " : "is in the ") + plain(current)
-                + ". Go on with it when the account is there. Nothing was changed.");
+        if (!one.dimension().equals(current)) return otherDimension(one);
         PatternFlight next = flight(one);
         fly(next, one);
-        String nether = from == null || from.distance(to) < netherFrom() ? null : throughNether(to);
+        String nether = from == null || from.distance(to) < netherFrom() ? null : throughNether(to, "nether");
         Way way = rest() != null || from == null ? rest() : Way.from(pilot.state(), pilot.items(), to.x(), to.z(), pace);
         return yes("Going on with this: " + next.describe() + ". It was left at " + Flight.text(to) + way(from, to) + "." + replaced
                 + (nether == null ? "" : " It flies there over land. " + nether) + offline() + careful(way));

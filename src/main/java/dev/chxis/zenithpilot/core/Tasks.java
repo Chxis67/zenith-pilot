@@ -51,6 +51,8 @@ public interface Tasks {
     default boolean keepsThis() { return false; }
     /** Goes on with one of those where it was left. @param at its name */
     default Answer goOnWith(long at) { return new Answer(false, "This can't go on with an older task."); }
+    /** The same, but it goes there through the nether. @param at its name, or 0 for the one it is flying back to now */
+    default Answer goOnThroughNether(long at) { return new Answer(false, "This can't fly in the nether."); }
     Answer trail();
     /** Flies to a trail and follows it from there. @param yaw the direction it goes on in */
     Answer trail(double x, double z, float yaw);

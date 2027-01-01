@@ -170,6 +170,9 @@ class PilotCommandTest {
         does("pilot continue 2", "There is only one.");
         does("pilot continue 1", "Going on with this: Lanes, lane 1, gap 9", "X 800, Z 2380 (3,980 blocks");
         does("pilot saved", "Nothing is kept");
+        does("pilot goto 0 0 circle", "is kept");
+        for (String c : List.of("pilot continue nether", "pilot continue 1 nether")) assertTrue(run(c).description().contains("Nothing was changed"), c);
+        does("pilot continue", "Going on with this");
         does("pilot spiral", "is kept");
         does("pilot continue", "Going on with this: Lanes");
     }

@@ -314,8 +314,13 @@ class KeptPatternsTest {
         t.tick();
         assertTrue(t.kept().getFirst().nether().startsWith("Through the nether, usually about "), t.kept().toString());
         var a = again(t, 1);
-        assertTrue(a.ok() && a.text().contains("It flies there over land. Through the nether, usually about ") && a.text().contains(" nether circle"), a.text());
+        assertTrue(a.ok() && a.text().contains("It flies there over land. Through the nether, usually about ") && a.text().endsWith("For that: pilot continue nether"), a.text());
         assertNull(sim.trip, "only told");
+        assertFalse(t.goOnThroughNether(0).ok(), "not on the way back yet");
+        fly(t, 2);
+        assertTrue(t.goOnThroughNether(0).ok());
+        assertEquals("to the first portal", sim.trip);
+        sim.trip = null;
         // Nothing to choose when it can't go that way.
         t.flyTo(90_000, 0, After.CIRCLE);
         sim.refuses = "Someone is playing on the account.";
@@ -323,6 +328,47 @@ class KeptPatternsTest {
         // And when the supplies are too few for the way over land it says that.
         sim.items = List.of(new Item(6, "elytra", 1, 20, 432));
         assertTrue(again(t, 1).text().contains("Careful: that probably won't last"));
+    }
+
+    @Test void aNetherTripCanEndInAKeptPattern() throws IOException {
+        FlightTasks t = tasks();
+        t.spiral(HERE, HERE, 9);
+        fly(t, 400);
+        String spiral = t.describe();
+        t.lanes(HERE, HERE, 11, 100, 0);
+        fly(t, 300);
+        sim.x += 40_000;
+        fly(t, 3);
+        long at = t.kept().getFirst().at();
+        sim.refuses = "Something is missing: 30 x obsidian.";
+        var no = t.goOnThroughNether(at);
+        assertEquals("Something is missing: 30 x obsidian. Nothing was changed.", no.text());
+        assertFalse(no.ok());
+        assertEquals(Job.Kind.LANES, t.job().kind());
+        assertFalse(t.goOnThroughNether(3).ok());
+        sim.refuses = null;
+        var a = t.goOnThroughNether(at);
+        assertTrue(a.ok() && a.text().contains(spiral) && a.text().contains("kept too"), a.text());
+        assertEquals("to the first portal", sim.trip);
+        assertTrue(t.kept().getFirst().text().startsWith("Lanes"));
+        // Down there nothing of it is flown, also not after a restart, and up again near the mark it goes on.
+        sim.dimension = "the_nether";
+        sim.x = 130;
+        sim.z = 250;
+        fly(t, 20);
+        assertNull(sim.course);
+        t = tasks();
+        t.tick();
+        assertNull(sim.course);
+        fly(t, 20);
+        assertTrue(t.describe().endsWith(spiral), t.describe());
+        sim.dimension = "overworld";
+        sim.trip = null;
+        sim.x = 1700;
+        sim.z = 1300;
+        fly(t, 1500);
+        assertTrue(t.describe().startsWith("Spiral"), t.describe());
+        for (int cx = -12; cx <= 12; cx++) for (int cz = -12; cz <= 12; cz++) assertTrue(sim.saw(62 + cx, 125 + cz), cx + " " + cz);
     }
 
     @Test void commandsAndPausing() throws IOException {

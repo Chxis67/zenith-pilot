@@ -89,7 +89,7 @@ public final class PilotCommand extends Command {
                         "zigzags <leave/follow>",
                         "gap <chunks/auto>",
                         "saved",
-                        "continue [number]",
+                        "continue [number] [nether]",
                         "height <y>",
                         "strangers <blocks/off>",
                         "land",
@@ -143,7 +143,8 @@ public final class PilotCommand extends Command {
                         .then(number("x").then(number("z").then(answer(argument("yaw", integer(-360, 360)), c -> tasks.trail(x(c), z(c), getInteger(c, "yaw")))))))
                 .then(literal("zigzags").then(answer(literal("leave"), c -> tasks.zigzags(true))).then(answer(literal("follow"), c -> tasks.zigzags(false))))
                 .then(literal("saved").executes(c -> { saved(c.getSource()); }))
-                .then(answer(literal("continue"), c -> goOn(1)).then(answer(argument("number", integer(1)), c -> goOn(getInteger(c, "number")))))
+                .then(answer(literal("continue"), c -> goOn(1, false)).then(answer(literal("nether"), c -> goOn(backAlready() ? 0 : 1, true)))
+                        .then(answer(argument("number", integer(1)), c -> goOn(getInteger(c, "number"), false)).then(answer(literal("nether"), c -> goOn(getInteger(c, "number"), true)))))
                 .then(literal("gap").then(gap(c -> tasks.gap(getInteger(c, "gap")))).then(answer(literal("auto"), c -> tasks.gap(0))))
                 .then(literal("height").then(answer(argument("y", integer()), c -> tasks.height(getInteger(c, "y")))))
                 .then(literal("strangers").then(answer(argument("blocks", integer()), c -> tasks.strangers(getInteger(c, "blocks"))))
@@ -208,11 +209,15 @@ public final class PilotCommand extends Command {
         return new Answer(true, on ? "It can land and build a portal when you tell it to, and takes off with few rockets." : "It doesn't land any more.");
     }
 
-    /** @param number as in the list, where 1 is the newest */
-    private Answer goOn(int number) {
+    /** On the way back to a pattern over land. */
+    private boolean backAlready() { return tasks.job().back() != null; }
+
+    /** @param number as in the list, where 1 is the newest, or 0 for the one it is flying back to */
+    private Answer goOn(int number, boolean nether) {
+        if (number == 0) return tasks.goOnThroughNether(0);
         var kept = tasks.kept();
         if (kept.isEmpty()) return new Answer(false, NOTHING_KEPT);
-        return number > kept.size() ? new Answer(false, "There " + (kept.size() == 1 ? "is only one." : "are only " + kept.size() + ".") + " See them with: pilot saved") : tasks.goOnWith(kept.get(number - 1).at());
+        return number > kept.size() ? new Answer(false, "There " + (kept.size() == 1 ? "is only one." : "are only " + kept.size() + ".") + " See them with: pilot saved") : nether ? tasks.goOnThroughNether(kept.get(number - 1).at()) : tasks.goOnWith(kept.get(number - 1).at());
     }
 
     private void saved(CommandContext c) {
