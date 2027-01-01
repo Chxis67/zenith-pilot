@@ -147,6 +147,7 @@ function showState() {
   $('power').textContent = on ? 'Log out' : 'Start';
   $('power').className = on ? '' : 'main';
   if (!on) $('power-sure').hidden = true;
+  if (document.activeElement !== $('nether-from') && $('nether-from').dataset.now !== String(s.netherFrom)) $('nether-from').value = $('nether-from').dataset.now = s.netherFrom;
   $('disk').textContent = s.mapFull ? 'The map is out of space. Only the age of new chunks is kept.' : `Map: ${number(s.mapMegabytes)} MB`;
   $('disk').className = s.mapFull ? 'bad' : '';
 
@@ -397,14 +398,17 @@ function choice(options) {
   return at;
 }
 
-function goButton(text, body) {
+/** @param refused when nothing was started */
+function goButton(text, body, refused) {
   const button = make('button', text, {className: 'main'});
   button.addEventListener('click', async () => {
     const bad = $('card').querySelector('input:invalid');
     if (bad) return bad.focus();
     button.disabled = true;
-    if (await order(body())) closeCard();
+    const went = await order(body());
     button.disabled = false;
+    if (went) closeCard();
+    else refused?.();
   });
   return button;
 }
@@ -427,13 +431,13 @@ function place(x, z, find) {
   map.draw();
   const mine = card = {x, z}, away = elsewhere(), here = NAMES[state?.dimension] ?? 'other dimension';
   const likely = !find && LIKELY[map.likelyAt(x, z)];
-  let by = 'overworld', answer = null, failed = false;
+  let by = map.dimension === 'overworld' ? 'auto' : 'overworld', answer = null, failed = false;
 
   const ways = make('div', '', {className: 'ways'}), takes = make('div', '', {className: 'takes'}), more = make('div', '', {className: 'more'});
   ways.setAttribute('role', 'group');
   ways.setAttribute('aria-label', 'How to get there');
   // The nether is only a way to somewhere else.
-  const names = map.dimension === 'overworld' ? [['overworld', 'Overworld'], ['nether', 'Through the nether']] : [];
+  const names = map.dimension === 'overworld' ? [['auto', 'Automatic'], ['overworld', 'Overworld'], ['nether', 'Nether']] : [];
   const buttons = names.map(([name, text]) => {
     const button = make('button'), time = make('small');
     button.append(make('b', text), time);
@@ -461,25 +465,27 @@ function place(x, z, find) {
 
   const start = goButton('Start', () => {
     const body = {do: 'fly', x, z, by, after: after.value};
+    if (by === 'auto') body.expect = answer.auto.by;
     if (after.value === 'SPIRAL' || after.value === 'LANES') body.gap = gap;
     if (after.value === 'LANES') Object.assign(body, {length: Math.max(1, Math.round(length.value / 16)), yaw: +way.value});
     return body;
-  });
+  }, () => mine.load());
 
   function draw() {
-    const t = answer?.[by];
+    // Which way it would take comes from the server, which looks again at Start.
+    const taken = by === 'auto' ? answer?.auto.by : by, t = answer?.[taken], why = by === 'auto' && answer?.auto.why;
     for (const one of buttons) {
-      const a = answer?.[one.name];
+      const a = answer?.[one.name === 'auto' ? answer.auto.by : one.name];
       one.button.setAttribute('aria-pressed', one.name === by);
-      one.time.textContent = a?.known ? (one.name === 'nether' ? 'usually ' : '') + 'about ' + time(a.seconds) : answer || failed ? '\u2013' : '\u2026';
+      one.time.textContent = a?.known ? one.name === 'auto' ? NAMES[answer.auto.by === 'nether' ? 'the_nether' : 'overworld'] : 'about ' + time(a.seconds) : answer || failed ? '\u2013' : '\u2026';
     }
     const pattern = after.value === 'SPIRAL' || after.value === 'LANES';
     more.hidden = !pattern;
     for (const one of lanes) one.hidden = after.value !== 'LANES';
     // Hidden fields that are wrong would hold Start back.
     length.disabled = after.value !== 'LANES';
-    start.disabled = by === 'overworld' ? away : !t || Boolean(t.refused);
-    takes.replaceChildren(...(map.dimension === 'overworld' ? supplies(t, by, failed) : []).filter(Boolean));
+    start.disabled = taken === 'overworld' ? away : !t || Boolean(t.refused);
+    takes.replaceChildren(...(map.dimension === 'overworld' ? [why && make('p', spaced(why), {className: 'why'}), ...supplies(t, taken, failed)] : []).filter(Boolean));
   }
 
   mine.load = async () => {
@@ -507,7 +513,7 @@ function supplies(t, by, failed) {
   const verdict = nether && t.refused && !t.refused.startsWith('Something is missing') ? make('p', spaced(t.refused), {className: 'no'})
     : t.known && t.needs.length ? make('p', t.enough ? 'It has enough for this.' : nether ? 'Something is missing for this trip.' : 'That probably won\u2019t last.', {className: t.enough ? 'yes' : 'no'}) : null;
   if (!t.known) return [verdict ?? make('p', 'What it takes can be worked out when the account is in the overworld.')];
-  return [make('p', `${number(t.blocks)} blocks. ${spaced(t.text)}`), verdict, needsList(t.needs), nether && !t.refused && t.careful && make('p', 'Careful: ' + t.careful),
+  return [make('p', `${number(t.blocks)} blocks. ${spaced(t.text)}`), verdict, nether && !t.refused && t.careful && make('p', 'Careful: ' + t.careful), needsList(t.needs),
     nether && t.noBlocks && make('p', 'It has no plain blocks. When the obsidian is gone down there, it can\u2019t build a way back. Bring a stack of cobblestone.'),
     nether && make('small', `\u201cUsually\u201d is from three real trips, the longest ${number(t.tried)} blocks.`)];
 }
@@ -683,6 +689,10 @@ function listen() {
   $('height-form').addEventListener('submit', e => {
     e.preventDefault();
     order({do: 'height', y: +$('height').value});
+  });
+  $('nether-form').addEventListener('submit', e => {
+    e.preventDefault();
+    order({do: 'nether-from', blocks: +$('nether-from').value});
   });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') closeCard();

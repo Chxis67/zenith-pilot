@@ -2,6 +2,7 @@ package dev.chxis.zenithpilot.web;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import dev.chxis.zenithpilot.core.Choice;
 import dev.chxis.zenithpilot.core.Finds;
 import dev.chxis.zenithpilot.core.Leads;
 import dev.chxis.zenithpilot.core.Item;
@@ -317,6 +318,7 @@ public final class WebSite {
             case "gap" -> tasks.gap(gap(b));
             case "hide" -> suggestions().hide(b.path("id").asString(""));
             case "show-hidden" -> suggestions().showHidden();
+            case "nether-from" -> tasks.netherFrom((int) number(b, "blocks", 0, EDGE * 2));
             case "height" -> tasks.height((int) number(b, "y", -64, 1000));
             case "pause" -> tasks.pause();
             case "resume" -> tasks.resume();
@@ -330,6 +332,12 @@ public final class WebSite {
         double x = place(b, "x"), z = place(b, "z");
         var there = new Tasks.There(after(b), b.has("gap") ? gap(b) : 0, b.has("length") ? (int) number(b, "length", 1, 100_000) : 0, b.has("yaw") ? (float) number(b, "yaw", -360, 360) : Float.NaN);
         return switch (b.path("by").asString("overworld")) {
+            // The card said which way, so that it can't become another one between that and Start.
+            case "auto" -> tasks.travel(x, z, there, switch (b.path("expect").asString("")) {
+                case "nether" -> true;
+                case "overworld" -> false;
+                default -> throw new Refused(400, "It doesn't know that way.");
+            });
             case "overworld" -> tasks.flyTo(x, z, there);
             case "nether" -> tasks.goThroughNether(x, z, there);
             default -> throw new Refused(400, "It doesn't know that way.");
@@ -384,6 +392,7 @@ public final class WebSite {
         put(out, "health", s.health());
         out.put("food", s.food()).put("elytras", s.goodElytras()).put("elytraDurability", s.elytraDurability()).put("rockets", s.rockets()).put("totems", s.totems());
         out.put("doing", s.doing()).put("warning", s.warning());
+        out.put("netherFrom", tasks.netherFrom());
         out.put("mapMegabytes", map.megabytes()).put("mapFull", map.isFull());
         List<Finds.Find> all = finds.all();
         out.put("finds", all.size()).put("lastFind", all.isEmpty() ? 0 : all.getLast().time());
@@ -516,6 +525,8 @@ public final class WebSite {
         Way way = Way.from(s, items, x, z, tasks.pace());
         NetherTrip trip = NetherTrip.from(s, items, x, z, pilot.totemsNeeded());
         ObjectNode out = named();
+        Choice choice = tasks.choose(x, z);
+        out.putObject("auto").put("by", choice.nether() ? "nether" : "overworld").put("why", choice.why());
         ObjectNode over = out.putObject("overworld").put("known", way != null);
         if (way != null) {
             over.put("blocks", Math.round(way.blocks())).put("seconds", Math.round(way.seconds())).put("text", Takes.line(way, items)).put("enough", way.enough());

@@ -79,6 +79,7 @@ public class ZenithPilotPlugin implements ZenithProxyPlugin {
         }, "Zenith Pilot map shutdown"));
         if (parts == null) return;
 
+        parts.tasks().shortestTrip(() -> config.fly.netherFrom);
         pilot.onDanger(parts.tasks()::logOut);
         pilot.onStranger(parts.tasks()::logOutFor);
         api.registerModule(parts.module());

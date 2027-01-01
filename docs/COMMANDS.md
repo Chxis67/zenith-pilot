@@ -6,7 +6,9 @@ Coordinates are blocks, gaps and lengths are chunks. `.p` is short for `.pilot`.
 | Command | What it does |
 |---|---|
 | `.pilot status` | What it does now, and how it is |
-| `.pilot goto <x> <z> [spiral/lanes/circle/straight]` | Flies there, then does what you choose |
+| `.pilot goto <x> <z> [spiral/lanes/circle/straight]` | Goes there, through the nether or the overworld as it thinks best, says why, then does what you choose |
+| `.pilot goto <x> <z> <nether/overworld> [spiral/lanes/circle/straight]` | The same, the way you choose |
+| `.pilot nether from <blocks>` | From how far it chooses the nether. 15,000 at first |
 | `.pilot spiral [gap]` | Spiral from here |
 | `.pilot spiral <x> <z> [gap]` | Spiral from another place |
 | `.pilot lanes [gap]` | Lanes from here |
@@ -31,5 +33,4 @@ Coordinates are blocks, gaps and lengths are chunks. `.p` is short for `.pilot`.
 | `.pilot updates <minutes, 0 is off>` | How often it writes in Discord |
 | `.pilot today` and `.pilot summary <hour/off>` | What the day gave and cost |
 
-Only on the nether branches, which have only been tried on local servers: `.pilot ground on` allows landing and building, and
-`.pilot goto <x> <z> nether straight` starts a trip.
+Trips through the nether need `.pilot ground on`, which allows landing and building.

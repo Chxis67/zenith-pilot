@@ -37,6 +37,8 @@ final class SavedTask {
     boolean paused, loggedOut;
     /** Someone knows that the supplies probably won't last for this task. */
     boolean warned;
+    /** Blocks from which on it chooses the nether. Null is the usual. */
+    Integer netherFrom;
     /** When it logs in again by itself, or 0. */
     long backAt;
     /** Null when nobody chose one. */

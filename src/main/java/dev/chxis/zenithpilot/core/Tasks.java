@@ -23,6 +23,13 @@ public interface Tasks {
     /** The same through the nether: it makes a portal, flies there, and makes one back. */
     default Answer goThroughNether(double x, double z, There there) { return new Answer(false, "This can't fly in the nether."); }
     default Answer goThroughNether(double x, double z, After after) { return goThroughNether(x, z, new There(after)); }
+    /** Which way it would take to a place by itself, now. It only looks. */
+    default Choice choose(double x, double z) { return Choice.NONE; }
+    /** To a place a person gave, the way {@link #choose} says. @param nether what they were told. When that isn't so any more, nothing starts */
+    default Answer travel(double x, double z, There there, boolean nether) { return flyTo(x, z, there); }
+    /** From how many blocks on it chooses the nether. */
+    default int netherFrom() { return Choice.USUAL; }
+    default Answer netherFrom(int blocks) { return new Answer(false, "This can't fly in the nether."); }
     /** NaN for x and z means where the account is now. */
     Answer spiral(double x, double z, int gap);
     Answer lanes(double x, double z, int gap, int laneLengthChunks, float yaw);

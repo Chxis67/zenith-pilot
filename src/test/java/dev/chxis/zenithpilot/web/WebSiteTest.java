@@ -156,12 +156,28 @@ class WebSiteTest {
         assertEquals(400, send(to("/api/travel?x=1&z=NaN").header("Cookie", cookie)).statusCode());
         assertEquals(401, send(to("/api/travel?x=1&z=2")).statusCode());
 
+        // Automatic: only the way the card said.
+        for (String wrong : List.of("", ",\"expect\":\"boat\"")) {
+            assertEquals(400, send(post("/api/do", "{\"do\":\"fly\",\"x\":1,\"z\":2,\"by\":\"auto\"" + wrong + "}").header("Cookie", cookie)).statusCode(), wrong);
+        }
+        assertTrue(asked.isEmpty());
+        assertTrue(json(send(post("/api/do", "{\"do\":\"fly\",\"x\":1,\"z\":2,\"by\":\"auto\",\"expect\":\"nether\"}").header("Cookie", cookie))).path("ok").asBoolean());
+        assertEquals(List.of("travel 1.0 2.0 CIRCLE true"), asked);
+        asked.clear();
+        assertTrue(json(send(post("/api/do", "{\"do\":\"nether-from\",\"blocks\":20000}").header("Cookie", cookie))).path("ok").asBoolean());
+        assertEquals(List.of("nether from 20000"), asked);
+        asked.clear();
+        assertEquals(400, send(post("/api/do", "{\"do\":\"nether-from\",\"blocks\":-1}").header("Cookie", cookie)).statusCode());
+        assertEquals(15_000, json(send(to("/api/state").header("Cookie", cookie))).path("netherFrom").asInt());
+
         // In the queue nobody knows where it is.
         JsonNode t = json(send(to("/api/travel?x=36100&z=100").header("Cookie", cookie)));
         assertFalse(t.path("overworld").path("known").asBoolean() || t.path("nether").path("known").asBoolean());
         assertEquals("This can't fly in the nether.", t.path("nether").path("refused").asString());
         now = new PilotState("Tester", true, false, 0, false, true, false, "minecraft:overworld", 100, 500, 100, 0, 30, 20, 20, 5, 400, 100, 1, "Testing", null);
         t = json(send(to("/api/travel?x=36100&z=100").header("Cookie", cookie)));
+        assertEquals("nether", t.path("auto").path("by").asString());
+        assertEquals("because", t.path("auto").path("why").asString());
         JsonNode over = t.path("overworld"), nether = t.path("nether");
         assertEquals(36_000, over.path("blocks").asInt());
         assertEquals(1200, over.path("seconds").asInt());
@@ -393,6 +409,9 @@ class WebSiteTest {
             }
             @Override public Answer flyTo(double x, double z, There t) { return ok("fly " + x + " " + z + " " + t.after() + (t.gap() + t.length() == 0 ? "" : " " + t.gap() + " " + t.length() + " " + t.yaw())); }
             @Override public Answer goThroughNether(double x, double z, There t) { return ok("nether " + x + " " + z + " " + t.after() + " " + t.gap()); }
+            @Override public dev.chxis.zenithpilot.core.Choice choose(double x, double z) { return new dev.chxis.zenithpilot.core.Choice(true, "because"); }
+            @Override public Answer travel(double x, double z, There t, boolean nether) { return ok("travel " + x + " " + z + " " + t.after() + " " + nether); }
+            @Override public Answer netherFrom(int blocks) { return ok("nether from " + blocks); }
             @Override public Answer spiral(double x, double z, int gap) { return ok("spiral " + x + " " + z + " " + gap); }
             @Override public Answer lanes(double x, double z, int gap, int length, float yaw) { return ok("lanes " + x + " " + z + " " + gap + " " + length + " " + yaw); }
             @Override public Answer box(double x1, double z1, double x2, double z2, int gap) { return ok("box " + x1 + " " + z1 + " " + x2 + " " + z2 + " " + gap); }

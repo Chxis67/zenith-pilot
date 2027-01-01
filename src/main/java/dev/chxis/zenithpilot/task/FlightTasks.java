@@ -5,7 +5,10 @@ import dev.chxis.stashfinder.core.Vec2;
 import dev.chxis.stashfinder.flight.Box;
 import dev.chxis.stashfinder.flight.PatternFile;
 import dev.chxis.stashfinder.follow.TrailBrain;
+import dev.chxis.zenithpilot.core.Choice;
 import dev.chxis.zenithpilot.core.Finds.Find;
+import dev.chxis.zenithpilot.core.Item;
+import dev.chxis.zenithpilot.core.NetherTrip;
 import dev.chxis.zenithpilot.core.Pilot;
 import dev.chxis.zenithpilot.core.PilotState;
 import dev.chxis.zenithpilot.core.Tasks;
@@ -22,6 +25,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.OptionalLong;
 import java.util.function.Consumer;
+import java.util.function.IntSupplier;
 
 /**
  * Turns what people ask for into courses for one account, and keeps it all on disk.
@@ -76,6 +80,9 @@ public final class FlightTasks implements Tasks {
     /** Whether someone knows that it probably won't last, and for how many seconds it has looked like that. */
     private volatile boolean warned;
     private int low;
+    private volatile int netherFrom;
+    /** Shorter trips through the nether are refused anyway. */
+    private volatile IntSupplier shortestTrip = () -> 0;
     private final Deque<Integer> sides = new ArrayDeque<>();
 
     /**
@@ -98,6 +105,7 @@ public final class FlightTasks implements Tasks {
         height = saved.height;
         leaveZigzags = saved.leaveZigzags;
         warned = saved.warned;
+        netherFrom = saved.netherFrom == null ? Choice.USUAL : saved.netherFrom;
         side = saved.side;
         pace = saved.pace > 0 ? saved.pace : USUAL_PACE;
         statusMinutes = saved.statusMinutes == null ? STATUS_MINUTES : Math.max(0, saved.statusMinutes);
@@ -162,6 +170,33 @@ public final class FlightTasks implements Tasks {
         if (way.ok()) pilot.beginTrip(x, z);
         return way.ok() ? yes("Through the nether to about " + Flight.text(new Vec2(x, z)) + ". It lands at the next good place by day and makes a portal, and another one near the mark to come out. Then: "
                 + there.after().name().toLowerCase(Locale.ROOT) + ". End it with: pilot nether stop." + (but == null ? "" : "\n\nCareful: " + but)) : way;
+    }
+
+    /** @param blocks the shortest trip through the nether that isn't refused */
+    public void shortestTrip(IntSupplier blocks) { shortestTrip = blocks; }
+
+    @Override public int netherFrom() { return Math.max(netherFrom, shortestTrip.getAsInt()); }
+
+    @Override public synchronized Answer netherFrom(int blocks) {
+        int least = shortestTrip.getAsInt();
+        if (blocks < least || blocks > 2 * WORLD) return no(String.format(Locale.ROOT, "Give a number of blocks from %,d on. Shorter trips through the nether are refused.", least));
+        netherFrom = blocks;
+        save();
+        return yes(String.format(Locale.ROOT, "For places you give, it takes the nether from %,d blocks on, when it has everything for it.", blocks));
+    }
+
+    @Override public Choice choose(double x, double z) {
+        PilotState s = pilot.state();
+        List<Item> items = pilot.items();
+        Way way = Way.from(s, items, x, z, pace);
+        return way == null ? Choice.NONE : Choice.of(way, NetherTrip.from(s, items, x, z, pilot.totemsNeeded()), pilot.refuseTrip(x, z), netherFrom(), Times::text);
+    }
+
+    @Override public synchronized Answer travel(double x, double z, There there, boolean nether) {
+        Choice now = choose(x, z);
+        if (now.nether() != nether) return no("Nothing has started, because the best way has just changed. " + now.why());
+        Answer a = nether ? goThroughNether(x, z, there) : flyTo(x, z, there);
+        return a.ok() && !now.why().isEmpty() ? yes(now.why() + "\n" + a.text()) : a;
     }
 
     /** Nothing else can be flown from in there, and it can't wait in the air. */
@@ -597,6 +632,7 @@ public final class FlightTasks implements Tasks {
         s.paused = paused;
         s.loggedOut = loggedOut;
         s.warned = warned;
+        s.netherFrom = netherFrom;
         s.backAt = backAt;
         s.height = height;
         s.leaveZigzags = leaveZigzags;

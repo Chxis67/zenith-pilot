@@ -16,6 +16,7 @@ import dev.chxis.zenithpilot.core.Pilot;
 import dev.chxis.zenithpilot.core.PilotState;
 import dev.chxis.zenithpilot.core.Tasks.After;
 import dev.chxis.zenithpilot.core.Tasks.Answer;
+import dev.chxis.zenithpilot.core.Tasks.There;
 import dev.chxis.zenithpilot.core.Way;
 import dev.chxis.zenithpilot.core.WorldMap;
 import dev.chxis.zenithpilot.task.Diary;
@@ -71,7 +72,7 @@ public final class PilotCommand extends Command {
                 .usageLines(
                         "status",
                         "goto <x> <z> [spiral/lanes/circle/straight]",
-                        "goto <x> <z> nether [spiral/lanes/circle/straight]",
+                        "goto <x> <z> <nether/overworld> [spiral/lanes/circle/straight]",
                         "spiral [gap]",
                         "spiral <x> <z> [gap]",
                         "lanes [gap] or lanes here <gap> <length> [north/east/south/west]",
@@ -80,6 +81,7 @@ public final class PilotCommand extends Command {
                         "estimate <x1> <z1> <x2> <z2> [gap]",
                         "nether <x> <z>",
                         "nether stop",
+                        "nether from <blocks>",
                         "totems <number/always>",
                         "trail",
                         "trail <x> <z> <yaw>",
@@ -106,14 +108,16 @@ public final class PilotCommand extends Command {
     }
 
     @Override public LiteralArgumentBuilder<CommandContext> register() {
-        var goToZ = place("z", c -> goTo(c, After.SPIRAL));
+        var goToZ = place("z", c -> travel(c, After.SPIRAL));
+        var over = answer(literal("overworld"), c -> goTo(c, After.SPIRAL));
         var through = answer(literal("nether"), c -> through(c, After.SPIRAL));
         for (After after : After.values()) {
             String name = after.name().toLowerCase(Locale.ROOT);
-            goToZ.then(answer(literal(name), c -> goTo(c, after)));
+            goToZ.then(answer(literal(name), c -> travel(c, after)));
+            over.then(answer(literal(name), c -> goTo(c, after)));
             through.then(answer(literal(name), c -> through(c, after)));
         }
-        goToZ.then(through);
+        goToZ.then(through).then(over);
 
         return command("pilot").requires(Command::validateAccountOwner)
                 .executes(c -> { status(c.getSource()); })
@@ -130,7 +134,8 @@ public final class PilotCommand extends Command {
                 .then(literal("box").then(corners(c -> box(c, 0), c -> box(c, getInteger(c, "gap")))))
                 .then(literal("estimate").then(corners(c -> estimate(c, 0), c -> estimate(c, getInteger(c, "gap")))))
                 .then(literal("nether").then(number("x").then(number("z").executes(c -> { nether(c.getSource(), x(c), z(c)); })))
-                        .then(answer(literal("stop"), c -> pilot.stopTrip())))
+                        .then(answer(literal("stop"), c -> pilot.stopTrip()))
+                        .then(literal("from").then(answer(argument("blocks", integer(0)), c -> tasks.netherFrom(getInteger(c, "blocks"))))))
                 .then(answer(literal("trail"), c -> tasks.trail())
                         .then(number("x").then(number("z").then(answer(argument("yaw", integer(-360, 360)), c -> tasks.trail(x(c), z(c), getInteger(c, "yaw")))))))
                 .then(literal("zigzags").then(answer(literal("leave"), c -> tasks.zigzags(true))).then(answer(literal("follow"), c -> tasks.zigzags(false))))
@@ -158,6 +163,16 @@ public final class PilotCommand extends Command {
                 .then(literal("today").executes(c -> { today(c.getSource()); }))
                 .then(literal("summary").then(answer(argument("hour", integer(0, 23)), c -> diary.every(getInteger(c, "hour"), System.currentTimeMillis())))
                         .then(answer(literal("off"), c -> diary.every(-1, System.currentTimeMillis()))));
+    }
+
+    /** It chooses the way itself. */
+    private Answer travel(com.mojang.brigadier.context.CommandContext<CommandContext> c, After after) {
+        List<Item> items = pilot.items();
+        PilotState s = pilot.state();
+        boolean nether = tasks.choose(x(c), z(c)).nether();
+        NetherTrip trip = nether ? NetherTrip.from(s, items, x(c), z(c)) : null;
+        Way way = nether ? null : Way.from(s, items, x(c), z(c), tasks.pace());
+        return with(tasks.travel(x(c), z(c), new There(after), nether), trip != null ? Takes.line(trip, items) : way != null ? Takes.line(way, items) : "");
     }
 
     private Answer goTo(com.mojang.brigadier.context.CommandContext<CommandContext> c, After after) {

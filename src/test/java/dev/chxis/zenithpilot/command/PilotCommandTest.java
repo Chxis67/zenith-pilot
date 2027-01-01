@@ -112,6 +112,11 @@ class PilotCommandTest {
         does("pilot goto 1000 -2000", "X 1000, Z -2000", "a spiral");
         does("pilot goto 1000 -2000 lanes", "lanes with gap");
         does("pilot goto 1000 -2000 circle", "circling");
+        does("pilot goto 1000 -2000 overworld", "a spiral");
+        does("pilot goto 1000 -2000 overworld straight", "straight on");
+        does("pilot goto 1000 -2000", "Through the overworld, about", "takes the nether from 15,000 blocks on");
+        does("pilot nether from 20000", "from 20,000 blocks on");
+        does("pilot goto 1000 -2000", "from 20,000 blocks on");
         does("pilot goto 1000 -2000.5 straight", "straight on");
         does("pilot spiral", "Spiral from here");
         does("pilot spiral 14", "from here", "gap 14");
@@ -172,7 +177,7 @@ class PilotCommandTest {
     }
 
     @Test void wrongOnesChangeNothing() {
-        for (String c : List.of("pilot spiral 1000", "pilot goto 5", "pilot gap 0", "pilot goto 1 2 dance", "pilot box 1 2 3", "pilot lanes 9 400 50 0", "pilot goto 1 2 nether dance", "pilot goto nether", "pilot totems 0", "pilot totems never")) {
+        for (String c : List.of("pilot spiral 1000", "pilot goto 5", "pilot gap 0", "pilot goto 1 2 dance", "pilot box 1 2 3", "pilot lanes 9 400 50 0", "pilot goto 1 2 nether dance", "pilot goto 1 2 overworld dance", "pilot nether from", "pilot nether from far", "pilot goto nether", "pilot totems 0", "pilot totems never")) {
             assertThrows(CommandSyntaxException.class, () -> run(c), c);
         }
         assertNull(course);

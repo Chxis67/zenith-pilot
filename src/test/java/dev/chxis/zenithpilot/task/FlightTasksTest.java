@@ -317,6 +317,64 @@ class FlightTasksTest {
         }
     }
 
+    /** What a trip needs, in few words. */
+    private static List<Item> kit() {
+        var l = new ArrayList<Item>();
+        for (int i = 9; i < 29; i++) l.add(new Item(i, "elytra", 1, 432, 432));
+        for (String name : List.of("firework_rocket", "obsidian", "cobblestone", "totem_of_undying", "golden_apple", "enchanted_golden_apple", "cooked_beef")) l.add(new Item(30, name, 400, 0, 0));
+        l.addAll(List.of(new Item(6, "netherite_chestplate", 1, 9, 9), new Item(7, "flint_and_steel", 1, 64, 64), new Item(8, "netherite_pickaxe", 1, 2000, 2031)));
+        return l;
+    }
+
+    @Test void choosesTheWayItself() throws IOException {
+        FlightTasks t = tasks();
+        sim.items = kit();
+        var there = new Tasks.There(After.CIRCLE);
+        assertFalse(t.choose(14_000, 0).nether());
+        assertTrue(t.choose(40_000, 0).nether(), t.choose(40_000, 0).why());
+
+        // Told one way, and now it would be the other one: nothing starts.
+        var changed = t.travel(40_000, 0, there, false);
+        assertFalse(changed.ok());
+        assertTrue(changed.text().contains("Nothing has started") && changed.text().contains("Through the nether"), changed.text());
+        sim.refuses = "Someone is playing on the account.";
+        assertFalse(t.travel(40_000, 0, there, true).ok());
+        assertNull(sim.course);
+        assertNull(sim.trip);
+
+        var over = t.travel(40_000, 0, there, false);
+        assertTrue(over.ok() && over.text().contains("Not the nether: Someone is playing"), over.text());
+        assertNull(sim.trip);
+        sim.refuses = null;
+        assertTrue(t.travel(40_000, 0, there, true).ok());
+        assertNotNull(sim.trip);
+
+        // On the other side, and where it isn't known, it's as it was.
+        sim.dimension = "the_nether";
+        assertEquals(dev.chxis.zenithpilot.core.Choice.NONE, t.choose(40_000, 0));
+        assertTrue(t.travel(40_000, 0, there, false).text().contains("nether stop"));
+        sim.trip = null;
+        sim.dimension = "overworld";
+        assertTrue(t.trail(40_000, 0, 90).ok());
+        assertNull(sim.trip, "a trail it goes back to is never a reason for the nether");
+    }
+
+    @Test void fromHowFarItTakesTheNether() throws IOException {
+        FlightTasks t = tasks();
+        sim.items = kit();
+        assertEquals(15_000, t.netherFrom());
+        assertTrue(t.netherFrom(50_000).ok());
+        assertFalse(t.choose(40_000, 0).nether());
+        t = tasks();
+        assertEquals(50_000, t.netherFrom(), "after a restart");
+        t.shortestTrip(() -> 30_000);
+        assertFalse(t.netherFrom(29_999).ok());
+        assertFalse(t.netherFrom(-1).ok());
+        assertEquals(50_000, t.netherFrom());
+        t.shortestTrip(() -> 60_000);
+        assertEquals(60_000, t.netherFrom(), "never one that is refused anyway");
+    }
+
     /** Once: in the answer, or later when it only turns out then. Not again after a restart either. */
     @Test void saysOnceThatItWontLast() throws IOException {
         String warning = "It probably won't last that far";

@@ -160,6 +160,22 @@ public final class Demo {
                 String why = pilot.refuseTrip(x, z);
                 return why != null ? new Answer(false, why) : ok("Through the nether to about " + (int) x + ", " + (int) z + ", then " + t.after().name().toLowerCase() + ", gap " + t.gap() + ".");
             }
+            private int from = 30_000;
+            @Override public int netherFrom() { return from; }
+            @Override public Answer netherFrom(int blocks) {
+                if (blocks < 30_000) return new Answer(false, "Give a number of blocks from 30,000 on. Shorter trips through the nether are refused.");
+                from = blocks;
+                return ok("It takes the nether from " + blocks + " blocks on.");
+            }
+            @Override public dev.chxis.zenithpilot.core.Choice choose(double x, double z) {
+                PilotState s = pilot.state();
+                return dev.chxis.zenithpilot.core.Choice.of(dev.chxis.zenithpilot.core.Way.from(s, pilot.items(), x, z, pace()), dev.chxis.zenithpilot.core.NetherTrip.from(s, pilot.items(), x, z), pilot.refuseTrip(x, z), from, dev.chxis.zenithpilot.task.Times::text);
+            }
+            @Override public Answer travel(double x, double z, There t, boolean nether) {
+                var c = choose(x, z);
+                if (c.nether() != nether) return new Answer(false, "Nothing has started, because the best way has just changed. " + c.why());
+                return nether ? goThroughNether(x, z, t) : flyTo(x, z, t);
+            }
             @Override public Answer spiral(double x, double z, int gap) { return ok("Spiral around " + (int) x + ", " + (int) z + " with gap " + gap + "."); }
             @Override public Answer lanes(double x, double z, int gap, int length, float yaw) { return ok("Lanes with gap " + gap + ", " + length + " chunks long, yaw " + yaw + "."); }
             @Override public Answer box(double x1, double z1, double x2, double z2, int gap) { return ok("Searching the box with gap " + gap + "."); }
