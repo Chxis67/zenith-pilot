@@ -109,11 +109,20 @@ final class NetherWings implements Wings {
     }
 
     @Override public Work slowly(double x, double z, double near) {
-        quiet = true;
+        quiet = spares = true;
         Work work = tick(x, z, near);
-        quiet = false;
+        quiet = spares = false;
         return work;
     }
+    /** No rocket as long as there is so much air below. */
+    private boolean spares;
+    private static final int AIR = 4;
+    private boolean high() {
+        int x = (int) Math.floor(BOT.getX()), y = (int) Math.floor(BOT.getY()), z = (int) Math.floor(BOT.getZ());
+        for (int down = 1; down <= AIR; down++) if (!LAND.at(x, y - down, z).free()) return false;
+        return true;
+    }
+    private static final WorldBlocks LAND = new WorldBlocks();
 
     @Override public boolean roomy(Cell c) { return land.roomy(c.x() + 0.5, c.y(), c.z() + 0.5); }
     @Override public void gaps(boolean on) { gaps = on; }
@@ -159,6 +168,8 @@ final class NetherWings implements Wings {
         }
         return all;
     }
+
+    static boolean shoots(double x, double z) { return shooters().stream().anyMatch(s -> s.x() == x && s.z() == z); }
 
     private static List<double[]> onFoot() {
         return GroundWork.dangers().stream().filter(m -> m.what() == Choice.Mob.OTHER || m.what() == Choice.Mob.ANGRY).map(m -> new double[]{m.x(), m.y(), m.z()}).toList();
@@ -217,7 +228,8 @@ final class NetherWings implements Wings {
         // In lava the jump key is down all the time, so that has to go up for a moment when the rockets are deep in the bag.
         boolean fetch = BOT.isTouchingLava() && !use && !eat.eating() && !Bag.atHand(Bag::rocket) && Bag.count(Bag::rocket) > 0;
         if (fetch && fly.mayClick()) Bag.fetchHand(Bag::rocket);
-        if (o.rocket()) {
+        if (o.rocket() && spares && high()) flight.notUsed();
+        else if (o.rocket()) {
             // Nobody can click in the inventory with a key down.
             int slot = fly.mayClick() && !o.jump() ? Bag.fetchHand(Bag::rocket) : Bag.atHand(Bag::rocket) ? Bag.fetchHand(Bag::rocket) : -1;
             if (slot >= 0) {

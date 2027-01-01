@@ -120,6 +120,8 @@ public final class GroundWork extends Module implements Sky {
     private static final int SOMETHING_LEFT = 20, FOR_PORTALS = 200;
     /** Blocks. With a monster nearer than that it doesn't go on digging. */
     private static final int COMPANY = 16;
+    /** From a block in the air: what stands this far below can't reach it. */
+    private static final double BELOW = 3.5;
 
     private static final Set<EntityType> ARCHERS = EnumSet.of(EntityType.SKELETON, EntityType.STRAY, EntityType.BOGGED, EntityType.PILLAGER, EntityType.WITCH, EntityType.BLAZE, EntityType.GHAST,
         EntityType.BREEZE, EntityType.SHULKER, EntityType.PHANTOM, EntityType.WITHER, EntityType.DROWNED, EntityType.WARDEN, EntityType.ILLUSIONER, EntityType.EVOKER);
@@ -1027,7 +1029,7 @@ public final class GroundWork extends Module implements Sky {
         if (tunnel == null) return finished(Work.FAILED, "It doesn't know the way any more");
         working++;
         // Close to the portal that is the way out. Further off it goes on, and whoever looks after monsters does so here, too.
-        if (tunnel.gone() < REACH_BACK && !tunnel.leadsBack() && seen().stream().anyMatch(m -> Math.hypot(Math.hypot(m.x() - x(), m.z() - z()), m.y() - y()) < COMPANY)) return finished(Work.FAILED, "Something dangerous came near while it was digging");
+        if (tunnel.gone() < REACH_BACK && !tunnel.leadsBack() && seen().stream().filter(m -> !fly.tripWork().perched() || m.y() > y() - BELOW || NetherWings.shoots(m.x(), m.z())).anyMatch(m -> Math.hypot(Math.hypot(m.x() - x(), m.z() - z()), m.y() - y()) < COMPANY)) return finished(Work.FAILED, "Something dangerous came near while it was digging");
         if (nook != null && rose && nook.on(Walk.at(this, x(), y(), z()))) return finished(Work.FAILED, "It stands up on its own blocks");
         if (walls != null && !lined && !tunnel.leadsBack()) {
             lined = true;

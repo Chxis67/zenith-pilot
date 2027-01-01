@@ -603,7 +603,7 @@ final class TripWork {
                     yield leaves();
                 }
                 out = true;
-                boolean again = nether && air && next.text().equals(Trip.NO_WAY_OUT) && CACHE.getPlayerCache().getThePlayer().getHealth() >= WELL && fly.fewTotems() == null && leavesFlight();
+                boolean again = nether && next.text().equals(Trip.NO_WAY_OUT) && CACHE.getPlayerCache().getThePlayer().getHealth() >= WELL && fly.fewTotems() == null && leavesFlight();
                 fly.out(next.text(), again ? AGAIN_IN : 0);
                 yield true;
             }
@@ -990,6 +990,12 @@ final class TripWork {
         popped |= fly.popped() || totems < totemsThen;
         return Trip.looksOn(!popped && fly.fewTotems() == null, CACHE.getPlayerCache().getThePlayer().getHealth(), config.logOutHealth, Bag.count(Bag::rocket), wear);
     }
+    /** On a block of its own in the air, too high for what is on the floor there. */
+    boolean perched() {
+        Trip t = trip;
+        return t != null && t.saved().perched;
+    }
+
     /** Minutes until it tries again from where it left in the air, as often as the other log-outs of the flight. */
     private static final int AGAIN_IN = 5, WELL = 14;
     private boolean popped;
