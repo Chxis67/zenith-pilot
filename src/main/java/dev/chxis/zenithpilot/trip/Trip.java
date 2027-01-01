@@ -805,6 +805,9 @@ public final class Trip {
         this.others = others;
     }
     private int real = -1, others;
+    /** Whether there is enough for a block in the air and a few more up to the tunnel. Without them it would only fly around there. */
+    private boolean bridges() { return real < 0 || others + (real < OBSIDIAN / 2 ? real : 0) >= BRIDGES; }
+    private static final int BRIDGES = 8;
     /** Not even for the frame. */
     private boolean none(Seen s) { return s.ready() && (real < 0 ? s.obsidian() : real) < OBSIDIAN / 2; }
     /** What is missing for one more whole portal, wherever that stands, or null. */
@@ -942,7 +945,7 @@ public final class Trip {
                 leg(Leg.FLY);
                 return flying(s, Work.BUSY);
             }
-            if (goesHome() && saved.door != null && saved.gate != null && saved.gates < TRIES) return new Do(What.GATE, saved.door, saved.door.middleX(), saved.door.middleZ(), "Going back into the portal it came in through, try " + (saved.gates + 1));
+            if (goesHome() && saved.door != null && saved.gate != null && saved.gates < TRIES && bridges()) return new Do(What.GATE, saved.door, saved.door.middleX(), saved.door.middleZ(), "Going back into the portal it came in through, try " + (saved.gates + 1));
             return new Do(What.LAND, null, goal().x, goal().z, goesHome() ? "Landing at the portal it came in through, try " + (saved.failed + 1) : "Looking for a place for the second portal");
         }
         if (goesHome() && saved.gate != null && !did(What.PORTAL) && goal().away(s.x(), s.z()) < WALKS) {

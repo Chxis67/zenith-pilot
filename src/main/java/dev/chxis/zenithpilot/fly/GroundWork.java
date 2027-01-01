@@ -1672,6 +1672,9 @@ public final class GroundWork extends Module implements Sky {
 
     /** Obsidian that no portal needs any more. */
     private int spare() {
+        // Too little for a frame is only good for the way back to the first portal.
+        int obsidian = Bag.count(stuff(Stuff.OBSIDIAN));
+        if (obsidian < Frame.PIECES && fly.tripWork().goesHome()) return obsidian;
         boolean builds = order != null && order.what == What.PORTAL;
         int here = Frame.PIECES - (order == null || order.frame == null ? 0 : order.frame.done(this));
         // Closing something in is no reason to use up what the next portal stands on.

@@ -354,6 +354,9 @@ final class TripWork {
     /** Whether it left the flight a moment ago, and joined again by itself. */
     boolean cameBack() { return trip != null && trip.saved().flightOuts > 0; }
 
+    /** Whether it is on its way back to the first portal, and builds no other. */
+    boolean goesHome() { return trip != null && trip.goesHome(); }
+
     /** The same for the flight in the nether. */
     boolean leavesFlight() {
         Trip t = trip;
