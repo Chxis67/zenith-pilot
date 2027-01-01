@@ -278,6 +278,7 @@ public final class PilotCommand extends Command {
             text.append(n.enough() ? "\n\u2705 " : "\n\u274c ").append(String.format(Locale.ROOT, "%s: needs %,d, has %,d", n.name(), n.need(), n.have()));
             if (!n.enough() && n.boxed() > 0) text.append(String.format(Locale.ROOT, " (%,d more in shulker boxes)", n.boxed()));
         }
+        if (trip.noBlocks()) text.append("\n\nNO PLAIN BLOCKS: when the obsidian is gone down there, there is nothing left to build a way back with, and it only lands and logs out. Bring a stack of cobblestone or blackstone.");
         if (!trip.better().enough()) text.append(String.format(Locale.ROOT, "\n\nBetter with %d good elytras, with the one it wears. It has %d.", trip.better().need(), trip.better().have()));
         String why = pilot.refuseTrip(x, z);
         String but = pilot.warnTrip(x, z);

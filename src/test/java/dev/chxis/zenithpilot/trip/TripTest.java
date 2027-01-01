@@ -631,6 +631,46 @@ class TripTest {
         assertTrue(t.news().contains("too few blocks"));
     }
 
+    /** With no way home either, it lands before it leaves, also after a login in the air, and says what is true there. */
+    @Test void landsBeforeItLeavesWithoutObsidian() {
+        Trip.Saved s = new Trip.Saved();
+        s.x = 8000;
+        s.leg = Trip.Leg.LAST;
+        s.entered = s.nearest = new Trip.Spot(0, 0);
+        s.goal = new Trip.Spot(1000, 0);
+        for (int login = 0; login < 3; login++) {
+            Trip t = new Trip(s, () -> { });
+            t.enough(far -> false);
+            t.blocks(3, 0);
+            for (int i = 0; i < 50; i++) assertEquals(What.SETTLE, t.tick(new Seen(true, true, true, 990, 0, Work.BUSY, "", null, 3, false, null, false)).what(), "login " + login);
+            // Kicked there, it goes on the same way.
+        }
+        Trip t = new Trip(s, () -> { });
+        t.enough(far -> false);
+        t.blocks(3, 0);
+        Do d = null;
+        int stops = 0;
+        for (int i = 0; i < 100; i++) {
+            d = t.tick(new Seen(true, true, false, 990, 0, Work.BUSY, "", null, 3, false, null, false));
+            if (d.what() == What.STOP) stops++;
+        }
+        assertEquals(What.STOP, d.what());
+        assertTrue(stops > 50);
+        assertTrue(d.text().contains("missing: 7 obsidian and 6 other full blocks"), d.text());
+        assertTrue(d.text().contains("It stands in the nether"), d.text());
+    }
+
+    /** Only with plenty of everything, and never near the health at which it logs out. */
+    @Test void looksOnForAPlaceToLandOnlyWithPlenty() {
+        assertTrue(Trip.looksOn(true, 20, 8, 700, 1600));
+        assertTrue(Trip.looksOn(true, 14, 8, 150, 400));
+        assertFalse(Trip.looksOn(false, 20, 8, 700, 1600), "a totem went off, or there are too few");
+        assertFalse(Trip.looksOn(true, 13.9f, 8, 700, 1600), "hurt");
+        assertFalse(Trip.looksOn(true, 15.9f, 12, 700, 1600), "near the health at which it leaves");
+        assertFalse(Trip.looksOn(true, 20, 8, 149, 1600), "few rockets");
+        assertFalse(Trip.looksOn(true, 20, 8, 700, 399), "elytras nearly worn out");
+    }
+
     @Test void saysWhatIsMissing() {
         assertNull(Trip.missing(16, 0));
         assertNull(Trip.missing(10, 6));
@@ -948,7 +988,7 @@ class TripTest {
             Do d = run(f, cuts, 200_000);
             assertNotNull(d, "run " + run + " " + f.file);
             assertEquals(What.STOP, d.what(), d.text());
-            assertTrue(f.nether && d.text().contains("24 rockets") && d.text().contains(f.place ? "stands on the ground" : "in the air"), d.text());
+            assertTrue(f.nether && d.text().contains("24 rockets") && d.text().contains(f.place ? "It stands in the nether" : "in the air"), d.text());
             assertEquals(f.air, !f.trip.saved().stands);
             f.cut(null);
             assertEquals(What.STOP, f.tick().what(), "it comes back by itself");

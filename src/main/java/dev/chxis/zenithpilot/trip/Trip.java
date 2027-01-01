@@ -352,16 +352,36 @@ public final class Trip {
     }
     /** Down first when it can't get out of the nether, because whoever logs in there comes back at that place. */
     private Do nowhere(Seen s) {
-        if (!s.airborne() || !saved.home || another(s)) return stop("there is no place to land in the nether");
-        saved.low = "it has no obsidian for another portal and can't get to the first one";
+        if (!s.airborne()) return stop("there is no place to land in the nether");
+        if (!saved.home || another(s)) {
+            saved.low = "it found no place for the second portal";
+            saved.failed = 0;
+            news = "It found no place for the second portal. It lands and logs out there.";
+            save.run();
+            return low(s, Work.BUSY);
+        }
+        return down(s, "can't get to the first one");
+    }
+    /**
+     * Whether it looks on for a place to land after the first minute. Leaving in the air is bad, as whoever joins there falls,
+     * but running out of anything there is worse.
+     * @param totems whether there are enough, and none went off since it began to look
+     * @param leaves the health at which it logs out
+     * @param wear   what is left of all good elytras
+     */
+    public static boolean looksOn(boolean totems, float health, float leaves, int rockets, int wear) { return totems && health >= Math.max(14, leaves + 4) && rockets >= 150 && wear >= 400; }
+
+    /** Lands because it can't build the next portal, and says so once it stands. */
+    private Do down(Seen s, String back) {
+        saved.low = "it has too few blocks for another portal (missing: " + missing(s) + ") and " + back;
         saved.failed = 0;
-        news = "It can't get to the portal it came in through, and has no obsidian for another one. It lands and logs out there.";
+        news = "It has too few blocks for another portal and " + back + ". It lands and logs out there.";
         save.run();
         return low(s, Work.BUSY);
     }
     private int standing;
     private static final int STANDS = 30;
-    private static final String MORE = "It stands on the ground in the nether, and the trip is kept. Join the account and put more in its bag, and then start it";
+    private static final String MORE = "It stands in the nether, and the trip is kept. Join the account and put more in its bag, and then start it";
 
     /** Where it is overrules what it was doing, also when the server went back in time. */
     private boolean cross(boolean nether) {
@@ -624,6 +644,9 @@ public final class Trip {
         saved.beside = null;
         save.run();
     }
+    /** It never got near the first portal, so there is no use in trying that again. */
+    public void noGate() { saved.gates = TRIES; }
+
     /** Where it is on its way through the nether. */
     public void flown(Cell here) {
         if (saved.leg != Leg.FLY || saved.home || saved.gate == null || saved.trail.size() >= TRAIL || !saved.trail.isEmpty() && saved.trail.getLast().distance(here) < TRAIL_STEP) return;
@@ -940,7 +963,9 @@ public final class Trip {
                 save.run();
             }
             // It would only find out down there that it can't build. The first portal still burns.
-            if (!saved.home && none(s) && saved.entered != null && enough.test(saved.entered.away(s.x(), s.z()))) {
+            if (!saved.home && none(s)) {
+                // And it would only sink there, and leave in the air over and over.
+                if (saved.entered == null || !enough.test(saved.entered.away(s.x(), s.z()))) return down(s, "not enough with it to fly back to the first one");
                 home(s);
                 leg(Leg.FLY);
                 return flying(s, Work.BUSY);

@@ -18,8 +18,9 @@ import java.util.stream.Collectors;
  * @param overworldSeconds the usual way
  * @param reach            overworld blocks that the rockets and elytras it has are enough for
  * @param better           what it does better with, but starts without
+ * @param plain            full blocks within reach that aren't obsidian
  */
-public record NetherTrip(double blocks, double seconds, double overworldSeconds, double reach, List<Need> needs, Need better) {
+public record NetherTrip(double blocks, double seconds, double overworldSeconds, double reach, List<Need> needs, Need better, int plain) {
     /**
      * @param have  within reach
      * @param boxed more of it in shulker boxes, which it can't take out by itself
@@ -99,7 +100,7 @@ public record NetherTrip(double blocks, double seconds, double overworldSeconds,
         needs.add(need("Food", built ? FOOD / 2 : FOOD, items, NetherTrip::food));
         double byRockets = Math.max(0, rockets - ROCKETS_KEPT) / ROCKETS, byWings = Math.max(0, wings * ELYTRA / DETOURS - LANDINGS) / SECONDS;
         return new NetherTrip(blocks, nether * SECONDS + PORTALS, blocks / OVERWORLD_SPEED, Math.min(byRockets, byWings) * SCALE, List.copyOf(needs),
-                new Need("Good elytras", Math.max(Math.max(elytras(nether), 2) + 1, ELYTRAS), count(items, NetherTrip::good), boxed(items, NetherTrip::good)));
+                new Need("Good elytras", Math.max(Math.max(elytras(nether), 2) + 1, ELYTRAS), count(items, NetherTrip::good), boxed(items, NetherTrip::good)), count(items, i -> Filler.is(i.name())));
     }
 
     /** From where the account is, or null if it can't go from there. */
@@ -117,6 +118,10 @@ public record NetherTrip(double blocks, double seconds, double overworldSeconds,
     }
 
     public boolean enough() { return needs.stream().allMatch(Need::enough); }
+    /** Enough obsidian stands in for other blocks, but when that is lost nothing does. */
+    public boolean noBlocks() { return plain < BACK_BLOCKS; }
+    /** A platform, and a bridge to the end of a tunnel. */
+    private static final int BACK_BLOCKS = 16;
     public boolean worth() { return blocks >= WORTH; }
 
     private static int elytras(double nether) { return (int) Math.ceil((nether * SECONDS + LANDINGS) * DETOURS / ELYTRA); }

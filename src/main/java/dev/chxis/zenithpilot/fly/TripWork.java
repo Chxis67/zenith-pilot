@@ -574,6 +574,7 @@ final class TripWork {
                     fly.glide(look);
                 } else if (atGate && gateState() == Perch.State.FAILED || gating > GATE_LONGEST || !atGate && before == null && off < AT_GATE && gating > NOT_THERE) {
                     fly.info("Not down to the portal it came in through: {}", atGate ? ground.sky().noPerch() : "it couldn't get near it");
+                    if (!atGate) trip.noGate();
                     flown = Work.FAILED;
                 } else {
                     wings.gaps(gap);
@@ -722,7 +723,7 @@ final class TripWork {
     private static final int AT_HEIGHT = 14, AT_TRAIL = 10;
     /** So much higher than what it is told the wings fly at least. */
     private static final int WINGS_ADD = 4;
-    private static final int AT_GATE = 24, FROM_LOW = 12, OVER_GATE = 4, UNDER_ROOF = 8, GATE_LONGEST = 1200, NOT_THERE = 200;
+    private static final int AT_GATE = 24, FROM_LOW = 12, OVER_GATE = 4, UNDER_ROOF = 8, GATE_LONGEST = 700, NOT_THERE = 200;
 
     /** What has nearly run out, or null. When it was landed for that, everything has to be there again. */
     private String low(boolean air) {
@@ -977,6 +978,20 @@ final class TripWork {
     /** Blocks around the open place that is nearest to the goal in which it takes any. */
     private static final int ROUND_IT = 36;
 
+    /** Whether it may look on for a place to land. What it has is counted in each tick, and after a totem went off it never does. */
+    private boolean plenty() {
+        int wear = fly.good(Bag.worn()) ? Bag.left(Bag.worn()) : 0, totems = Bag.count(Bag::totem);
+        for (int i = 9; i <= Bag.OFFHAND; i++) if (fly.good(Bag.item(i))) wear += Bag.left(Bag.item(i));
+        if (searching <= 1) {
+            totemsThen = totems;
+            popped = false;
+        }
+        popped |= fly.popped() || totems < totemsThen;
+        return Trip.looksOn(!popped && fly.fewTotems() == null, CACHE.getPlayerCache().getThePlayer().getHealth(), config.logOutHealth, Bag.count(Bag::rocket), wear);
+    }
+    private boolean popped;
+    private int totemsThen;
+
     /** Whether it knows a good place on the ground. */
     private boolean stands(Do to, List<Choice.Near> mobs) {
         return sites.found().stream().anyMatch(c -> c.y() >= HIGHER && suits(c, to) && !tried.contains(c) && Choice.may(c, mobs, ground::sees, false) && !wings.lavaComes(c.x(), c.y(), c.z()));
@@ -1100,7 +1115,8 @@ final class TripWork {
             fly.doing("Landing in the nether, " + Math.round(Math.max(0, y - chute.site().y())) + " blocks above the ground");
             return;
         }
-        if (++searching > (settles ? LONGEST_SETTLE : LONGEST_SEARCH)) flown = Work.FAILED;
+        boolean plenty = settles && plenty();
+        if (++searching > (settles ? plenty ? LONGEST_SETTLE * 6 : LONGEST_SETTLE : LONGEST_SEARCH)) flown = Work.FAILED;
         // Whatever shoots around here gets better at it, so there is no staying for long.
         if (!settles && !going && ++circled > CIRCLES) {
             boolean shoots = shoots(mobs);

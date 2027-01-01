@@ -51,6 +51,17 @@ class NetherTripTest {
     }
 
     /** One more than needed is only advice. */
+    /** Spare obsidian does as well for building, but when it is lost there is nothing left for the way back. */
+    @Test void saysThatItHasNoPlainBlocks() {
+        var items = new java.util.ArrayList<>(all(700));
+        items.removeIf(i -> Filler.is(i.name()));
+        assertTrue(NetherTrip.of(0, 0, 40_000, 0, items).noBlocks());
+        items.add(some("cobblestone", 15));
+        assertTrue(NetherTrip.of(0, 0, 40_000, 0, items).noBlocks());
+        items.add(some("blackstone", 1));
+        assertFalse(NetherTrip.of(0, 0, 40_000, 0, items).noBlocks());
+    }
+
     @Test void betterWithOneMoreElytra() {
         var trip = NetherTrip.of(0, 0, 40_000, 0, all(700));
         assertTrue(trip.enough());
