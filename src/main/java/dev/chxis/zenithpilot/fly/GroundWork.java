@@ -643,7 +643,7 @@ public final class GroundWork extends Module implements Sky {
             if (order.trip) fly.tripWork().fled();
             // With good health it may look once more when they have calmed down. After that it goes back through the portal.
             boolean well = healthKnown && body.health() + body.extra() >= WELL && Bag.count(Bag::totem) >= fly.totemLimit();
-            return leave(names(many) + " are beside it" + beware(body), well && (inPortal() || tunnels() && !fly.tripWork().cornered()) ? MANY_MINUTES : 0, true);
+            return leave(names(many) + (many.size() > 1 ? " are" : " is") + " beside it" + beware(body), well && (inPortal() || tunnels() && !fly.tripWork().cornered()) ? MANY_MINUTES : 0, true);
         }
         // What it is low from is still beside it. After a totem, too: the next hit would only cost another one.
         Entity by = nether() && healthKnown && (!shelter || body.hurting()) && body.health() + body.extra() < Mauled.WELL ? hitter() : null;
@@ -955,9 +955,10 @@ public final class GroundWork extends Module implements Sky {
         home = feet;
         rose = false;
         lined = true;
-        told = false;
+        told = order.what != What.TUNNEL; // a new one isn't that one
         again = 0;
         burrow = true;
+        fly.tripWork().closedIn();
         return true;
     }
 
@@ -1004,7 +1005,7 @@ public final class GroundWork extends Module implements Sky {
         if (walls.done() && !rose && !nook.closed(this)) {
             boolean digs = cell == null && lined;
             // One of them stood where the block belongs.
-            if ((!digs || burrow && !told) && ++again < WALLS) walls = wall(nook);
+            if ((!digs || burrow && (!told || order.what != What.TUNNEL)) && ++again < WALLS) walls = wall(nook);
             else if (backAlone()) return true;
             else if (cell != null && cell.closed(this)) {
                 nook = cell;

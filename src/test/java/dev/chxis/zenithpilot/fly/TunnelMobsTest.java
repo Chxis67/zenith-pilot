@@ -32,6 +32,7 @@ class TunnelMobsTest {
     @BeforeEach void start() {
         c = new FakeClient(folder);
         c.pack();
+        FakeClient.set(com.zenith.Globals.BOT, "pose", org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.Pose.STANDING); // another test may have left it lying
         c.tick(60);
         c.fly.beginTrip(40_000, 0);
         c.settle();
@@ -78,6 +79,14 @@ class TunnelMobsTest {
 
     private void walled() { for (Cell w : nook().walls()) c.block(w.x(), w.y(), w.z(), "netherrack"); }
 
+    private String foes() {
+        try {
+            var m = GroundWork.class.getDeclaredMethod("foes");
+            m.setAccessible(true);
+            return String.valueOf(m.invoke(c.fly.ground()));
+        } catch (ReflectiveOperationException e) { return e.toString(); }
+    }
+
     private void noBlocks() {
         c.put(30, "stone_sword", 1);
         c.put(20, "obsidian", 14);
@@ -95,6 +104,7 @@ class TunnelMobsTest {
         ground(30);
         assertEquals(List.of(), c.outs, c.warning());
         assertEquals(Trip.Work.FAILED, c.fly.ground().work(), c.doing()); // so the trip looks for another way
+        assertTrue(c.saved().trapped && c.saved().digging); // and doesn't just walk out again
     }
 
     /** Out of the tunnel already, with nothing around it. */
@@ -116,7 +126,25 @@ class TunnelMobsTest {
         shooters(2);
         ground(30);
         assertEquals(List.of(), c.outs, c.warning());
+        assertNotNull(nook(), () -> c.doing() + " ground " + com.zenith.Globals.BOT.isOnGround() + " at " + com.zenith.Globals.BOT.getX() + " " + com.zenith.Globals.BOT.getY() + " " + c.warning() + " eye " + com.zenith.Globals.BOT.getEyeY() + " foes " + foes() + " mobs " + CACHE.getEntityCache().getEntities().size() + " all " + FakeClient.get(c.fly.ground(), "landing") + FakeClient.get(c.fly.ground(), "burrows"));
         assertTrue(nook().walls().contains(new Cell(END - 2, FLOOR + 1, 7)), nook().walls().toString());
+    }
+
+    /** Through the tunnel, and it says that it can't take off there. That counted as flying already. */
+    @Test void closesItselfInWhereItCouldNotTakeOff() {
+        c.leg(Trip.Leg.FLY);
+        c.saved().digging = false;
+        c.at(END + 2.5, FLOOR, 7.5);
+        c.monster(EntityType.PIGLIN_BRUTE, 5, END + 9.5, FLOOR, 7.5, false);
+        ground(30);
+        assertEquals(List.of(), c.outs, c.warning());
+        assertNotNull(nook(), c.doing());
+        assertTrue(c.saved().trapped && c.saved().digging);
+        walled();
+        // That tunnel is a new one, and nothing stands at the end of it.
+        c.fly.ground().tunnel(new Hollow.Way(List.of(new Cell(END + 2, FLOOR, 7), new Cell(END + 2, FLOOR - 1, 8), new Cell(END + 2, FLOOR - 2, 9)), 2, 6));
+        ground(25);
+        assertNotEquals(Trip.Work.FAILED, c.fly.ground().work(), c.doing());
     }
 
     @Test void closesItselfInAfterALoginInTheTunnel() {
