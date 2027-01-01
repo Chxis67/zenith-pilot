@@ -677,10 +677,10 @@ public final class GroundWork extends Module implements Sky {
         if (shelter && !walls.done()) {
             eat.reset();
             // The next hit comes sooner than the walls. Like this it can still come back by itself.
-            if (body.hurting() && healthKnown && body.health() + body.extra() < 2 * Mauled.WELL && nook.walls().stream().filter(c -> !at(c).full()).count() > 1
-                && near().stream().filter(c -> Math.hypot(c.middleX() - x(), c.middleZ() - z()) < NOOK_SOON).count() > 1) {
+            if (body.hurting() && healthKnown && body.health() + body.extra() < 2 * Mauled.WELL && nook.walls().stream().filter(c -> !at(c).full()).count() > (retreat ? 0 : 1)
+                && near().stream().filter(c -> Math.hypot(c.middleX() - x(), c.middleZ() - z()) < NOOK_SOON).count() > (retreat ? 0 : 1)) {
                 fly.tripWork().fled();
-                return leave("several monsters stand at the portal already" + beware(body), MANY_MINUTES, true);
+                return leave((retreat ? "a monster hit it on the way back into the portal" : "several monsters stand at the portal already") + beware(body), MANY_MINUTES, true);
             }
             if (burrow && !Walk.middle(this, home)) {
                 fly.doing("Closing the tunnel in against monsters");

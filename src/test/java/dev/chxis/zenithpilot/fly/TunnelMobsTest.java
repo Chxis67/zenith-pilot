@@ -245,6 +245,18 @@ class TunnelMobsTest {
 
     @Test void goesBackThroughThePortalWhileItLooksRoundBesideIt() { backThroughThePortal(); }
 
+    /** The second hit of a sword comes a second after the first, and with what is left then it stays out for good. */
+    @Test void leavesForFiveMinutesAfterTheFirstHitOnTheWayIn() {
+        looksRound(6.5, 7.5, 11.5, 6.5);
+        ground(20);
+        assertTrue(c.doing().contains("Back into the portal"), c.doing());
+        c.monster(EntityType.PIGLIN, 9, 6.5, FLOOR, 10.4, false); // only this one is beside it
+        c.health = 12;
+        CACHE.getPlayerCache().getThePlayer().setHealth(12f);
+        ground(4);
+        assertEquals(List.of(5), c.outs, c.doing() + c.warning());
+    }
+
     /** A tunnel often begins beside the frame, and from there the portal is around the corner. */
     @Test void goesBackThroughThePortalAroundItsFrame() {
         looksRound(11.5, 7.5, 6.5, 6.3);
