@@ -645,6 +645,9 @@ public final class GroundWork extends Module implements Sky {
             boolean well = healthKnown && body.health() + body.extra() >= WELL && Bag.count(Bag::totem) >= fly.totemLimit();
             return leave(names(many) + (many.size() > 1 ? " are" : " is") + " beside it" + beware(body), well && (inPortal() || tunnels() && !fly.tripWork().cornered()) ? MANY_MINUTES : 0, true);
         }
+        // A single one that shoots from further off hits again and again, and can't be hit back.
+        var shoots = body.hurting() && !shelter && !soon ? foes.stream().filter(f -> f.type() == Fight.Type.CROSSBOW || f.type() == Fight.Type.ARCHER).toList() : List.<Fight.Foe>of();
+        if (!shoots.isEmpty() && burrows(shoots)) return still("Closing the tunnel in against monsters");
         // What it is low from is still beside it. After a totem, too: the next hit would only cost another one.
         Entity by = nether() && healthKnown && (!shelter || body.hurting()) && body.health() + body.extra() < Mauled.WELL ? hitter() : null;
         if (by != null) {

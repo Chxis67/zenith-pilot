@@ -147,6 +147,18 @@ class TunnelMobsTest {
         assertNotEquals(Trip.Work.FAILED, c.fly.ground().work(), c.doing());
     }
 
+    /** One alone isn't too many, but it only ever shoots, and there is nothing to hit back at. */
+    @Test void closesItselfInWhenASingleOneShootsAtIt() {
+        digs();
+        shooters(1);
+        ground(20);
+        assertNull(nook(), c.doing());
+        CACHE.getPlayerCache().getThePlayer().setHealth(17f);
+        ground(5);
+        assertEquals(List.of(), c.outs, c.warning());
+        assertNotNull(nook(), c.doing());
+    }
+
     @Test void closesItselfInAfterALoginInTheTunnel() {
         shooters(3);
         c.at(END - 1.5, FLOOR, 7.5);
