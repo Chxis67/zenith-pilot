@@ -46,7 +46,7 @@ public final class SeaUp {
     private final int pace;
     private Builder stairs;
     private WayOut hands;
-    private Cell step, column, pad;
+    private Cell step, column, pad, dug;
     private Side side;
     private int pit;
     private final List<Cell> closed = new ArrayList<>();
@@ -212,7 +212,7 @@ public final class SeaUp {
             poured = 0;
             return hand(g, hands.dig(g, in.up(up)), "it couldn't dig the hole");
         }
-        if (shut && !settled) return Act.still(g);
+        if (shut && waits(in.up(2))) return Act.still(g);
         if (shut) return hand(g, hands.dig(g, in.up(2)), "it couldn't open the floor of the sea");
         int top = surface(g, in.x(), in.y(), in.z());
         if (top < 0) return ++poured > POURS ? giveUp(g, "the sea didn't come in as it should") : Act.still(g);
@@ -222,6 +222,13 @@ public final class SeaUp {
         if (now.breath < BREATH || !now.well) return ++waited > WAITS ? giveUp(g, "it couldn't get its breath and its health back") : Act.still(g);
         if (++turned > STUCK * 4) return giveUp(g, "it couldn't get into the water");
         return toward(g, in, true);
+    }
+
+    /** Before it begins to dig there everything has to be answered. Then no more, because the beginning is such a click itself. */
+    private boolean waits(Cell c) {
+        if (!settled && !c.equals(dug)) return true;
+        dug = c;
+        return false;
     }
 
     private Act hand(Game g, Act act, String wrong) {
@@ -355,14 +362,13 @@ public final class SeaUp {
         }
         if (feet.equals(door)) return failed(g, back);
         // The server may put back what it has just dug, and then it would stand in that.
-        if (feet.equals(step) && !settled) return Act.still(g);
         Cell to = next(g, feet, door);
-        if (to != null) return Walk.to(g, to, feet);
+        if (to != null) return feet.equals(step) && !settled ? Act.still(g) : Walk.to(g, to, feet);
         // After a disconnect it only sees that the steps go on behind there.
         if (closed.isEmpty()) for (Side s : Side.FLAT) if (g.at(feet.to(s).up(-1)).free() && g.at(feet.to(s)).full()) closed.addAll(List.of(feet.to(s).up(1), feet.to(s)));
         for (Cell c : closed) if (g.at(c).full() && feet.distance(c) < 3) {
             Act middle = middle(g, feet);
-            return middle != null ? middle : backHand(g, hands.dig(g, c));
+            return middle != null ? middle : waits(c) ? Act.still(g) : backHand(g, hands.dig(g, c));
         }
         return failed(g, back + ", and the way back down is gone");
     }

@@ -377,6 +377,11 @@ final class World implements Game {
         if ((at(c) == Kind.PLANT || at(c) == Kind.SCRAP) && Math.abs(off) > 1) throw new Wrong("looks over " + c + " by " + off);
         if (!c.equals(digging)) digTicks = 0;
         digging = c;
+        // The server hears of the start, too, and answers that.
+        if (digTicks == 0 && at(c) != Kind.AIR) {
+            int start = ++sequence;
+            send(() -> reply(start));
+        }
         if (at(c) == Kind.AIR || ++digTicks < (at(c) == Kind.OBSIDIAN ? 190 : 8)) return;
         // A step made of it goes again, but never a part of the frame.
         if (at(c) == Kind.OBSIDIAN) for (int[] o : Frame.OBSIDIAN) if (frame != null && frame.cell(o).equals(c)) throw new Wrong("breaks the frame");
