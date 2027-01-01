@@ -74,6 +74,17 @@ public final class Nook {
         return new Nook(front, walls, top, rock);
     }
 
+    /** Whether a step goes through one of its walls. */
+    public boolean through(Cell from, Cell to) { return Hollow.cells(from, to).stream().anyMatch(walls::contains); }
+
+    /** The one place where it stands in a tunnel, closed in on all sides. */
+    public static Nook here(Blocks b, Cell feet, List<Cell> from) {
+        List<Cell> walls = new ArrayList<>(walls(b, List.of(feet), from));
+        // Where the tunnel comes down to there, they look in over that.
+        if (b.at(feet.up(2)).free()) for (Side s : Side.FLAT) if (b.at(feet.to(s)).floor() && !b.at(feet.up(2).to(s)).full()) walls.add(feet.up(2).to(s));
+        return new Nook(feet, List.copyOf(walls), 0, List.of());
+    }
+
     /** Only the portal itself, which takes the fewest blocks. For when they are there already. */
     public static Nook alone(Blocks b, Cell feet, List<Cell> from) { return new Nook(feet, walls(b, portal(b, feet), from), 0, List.of()); }
 

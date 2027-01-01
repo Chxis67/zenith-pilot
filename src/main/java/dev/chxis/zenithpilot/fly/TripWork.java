@@ -790,6 +790,19 @@ final class TripWork {
         return verdict;
     }
 
+    /** It has closed itself in, and the gaps at its feet don't lead anywhere. So it digs or goes back. */
+    void closedIn() {
+        if (trip == null) return;
+        trip.saved().digging = true; // so it looks from where it is, and not as beside the portal
+        trip.trapped();
+    }
+
+    /** On its way out of where it came out, through the rock or behind that. Also right after a login, when it couldn't take off, and while it looks round beside the portal. */
+    boolean digs() {
+        Trip t = trip;
+        return t != null && (t.saved().leg == Trip.Leg.IN && t.saved().digging || (t.saved().leg == Trip.Leg.IN || t.saved().leg == Trip.Leg.FLY) && t.saved().beside != null);
+    }
+
     boolean arrives() {
         Trip t = trip;
         // In the first tick it doesn't know yet that it is through.
@@ -810,7 +823,7 @@ final class TripWork {
     private int hollowFor;
     private static final int WAIT_FOR_LAND = 400, LOOK_NEW = 20;
     private final Hollow.Facts facts = new Hollow.Facts() {
-        @Override public double seen(Cell from, Cell to) { return ground.closed() && Nook.open(LAND, from, to) ? 20 : 0; }
+        @Override public double seen(Cell from, Cell to) { return ground.closed() ? ground.walled(from, to) ? Double.POSITIVE_INFINITY : Nook.open(LAND, from, to) ? 20 : 0 : 0; }
         @Override public boolean built(Cell c) { return WorldBlocks.built(c.x(), c.y(), c.z()); }
         @Override public boolean slow(Cell c) { return WorldBlocks.slow(c.x(), c.y(), c.z()); }
     };

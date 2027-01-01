@@ -303,10 +303,17 @@ public final class GroundWork extends Module implements Sky {
         lined = false;
     }
 
+    private Cell homeward;
+
     /** On foot back to the portal, from somewhere in the tunnel. */
     void comeBack(Cell beside) {
+        homeward = beside;
         Cell feet = Walk.feet(this);
         var way = Hollow.over(this, feet, beside, has(Stuff.FILLER), true);
+        // It has closed itself in there. The walls go again on the way, and only those on that side.
+        if (way == null) way = Hollow.out(this, feet, beside, has(Stuff.FILLER), shut);
+        nook = cell = null;
+        walls = null;
         job(What.TUNNEL, feet, "Going back to the portal");
         tunnel = way == null ? null : new Tunnel(way, config.groundPace);
     }
@@ -637,11 +644,15 @@ public final class GroundWork extends Module implements Sky {
         // Each login beside those costs about 5 health, so it doesn't come back to them by itself. Into the portal beside it is quicker, unless they already hit it.
         var many = shelter || soon || stay == Danger.Stay.PORTAL && !body.hurting() ? List.<Fight.Foe>of() : Fight.tooHard(this, foes);
         if (!many.isEmpty()) {
+            if (burrows(many)) return still("Closing the tunnel in against monsters");
             if (order.trip) fly.tripWork().fled();
             // With good health it may look once more when they have calmed down. After that it goes back through the portal.
             boolean well = healthKnown && body.health() + body.extra() >= WELL && Bag.count(Bag::totem) >= fly.totemLimit();
-            return leave(names(many) + " are beside it" + beware(body), well && inPortal() ? MANY_MINUTES : 0, true);
+            return leave(names(many) + (many.size() > 1 ? " are" : " is") + " beside it" + beware(body), well && (inPortal() || tunnels() && !fly.tripWork().cornered()) ? MANY_MINUTES : 0, true);
         }
+        // A single one that shoots from further off hits again and again, and can't be hit back.
+        var shoots = body.hurting() && !shelter && !soon ? foes.stream().filter(f -> f.type() == Fight.Type.CROSSBOW || f.type() == Fight.Type.ARCHER).toList() : List.<Fight.Foe>of();
+        if (!shoots.isEmpty() && burrows(shoots)) return still("Closing the tunnel in against monsters");
         // What it is low from is still beside it. After a totem, too: the next hit would only cost another one.
         Entity by = nether() && healthKnown && (!shelter || body.hurting()) && body.health() + body.extra() < Mauled.WELL ? hitter() : null;
         if (by != null) {
@@ -660,12 +671,17 @@ public final class GroundWork extends Module implements Sky {
                 fly.tripWork().fled();
                 return leave("several monsters stand at the portal already" + beware(body), MANY_MINUTES, true);
             }
+            if (burrow && !Walk.middle(this, home)) {
+                fly.doing("Closing the tunnel in against monsters");
+                input(Walk.back(this, home), false);
+                return true;
+            }
             if (!nook.in(this, Walk.at(this, x(), y(), z()))) {
                 fly.doing("Back into the portal, a hit pushed it out");
                 input(Walk.back(this, home), false);
                 return true;
             }
-            fly.doing("Closing the portal in against monsters");
+            fly.doing(burrow ? "Closing the tunnel in against monsters" : "Closing the portal in against monsters");
             input(walls.tick(this), false);
             return true;
         }
@@ -844,7 +860,7 @@ public final class GroundWork extends Module implements Sky {
     private static final double PUSHED = 2.5;
 
     /** Whether it can step back in, and go on there. */
-    private boolean pushed() { return home != null && Math.hypot(home.middleX() - x(), home.middleZ() - z()) < PUSHED && Math.abs(y() - home.y()) < 1.5 && at(home) == Kind.PORTAL; }
+    private boolean pushed() { return home != null && Math.hypot(home.middleX() - x(), home.middleZ() - z()) < PUSHED && Math.abs(y() - home.y()) < 1.5 && (burrow || at(home) == Kind.PORTAL); }
     private static final int SHELL_LONGEST = 600, SHELL_LOOK = 10;
 
     /** When one side is free, the step there gets its walls first, and then the block in between goes. */
@@ -918,6 +934,49 @@ public final class GroundWork extends Module implements Sky {
         return true;
     }
 
+    /** In a tunnel, closed in where it stands. There it eats, and the trip looks for another way from there. */
+    private boolean burrow, told;
+    private int burrows, landing;
+    /** All walls of those. */
+    private final Set<Cell> shut = new java.util.HashSet<>();
+    private static final int BURROWS = 4, BURROW_WALLS = 6, PLAIN = 16, LANDING = 20;
+
+    private boolean tunnels() { return order.trip && nether() && !inPortal() && (order.what == What.TUNNEL || fly.tripWork().digs()); }
+
+    /** What is at the end of a tunnel has only seen it so far. @return whether it closes itself in against that */
+    private boolean burrows(List<Fight.Foe> many) {
+        if (!tunnels()) return false;
+        if (home != null && Math.hypot(home.middleX() - x(), home.middleZ() - z()) > Trip.APART) burrows = 0;
+        if (burrows >= BURROWS) return false;
+        // In the middle of a step down.
+        if (!BOT.isOnGround()) return ++landing < LANDING;
+        landing = 0;
+        Cell feet = Walk.feet(this);
+        var there = inTheWay();
+        var next = Nook.here(this, feet, there);
+        if (next.walls().size() > BURROW_WALLS || blocksLeft() < next.walls().size() || Bag.count(GroundWork::filler) - next.walls().size() < PLAIN || next.blocked(this, there)) return false;
+        burrows++;
+        if (burrows == 1) shut.clear();
+        shut.addAll(next.walls());
+        if (burrows == 1) fly.say(names(many).substring(0, 1).toUpperCase(java.util.Locale.ROOT) + names(many).substring(1) + (many.size() > 1 ? " are" : " is") + " near, so it closes the tunnel and looks for another way");
+        fly.info("Closing the tunnel in against {} monsters with {} blocks", many.size(), next.walls().size());
+        nook = next;
+        walls = wall(next);
+        cell = null;
+        opens = null;
+        home = feet;
+        rose = false;
+        lined = true;
+        told = order.what != What.TUNNEL; // a new one isn't that one
+        again = 0;
+        burrow = true;
+        fly.tripWork().closedIn();
+        return true;
+    }
+
+    /** Whether that step goes through a block it has closed itself in with. */
+    boolean walled(Cell from, Cell to) { return burrow && nook != null && nook.through(from, to); }
+
     /** Whether it is closed in against those that walk, or about to be. */
     private boolean shelter() {
         if (nook == null) {
@@ -942,6 +1001,7 @@ public final class GroundWork extends Module implements Sky {
             walls = wall(next);
             opens = null;
             home = feet;
+            burrow = false;
             shelled = 0;
             fly.info("Closing the portal in against {} monsters with {} blocks", from.size(), next.walls().size());
         }
@@ -957,7 +1017,7 @@ public final class GroundWork extends Module implements Sky {
         if (walls.done() && !rose && !nook.closed(this)) {
             boolean digs = cell == null && lined;
             // One of them stood where the block belongs.
-            if (!digs && ++again < WALLS) walls = wall(nook);
+            if ((!digs || burrow && (!told || order.what != What.TUNNEL)) && ++again < WALLS) walls = wall(nook);
             else if (backAlone()) return true;
             else if (cell != null && cell.closed(this)) {
                 nook = cell;
@@ -1031,6 +1091,14 @@ public final class GroundWork extends Module implements Sky {
         // Close to the portal that is the way out. Further off it goes on, and whoever looks after monsters does so here, too.
         if (tunnel.gone() < REACH_BACK && !tunnel.leadsBack() && seen().stream().filter(m -> !fly.tripWork().perched() || m.y() > y() - BELOW || NetherWings.shoots(m.x(), m.z())).anyMatch(m -> Math.hypot(Math.hypot(m.x() - x(), m.z() - z()), m.y() - y()) < COMPANY)) return finished(Work.FAILED, "Something dangerous came near while it was digging");
         if (nook != null && rose && nook.on(Walk.at(this, x(), y(), z()))) return finished(Work.FAILED, "It stands up on its own blocks");
+        if (burrow && !told && closed()) {
+            told = true;
+            if (!tunnel.leadsBack() || homeward == null) return finished(Work.FAILED, "Monsters are at the end of it, so it has closed that");
+            // On the way back it only looks for another way there, and leaves at the latest when it has closed itself in too often.
+            comeBack(homeward);
+            return still("Going back to the portal");
+        }
+        if (burrow) lined = true;
         if (walls != null && !lined && !tunnel.leadsBack()) {
             lined = true;
             var next = nook.along(this, wayThere);
