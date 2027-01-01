@@ -46,13 +46,14 @@ public final class SeaUp {
     private final int pace;
     private Builder stairs;
     private WayOut hands;
-    private Cell step, column, pad, dug;
+    private Cell step, column, pad, dug, hop;
     private Side side;
     private int pit;
     private final List<Cell> closed = new ArrayList<>();
     private int waited, poured, floated, turned, ticks, tries;
     private double highest = Double.NEGATIVE_INFINITY;
-    private int since, number, unanswered;
+    private double from;
+    private int since, number, unanswered, pressed;
     /** The server has answered what was put or dug last. */
     private boolean settled;
     /** Why it goes back, or null. */
@@ -142,6 +143,17 @@ public final class SeaUp {
     // ---- each tick ----
 
     public Act tick(Game g, boolean alive, Now now) {
+        Act act = work(g, alive, now);
+        if (!act.jump()) pressed = 0;
+        else if (pressed++ == 0) from = g.y();
+        if (pressed < 6) return act;
+        // Zenith only tells the server about a key when that changes, also after a login. The server then holds it down in the
+        // water, because it doesn't know that the key for up is pressed. So let go of it for a moment.
+        pressed = 0;
+        return g.y() > from + 0.1 ? act : new Act(act.yaw(), act.pitch(), act.forward(), false, act.sneak(), act.dig());
+    }
+
+    private Act work(Game g, boolean alive, Now now) {
         ticks++;
         // Not every number is answered: some it only counts up.
         unanswered = g.answered(g.sequence()) || g.sequence() != number ? 0 : unanswered + 1;
@@ -350,7 +362,9 @@ public final class SeaUp {
     /** Down the steps to the portal. First the sea is shut out again. */
     private Act down(Game g, Cell feet) {
         doing = "Going back down, because " + back;
-        if (!g.onGround()) return Act.still(g);
+        // The cave can go up in between, and a jump that doesn't go on in the air lands where it began.
+        if (!g.onGround()) return hop == null ? Act.still(g) : Walk.to(g, hop, feet);
+        hop = null;
         if (++turned > LONGEST_BACK) return failed(g, back + ", and it couldn't get back down");
         if (feet.equals(step) && side != null) {
             Cell in = feet.to(side);
@@ -364,14 +378,25 @@ public final class SeaUp {
         if (feet.equals(door)) return failed(g, back);
         // The server may put back what it has just dug, and then it would stand in that.
         Cell to = next(g, feet, door);
-        if (to != null) return feet.equals(step) && !settled ? Act.still(g) : Walk.to(g, to, feet);
+        if (to != null) {
+            if (feet.equals(step) && !settled) return Act.still(g);
+            if (to.y() > feet.y()) hop = to;
+            return Walk.to(g, to, feet);
+        }
         // After a disconnect it only sees that the steps go on behind there.
-        if (closed.isEmpty()) for (Side s : Side.FLAT) if (g.at(feet.to(s)).full() && (g.at(feet.to(s).up(-1)).free() || g.at(feet.to(s).to(s)).free())) closed.addAll(List.of(feet.to(s).up(1), feet.to(s)));
+        if (closed.isEmpty()) for (Side s : Side.FLAT) if (g.at(feet.to(s)).full() && behind(g, feet.to(s), feet)) closed.addAll(List.of(feet.to(s).up(1), feet.to(s)));
         for (Cell c : closed) if (g.at(c).full() && feet.distance(c) < 3) {
             Act middle = middle(g, feet);
             return middle != null ? middle : waits(c) ? Act.still(g) : backHand(g, hands.dig(g, c));
         }
         return failed(g, back + ", and the way back down is gone");
+    }
+
+    /** Whether the steps go on there, straight on or round a corner. */
+    private static boolean behind(Blocks b, Cell c, Cell from) {
+        if (b.at(c.up(-1)).free()) return true;
+        for (Side s : Side.FLAT) if (!c.to(s).equals(from) && b.at(c.to(s)).free()) return true;
+        return false;
     }
 
     private Act backHand(Game g, Act act) {

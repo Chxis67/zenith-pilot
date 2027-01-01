@@ -70,10 +70,12 @@ class SeaUpTest {
             Cell door = new Cell(0, sea.cave, 0);
             SeaUp s = new SeaUp(door, c -> true, 6);
             boolean foe = run % 6 == 1, dark = run % 6 == 2, cuts = run % 6 == 3;
-            int t = 0;
+            int t = 0, wet = 0;
             for (; t < 30_000 && s.state() == SeaUp.State.WORKING; t++) {
-                // A login in the water, too.
-                if (cuts && r.nextInt(s.doing().startsWith("Swimming") ? 60 : 600) == 0) {
+                // A login in the water, too, but no more than three on one way up: that takes half a minute.
+                boolean swims = s.doing().startsWith("Swimming");
+                if (cuts && (!swims || wet < 3) && r.nextInt(swims ? 60 : 600) == 0) {
+                    if (swims) wet++;
                     w.cut(false);
                     s = new SeaUp(door, c -> true, 6);
                     // It can't move right after the login.
@@ -105,6 +107,38 @@ class SeaUpTest {
         System.out.println("sea: " + up + " up, " + down + " back, " + ticks / 20 / Math.max(1, up) + " seconds each, least breath " + least + ", logins " + logins);
         why.forEach((k, v) -> System.out.println("sea:    " + v + " x " + k));
         assertTrue(up > RUNS / 3);
+    }
+
+    /** The way back down isn't only steps down: a cave can go up again in between. */
+    @Test void goesBackOverAHump() {
+        Blocks b = new Blocks() {
+            @Override public Kind at(int x, int y, int z) {
+                if (Math.abs(x) > WIDE || Math.abs(z) > WIDE) return Kind.UNKNOWN;
+                boolean hump = x == -4 || x == -5;
+                if (z == 0 && x <= 0 && x >= -9 && y >= (hump ? 31 : 30) && y < 32 + (x <= -3 && x >= -6 ? 1 : 0)) return Kind.AIR;
+                return y >= TOP ? Kind.AIR : y >= 33 && x > -2 ? Kind.WATER : Kind.GROUND;
+            }
+            @Override public int top(int x, int z) { return Math.abs(x) > WIDE || Math.abs(z) > WIDE ? Integer.MIN_VALUE : TOP; }
+        };
+        // From a place against the step, too. There is no run-up from there.
+        for (double x = -2.5; x >= -2.7; x -= 0.04) {
+            World w = new World(b, new Random(1));
+            w.falls = w.sea = true;
+            w.bag.put(Stuff.FILLER, 10);
+            w.stand(0.5, 30, 0.5);
+            for (int i = 0; i < 10; i++) w.run(Act.look(0, 0));
+            Cell door = new Cell(-9, 30, 0);
+            SeaUp s = new SeaUp(door, c -> true, 6);
+            boolean moved = false;
+            for (int t = 0; t < 3000 && s.state() == SeaUp.State.WORKING; t++) {
+                w.run(s.tick(w, true, new SeaUp.Now(w.breath, false, true, false, false)));
+                if (moved || w.x > -2) continue;
+                moved = true;
+                w.stand(x, 30, 0.5);
+            }
+            assertEquals(SeaUp.State.FAILED, s.state(), s.doing());
+            assertEquals(door, Walk.feet(w), s.why() + around(w));
+        }
     }
 
     /** Hurt somewhere in the water it goes to whatever air is nearer. After a login it doesn't know the way down, so it looks for it. */

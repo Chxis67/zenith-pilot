@@ -291,6 +291,8 @@ final class World implements Game {
         yaw += (float) Math.IEEEremainder(act.yaw() - yaw, 360); // so it can be more than a full turn
         pitch = act.pitch();
         sneak = act.sneak();
+        jump = act.jump();
+        unheard &= jump;
         move(act);
         while (silence == 0 && !toServer.isEmpty() && toServerAt.peek() <= tick) {
             toServerAt.remove();
@@ -312,6 +314,8 @@ final class World implements Game {
     /** Whether water may come in, and then it flows and can be swum in. */
     boolean sea;
     int breath = 300, least = 300;
+    /** After a login the server doesn't hear of a key that was pressed before it and still is. */
+    private boolean jump, unheard;
     private final java.util.Set<Cell> flowing = new java.util.HashSet<>();
 
     /** Down from any water, and to the sides where it can't go down, seven blocks far. */
@@ -348,7 +352,8 @@ final class World implements Game {
         }
         vx -= Math.sin(r) * push;
         vz += Math.cos(r) * push;
-        vy += a.jump() ? 0.04 : a.sneak() ? -0.04 : 0;
+        boolean up = a.jump() && !unheard;
+        vy += up ? 0.04 : a.sneak() ? -0.04 : 0;
         boolean hits = false;
         onGround = false;
         for (int i = 0; i < 8; i++) {
@@ -501,6 +506,7 @@ final class World implements Game {
         seen.clear();
         seen.putAll(real);
         sequence = answered = 0;
+        unheard = jump;
         refused = 0;
         hand = null;
         silence = 0;
