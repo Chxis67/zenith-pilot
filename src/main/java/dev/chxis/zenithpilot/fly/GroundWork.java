@@ -158,6 +158,9 @@ public final class GroundWork extends Module implements Sky {
         boolean trip;
         Cell at;
         String text;
+        /** What had nearly run out in the overworld, so that it lands and logs out there, and whether it has told. */
+        String low;
+        boolean told, landedLow;
     }
 
     private final FlyModule fly;
@@ -259,6 +262,24 @@ public final class GroundWork extends Module implements Sky {
         });
         String then = what == What.PORTAL ? through ? "builds a portal and goes through" : "builds a portal and lights it" : up ? "waits there" : "stays where it is";
         return new Answer(true, (up ? "It lands at the next good place, and then " : "It ") + then + ". Any order to fly, such as resume, ends that.");
+    }
+
+    /** It runs low in the overworld: down at the next good place, and out. On the bot's thread. */
+    void landLow(String low) {
+        if (!config.ground || order != null) return;
+        var next = new Order();
+        next.dimension = World.getCurrentDimension().name();
+        next.low = low;
+        forget();
+        sky.begin();
+        sky.again();
+        order = next;
+        save();
+    }
+    /** On its way down because of that, or looking for a place. */
+    boolean landsLow() {
+        var o = order;
+        return o != null && o.low != null && !o.landed;
     }
 
     // ---- for a trip, on the bot's thread ----
@@ -465,7 +486,7 @@ public final class GroundWork extends Module implements Sky {
         blocks.forget();
         eat.reset();
         fight.reset();
-        sinceJoin = working = waitInPortal = waitFull = 0;
+        sinceJoin = working = waitInPortal = waitFull = rested = resting = 0;
         sinceHurt = 1000;
         lastHealth = -1;
         lastExtra = 0;
@@ -515,7 +536,7 @@ public final class GroundWork extends Module implements Sky {
         descent = null;
         upThere(); // before anything looks for level ground
         save();
-        if (!order.trip) fly.say(order.what == What.STAND ? "On the ground. It stays there until an order to fly, such as resume." : "On the ground. Now the portal.");
+        if (!order.trip && order.low == null) fly.say(order.what == What.STAND ? "On the ground. It stays there until an order to fly, such as resume." : "On the ground. Now the portal.");
         return foot(true);
     }
 
@@ -604,11 +625,14 @@ public final class GroundWork extends Module implements Sky {
             descent = null;
             search.restart();
             boolean enough = ++order.spoiled >= SPOILED_MAX;
+            String low = order.low;
             if (enough) order = null;
+            if (enough && low != null) fly.keepsFlying();
             if (enough) fail(Work.FAILED, "there was no good place to land");
             save();
             fly.climbAway();
-            fly.say("It didn't land, because " + why + (enough ? ". That was the third time, so it flies on." : ". It looks for another place."));
+            if (low != null && !enough) fly.info("It didn't land, because {}", why);
+            else fly.say((low == null ? "" : "It is running low, " + low + ". ") + "It didn't land, because " + why + (enough ? ". That was the third time, so it flies on." : ". It looks for another place."));
             return false;
         }
         var v = BOT.getVelocity();
@@ -627,11 +651,14 @@ public final class GroundWork extends Module implements Sky {
         fly.doing("Looking for a place to land");
         if (searched > FAR_WITHOUT) {
             searched = 0;
-            fly.say("No good place to land for " + FAR_WITHOUT + " blocks. It keeps looking.");
+            // Over an ocean that can go on for long.
+            if (order.low == null || !order.told) fly.say((order.low == null ? "" : "It is running low, " + order.low + ". ") + "No good place to land for " + FAR_WITHOUT + " blocks. It keeps looking.");
+            order.told = true;
         }
         var v = BOT.getVelocity();
         Cell site = search.look(blocks, x + v.getX() * 30, z + v.getZ() * 30, y, mobs(), c -> order.what != What.PORTAL || Frame.near(blocks, c, Frame.REACH) != null);
-        if (site != null) descent = new Descent(site, true);
+        // Without the rockets to get away again it comes down there, whatever it is like.
+        if (site != null) descent = new Descent(site, order.low == null || Bag.count(Bag::rocket) >= Ascent.ROCKETS);
         return site != null;
     }
 
@@ -780,6 +807,7 @@ public final class GroundWork extends Module implements Sky {
             fly.doing("Fighting off " + (foes.size() == 1 ? "a monster" : foes.size() + " monsters"));
             return true;
         }
+        if (order.low != null) return rests();
         if (next.what() == Foot.What.MEAL) {
             if (meal(next.meal())) return true;
             if (next.heals()) return still("Healing after a totem");
@@ -811,6 +839,27 @@ public final class GroundWork extends Module implements Sky {
         if (order.what == What.TUNNEL) return outside(order.text) || digging();
         return still(order.text != null ? order.text : "On the ground. It takes off when you start or resume it");
     }
+
+    /** It landed because it ran low. Out as soon as it stands, and when someone has put more in its bag, on with what it did. */
+    private boolean rests() {
+        boolean stands = BOT.isOnGround() && FlyModule.standing() && !BOT.isTouchingWater();
+        rested = stands ? rested + 1 : 0;
+        resting++;
+        if (rested < RESTS && resting < RESTS_LONGEST || sinceJoin < FlyModule.BAG_KNOWN) return still("Running low, so it logs out here");
+        String low = fly.shortOf(true);
+        if (low == null) {
+            cancel();
+            fly.takeOffAfterTrip();
+            return still("Getting ready to take off");
+        }
+        boolean before = order.landedLow;
+        order.landedLow = true;
+        return leave((before ? "it is still running low, " : "it was running low, ") + low + (before ? "" : ", so it landed first") + (stands ? ". It stands on the ground" : ". It is in the water")
+            + " in the overworld, and its task is kept. Join the account and put more in its bag, and then start it", 0);
+    }
+    private int rested, resting;
+    /** Ticks it stands first, and the longest it waits for that, such as in water. */
+    private static final int RESTS = 30, RESTS_LONGEST = 600;
 
     private boolean held() {
         interrupted();
