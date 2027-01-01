@@ -285,7 +285,15 @@ public final class GroundWork extends Module implements Sky {
     void linger(String text) { job(What.STAND, null, text); }
     void stepOut(Cell to) { job(What.OUT, to, "Stepping out of the portal"); }
     /** Out of the portal for a moment, and back through it. */
-    void back(Cell aside) { job(What.BACK, aside, "Going back through the portal"); }
+    void back(Cell aside) {
+        job(What.BACK, aside, "Going back through the portal");
+        if (!burrow || !closed()) return;
+        // Its own walls stand in between.
+        var way = Hollow.out(this, Walk.feet(this), aside, has(Stuff.FILLER), shut);
+        nook = cell = null;
+        walls = null;
+        if (way != null) tunnel = new Tunnel(way, config.groundPace);
+    }
 
     /** A place to step out to, beside the portal it stands in. */
     void open() { job(What.OPEN, null, "Making a way out of the portal"); }
@@ -638,6 +646,7 @@ public final class GroundWork extends Module implements Sky {
         boolean shelter = sheltered = shelter();
         List<Fight.Foe> foes = shelter ? List.of() : foes();
         boolean creeper = foes.stream().anyMatch(f -> f.type() == Fight.Type.CREEPER);
+        out = inPortal() ? 0 : out + 1;
         var stay = staying();
         // Each login beside those costs about 5 health, so it doesn't come back to them by itself. Into the portal beside it is quicker, unless they already hit it.
         var many = shelter || soon || stay == Danger.Stay.PORTAL && !body.hurting() ? List.<Fight.Foe>of() : Fight.tooHard(this, foes);
@@ -675,7 +684,7 @@ public final class GroundWork extends Module implements Sky {
                 return true;
             }
             if (!nook.in(this, Walk.at(this, x(), y(), z()))) {
-                fly.doing("Back into the portal, a hit pushed it out");
+                fly.doing(retreat ? "Back into the portal, because monsters are near" : "Back into the portal, a hit pushed it out");
                 input(Walk.back(this, home), false);
                 return true;
             }
@@ -742,7 +751,7 @@ public final class GroundWork extends Module implements Sky {
         if (order.what == What.PORTAL) return hold && order.trip ? held() : portal();
         if (!order.trip) return standing();
         if (order.what == What.OUT) return outside(order.text) || higher() || done();
-        if (order.what == What.BACK) return outside(order.text) || again();
+        if (order.what == What.BACK) return opensWall() || outside(order.text) || again();
         if (order.what == What.OPEN) return opening();
         if (order.what == What.UP) return builder == null && outside(order.text) || up();
         if (order.what == What.TUNNEL) return outside(order.text) || digging();
@@ -795,6 +804,14 @@ public final class GroundWork extends Module implements Sky {
         input(stepOut.tick(this), false);
         fly.doing(text);
         if (stepOut.failed()) finished(Work.FAILED, "It couldn't get out of the portal");
+        return true;
+    }
+
+    /** @return whether it is still on the way through its own wall */
+    private boolean opensWall() {
+        if (tunnel == null || tunnel.state() != Tunnel.State.WORKING) return false;
+        fly.doing(order.text);
+        input(tunnel.tick(this, silent < ALIVE), false);
         return true;
     }
 
@@ -858,7 +875,7 @@ public final class GroundWork extends Module implements Sky {
     private static final double PUSHED = 2.5;
 
     /** Whether it can step back in, and go on there. */
-    private boolean pushed() { return home != null && Math.hypot(home.middleX() - x(), home.middleZ() - z()) < PUSHED && Math.abs(y() - home.y()) < 1.5 && (burrow || at(home) == Kind.PORTAL); }
+    private boolean pushed() { return home != null && Math.hypot(home.middleX() - x(), home.middleZ() - z()) < (retreat ? REACH_BACK + 1 : PUSHED) && Math.abs(y() - home.y()) < 1.5 && (burrow || at(home) == Kind.PORTAL); }
     private static final int SHELL_LONGEST = 600, SHELL_LOOK = 10;
 
     /** When one side is free, the step there gets its walls first, and then the block in between goes. */
@@ -951,12 +968,13 @@ public final class GroundWork extends Module implements Sky {
         landing = 0;
         Cell feet = Walk.feet(this);
         var there = inTheWay();
+        if (retreats(many, feet, there)) return true;
         var next = Nook.here(this, feet, there);
         if (next.walls().size() > BURROW_WALLS || blocksLeft() < next.walls().size() || Bag.count(GroundWork::filler) - next.walls().size() < PLAIN || next.blocked(this, there)) return false;
         burrows++;
         if (burrows == 1) shut.clear();
         shut.addAll(next.walls());
-        if (burrows == 1) fly.say(names(many).substring(0, 1).toUpperCase(java.util.Locale.ROOT) + names(many).substring(1) + (many.size() > 1 ? " are" : " is") + " near, so it closes the tunnel and looks for another way");
+        if (burrows == 1) fly.say(near(many) + "so it closes the tunnel and looks for another way");
         fly.info("Closing the tunnel in against {} monsters with {} blocks", many.size(), next.walls().size());
         nook = next;
         walls = wall(next);
@@ -968,7 +986,54 @@ public final class GroundWork extends Module implements Sky {
         told = order.what != What.TUNNEL; // a new one isn't that one
         again = 0;
         burrow = true;
+        retreat = false;
         fly.tripWork().closedIn();
+        return true;
+    }
+
+    private static String near(List<Fight.Foe> many) {
+        String who = names(many);
+        return who.substring(0, 1).toUpperCase(java.util.Locale.ROOT) + who.substring(1) + (many.size() > 1 ? " are" : " is") + " near, ";
+    }
+
+    /** Back in the portal it came through, or on the way there, so that it takes it along. */
+    private boolean retreat;
+    /** Ticks outside of it. Only after some of those a portal takes it again. */
+    private int out;
+    private static final int OUT = 15, RETREATS = 200;
+
+    /** Right beside the portal that is the better place, and its own walls out here would only stand in the way there. */
+    private boolean retreats(List<Fight.Foe> many, Cell feet, List<Cell> there) {
+        Cell portal = null;
+        for (int dx = -REACH_BACK; dx <= REACH_BACK; dx++) for (int dz = -REACH_BACK; dz <= REACH_BACK; dz++) {
+            Cell c = feet.add(dx, 0, dz);
+            if (at(c) == Kind.PORTAL && (portal == null || c.distance(feet) < portal.distance(feet)) && straight(c, there)) portal = c;
+        }
+        if (portal == null) return false;
+        if (out < OUT) return true;
+        var next = Nook.alone(this, portal, there);
+        if (blocksLeft() < next.walls().size()) return false;
+        burrows++;
+        fly.say(near(many) + "so it goes back into the portal and closes that");
+        nook = next;
+        walls = wall(next);
+        cell = null;
+        opens = null;
+        home = portal;
+        rose = lined = burrow = false;
+        again = shelled = 0;
+        retreat = true;
+        fly.tripWork().turnsBack();
+        return true;
+    }
+
+    /** Whether it just walks there, with nothing in the way. */
+    private boolean straight(Cell to, List<Cell> there) {
+        double dx = to.middleX() - x(), dz = to.middleZ() - z(), all = Math.hypot(dx, dz);
+        for (double d = 0; d < all; d += 0.2) for (int i = 0; i < 4; i++) {
+            Cell c = Cell.at(x() + dx * d / all + (i < 2 ? -0.3 : 0.3), to.y(), z() + dz * d / all + (i % 2 == 0 ? -0.3 : 0.3));
+            if (!at(c).free() || !at(c.add(0, 1, 0)).free() || !at(c.add(0, -1, 0)).floor() || there.contains(c)) return false;
+        }
         return true;
     }
 
@@ -999,7 +1064,7 @@ public final class GroundWork extends Module implements Sky {
             walls = wall(next);
             opens = null;
             home = feet;
-            burrow = false;
+            burrow = retreat = false;
             shelled = 0;
             fly.info("Closing the portal in against {} monsters with {} blocks", from.size(), next.walls().size());
         }
@@ -1028,7 +1093,8 @@ public final class GroundWork extends Module implements Sky {
             }
         } else if (walls.done() && cell != null) cell = null;
         if (waits()) shelled++;
-        if (walls != null && walls.done() && nook.shell(this) && nook.closed(this)) widen();
+        // That portal is about to take it along.
+        if (walls != null && walls.done() && nook.shell(this) && nook.closed(this) && !(retreat && shelled < RETREATS)) widen();
         return walls != null && (nook.in(this, Walk.at(this, x(), y(), z())) || !walls.done() && pushed());
     }
 

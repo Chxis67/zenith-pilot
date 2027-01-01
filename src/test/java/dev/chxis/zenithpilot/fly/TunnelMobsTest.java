@@ -88,6 +88,7 @@ class TunnelMobsTest {
     }
 
     private void noBlocks() {
+        for (int slot = 9; slot <= Bag.OFFHAND; slot++) if (Bag.item(slot) != null && GroundWork.filler(Bag.item(slot)) || Bag.item(slot) != null && Bag.item(slot).getId() == ItemRegistry.REGISTRY.get("obsidian").id()) c.put(slot, "obsidian", 0);
         c.put(30, "stone_sword", 1);
         c.put(20, "obsidian", 14);
     }
@@ -209,18 +210,69 @@ class TunnelMobsTest {
         c.fly.ground().linger("Looking round first");
     }
 
-    @Test void closesItselfInWhileItLooksRoundBesideThePortal() {
+    /**
+     * Two steps from the portal it came through it goes back in there, and closes that. On the server it closed itself in out
+     * there, with its own wall between it and the portal, and that was the end of all three trips.
+     */
+    private void backThroughThePortal() {
         looksRound();
         ground(30);
         assertEquals(List.of(), c.outs, c.warning());
-        assertNotNull(nook(), c.doing());
-        assertTrue(c.saved().trapped && c.saved().digging);
+        assertTrue(c.doing().contains("Back into the portal"), c.doing());
+        assertEquals(4, nook().walls().size(), nook().walls().toString()); // as in the portal itself, and nothing out here
+        c.at(8.5, FLOOR, 8.5);
+        ground(3);
+        assertTrue(c.doing().contains("Closing the portal"), c.doing());
+        walled();
+        ground(60);
+        assertTrue(c.fly.ground().closed(), c.doing());
+        assertEquals(List.of(), c.outs, c.warning());
+        // The portal takes it along. What is on the other side leads back to them, so it goes on to another place.
+        c.world(false);
+        c.portal();
+        c.settle();
+        c.tick(100);
+        assertEquals(Trip.Leg.GOING, c.saved().leg);
+        assertEquals(1, c.saved().badArrivals);
+        assertFalse(c.saved().spoiledHere.isEmpty());
+        assertEquals(List.of(), c.outs, c.warning());
+        assertNull(c.saved().stopped);
     }
 
-    /** Few plain blocks stay for the way back, and obsidian is for the portals. So it leaves twice for a while, and then it stays out. */
-    @Test void leavesTwiceWithMuchObsidianAndFewBlocks() {
-        c.put(30, "netherrack", 15);
+    @Test void goesBackThroughThePortalWhileItLooksRoundBesideIt() { backThroughThePortal(); }
+
+    /** That takes four blocks. */
+    @Test void goesBackThroughThePortalWithFewBlocks() {
+        c.put(30, "netherrack", 5);
         c.put(20, "obsidian", 64);
+        backThroughThePortal();
+    }
+
+    /** Around a corner it can't go straight back. Then its own wall goes first. */
+    @Test void getsBackThroughItsOwnWall() {
+        digs();
+        shooters(2);
+        ground(30);
+        walled();
+        ground(5);
+        assertTrue(c.fly.ground().closed(), c.doing());
+        c.fly.ground().back(BESIDE);
+        ground(20);
+        assertNotNull(FakeClient.get(c.fly.ground(), "tunnel"), c.doing());
+        assertNotEquals(Trip.Work.FAILED, c.fly.ground().work(), c.doing());
+        assertTrue(c.doing().contains("Going back through the portal"), c.doing());
+    }
+
+    /** Obsidian is used when there is nothing else, as long as enough for the portals is left. */
+    @Test void goesBackThroughThePortalWithObsidianOnly() {
+        noBlocks();
+        c.put(20, "obsidian", 64);
+        backThroughThePortal();
+    }
+
+    /** Without any block for that it leaves twice for a while, and then it stays out. */
+    @Test void leavesTwiceWithNoBlocksToSpare() {
+        noBlocks();
         for (int i = 0; i < 3; i++) {
             looksRound();
             c.outs.clear();

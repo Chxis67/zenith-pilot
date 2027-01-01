@@ -796,6 +796,9 @@ final class TripWork {
         trip.trapped();
     }
 
+    /** It goes back into the portal it came through, and that takes it along. There it doesn't come back to the same place. */
+    void turnsBack() { if (trip != null) trip.saved().back = true; }
+
     /** On its way out of where it came out, through the rock or behind that. Also right after a login, when it couldn't take off, and while it looks round beside the portal. */
     boolean digs() {
         Trip t = trip;
@@ -860,6 +863,7 @@ final class TripWork {
         if (watch == null) return;
         if (watch.away(BOT.getX(), BOT.getY(), BOT.getZ())) {
             fly.info("Got away from there after {} s, last with {}", (System.currentTimeMillis() - cameOut) / 1000, did);
+            trip.saved().back = false; // it went out on another side after all
             if (trip.saved().tight || trip.saved().trapped) trip.away();
             noHollow();
             return;
