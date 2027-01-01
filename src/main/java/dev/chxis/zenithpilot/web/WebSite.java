@@ -321,6 +321,8 @@ public final class WebSite {
             case "hide" -> suggestions().hide(b.path("id").asString(""));
             case "show-hidden" -> suggestions().showHidden();
             case "stop-trip" -> pilot.stopTrip();
+            case "swap" -> pilot.saveElytra(on(b));
+            case "airplace" -> pilot.airPortals(on(b));
             case "nether-from" -> tasks.netherFrom((int) number(b, "blocks", 0, EDGE * 2));
             case "height" -> tasks.height((int) number(b, "y", -64, 1000));
             case "pause" -> tasks.pause();
@@ -353,6 +355,11 @@ public final class WebSite {
         } catch (IllegalArgumentException e) {
             throw new Refused(400, "It doesn't know what to do after that.");
         }
+    }
+
+    private static boolean on(JsonNode b) {
+        if (!b.path("on").isBoolean()) throw new Refused(400, "It has to be on or off.");
+        return b.path("on").asBoolean();
     }
 
     /** 0 lets the pilot choose. */
@@ -404,7 +411,7 @@ public final class WebSite {
             put(to, "seconds", goal.seconds());
         }
         job(out, s);
-        out.put("trip", pilot.trip()).put("tripInNether", pilot.inTheNether());
+        out.put("trip", pilot.trip()).put("tripInNether", pilot.inTheNether()).put("swap", pilot.savesElytra()).put("airplace", pilot.airPortals());
         out.put("netherFrom", tasks.netherFrom());
         out.put("mapMegabytes", map.megabytes()).put("mapFull", map.isFull());
         List<Finds.Find> all = finds.all();
@@ -581,9 +588,9 @@ public final class WebSite {
         if (seconds.isPresent()) out.put("seconds", seconds.getAsLong());
         else out.putNull("seconds");
         List<Item> items = pilot.items();
-        Way way = seconds.isPresent() ? Way.of(pilot.state(), items, seconds.getAsLong() * tasks.pace(), tasks.pace()) : null;
+        Way way = seconds.isPresent() ? Way.of(pilot.state(), items, seconds.getAsLong() * tasks.pace(), tasks.pace(), pilot.savesElytra()) : null;
         if (way != null) {
-            out.put("text", Takes.line(way, items));
+            out.put("text", Takes.line(way, items, pilot.savesElytra()));
             needs(out, way.needs());
         }
         return out;
@@ -604,19 +611,19 @@ public final class WebSite {
         double x = number(q, "x", -EDGE, EDGE), z = number(q, "z", -EDGE, EDGE);
         PilotState s = pilot.state();
         List<Item> items = pilot.items();
-        Way way = Way.from(s, items, x, z, tasks.pace());
+        Way way = Way.from(s, items, x, z, tasks.pace(), pilot.savesElytra());
         NetherTrip trip = NetherTrip.from(s, items, x, z, pilot.totemsNeeded());
         ObjectNode out = named();
         Choice choice = tasks.choose(x, z);
         out.putObject("auto").put("by", choice.nether() ? "nether" : "overworld").put("why", choice.why());
         ObjectNode over = out.putObject("overworld").put("known", way != null);
         if (way != null) {
-            over.put("blocks", Math.round(way.blocks())).put("seconds", Math.round(way.seconds())).put("text", Takes.line(way, items)).put("enough", way.enough());
+            over.put("blocks", Math.round(way.blocks())).put("seconds", Math.round(way.seconds())).put("text", Takes.line(way, items, pilot.savesElytra())).put("enough", way.enough());
             needs(over, way.needs());
         }
         ObjectNode nether = out.putObject("nether").put("known", trip != null).put("refused", pilot.refuseTrip(x, z));
         if (trip != null) {
-            nether.put("blocks", Math.round(trip.blocks())).put("seconds", Math.round(trip.usualSeconds())).put("text", Takes.line(trip, items)).put("enough", trip.enough())
+            nether.put("blocks", Math.round(trip.blocks())).put("seconds", Math.round(trip.usualSeconds())).put("text", Takes.line(trip, items, pilot.savesElytra())).put("enough", trip.enough())
                 .put("tried", NetherTrip.LONGEST_TRIED).put("noBlocks", trip.noBlocks());
             needs(nether, trip.needs());
             if (way != null) synchronized (drawing) { // it reads the map from the disk

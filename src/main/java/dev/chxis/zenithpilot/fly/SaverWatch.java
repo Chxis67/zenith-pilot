@@ -20,6 +20,19 @@ final class SaverWatch {
     /** An elytra worn normally loses about 18 a minute. */
     static final int WEAR_MOST = 5, WEAR_STEP = 5;
 
+    /**
+     * When to tell the owner that the saving has stopped working. One bad end says nothing: a lag spike or a move-back makes one,
+     * and the next try works. So it takes this many in a row without one whole {@link #WORKS} of chestplate between them, and
+     * that for at least {@link #LASTS} in the air. Bad ends are the failures, and storms that were over as soon as the elytra
+     * was on: when the server itself is slow, they go on without the chestplate too. Or it takes two comparisons in a row that
+     * blame the chestplate, which are at least 16 minutes apart. It is told once, and not again until the chestplate has
+     * worked for {@link #WELL} without any of that, also over new connections.
+     */
+    static final int ENDS = 7, LASTS = 5 * MINUTE, BLAMES = 2, WELL = 10 * MINUTE, CALM = 200;
+    private int ends, sinceFirst, good, blames, sincePulled;
+    private boolean storm, told;
+    private String stopped;
+
     private int rest, failures, sinceFailure, pulls, bursts;
     private int sincePull = GAP, burst;
     private boolean plate, comparing;
@@ -34,7 +47,15 @@ final class SaverWatch {
         onTicks = onBursts = offTicks = offBursts = notAgain = 0;
         left = -1;
         wear = wearTicks = 0;
-        news = null;
+        news = stopped = null;
+        ends = sinceFirst = good = blames = 0;
+        storm = false;
+    }
+
+    /** Someone turned the saving on again, so it counts from the start, as after a login. A rest goes on. */
+    void tryAgain() {
+        failures = sinceFailure = ends = sinceFirst = good = blames = 0;
+        told = false;
     }
 
     boolean resting() { return rest > 0; }
@@ -50,9 +71,28 @@ final class SaverWatch {
         return n;
     }
 
+    /** What went wrong last, once when the saving has stopped working. */
+    String stopped() {
+        String s = stopped;
+        stopped = null;
+        return s;
+    }
+
+    private void badEnd(String why) {
+        if (ends++ == 0) sinceFirst = 0;
+        good = 0;
+        if (ends >= ENDS && sinceFirst >= LASTS) stopped(why);
+    }
+
+    private void stopped(String why) {
+        if (!told) stopped = why;
+        told = true;
+    }
+
     /** The server moved us back. */
     void pulled() {
         pulls++;
+        sincePulled = 0;
         if (sincePull >= GAP) {
             bursts++;
             burst = 0;
@@ -69,6 +109,7 @@ final class SaverWatch {
         rest(Math.min(LONGEST_REST, FIRST_REST << Math.min(failures, 10)), why);
         failures++;
         sinceFailure = 0;
+        badEnd(why);
     }
 
     /**
@@ -79,7 +120,15 @@ final class SaverWatch {
     void tick(boolean on, int uses) {
         boolean stayed = on && plate;
         plate = on;
-        if (rest > 0 && --rest == 0 && comparing) compared();
+        sincePulled++;
+        sinceFirst++;
+        if (on && ++good > WORKS) ends = 0;
+        if (good > WELL) told = false;
+        if (rest > 0 && --rest == 0) {
+            if (storm && sincePulled > CALM) badEnd("The server moved the account back without a break, until the elytra was on");
+            storm = false;
+            if (comparing) compared();
+        }
         if (notAgain > 0) notAgain--;
         if (sincePull < GAP) {
             sincePull++;
@@ -92,12 +141,16 @@ final class SaverWatch {
         if (rest > 0) return;
         if (burst > STORM) {
             burst = 0;
+            storm = true;
             rest(STORM_REST, "The server has been moving the account back for " + STORM / 20 + " seconds");
         } else if (onTicks >= TRIAL) {
             if (onBursts >= MANY && notAgain == 0) {
                 comparing = true;
                 rest(COMPARE, "The server moves the account back often, and this shows whether that is because of the chestplate");
-            } else onTicks = onBursts = 0;
+            } else {
+                if (onBursts < MANY) blames = 0;
+                onTicks = onBursts = 0;
+            }
         }
     }
 
@@ -115,8 +168,15 @@ final class SaverWatch {
         comparing = false;
         // As many as there would have been in the same time without it.
         double expected = (double) offBursts * onTicks / Math.max(1, offTicks);
-        if (onBursts > 2 * expected) rest(LONGEST_REST, "The server moves the account back more often with the chestplate on");
-        else notAgain = NOT_AGAIN;
+        if (onBursts > 2 * expected) {
+            String why = "The server moves the account back more often with the chestplate on";
+            rest(LONGEST_REST, why);
+            good = 0;
+            if (++blames >= BLAMES) stopped(why);
+        } else {
+            notAgain = NOT_AGAIN;
+            blames = 0;
+        }
         onTicks = onBursts = offTicks = offBursts = 0;
     }
 

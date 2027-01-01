@@ -21,7 +21,7 @@ class ChoiceTest {
     }
 
     private static Choice choose(double blocks, List<Item> items, String refused, int from) {
-        return Choice.of(Way.from(HERE, items, blocks, 0, 30), NetherTrip.from(HERE, items, blocks, 0), refused, from, s -> Math.round(s / 60) + " min");
+        return Choice.of(Way.from(HERE, items, blocks, 0, 30, true), NetherTrip.from(HERE, items, blocks, 0), refused, from, s -> Math.round(s / 60) + " min");
     }
 
     @Test void nearByItStaysInTheOverworld() {

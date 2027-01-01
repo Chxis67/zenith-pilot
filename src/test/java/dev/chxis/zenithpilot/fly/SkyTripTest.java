@@ -204,6 +204,10 @@ class SkyTripTest {
         assertTrue(s.lowest > SkyClient.FLOOR + 20, this::told);
         assertEquals("", s.server.wrong(), this::told);
         assertEquals(SkyServer.OBSIDIAN, s.server.obsidian());
+        assertTrue(s.c.warning().contains("the server took none of") && s.c.warning().contains("pilot airplace off"), s.c.warning());
+        FakeClient.set(s.c.fly, "warning", "");
+        until(600, () -> s.c.warning().contains("in the air, because"));
+        assertFalse(s.c.warning().contains("in the air, because"), "once for each trip");
         // Neither at the second portal, where lava is below. Only the next trip tries again.
         s.c.fly.ground().sky().again();
         assertFalse(s.c.fly.ground().sky().wanted());

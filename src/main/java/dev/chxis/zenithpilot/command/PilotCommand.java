@@ -92,6 +92,8 @@ public final class PilotCommand extends Command {
                         "land",
                         "portal [through]",
                         "ground <on/off>",
+                        "swap <on/off>",
+                        "airplace <on/off>",
                         "pause",
                         "resume",
                         "import",
@@ -147,6 +149,8 @@ public final class PilotCommand extends Command {
                 .then(answer(literal("land"), c -> pilot.land()))
                 .then(answer(literal("portal"), c -> pilot.portal(false)).then(answer(literal("through"), c -> pilot.portal(true))))
                 .then(literal("ground").then(answer(literal("on"), c -> ground(true))).then(answer(literal("off"), c -> ground(false))))
+                .then(literal("swap").then(answer(literal("on"), c -> pilot.saveElytra(true))).then(answer(literal("off"), c -> pilot.saveElytra(false))))
+                .then(literal("airplace").then(answer(literal("on"), c -> pilot.airPortals(true))).then(answer(literal("off"), c -> pilot.airPortals(false))))
                 .then(answer(literal("pause"), c -> tasks.pause()))
                 .then(answer(literal("resume"), c -> tasks.resume()))
                 .then(answer(literal("import"), c -> tasks.importPattern()))
@@ -171,20 +175,20 @@ public final class PilotCommand extends Command {
         PilotState s = pilot.state();
         boolean nether = tasks.choose(x(c), z(c)).nether();
         NetherTrip trip = nether ? NetherTrip.from(s, items, x(c), z(c)) : null;
-        Way way = nether ? null : Way.from(s, items, x(c), z(c), tasks.pace());
-        return with(tasks.travel(x(c), z(c), new There(after), nether), trip != null ? Takes.line(trip, items) : way != null ? Takes.line(way, items) : "");
+        Way way = nether ? null : Way.from(s, items, x(c), z(c), tasks.pace(), pilot.savesElytra());
+        return with(tasks.travel(x(c), z(c), new There(after), nether), trip != null ? Takes.line(trip, items, pilot.savesElytra()) : way != null ? Takes.line(way, items, pilot.savesElytra()) : "");
     }
 
     private Answer goTo(com.mojang.brigadier.context.CommandContext<CommandContext> c, After after) {
         List<Item> items = pilot.items();
-        Way way = Way.from(pilot.state(), items, x(c), z(c), tasks.pace());
-        return with(tasks.flyTo(x(c), z(c), after), way == null ? "" : Takes.line(way, items));
+        Way way = Way.from(pilot.state(), items, x(c), z(c), tasks.pace(), pilot.savesElytra());
+        return with(tasks.flyTo(x(c), z(c), after), way == null ? "" : Takes.line(way, items, pilot.savesElytra()));
     }
 
     private Answer through(com.mojang.brigadier.context.CommandContext<CommandContext> c, After after) {
         List<Item> items = pilot.items();
         NetherTrip trip = NetherTrip.from(pilot.state(), items, x(c), z(c));
-        return with(tasks.goThroughNether(x(c), z(c), after), trip == null ? "" : Takes.line(trip, items));
+        return with(tasks.goThroughNether(x(c), z(c), after), trip == null ? "" : Takes.line(trip, items, pilot.savesElytra()));
     }
 
     /** Adds what it takes when it goes. */

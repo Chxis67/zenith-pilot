@@ -132,6 +132,88 @@ class SaverWatchTest {
         assertFalse(watch.resting());
     }
 
+    // ---- when it tells that the saving has stopped working ----
+
+    /** Fails a second after each start. @return how often until it was told, or -1 */
+    private int failsUntilTold(int most) {
+        for (int i = 1; i <= most; i++) {
+            fly(20);
+            watch.failed("x");
+            if (watch.stopped() != null) return i;
+            fly(watch.rest());
+        }
+        return -1;
+    }
+
+    /** Moved back without a break while the chestplate is on, and for so many ticks longer. */
+    private void storm(int longer) {
+        while (!watch.resting()) {
+            watch.pulled();
+            fly(1);
+        }
+        for (int i = 0; i < longer; i++) {
+            watch.pulled();
+            fly(1);
+        }
+        fly(watch.rest());
+    }
+
+    @Test void tellsOnceThatItHasStopped() {
+        assertEquals(ENDS, failsUntilTold(50));
+        assertTrue(on + off > LASTS);
+        assertEquals(-1, failsUntilTold(50), "never again while it goes on like that");
+        watch.reset();
+        assertEquals(-1, failsUntilTold(50), "also on another connection");
+        fly(WELL - 100);
+        assertEquals(-1, failsUntilTold(20), "that wasn't long enough");
+        fly(WELL + 1);
+        assertEquals(ENDS, failsUntilTold(50), "it worked for a while, so this is new");
+    }
+
+    @Test void tellsAgainWhenSomeoneTurnedItOnAgain() {
+        failsUntilTold(50);
+        int rest = watch.rest();
+        watch.tryAgain();
+        assertEquals(rest, watch.rest(), "it doesn't start sooner");
+        fly(rest);
+        assertEquals(ENDS, failsUntilTold(50));
+    }
+
+    @Test void aLagSpikeIsNotTold() {
+        for (int spike = 0; spike < 50; spike++) {
+            assertEquals(-1, failsUntilTold(ENDS - 1));
+            fly(WORKS + 1);
+            storm(60);
+            storm(250);
+            fly(WORKS + 1);
+            assertNull(watch.stopped());
+        }
+    }
+
+    @Test void stormsCountOnlyWhenTheElytraEndsThem() {
+        for (int i = 0; i < 60; i++) {
+            storm(250);
+            assertNull(watch.stopped(), "the server does that with the elytra on, too");
+        }
+        int storms = 0;
+        for (String told = null; told == null; told = watch.stopped()) {
+            storm(0);
+            assertTrue(++storms < 20);
+        }
+        assertTrue(storms > ENDS, "that would be less than five minutes");
+    }
+
+    @Test void oneComparisonIsNotEnough() {
+        fly(1);
+        for (int i = 1; i <= BLAMES; i++) {
+            while (!watch.resting()) bursts(1, MINUTE / 8);
+            fly(COMPARE);
+            assertTrue(watch.rest() > LONGEST_REST - 100);
+            assertEquals(i == BLAMES, watch.stopped() != null);
+            fly(LONGEST_REST);
+        }
+    }
+
     @Test void resetForgetsAll() {
         watch.failed("x");
         watch.reset();

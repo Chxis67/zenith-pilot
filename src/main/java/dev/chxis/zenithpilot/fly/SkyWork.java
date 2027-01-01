@@ -186,7 +186,7 @@ final class SkyWork {
         if (down.state() != SkyDown.State.FAILED) return look;
         places = SkyDown.PLACES;
         refuses = down.refuses();
-        fly.say("It can't build the portal in the air, because " + down.why() + ". It builds " + (refuses ? "on the ground for the rest of the trip." : "this one on the ground."));
+        fly.say("It can't build the portal in the air, because " + down.why() + ". It builds " + (refuses ? "on the ground for the rest of the trip, and tries again on the next one. To never try it, turn it off after this on the website or with: pilot airplace off" : "this one on the ground."));
         return null;
     }
 
