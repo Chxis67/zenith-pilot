@@ -44,7 +44,11 @@ public final class Demo {
         return colors;
     }
 
+    /** A second trail that leaves the first one, for the demo of following it. */
+    private static boolean splits;
+
     static Age age(int cx, int cz) {
+        if (splits && cx > 120 && cx < 300 && Math.abs(cz - 41 + (cx - 120) * 0.8) < 3) return Age.OLD;
         if (Math.abs(cz - 40 - 12 * Math.sin(cx / 40.0)) < 3.5) return Age.OLD;
         if (cx > 60 && Math.hypot(cx - 90, cz + 60) < 26) return Age.OLD_1_12;
         return Age.NEW;
@@ -80,6 +84,25 @@ public final class Demo {
         if (tiles.crowded()) tiles.save();
     }
 
+    /** Only the ground below another flight. */
+    private static void make(Path mapFolder, List<double[]> flown, long begin) throws Exception {
+        TileStore tiles = new TileStore(mapFolder, 1L << 40, 160);
+        Route route = new Route(mapFolder.resolve("overworld").resolve("route.bin"));
+        Set<Long> seen = new HashSet<>();
+        for (int i = 0; i < flown.size(); i++) {
+            double[] p = flown.get(i);
+            long time = begin - (flown.size() - i) * 1000L;
+            route.at(p[0], p[1], time);
+            int cx = (int) Math.floor(p[0] / 16), cz = (int) Math.floor(p[1] / 16);
+            for (int x = cx - 8; x <= cx + 8; x++) for (int z = cz - 8; z <= cz + 8; z++) {
+                if (seen.add((long) x << 32 | z & 0xffffffffL)) tiles.put("overworld", x, z, ground(x, z), age(x, z), time);
+            }
+            if (tiles.crowded()) tiles.save();
+        }
+        tiles.save();
+        route.save(true);
+    }
+
     private static void make(Path mapFolder, double flown, long begin) throws Exception {
         TileStore tiles = new TileStore(mapFolder, 1L << 40, 160);
         Route route = new Route(mapFolder.resolve("overworld").resolve("route.bin"));
@@ -108,13 +131,25 @@ public final class Demo {
         double flown = RINGS * RINGS * 4.0 * LANE;
         long begin = System.currentTimeMillis();
 
-        if (!Files.isDirectory(mapFolder)) make(mapFolder, flown, begin);
+        // "job-..." flies a real job in the simulator, and the rest only pretends.
+        splits = mode.equals("job-trail");
+        var jobs = !mode.startsWith("job-") ? null : new dev.chxis.zenithpilot.task.DemoJobs(folder, mode.substring(4), new dev.chxis.zenithpilot.core.WorldMap() {
+            @Override public Age age(String dimension, int x, int z) { return Demo.age(x, z); }
+            @Override public byte[] picture(String dimension, int x, int z, int blocks, int pixels) { return null; }
+        });
+        if (jobs != null) make(mapFolder, jobs.flown, begin);
+        else if (!Files.isDirectory(mapFolder)) make(mapFolder, flown, begin);
 
         String[] trip = {mode.startsWith("trip") ? mode.equals("trip") ? "in the nether" : "to the first portal" : null};
         double[][] goal = {mode.startsWith("trip") || mode.equals("sent") ? new double[]{52_000, -31_000} : null};
         boolean[] now = {mode.equals("paused"), !mode.equals("offline")};
         PilotState[] state = {null};
         Runnable look = () -> {
+            if (jobs != null) {
+                state[0] = jobs.state();
+                trip[0] = jobs.trip();
+                return;
+            }
             double[] p = at(flown + (System.currentTimeMillis() - begin) / 1000.0 * SPEED);
             if (mode.equals("trip")) p = new double[]{2000 + (System.currentTimeMillis() - begin) / 1000.0 * 40, -1100, -60};
             if (mode.equals("waiting")) goal[0] = new double[]{p[0] + 100, p[1] + 60};
@@ -149,7 +184,7 @@ public final class Demo {
             }
             @Override public String warnTrip(double x, double z) { return "The map doesn't know the land there. If it is sea, it will probably come out in a cave under it."; }
             @Override public String trip() { return trip[0]; }
-            @Override public boolean inTheNether() { return trip[0] != null && mode.equals("trip"); }
+            @Override public boolean inTheNether() { return trip[0] != null && state[0].dimension().endsWith("nether"); }
             @Override public Tasks.Answer stopTrip() {
                 System.out.println("The trip is ended");
                 trip[0] = null;
@@ -229,7 +264,7 @@ public final class Demo {
             }
             @Override public double[] plan(int points) { return Demo.plan(flown, begin); }
         };
-        WebSite site = new WebSite(WebSettings.load(folder), pilot, tasks, () -> finds, map, place -> place * 40L);
+        WebSite site = new WebSite(WebSettings.load(folder), pilot, jobs != null ? jobs.tasks() : tasks, () -> finds, map, place -> place * 40L);
         Suggestions suggestions = new Suggestions(folder, map.squares());
         suggestions.look(0);
         site.suggest(suggestions);

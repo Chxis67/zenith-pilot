@@ -88,8 +88,17 @@ details .needs { padding-top: 6px; }
 .chip.good { background: #12351f; color: var(--green); } .chip.wait { background: #3a2c0c; color: var(--amber); } .chip.bad { background: #43121f; color: var(--rose-soft); min-height: 0; }
 #panel > * { flex-shrink: 0; }
 #doing { overflow-wrap: anywhere; }
-#goal { text-align: left; white-space: normal; min-height: 36px; padding: 6px 12px; font-size: 14px; font-variant-numeric: tabular-nums; }
-#goal b { color: var(--on-map-goal); font-weight: 600; margin-right: 4px; }
+#job { text-align: left; white-space: normal; padding: 9px 12px 10px; display: grid; gap: 2px; border-left: 3px solid var(--on-map-job); font-variant-numeric: tabular-nums; }
+#job small { font-size: 12px; color: var(--dim); }
+#job > b { font-weight: 650; font-size: 16px; }
+#job-note { color: #fde68a; font-size: 14px; }
+#job-bar { height: 6px; border-radius: 3px; background: var(--back); overflow: hidden; margin: 5px 0 2px; }
+#job-bar span { display: block; height: 100%; background: var(--on-map-job); }
+#job-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 14px; margin-top: 4px; }
+#job-facts:empty { display: none; }
+#job-facts span { font-size: 14px; min-width: 0; overflow-wrap: anywhere; }
+#job-facts .wide { grid-column: 1 / -1; }
+#job-facts small { display: block; line-height: 1.2; }
 #trip { margin-top: 8px; display: grid; }
 #warning { background: #3a2c0c; color: #fde68a; border-radius: 9px; padding: 9px 12px; }
 #stats, #queue { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
@@ -145,7 +154,7 @@ footer { margin-top: auto; display: flex; flex-wrap: wrap; align-items: center; 
   #map-top { top: 8px; left: 8px; right: 8px; gap: 6px; }
   #map-top button { padding: 0 11px; }
   #hint { top: 110px; left: 8px; }
-  #layers { max-height: calc(100dvh - 345px); }
+  #layers { max-height: calc(100% - 64px); }
   input[type=color] { width: 44px; height: 36px; min-height: 0; }
   #card { left: 8px; right: 8px; bottom: 8px; width: auto; max-width: none; max-height: calc(100% - 68px); z-index: 2; }
   #toast { bottom: 40px; max-width: calc(100% - 130px); }

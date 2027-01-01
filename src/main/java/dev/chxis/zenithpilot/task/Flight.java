@@ -2,6 +2,7 @@ package dev.chxis.zenithpilot.task;
 
 import dev.chxis.stashfinder.core.Vec2;
 import dev.chxis.zenithpilot.core.Course;
+import dev.chxis.zenithpilot.core.Job;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -39,6 +40,8 @@ abstract class Flight implements Course {
     /** Points from here on, at most this many. */
     abstract List<Vec2> ahead(int points);
     abstract void store(SavedTask to);
+    /** What this is and how far it is, for showing. */
+    abstract Job job();
     /** The place it was sent to and is on the way to, or waits at, or null. */
     Vec2 goal() { return null; }
     /** Blocks until it is where it was sent, or the box is done. NaN when there is no end. */

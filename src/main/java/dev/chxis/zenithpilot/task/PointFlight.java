@@ -1,6 +1,7 @@
 package dev.chxis.zenithpilot.task;
 
 import dev.chxis.stashfinder.core.Vec2;
+import dev.chxis.zenithpilot.core.Job;
 
 import java.util.List;
 
@@ -47,6 +48,8 @@ final class PointFlight extends Flight {
         double r = Math.toRadians(yaw);
         return List.of(from, new Vec2(from.x() - Math.sin(r) * 10_000, from.z() + Math.cos(r) * 10_000));
     }
+
+    @Override synchronized Job job() { return Job.place(circle ? Job.Kind.CIRCLE : Job.Kind.STRAIGHT, !arrived); }
 
     @Override synchronized Vec2 goal() { return arrived && !circle ? null : target; }
 

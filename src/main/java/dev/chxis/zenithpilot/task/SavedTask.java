@@ -34,6 +34,9 @@ final class SavedTask {
     String trailDimension;
     boolean leaveZigzags;
 
+    /** When it was told to do this, or 0 when that isn't known. */
+    long since;
+
     boolean paused, loggedOut;
     /** Someone knows that the supplies probably won't last for this task. */
     boolean warned;

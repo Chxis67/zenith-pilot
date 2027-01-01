@@ -8,6 +8,7 @@ import dev.chxis.stashfinder.follow.TrailBrain;
 import dev.chxis.zenithpilot.core.Choice;
 import dev.chxis.zenithpilot.core.Finds.Find;
 import dev.chxis.zenithpilot.core.Item;
+import dev.chxis.zenithpilot.core.Job;
 import dev.chxis.zenithpilot.core.NetherTrip;
 import dev.chxis.zenithpilot.core.Pilot;
 import dev.chxis.zenithpilot.core.PilotState;
@@ -68,6 +69,8 @@ public final class FlightTasks implements Tasks {
     private volatile boolean paused, loggedOut;
     /** When to log in again by itself, or 0. */
     private volatile long backAt;
+    /** When it was told to fly this, or 0. */
+    private volatile long since;
     private volatile Integer height;
     /** Leave trails that go back and forth when a better one is known. */
     private volatile boolean leaveZigzags;
@@ -102,6 +105,7 @@ public final class FlightTasks implements Tasks {
         paused = saved.paused;
         loggedOut = saved.loggedOut;
         backAt = saved.backAt;
+        since = saved.since;
         height = saved.height;
         leaveZigzags = saved.leaveZigzags;
         warned = saved.warned;
@@ -131,7 +135,8 @@ public final class FlightTasks implements Tasks {
     }
 
     /** Someone logged it out with a command, so nothing may connect it again before {@link #start}. */
-    public boolean isLoggedOut() { return loggedOut; }
+    @Override public boolean isLoggedOut() { return loggedOut; }
+    @Override public long backAt() { return backAt; }
 
     /** Someone connected it in another way, such as Zenith's own command or by joining. That means they want it on.
      *  @return whether it was logged out until now */
@@ -353,6 +358,8 @@ public final class FlightTasks implements Tasks {
         Vec2 here = place();
         Flight next = pattern(legs, p.spot(), false);
         fly(next);
+        since = 0; // it began there, and the file doesn't say when
+        save();
         if (wasPaused) pause();
         String shape = switch (legs.shape()) {
             case SPIRAL -> "Spiral";
@@ -482,6 +489,13 @@ public final class FlightTasks implements Tasks {
     }
 
     @Override public String planDimension() { return dimension; }
+
+    @Override public Job job() {
+        Flight now = flight;
+        return now == null ? Job.NONE : now.job();
+    }
+
+    @Override public long jobSince() { return flight == null ? 0 : since; }
 
     @Override public Goal goal() {
         Flight now = flight;
@@ -624,6 +638,7 @@ public final class FlightTasks implements Tasks {
         toldWaiting = warned = false;
         low = 0;
         flight = next;
+        since = System.currentTimeMillis();
         paused = false;
         pilot.follow(next);
         pilot.pause(false);
@@ -653,6 +668,7 @@ public final class FlightTasks implements Tasks {
         s.warned = warned;
         s.netherFrom = netherFrom;
         s.backAt = backAt;
+        s.since = since;
         s.height = height;
         s.leaveZigzags = leaveZigzags;
         s.side = side;

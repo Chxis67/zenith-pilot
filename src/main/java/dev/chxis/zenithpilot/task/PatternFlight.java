@@ -1,6 +1,7 @@
 package dev.chxis.zenithpilot.task;
 
 import dev.chxis.stashfinder.core.Vec2;
+import dev.chxis.zenithpilot.core.Job;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -26,6 +27,7 @@ final class PatternFlight extends Flight {
     private boolean done;
     /** Blocks after the current leg, worked out once a leg. */
     private double after;
+    private long lanes;
     private long afterLeg = -1;
 
     PatternFlight(Legs legs, Vec2 spot, boolean arriving, DoubleSupplier pace) {
@@ -85,10 +87,27 @@ final class PatternFlight extends Flight {
     synchronized double secondsLeft() {
         if (afterLeg != legs.leg()) {
             after = legs.after();
+            lanes = legs.lanes();
             afterLeg = legs.leg();
         }
         double way = joining && last != null ? last.distance(spot) : 0;
         return (way + Math.max(0, legs.length() - Math.max(0, legs.progress(spot))) + after) / Math.max(1, pace.getAsDouble());
+    }
+
+    @Override synchronized Job job() {
+        double progress = legs.progress(spot);
+        boolean box = legs.shape() == Legs.Shape.BOX;
+        double[] outline = box ? legs.outline() : null;
+        Job.Box size = null;
+        if (box) {
+            double seconds = secondsLeft();
+            size = new Job.Box(Math.abs(outline[4] - outline[0]), Math.abs(outline[5] - outline[1]), lanes, legs.share(progress), seconds);
+        }
+        Vec2 from = legs.origin();
+        var lines = new Job.Lines(legs.gap(), legs.lane(), legs.lanesDone(), legs.laneLength(), legs.shape() == Legs.Shape.SPIRAL ? legs.across() * 16.0 : 0, from.x(), from.z(), legs.besideBox(), size);
+        return new Job(switch (legs.shape()) { case SPIRAL -> Job.Kind.SPIRAL; case LANES -> Job.Kind.LANES; case BOX -> Job.Kind.BOX; },
+                arriving, joining && !arriving ? new double[]{spot.x(), spot.z()} : null, lines, null,
+                new Job.Shape(outline, arriving ? List.of() : legs.searched(progress), List.of(), new double[0]));
     }
 
     @Override synchronized Vec2 goal() { return arriving ? legs.start() : null; }

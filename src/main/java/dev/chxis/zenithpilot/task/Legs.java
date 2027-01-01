@@ -5,6 +5,9 @@ import dev.chxis.stashfinder.flight.Box;
 import dev.chxis.stashfinder.flight.Heading;
 import dev.chxis.stashfinder.flight.Pattern;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * A pattern of straight legs, worked out one leg at a time so the gap can change underway without leaving holes or
  * starting over. Positions are kept as blocks along the first direction (a) and to its side (s). Saved as JSON.
@@ -217,6 +220,57 @@ final class Legs {
         double sum = 0;
         while (l.next()) sum += l.length();
         return sum;
+    }
+
+    /** How many lanes there are. Only a box has a last one. */
+    long lanes() {
+        if (shape != Shape.BOX) return 0;
+        Legs l = copy();
+        while (l.next()) { }
+        return l.lane();
+    }
+
+    /** Lanes flown to their end. */
+    long lanesDone() { return shape == Shape.SPIRAL || leg % 2 == 0 ? lane() - 1 : lane(); }
+    /** Blocks, or 0 for a spiral, where each is longer than the last. */
+    double laneLength() { return shape == Shape.SPIRAL ? 0 : far - near; }
+    /** The middle of a spiral, where lanes begin, or a corner of the box. */
+    Vec2 origin() { return new Vec2(x, z); }
+    /** Lanes that go on after a box that is done. */
+    boolean besideBox() { return shape == Shape.LANES && length > 0; }
+
+    /** The corners of the box as x, z pairs. */
+    double[] outline() { return corners(0, 0, length, depth); }
+
+    /** What is searched so far, each as four corners: everything up to the line being flown, and that line up to here. */
+    List<double[]> searched(double progress) {
+        List<double[]> l = new ArrayList<>();
+        int way = (int) (leg % 4);
+        double part = clamp(progress / length()), nowA = a + (toA - a) * part, nowS = s + (toS - s) * part;
+        if (shape == Shape.SPIRAL) {
+            // The line being flown lies on the side that the leg before this one reached, so that side is only searched up to it.
+            int side = (way + 3) % 4;
+            double[] to = new double[4];
+            for (int i = 0; i < 4; i++) to[i] = out[i] + (i == side ? -seen[i] : seen[i]) * 8.0;
+            add(l, -to[2], -to[3], to[0], to[1]);
+            double half = seen[side] * 8.0;
+            add(l, Math.min(a, nowA) - half, Math.min(s, nowS) - half, Math.max(a, nowA) + half, Math.max(s, nowS) + half);
+            return l;
+        }
+        boolean box = length > 0;
+        double lane = laneGap * 16.0, before = s - lane / 2, from = box ? 0 : near - laneGap * 8.0, to = box ? length : far + laneGap * 8.0;
+        double end = shape == Shape.BOX ? Math.min(depth, before + lane) : before + lane;
+        add(l, from, box ? 0 : -seen[0] * 8.0, to, before);
+        if (way % 2 == 1) add(l, from, before, to, end);
+        else if (part > 0) add(l, way == 0 ? from : nowA, before, way == 0 ? nowA : to, end);
+        return l;
+    }
+
+    private void add(List<double[]> to, double a1, double s1, double a2, double s2) { if (a2 > a1 && s2 > s1) to.add(corners(a1, s1, a2, s2)); }
+
+    private double[] corners(double a1, double s1, double a2, double s2) {
+        Vec2 p = at(a1, s1), q = at(a2, s1), r = at(a2, s2), t = at(a1, s2);
+        return new double[]{p.x(), p.z(), q.x(), q.z(), r.x(), r.z(), t.x(), t.z()};
     }
 
     /** Chunks across what a spiral has searched. */

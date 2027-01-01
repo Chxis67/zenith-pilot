@@ -62,6 +62,14 @@ public interface Tasks {
     record Goal(String dimension, double x, double z, double blocks, double seconds, boolean there) { }
     /** Null when it isn't on the way to a place, as in the middle of a spiral. */
     default Goal goal() { return null; }
+    /** What it was told to do and how far that is, or null when this can't tell. Its places are in {@link #planDimension}. */
+    default Job job() { return null; }
+    /** When it was told, as milliseconds, or 0 when that isn't known. */
+    default long jobSince() { return 0; }
+    /** Logged out by someone or by a safety rule, until it is started or until {@link #backAt}. */
+    default boolean isLoggedOut() { return false; }
+    /** When it logs in again by itself, as milliseconds, or 0. */
+    default long backAt() { return 0; }
     /** The dimension of {@link #plan}, or null for the one the account is in. */
     default String planDimension() { return null; }
     /** The planned line ahead as x, z pairs, for the map. */

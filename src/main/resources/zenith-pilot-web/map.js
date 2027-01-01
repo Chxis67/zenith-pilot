@@ -13,7 +13,7 @@ class MapView {
   static MARGIN = 256;
   static NONE = [];
   /** The usual ones. Those of chunks have to be the same as in SavedWorldMap.ageColor, which draws them into the tiles. */
-  static COLORS = {fresh: '#4f8cff', old: '#e5343f', ancient: '#4fb04a', likely: '#ff6b74', route: '#ffffff', plan: '#fda4af', goal: '#22d3ee', finds: '#facc15', leads: '#c084fc', bot: '#f43f5e'};
+  static COLORS = {fresh: '#4f8cff', old: '#e5343f', ancient: '#4fb04a', likely: '#ff6b74', route: '#ffffff', plan: '#fda4af', job: '#fb923c', goal: '#22d3ee', finds: '#facc15', leads: '#c084fc', bot: '#f43f5e'};
 
   constructor(canvas, events) {
     this.canvas = canvas;
@@ -23,7 +23,7 @@ class MapView {
     this.z = 0;
     this.scale = 4; // blocks per CSS pixel
     this.dimension = 'overworld';
-    this.layers = {terrain: true, fresh: false, old: true, ancient: true, likely: true, route: true, plan: true, goal: true, finds: true, leads: true};
+    this.layers = {terrain: true, fresh: false, old: true, ancient: true, likely: true, route: true, plan: true, job: true, goal: true, finds: true, leads: true};
     this.account = null;
     this.colors = {...MapView.COLORS};
     this.tint = '';
@@ -33,6 +33,7 @@ class MapView {
     this.finds = [];
     this.leads = []; // of the dimension in leadsDimension
     this.pin = null;
+    this.job = null; // the shape of what it works on, in the dimension of the plan
     this.goal = null; // where the account was sent
     this.box = null;
     this.boxing = false;
@@ -84,6 +85,13 @@ class MapView {
     this.z = z;
     if (scale) this.scale = scale;
     this.moved();
+  }
+
+  /** Everything from here to there in view, with room for the buttons. */
+  fit(x1, z1, x2, z2) {
+    const left = 24, right = 72, top = this.width < 500 ? 116 : 70, bottom = 56;
+    const scale = Math.min(MapView.FURTHEST, Math.max((x2 - x1) / Math.max(80, this.width - left - right), (z2 - z1) / Math.max(80, this.height - top - bottom), 1));
+    this.goTo((x1 + x2) / 2 + (right - left) / 2 * scale, (z1 + z2) / 2 - (top - bottom) / 2 * scale, scale);
   }
 
   zoom(by, px = this.width / 2, py = this.height / 2) {
@@ -299,11 +307,12 @@ class MapView {
   drawLinesAndFinds(a) {
     if (!this.width || !this.height) return;
     const plan = this.layers.plan && this.planDimension === this.dimension;
-    const leads = this.shownLeads();
-    const about = [this.dimension, this.layers.likely && this.likely, this.layers.route && this.route, plan && this.plan, plan && a?.x, plan && a?.z, this.layers.finds && this.finds, leads, this.colors];
+    const leads = this.shownLeads(), job = this.layers.job && this.planDimension === this.dimension ? this.job : null;
+    const about = [job, this.dimension, this.layers.likely && this.likely, this.layers.route && this.route, plan && this.plan, plan && a?.x, plan && a?.z, this.layers.finds && this.finds, leads, this.colors];
     const isNew = about.some((one, i) => one !== this.about[i]);
     const marks = () => ({
       colors: this.colors,
+      job,
       likely: this.layers.likely ? this.likely : [],
       route: this.layers.route ? this.route : [],
       plan: !plan ? [] : a ? this.ahead(a) : this.plan,
@@ -383,9 +392,10 @@ class MapView {
     g.lineWidth = 4;
     g.strokeStyle = 'rgba(0,0,0,.8)';
     g.fillStyle = '#fff';
-    const text = to.text || 'Goal', y = py + (py > this.height - 60 ? -20 : 30);
-    g.strokeText(text, px, y);
-    g.fillText(text, px, y);
+    const text = to.text || 'Goal', y = py + (py > this.height - 60 ? -20 : 30), half = g.measureText(text).width / 2 + 8;
+    const middle = px > 0 && px < this.width ? Math.max(half, Math.min(this.width - half, px)) : px;
+    g.strokeText(text, middle, y);
+    g.fillText(text, middle, y);
     g.textAlign = 'left';
   }
 

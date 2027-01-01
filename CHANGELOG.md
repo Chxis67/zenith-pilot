@@ -11,6 +11,7 @@ the nether, comes out near the mark and flies on. It goes on the account when fi
 - One travel card on the website: overworld or nether, and what to do there. The nether trip starts from it, and "Automatic" chooses the way itself and says why.
 - It shows what the way takes before the start, also for the overworld, and a realistic "usually" time for the nether. `.pilot goto` says it too, and it warns once when it probably won't last.
 - The goal is on the map, with a line to it and what is left. A running nether trip can be ended from the website.
+- "Current job" on the website: what the bot works on, how far that is, and the same on the map.
 - Every colour on the map can be changed, under "Layers".
 - Changing between overworld and nether on the map goes to where the bot is.
 

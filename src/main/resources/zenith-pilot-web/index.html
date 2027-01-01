@@ -46,6 +46,7 @@
         <div class="layer"><label><input type="checkbox" data-layer="likely"> Likely trails</label><input type="color" data-color="likely" aria-label="Colour of likely trails"></div>
         <div class="layer"><label><input type="checkbox" data-layer="route"> Flown route</label><input type="color" data-color="route" aria-label="Colour of the flown route"></div>
         <div class="layer"><label><input type="checkbox" data-layer="plan"> Planned route</label><input type="color" data-color="plan" aria-label="Colour of the planned route"></div>
+        <div class="layer"><label><input type="checkbox" data-layer="job"> Current job</label><input type="color" data-color="job" aria-label="Colour of the current job"></div>
         <div class="layer"><label><input type="checkbox" data-layer="goal"> Goal</label><input type="color" data-color="goal" aria-label="Colour of the goal"></div>
         <div class="layer"><label><input type="checkbox" data-layer="finds"> Finds</label><input type="color" data-color="finds" aria-label="Colour of finds"></div>
         <div class="layer"><label><input type="checkbox" data-layer="leads"> Where to search</label><input type="color" data-color="leads" aria-label="Colour of where to search"></div>
@@ -72,7 +73,13 @@
       <button id="more" aria-expanded="false" aria-controls="rest">More</button>
     </header>
     <p id="doing"></p>
-    <button id="goal" hidden><b>Goal</b> <span id="goal-text"></span></button>
+    <button id="job" aria-label="Current job. Shows all of it on the map" aria-describedby="job-title job-note job-facts" hidden>
+      <small>Current job</small>
+      <b id="job-title"></b>
+      <span id="job-note" hidden></span>
+      <span id="job-bar" hidden><span></span></span>
+      <span id="job-facts"></span>
+    </button>
     <p id="warning" hidden></p>
     <dl id="queue" hidden>
       <div><dt>Place in the queue</dt><dd id="queue-place"></dd></div>

@@ -5,6 +5,7 @@ import dev.chxis.zenithpilot.core.Finds;
 import dev.chxis.zenithpilot.core.Item;
 import dev.chxis.zenithpilot.core.Leads;
 import dev.chxis.zenithpilot.core.LikelyTrails;
+import dev.chxis.zenithpilot.core.Job;
 import dev.chxis.zenithpilot.core.Pilot;
 import dev.chxis.zenithpilot.core.PilotState;
 import dev.chxis.zenithpilot.core.Tasks;
@@ -179,6 +180,21 @@ class WebSiteTest {
         assertEquals(-800, state.path("goal").path("z").asInt());
         assertTrue(state.path("goal").path("seconds").isNull(), "NaN isn't known");
         assertEquals("the_end", json(send(to("/api/plan").header("Cookie", cookie))).path("dimension").asString(), "of the plan, not where it is");
+
+        // What it works on: numbers with the state, and the shape with the plan.
+        JsonNode job = state.path("job");
+        assertEquals("BOX", job.path("kind").asString());
+        assertEquals("the_end", job.path("dimension").asString());
+        assertEquals(99.9, job.path("percent").asDouble(), "not 100 before the end");
+        assertEquals(8, job.path("lanes").asInt());
+        assertEquals(6.5, job.path("back").path("z").asDouble());
+        assertTrue(job.path("seconds").isNull() && job.path("out").isNull());
+        assertTrue(state.path("loggedOut").asBoolean());
+        assertEquals(1234, state.path("backAt").asInt());
+        JsonNode shape = json(send(to("/api/plan").header("Cookie", cookie))).path("job");
+        assertEquals(8, shape.path("outline").size());
+        assertEquals(400, shape.path("searched").path(0).path(5).asInt());
+        assertEquals(401, send(to("/api/plan")).statusCode());
 
         // In the queue nobody knows where it is.
         JsonNode t = json(send(to("/api/travel?x=36100&z=100").header("Cookie", cookie)));
@@ -423,6 +439,12 @@ class WebSiteTest {
             @Override public Answer travel(double x, double z, There t, boolean nether) { return ok("travel " + x + " " + z + " " + t.after() + " " + nether); }
             @Override public Goal goal() { return new Goal("minecraft:overworld", 80_000, -800, 1234, Double.NaN, false); }
             @Override public String planDimension() { return "minecraft:the_end"; }
+            @Override public Job job() {
+                return new Job(Job.Kind.BOX, false, new double[]{5, 6.5}, new Job.Lines(13, 3, 2, 3000, 0, 0, 0, false, new Job.Box(3200, 1600, 8, 0.99996, Double.POSITIVE_INFINITY)), null,
+                    new Job.Shape(new double[]{0, 0, 3200, 0, 3200, 1600, 0, 1600}, List.of(new double[]{0, 0, 3200, 0, 3200, 400, 0, 400}), List.of(), new double[0]));
+            }
+            @Override public boolean isLoggedOut() { return true; }
+            @Override public long backAt() { return 1234; }
             @Override public Answer netherFrom(int blocks) { return ok("nether from " + blocks); }
             @Override public Answer spiral(double x, double z, int gap) { return ok("spiral " + x + " " + z + " " + gap); }
             @Override public Answer lanes(double x, double z, int gap, int length, float yaw) { return ok("lanes " + x + " " + z + " " + gap + " " + length + " " + yaw); }

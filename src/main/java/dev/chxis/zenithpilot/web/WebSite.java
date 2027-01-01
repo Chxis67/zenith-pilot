@@ -6,6 +6,7 @@ import dev.chxis.zenithpilot.core.Choice;
 import dev.chxis.zenithpilot.core.Finds;
 import dev.chxis.zenithpilot.core.Leads;
 import dev.chxis.zenithpilot.core.Item;
+import dev.chxis.zenithpilot.core.Job;
 import dev.chxis.zenithpilot.core.LikelyTrails;
 import dev.chxis.zenithpilot.core.NetherTrip;
 import dev.chxis.zenithpilot.core.Pilot;
@@ -19,6 +20,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
@@ -401,6 +403,7 @@ public final class WebSite {
             put(to, "blocks", goal.blocks());
             put(to, "seconds", goal.seconds());
         }
+        job(out, s);
         out.put("trip", pilot.trip()).put("tripInNether", pilot.inTheNether());
         out.put("netherFrom", tasks.netherFrom());
         out.put("mapMegabytes", map.megabytes()).put("mapFull", map.isFull());
@@ -409,6 +412,49 @@ public final class WebSite {
         var others = out.putArray("accounts");
         for (WebSettings.Account a : settings.accounts) others.addObject().put("name", a.name()).put("address", a.address());
         return out;
+    }
+
+    /** What it was told to do and how far that is. Its shape comes with the plan. */
+    private void job(ObjectNode state, PilotState s) {
+        state.put("loggedOut", tasks.isLoggedOut()).put("backAt", tasks.isLoggedOut() ? tasks.backAt() : 0);
+        Job job = tasks.job();
+        if (job == null) return;
+        String where = job.kind() == Job.Kind.NONE ? null : SavedWorldMap.dimension(tasks.planDimension());
+        ObjectNode out = state.putObject("job").put("kind", job.kind().name()).put("dimension", where).put("arriving", job.arriving()).put("since", tasks.jobSince());
+        if (job.back() != null) pair(out.putObject("back"), job.back());
+        Job.Lines l = job.lines();
+        if (l != null) {
+            out.put("gap", l.gap()).put("lane", l.lane()).put("done", l.done()).put("besideBox", l.after());
+            put(out, "length", l.length());
+            put(out, "across", l.across());
+            boolean here = s.online() && !s.inQueue() && where != null && where.equals(SavedWorldMap.dimension(s.dimension()));
+            put(out, "out", here && job.kind() == Job.Kind.SPIRAL ? Math.hypot(s.x() - l.x(), s.z() - l.z()) : Double.NaN);
+            Job.Box b = l.box();
+            if (b != null) {
+                out.put("lanes", b.lanes());
+                put(out, "width", b.width());
+                put(out, "depth", b.depth());
+                // Rounded down, so it doesn't say 100 before the end.
+                put(out, "percent", Math.floor(b.share() * 1000) / 10);
+                put(out, "seconds", b.seconds());
+            }
+        }
+        Job.Trail t = job.trail();
+        if (t != null) {
+            out.put("doing", t.doing()).put("splits", t.splits());
+            put(out, "followed", t.followed());
+            if (t.at() != null) pair(out.putObject("at"), t.at());
+        }
+    }
+
+    private static void pair(ObjectNode out, double[] place) {
+        put(out, "x", place[0]);
+        put(out, "z", place[1]);
+    }
+
+    /** Whole blocks, and only what is a number. */
+    private static void points(ArrayNode out, double[] pairs) {
+        for (int i = 0; i + 1 < pairs.length; i += 2) if (Double.isFinite(pairs[i]) && Double.isFinite(pairs[i + 1])) out.add(Math.round(pairs[i])).add(Math.round(pairs[i + 1]));
     }
 
     /** JSON has no word for NaN. */
@@ -424,9 +470,17 @@ public final class WebSite {
         out.put("dimension", where == null ? null : SavedWorldMap.dimension(where));
         var line = out.putArray("line");
         double[] points = tasks.plan(PLAN);
-        if (points != null) for (int i = 0; i + 1 < points.length; i += 2) {
-            if (Double.isFinite(points[i]) && Double.isFinite(points[i + 1])) line.add(Math.round(points[i])).add(Math.round(points[i + 1]));
-        }
+        if (points != null) points(line, points);
+        Job job = tasks.job();
+        if (job == null) return out;
+        ObjectNode shape = out.putObject("job");
+        Job.Shape is = job.shape();
+        points(shape.putArray("outline"), is.outline() == null ? new double[0] : is.outline());
+        var searched = shape.putArray("searched");
+        for (double[] one : is.searched()) points(searched.addArray(), one);
+        var path = shape.putArray("path");
+        for (double[] one : is.path()) points(path.addArray(), one);
+        points(shape.putArray("splits"), is.splits());
         return out;
     }
 

@@ -4,6 +4,7 @@ import dev.chxis.stashfinder.core.ChunkKey;
 import dev.chxis.stashfinder.core.Vec2;
 import dev.chxis.stashfinder.follow.Cell;
 import dev.chxis.stashfinder.follow.TrailBrain;
+import dev.chxis.zenithpilot.core.Job;
 import dev.chxis.zenithpilot.core.WorldMap;
 
 import java.util.ArrayList;
@@ -30,6 +31,9 @@ final class TrailFlight extends Flight {
     private static TrailBrain.Options options(boolean leaveZigzags) {
         return new TrailBrain.Options(TrailBrain.Follow.BOTH, TrailBrain.AtEnd.SAVED_BRANCH, 100, TrailBrain.BranchOrder.OUTWARDS, leaveZigzags);
     }
+
+    /** Points of the remembered path are 64 blocks apart. */
+    private static final double GAP_IN_PATH = 400;
 
     private final Ages ages;
     private final Loaded loaded;
@@ -147,6 +151,43 @@ final class TrailFlight extends Flight {
         int branches = output.branches().size();
         return "Following a trail: " + doing + (memory == null ? "" : String.format(Locale.ROOT, ", %,d blocks", Math.round(memory.followed())))
                 + (branches == 0 ? "" : branches == 1 ? ", 1 branch saved" : ", " + branches + " branches saved");
+    }
+
+    @Override synchronized Job job() {
+        String doing = output == null ? "Looking for it" : switch (output.phase()) {
+            case LOOKING -> memory != null && last != null && memory.lastTrail().distance(last) > 200 ? "Flying to it" : "Looking for it";
+            case FOLLOWING -> "Following it";
+            case CROSSING -> "Crossing land that is searched already";
+            case LOST -> "Lost it, searching close by";
+            case SPIRALLING -> "The trail ended, searching around it";
+            case SWEEPING -> "Looking for a new trail";
+            case TO_BRANCH -> "Flying to a saved split";
+            case FINISHED -> "No more trail to follow";
+        };
+        var branches = output != null ? output.branches() : memory != null ? memory.branches() : List.<TrailBrain.Branch>of();
+        double[] splits = new double[2 * branches.size()];
+        for (int i = 0; i < branches.size(); i++) {
+            splits[2 * i] = branches.get(i).at().x();
+            splits[2 * i + 1] = branches.get(i).at().z();
+        }
+        var trail = new Job.Trail(doing, memory == null ? Double.NaN : memory.followed(), branches.size(), memory == null ? null : new double[]{memory.lastTrail().x(), memory.lastTrail().z()});
+        return new Job(Job.Kind.TRAIL, false, null, null, trail, new Job.Shape(null, List.of(), memory == null ? List.of() : pieces(memory.recentPath()), splits));
+    }
+
+    /** Where it went from one trail to another there is no trail in between. */
+    private static List<double[]> pieces(List<Vec2> path) {
+        List<double[]> all = new ArrayList<>();
+        for (int from = 0, to = 1; to <= path.size(); to++) {
+            if (to < path.size() && path.get(to).distance(path.get(to - 1)) < GAP_IN_PATH) continue;
+            double[] piece = new double[2 * (to - from)];
+            for (int i = from; i < to; i++) {
+                piece[2 * (i - from)] = path.get(i).x();
+                piece[2 * (i - from) + 1] = path.get(i).z();
+            }
+            if (piece.length > 2) all.add(piece);
+            from = to;
+        }
+        return all;
     }
 
     @Override synchronized List<Vec2> ahead(int points) {

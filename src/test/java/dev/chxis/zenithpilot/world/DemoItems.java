@@ -8,7 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** A made-up inventory with a bit of everything. */
-final class DemoItems {
+public final class DemoItems {
     private static final List<Enchantment> WINGS = List.of(new Enchantment("mending", 1), new Enchantment("unbreaking", 3));
     private static final List<Enchantment> ARMOR = List.of(new Enchantment("mending", 1), new Enchantment("protection", 4), new Enchantment("unbreaking", 3));
 
@@ -38,7 +38,7 @@ final class DemoItems {
         rare(44, "totem_of_undying", 1, false, 1), rare(45, "totem_of_undying", 1, false, 1));
 
     /** Enough for a trip through the nether. */
-    static List<Item> kit() {
+    public static List<Item> kit() {
         var all = new java.util.ArrayList<Item>();
         for (int i = 9; i < 14; i++) all.add(enchanted(i, "elytra", null, 3, 432, 432, null, -1, WINGS));
         for (int i = 14; i < 24; i++) all.add(rocket(i, 64));

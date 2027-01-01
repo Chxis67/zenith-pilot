@@ -114,6 +114,8 @@ When the supplies probably won't last for a way, it says so once: in the answer 
 
 Changing between overworld and nether on the map goes to the bot, or to the matching place (an eighth, or eight times as far), where it is drawn faint.
 
+"Current job" at the top says what it works on: a box with percent, lanes and time left, a spiral with its lane and how far out it is, lanes, a trail with how far it followed it and its saved splits, or the way to a place and what comes after. It also says why it doesn't work on it, such as paused or logged out. On the map the job has its own colour: the searched part is filled, a box has its outline, and a trail is a wide line. Pressing the job shows all of it. When a job was started is only known for those given from this version on.
+
 The place it was sent to is a target on the map with a line to it, blocks and time left, in both dimensions and also while it waits there. In the middle of a spiral there is none. While a trip through the nether runs, the controls have "End the nether trip", which is the same as `.pilot nether stop`.
 
 Every colour on the map can be changed under "Layers", and "Usual colours" puts them back. They are kept in the browser, so a phone and a PC can differ. The tiles on the server stay as they are: the browser changes the list of colours inside each picture of chunk ages. Maps in Discord keep the usual colours.

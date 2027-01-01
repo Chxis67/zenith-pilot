@@ -9,6 +9,7 @@ function drawMarks(g, view, marks) {
   g.lineJoin = g.lineCap = 'round';
   drawLikely(g, view, marks.likely, marks.colors.likely);
   const c = marks.colors;
+  if (marks.job) drawJob(g, view, marks.job, c.job);
   for (const line of marks.route) drawLine(g, view, line, c.route, 2);
   drawLine(g, view, marks.plan, c.plan, 2.5, [8, 7]);
   for (const l of marks.leads) drawLead(g, view, l, c.leads);
@@ -91,6 +92,32 @@ function drawLikely(g, view, likely, color) {
   g.setLineDash([2, 5]);
   g.stroke(maybe);
   g.restore();
+}
+
+/** What it works on now: the searched part is filled, a box has its outline, and a trail is a wide line with its saved splits. */
+function drawJob(g, view, job, color) {
+  const all = new Path2D();
+  for (const p of job.searched) {
+    for (let i = 0; i < p.length; i += 2) all[i ? 'lineTo' : 'moveTo'](markX(view, p[i]), markY(view, p[i + 1]));
+    all.closePath();
+  }
+  g.save();
+  g.fillStyle = g.strokeStyle = color;
+  if (typeof document === 'undefined') {
+    // One line around all of it: what lies inside is taken away again, which only works while nothing else is drawn.
+    g.lineWidth = 5;
+    g.stroke(all);
+    g.globalCompositeOperation = 'destination-out';
+    g.fill(all);
+    g.globalCompositeOperation = 'source-over';
+  }
+  // Faint, so the colours of the map below stay what they are. One shape, so two parts on top of each other aren't darker there.
+  g.globalAlpha = .12;
+  g.fill(all);
+  g.restore();
+  if (job.outline.length) drawLine(g, view, [...job.outline, job.outline[0], job.outline[1]], color, 3);
+  for (const path of job.path) drawLine(g, view, path, color, 4.5);
+  for (let i = 0; i < job.splits.length; i += 2) drawDot(g, view, job.splits[i], job.splits[i + 1], 4.5, color);
 }
 
 function drawDot(g, view, x, z, radius, color) {

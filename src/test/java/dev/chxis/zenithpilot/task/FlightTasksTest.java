@@ -1,6 +1,7 @@
 package dev.chxis.zenithpilot.task;
 
 import dev.chxis.stashfinder.core.Vec2;
+import dev.chxis.zenithpilot.core.Job;
 import dev.chxis.zenithpilot.core.Finds;
 import dev.chxis.zenithpilot.core.Item;
 import dev.chxis.zenithpilot.core.Tasks;
@@ -357,6 +358,58 @@ class FlightTasksTest {
         sim.dimension = "overworld";
         assertTrue(t.trail(40_000, 0, 90).ok());
         assertNull(sim.trip, "a trail it goes back to is never a reason for the nether");
+    }
+
+    @Test void tellsWhatItWorksOn() throws IOException {
+        FlightTasks t = tasks();
+        assertEquals(Job.Kind.NONE, t.job().kind());
+        assertEquals(0, t.jobSince());
+        long before = System.currentTimeMillis();
+        t.box(sim.x + 500, sim.z + 500, sim.x + 3600, sim.z + 2000, 13);
+        Job j = t.job();
+        assertTrue(j.kind() == Job.Kind.BOX && j.arriving() && j.shape().searched().isEmpty());
+        assertEquals(0, j.lines().box().share());
+        assertTrue(t.jobSince() >= before);
+        fly(t, 240);
+        j = t.job();
+        assertTrue(!j.arriving() && j.lines().done() > 0 && j.lines().done() < j.lines().box().lanes());
+        assertTrue(j.lines().box().share() > 0.1 && j.lines().box().share() < 1 && !j.shape().searched().isEmpty());
+        assertEquals(8, j.shape().outline().length);
+
+        // It survives a restart, and then the way back to the line is told.
+        long since = t.jobSince();
+        t.save();
+        sim.x -= 3000;
+        t = tasks();
+        fly(t, 2);
+        assertEquals(since, t.jobSince());
+        assertNotNull(t.job().back());
+
+        t.spiral(HERE, HERE, 10);
+        fly(t, 300);
+        j = t.job();
+        assertEquals(Job.Kind.SPIRAL, j.kind());
+        assertTrue(j.lines().box() == null && j.lines().across() > 160 && j.back() == null);
+        t.flyTo(sim.x + 2000, sim.z, After.CIRCLE);
+        assertTrue(t.job().kind() == Job.Kind.CIRCLE && t.job().arriving());
+        fly(t, 120);
+        assertFalse(t.job().arriving());
+        t.logOutFor(5);
+        assertTrue(t.isLoggedOut() && t.backAt() > before);
+    }
+
+    @Test void tellsHowFarItFollowedATrail() throws IOException {
+        ages[0] = WorldMap.Age.OLD;
+        FlightTasks t = tasks();
+        t.trail();
+        assertEquals("Looking for it", t.job().trail().doing());
+        assertTrue(Double.isNaN(t.job().trail().followed()));
+        fly(t, 200);
+        Job j = t.job();
+        assertEquals("Following it", j.trail().doing(), t.describe());
+        assertTrue(j.trail().followed() > 2000);
+        assertTrue(j.shape().path().getLast().length > 20);
+        assertEquals(j.trail().splits() * 2, j.shape().splits().length);
     }
 
     @Test void theGoalIsKnownInBothDimensions() throws IOException {

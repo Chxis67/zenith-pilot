@@ -129,6 +129,7 @@ function showState() {
   else if (s.gliding) chip('Flying', 'good');
   else chip('Online', 'good');
   $('doing').textContent = s.doing || (s.online ? 'Nothing to do right now.' : 'Not logged in.');
+  $('doing').hidden = !!s.job && !s.online && !s.inQueue; // the job says it then
   $('warning').textContent = s.warning || '';
   $('warning').hidden = !s.warning;
   $('queue').hidden = !s.inQueue;
@@ -153,6 +154,7 @@ function showState() {
 
   map.account = s;
   showGoal(s);
+  showJob(s);
   // The queue is another world, so its position means nothing here.
   if (s.x !== null && !s.inQueue && (first || following)) {
     // Going through a portal takes the map along. Otherwise it stays in the dimension that was chosen.
@@ -168,16 +170,118 @@ function showState() {
   if (key !== findsKey) loadFinds(key);
 }
 
-/** The place it was sent to: on the map, and in words that take the map there. */
+/** The place it was sent to, on the map. */
 function showGoal(s) {
   const g = s.goal ?? null;
   map.goal = g && {...g, text: g.there ? 'It is here' : g.blocks === null ? '' : `${number(g.blocks)} blocks` + (g.seconds === null ? '' : `, about ${time(g.seconds)}`)};
-  $('goal').hidden = !g;
-  if (g) $('goal-text').textContent = `${number(g.x)}, ${number(g.z)}` + (map.goal.text ? ` \u2013 ${map.goal.text}` : '');
   $('trip').hidden = !s.trip;
   if (!s.trip) $('trip-sure').hidden = true;
   $('trip-text').textContent = s.tripInNether ? 'In the air in the nether it can\u2019t wait, so this logs the account out. When you start it again, it goes on with the trip. On the ground the trip ends, and it stays there.'
     : 'The trip ends. In the air it flies on through the overworld, and on the ground it stays there.';
+}
+
+const JOBS = {NONE: 'No job', BOX: 'Searching a box', SPIRAL: 'Spiral', LANES: 'Lanes', TRAIL: 'Following a trail', CIRCLE: 'Circling at a place', STRAIGHT: 'Flying straight on'};
+
+/** Why it doesn't work on it just now, or an empty text. */
+function jobNote(s, j) {
+  const none = j.kind === 'NONE', on = none ? '' : ' It goes on with this ';
+  if (s.inQueue) return 'Waiting in the queue.' + (on && on + 'when it is in.');
+  if (!s.online) {
+    const why = s.doing && s.doing !== 'Offline' ? s.doing.replace(/\.?$/, '.') : s.loggedOut ? 'Logged out.' : 'Offline.';
+    if (s.loggedOut && s.backAt) return `${why} It comes back by itself at ${new Date(s.backAt).toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'})}.`;
+    return why + (s.loggedOut ? ' It stays out until you start it.' : on && on + 'when it is back.');
+  }
+  if (s.playerInControl) return 'Someone is playing on the account.' + (on && on + 'afterwards.');
+  if (s.paused) return 'Paused.' + (on && on + 'when you resume it.');
+  if (!none && !s.trip && j.dimension !== s.dimension) return `Waiting. This belongs to the ${NAMES[j.dimension] ?? 'other dimension'}, and the bot is in the ${NAMES[s.dimension] ?? 'other dimension'}.`;
+  return none ? s.gliding ? 'It flies straight on until you give it one.' : 'It waits until you give it one.' : '';
+}
+
+/** What is known about it, as names and texts. */
+function jobFacts(s, j) {
+  const g = s.goal, blocks = n => `${number(n)} blocks`, at = p => `${number(p.x)}, ${number(p.z)}`, facts = [];
+  const add = (name, text, wide) => facts.push({name, text, wide});
+  const lines = j.kind === 'SPIRAL' || j.kind === 'LANES', going = s.trip || j.arriving && j.kind !== 'BOX';
+  if (s.trip) add('Step', s.trip[0].toUpperCase() + s.trip.slice(1), true);
+  if (g && j.kind !== 'BOX') add(g.there ? 'Place' : 'Goal', at(g), g.there);
+  if (g && !g.there && g.blocks !== null) {
+    if (j.kind === 'BOX') add('Flying to where it begins', map.goal.text, true);
+    else {
+      add('To go', blocks(g.blocks));
+      if (g.seconds !== null) add('Time left', `about ${time(g.seconds)}`);
+    }
+  }
+  if (j.back) add('Flying back to where it stopped', at(j.back), true);
+  if (going) {
+    add('After that', {SPIRAL: `A spiral with gap ${j.gap}`, LANES: `Lanes of ${blocks(j.length)}, gap ${j.gap}`, CIRCLE: 'Circle there', STRAIGHT: 'Fly straight on'}[j.kind], true);
+    return facts;
+  }
+  if (j.kind === 'BOX') {
+    add('Size', `${number(j.width)} \u00d7 ${blocks(j.depth)}`, true);
+    add('Done', `${j.percent} %`);
+    add('Lanes done', `${number(j.done)} of ${number(j.lanes)}`);
+    if (j.seconds !== null) add('Time left', `about ${time(j.seconds)}`);
+  }
+  if (j.gap) add('Gap', `${j.gap} chunks`);
+  if (lines) add('Lane', number(j.lane));
+  if (j.kind === 'LANES') add('Each lane', blocks(j.length));
+  if (j.kind === 'SPIRAL') {
+    if (j.out !== null) add('From the centre', blocks(j.out));
+    add('Searched', `about ${blocks(j.across)} across`);
+  }
+  if (j.besideBox) add('Before this', 'The box is done. These lanes go on beside it.', true);
+  if (j.kind === 'TRAIL') {
+    add('Now', j.doing, true);
+    if (j.followed !== null) add('Followed', blocks(j.followed));
+    add('Splits saved', number(j.splits));
+    if (j.at) add('Last on it at', at(j.at));
+  }
+  if ((lines || j.kind === 'TRAIL') && j.since) add('Started', new Date(j.since).toLocaleString('en-GB', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'}));
+  return facts;
+}
+
+/** What it works on, in words. Pressing it shows all of it on the map. */
+function showJob(s) {
+  const j = s.job;
+  $('job').hidden = !j;
+  if (!j) return;
+  const note = jobNote(s, j), facts = jobFacts(s, j);
+  $('job-title').textContent = s.trip ? 'Trip through the nether' : j.arriving && j.kind !== 'BOX' ? 'Flying to a place' : JOBS[j.kind];
+  $('job-note').textContent = note;
+  $('job-note').hidden = !note;
+  $('job-bar').hidden = j.kind !== 'BOX';
+  $('job-bar').firstElementChild.style.width = (j.percent ?? 0) + '%';
+  $('job-facts').replaceChildren(...facts.map(f => {
+    const one = make('span', '', {className: f.wide ? 'wide' : ''});
+    one.append(make('small', f.name), f.text);
+    return one;
+  }));
+}
+
+/** The whole job in view, with the bot, its goal and what is done so far. */
+function toJob() {
+  const s = state, j = s?.job, shape = map.job, xs = [], zs = [];
+  if (!j) return;
+  // A way to a place can be seen on both sides of a portal. The rest only where it is.
+  const by = map.factor(j.dimension), here = j.kind === 'NONE' || j.arriving && j.kind !== 'BOX' || j.kind === 'CIRCLE';
+  const where = here && by ? map.dimension : j.dimension ?? s.dimension;
+  follow(false);
+  setDimension(where);
+  openPanel(false);
+  map.resize();
+  const add = (x, z, from) => {
+    const by = map.factor(from);
+    if (!by || x === null) return;
+    xs.push(x * by);
+    zs.push(z * by);
+  };
+  if (!s.inQueue) add(s.x, s.z, s.dimension);
+  if (s.goal) add(s.goal.x, s.goal.z, s.goal.dimension);
+  if (j.back) add(j.back.x, j.back.z, j.dimension);
+  // The next lanes too, since there is little to see of one that has just begun.
+  const next = j.kind === 'LANES' || j.kind === 'SPIRAL' && !j.arriving ? map.plan.slice(0, 6) : [];
+  if (shape) for (const points of [shape.outline, next, ...shape.searched, ...shape.path]) for (let i = 0; i < points.length; i += 2) add(points[i], points[i + 1], map.planDimension);
+  if (xs.length) map.fit(Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs));
 }
 
 function showAccounts(s) {
@@ -203,8 +307,12 @@ const loadItems = () => quietly(async () => bag.update(await ask('/api/items')))
 
 const loadPlan = () => quietly(async () => {
   const answer = await ask('/api/plan');
-  map.plan = answer.line;
+  // On the way to a spiral or lanes only their first rounds, or from far away they are one big patch over the goal.
+  const job = state?.job;
+  map.plan = job?.arriving && job.kind !== 'BOX' ? answer.line.slice(0, 84) : answer.line;
   map.planDimension = answer.dimension;
+  // The same one as before doesn't have to be drawn again.
+  if (JSON.stringify(map.job) !== JSON.stringify(answer.job ?? null)) map.job = answer.job ?? null;
   map.draw();
 });
 
@@ -715,15 +823,7 @@ function listen() {
     $('power-sure').hidden = false;
     $('power-yes').focus();
   });
-  $('goal').addEventListener('click', () => {
-    const g = state?.goal;
-    if (!g) return;
-    follow(false);
-    if (SCALES[g.dimension] === undefined || SCALES[map.dimension] === undefined) setDimension(g.dimension);
-    const by = (SCALES[g.dimension] ?? 1) / (SCALES[map.dimension] ?? 1);
-    map.goTo(g.x * by, g.z * by);
-    openPanel(false);
-  });
+  $('job').addEventListener('click', toJob);
   $('trip-stop').addEventListener('click', () => {
     $('trip-sure').hidden = false;
     $('trip-no').focus();
