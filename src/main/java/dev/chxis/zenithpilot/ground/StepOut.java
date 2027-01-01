@@ -13,7 +13,7 @@ public final class StepOut {
     private boolean failed;
     /** Whether it gives up when lava or fire comes to where it goes. */
     private final boolean dry;
-    private static final int NEAR = 3;
+    private static final int NEAR = 4;
     private int began;
 
     public StepOut(Cell goal) { this(goal, false); }

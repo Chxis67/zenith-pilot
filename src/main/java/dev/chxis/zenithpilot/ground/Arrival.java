@@ -1,7 +1,9 @@
 package dev.chxis.zenithpilot.ground;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Predicate;
 
 /** Whether the other side of a portal is a place to go on from, and where to stand for that. */
@@ -49,10 +51,21 @@ public final class Arrival {
         List<Cell> ways = Walk.around(b, Walk.exits(b, feet), STEPS);
         if (ways.isEmpty()) return bad(b, feet, "the portal is closed in");
         boolean hurts = false;
+        // The nearest one, but where lava is on its way the one that it reaches last.
+        Cell out = null;
+        int most = -1;
         for (Cell c : ways) {
-            if (hurts(b, c, HURTS)) hurts = true;
-            else if (sky ? runway.test(c) : roomy(b, c)) return new Verdict(How.GOOD, c, "");
+            if (hurts(b, c, HURTS)) {
+                hurts = true;
+                continue;
+            }
+            int dry = dry(b, c);
+            if (dry <= most || !(sky ? runway.test(c) : roomy(b, c))) continue;
+            out = c;
+            most = dry;
+            if (dry == FAR) break;
         }
+        if (out != null) return new Verdict(How.GOOD, out, "");
         Cell aside = aside(b, feet);
         if (sky && aside != null && !hurts(b, aside, 1)) return new Verdict(How.CAVE, aside, sea(b, feet) ? "it came out in a cave under the sea" : "it came out in a cave", null, sea(b, feet));
         return bad(b, feet, hurts ? "lava or fire is at the portal" : sky ? "it came out in a cave" : "there is no room to take off", sky && sea(b, feet));
@@ -108,16 +121,24 @@ public final class Arrival {
         return best != null ? best : second;
     }
 
-    private static final int FAR = 4;
+    private static final int FAR = 6;
 
-    /** Blocks from there to the nearest lava or fire that is no lower, up to some. */
+    /** Blocks that lava or fire still has to go to get there, up to some. It can't go through a portal or its frame. */
     static int dry(Blocks b, Cell c) {
-        int near = FAR;
-        for (int dx = -FAR; dx <= FAR; dx++) for (int dz = -FAR; dz <= FAR; dz++) for (int up = 0; up <= 2; up++) {
-            int far = Math.max(Math.abs(dx), Math.abs(dz));
-            if (far < near && hot(b.at(c.add(dx, up, dz)))) near = far;
+        Set<Cell> seen = new HashSet<>(List.of(c, c.up(1)));
+        List<Cell> edge = List.copyOf(seen);
+        for (int far = 0; far < FAR; far++) {
+            List<Cell> next = new ArrayList<>();
+            for (Cell e : edge) {
+                if (hot(b.at(e))) return far;
+                if (b.at(e).full() || b.at(e) == Kind.PORTAL) continue;
+                for (Side s : Side.FLAT) if (seen.add(e.to(s))) next.add(e.to(s));
+                // It falls by itself.
+                if (e.y() < c.y() + 2 && seen.add(e.up(1))) next.add(e.up(1));
+            }
+            edge = next;
         }
-        return near;
+        return FAR;
     }
 
     private static boolean hot(Kind k) { return k == Kind.LAVA || k == Kind.FIRE; }

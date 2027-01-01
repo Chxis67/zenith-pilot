@@ -93,6 +93,19 @@ class ArrivalTest {
         for (int d = -2; d <= 2; d++) assertNotEquals(Kind.LAVA, m.at(v.out().add(d, 1, 0)));
     }
 
+    /** Still some blocks away, but it comes. On the other side it has to go around the frame first. */
+    @Test void outOnTheSideThatLavaReachesLast() {
+        for (int side : new int[] {-1, 1}) {
+            Made m = platform(null);
+            m.fill(-9, 64, -9, 12, 64, 9, Kind.GROUND);
+            Made dry = m.portal();
+            m.fill(-2, 65, 4 * side, 5, 65, 4 * side, Kind.LAVA);
+            var v = judge(dry, false);
+            assertEquals(Arrival.How.GOOD, v.how(), v.why());
+            assertTrue(v.out().z() * side < 0, v.out() + " with lava on side " + side);
+        }
+    }
+
     /** A floor three blocks wide in a lake. It has to go out for a moment, or the portal doesn't take it back. */
     @Test void lavaAllAround() {
         Made m = new Made(Kind.AIR);

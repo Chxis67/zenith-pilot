@@ -436,6 +436,12 @@ class TripTest {
         assertEquals("Going back, because it couldn't get out of the portal", d.text());
     }
 
+    /** The way out was measured before the lava came, so the new look tells where to go. */
+    @Test void stepsOutOnTheOtherSideAfterItFailed() {
+        Do d = stepsOut().tick(new Seen(true, true, false, 0, 0, Work.FAILED, "", new Verdict(How.GOOD, new Cell(3, 65, -3), ""), 40, true, null, false));
+        assertEquals(new Do(What.STEP_OUT, new Cell(3, 65, -3), 0, 0, "Stepping out of the portal in the nether"), d);
+    }
+
     /** Only without a way back, and only after some tries, it is the end. */
     @Test void endsWhenItCannotStepOutAndCannotGoBack() {
         for (Verdict v : List.of(new Verdict(How.GOOD, new Cell(3, 65, 3), ""), new Verdict(How.BAD, new Cell(1, 65, 1), "lava or fire is at the portal", new Cell(4, 65, 4)), new Verdict(How.BAD, null, "the portal is closed in"))) {

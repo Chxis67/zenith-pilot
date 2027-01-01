@@ -769,7 +769,8 @@ public final class Trip {
         if (hollow == null && measures && ++looks <= LOOKS) return plain(What.WAIT, "Looking for the way out in the nether");
         looks = 0;
         boolean stuck = saved.trapped;
-        Cell out = hollow != null && hollow.out() != null ? hollow.out() : v.out();
+        // It was measured before whatever made it fail there.
+        Cell out = hollow != null && hollow.out() != null && refused == 0 ? hollow.out() : v.out();
         // Without it there is no way back. When it has landed somewhere else, this isn't beside the portal.
         if (saved.beside == null && (!stuck || s.inPortal() || saved.entered != null && saved.entered.away(s.x(), s.z()) < AT_PORTAL)) {
             saved.beside = out;
