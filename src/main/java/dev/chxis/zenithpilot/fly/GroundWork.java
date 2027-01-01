@@ -301,8 +301,11 @@ public final class GroundWork extends Module implements Sky {
         lined = false;
     }
 
+    private Cell homeward;
+
     /** On foot back to the portal, from somewhere in the tunnel. */
     void comeBack(Cell beside) {
+        homeward = beside;
         Cell feet = Walk.feet(this);
         var way = Hollow.over(this, feet, beside, has(Stuff.FILLER), true);
         // It has closed itself in there. The walls go again on the way, and only those on that side.
@@ -1084,7 +1087,10 @@ public final class GroundWork extends Module implements Sky {
         if (nook != null && rose && nook.on(Walk.at(this, x(), y(), z()))) return finished(Work.FAILED, "It stands up on its own blocks");
         if (burrow && !told && closed()) {
             told = true;
-            return finished(Work.FAILED, "Monsters are at the end of it, so it has closed that");
+            if (!tunnel.leadsBack() || homeward == null) return finished(Work.FAILED, "Monsters are at the end of it, so it has closed that");
+            // On the way back it only looks for another way there, and leaves at the latest when it has closed itself in too often.
+            comeBack(homeward);
+            return still("Going back to the portal");
         }
         if (burrow) lined = true;
         if (walls != null && !lined && !tunnel.leadsBack()) {

@@ -199,6 +199,19 @@ class TunnelMobsTest {
     }
 
     /** In the series it stood closed in like this and didn't know the way back to the portal any more. */
+    /** That it closed itself in on the way back counted as not getting back, and the trip was over. */
+    @Test void goesOnBackAfterClosingInOnTheWay() {
+        digs();
+        c.fly.ground().comeBack(BESIDE);
+        shooters(2);
+        ground(3);
+        assertNotNull(nook(), c.doing());
+        walled();
+        ground(40);
+        assertNotEquals(Trip.Work.FAILED, c.fly.ground().work(), c.doing());
+        assertTrue(c.doing().contains("Going back to the portal"), c.doing());
+    }
+
     @Test void knowsTheWayBackThroughItsOwnWall() {
         c.at(END - 1.5, FLOOR, 7.5);
         for (int x : new int[]{END - 3, END - 1}) c.block(x, FLOOR + 1, 7, "netherrack");
