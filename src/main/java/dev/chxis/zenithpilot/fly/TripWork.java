@@ -673,7 +673,6 @@ final class TripWork {
             return true;
         }
         if (way == Work.BUSY) return true;
-        System.out.println("TMPX " + way + " after " + leaves + ", away " + away + ", why " + wings.why() + ", to " + to + " at " + x + " " + z); //TMP
         out = true;
         fly.out(last, 0);
         return true;
