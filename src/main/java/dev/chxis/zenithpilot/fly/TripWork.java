@@ -478,7 +478,7 @@ final class TripWork {
             default -> Work.BUSY;
         };
         // It doesn't look the same after that.
-        if (now != null && (now.what() == What.OPEN && work == Work.DONE || (now.what() == What.BACK || now.what() == What.STEP_OUT) && work == Work.FAILED)) verdict = null;
+        if (now != null && (now.what() == What.OPEN && work == Work.DONE || (now.what() == What.BACK || now.what() == What.STEP_OUT || now.what() == What.OPEN) && work == Work.FAILED)) verdict = null;
         // There may be another way from where it got to.
         if (now != null && (now.what() == What.TUNNEL || now.what() == What.STEP_OUT) && work == Work.FAILED) lookAgain();
         chart();
@@ -633,7 +633,8 @@ final class TripWork {
         double straight = from.away(x, z) < 1 ? 0 : Math.atan2(z - from.z(), x - from.x());
         Trip.Spot best = new Trip.Spot(x + 2 * WITHER_FAR * Math.cos(straight), z + 2 * WITHER_FAR * Math.sin(straight));
         double most = from.away(x, z) + 16;
-        for (int side = 0; side <= 90; side += 15) for (int s = -1; s <= 1; s += 2) {
+        // To the side and a bit back it still passes it with most of the distance it has.
+        for (int side = 0; side <= 120; side += 15) for (int s = -1; s <= 1; s += 2) {
             double way = straight + Math.toRadians(side * s), dx = Math.cos(way), dz = Math.sin(way);
             int far = 0;
             while (far < 2 * WITHER_FAR && wings.knows(x + dx * (far + 8), z + dz * (far + 8))) far += 8;
@@ -672,6 +673,7 @@ final class TripWork {
             return true;
         }
         if (way == Work.BUSY) return true;
+        System.out.println("TMPX " + way + " after " + leaves + ", away " + away + ", why " + wings.why() + ", to " + to + " at " + x + " " + z); //TMP
         out = true;
         fly.out(last, 0);
         return true;
