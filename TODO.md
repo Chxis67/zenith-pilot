@@ -43,8 +43,8 @@ In the branch `website`, which comes into `main` together with `sky-portal`.
 - [ ] **Never forget a split.** When it is sent to a trail far away, the old splits stay in a file, but nothing reads that file again.
 - [ ] **One map of all trails**: splits, ends, portals and what was already looked at.
 - [ ] **Show nether portals** that it flies past on the map.
-- [ ] **A list of tasks**, one after the other. Now there is one at a time.
-- [ ] **Pick the next place by itself** when a task is done and the supplies are enough. Mostly it decides itself, and it asks on Discord when it is stuck.
+- [ ] **A queue of tasks**, one after the other, such as a box, then a spiral somewhere else, then a trail. Add, move and remove them on the website and with commands, also while it flies. Now there is one at a time, and a box that is done goes on with lanes beside it.
+- [ ] **Pick the next place by itself** when a task is done, nothing waits in the queue and the supplies are enough. It can start from the suggestions it makes already, says on Discord what it chose and why, and can be turned off. Mostly it decides itself, and it asks on Discord when it is stuck.
 
 ## Travel
 
