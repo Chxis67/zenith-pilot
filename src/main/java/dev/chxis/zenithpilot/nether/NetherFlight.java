@@ -640,10 +640,10 @@ public final class NetherFlight {
             + (Math.abs(down) < 3 ? "" : " and " + Math.abs(down) + (down > 0 ? " down" : " up")) + (roomKind == ON_FOOT ? ", through a gap that is too narrow to fly" : ", behind rock") + ". Walk or dig there, and start it again";
     }
 
-    /** Between walls a way that ends in land nobody has seen may be none, and up in the air it is too late for that. */
+    /** Between walls a way that ends in land nobody has seen may be none, and up in the air it is too late for that. But not where lava runs to. */
     private boolean impatient;
     private boolean patient(Now now) {
-        impatient |= care.hurt() || guarded(now);
+        impatient |= care.hurt() || guarded(now) || land.comesNear((int) Math.floor(now.x), (int) Math.floor(now.y), (int) Math.floor(now.z), 1, 2);
         return !impatient && ticks < PATIENCE && !wayArrives && !land.clear(now.x, now.y + 1, now.z, WIDE) && !land.readyAround(now.x, now.z, SURE);
     }
 
