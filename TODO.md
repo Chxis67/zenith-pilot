@@ -23,6 +23,7 @@ It builds a portal, flies through the nether, builds another one and goes on in 
 - [x] **Come back to split trails later.** It saves the other way at a split, keeps it over restarts, and flies there when its own trail ends.
 - [ ] **Never forget a split.** When it is sent to a trail far away, the old splits stay in a file, but nothing reads that file again.
 - [ ] **Remember nether land on disk.** Now it forgets what it saw when a new trip begins or the program stops. With the land saved, the way back and later trips could be shorter.
+- [ ] **Get obsidian from ender chests.** When it runs low on obsidian and stands somewhere safe, it puts down an ender chest it carries, mines it without Silk Touch for 8 obsidian, picks that up, and does it again until it has enough for the next portals. The trip's list of what it needs should count the ender chests too. Nothing there yet.
 - [ ] **Log out at a safe spot when supplies run low**, in the overworld too. Now Discord gets a warning, and it logs out in the air when the elytras are used up. The nether branches already land first, but only in the nether.
 
 ## Later
