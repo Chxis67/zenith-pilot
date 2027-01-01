@@ -438,6 +438,9 @@ public final class TrailBrain {
         return List.copyOf(l);
     }
 
+    /** A branch of a {@link Memory} as a place and a direction, also one that was left for a better trail, or null when it was only a guess. */
+    public static Branch sure(Branch b) { return b.heading() > UNSURE + 360 ? new Branch(b.at(), b.heading() - LEFT) : b.heading() > 360 ? null : b; }
+
     private static Vec2 blocks(double x, double z) { return new Vec2(x * 16, z * 16); }
 
     private Phase phase() {

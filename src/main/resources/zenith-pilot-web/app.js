@@ -532,6 +532,53 @@ function leadCard(l) {
     elsewhere() && make('p', `The account is in the ${NAMES[state.dimension] ?? 'other dimension'}, so it can\u2019t fly here.`), leadButtons(l));
 }
 
+const COMPASS = ['south', 'southwest', 'west', 'northwest', 'north', 'northeast', 'east', 'southeast'];
+const SOME_SPLITS = 10;
+let allSplits = false;
+/** Ways at a split that it didn't take, and trails that it left. Nearest first. */
+const loadSplits = () => quietly(async () => {
+  const {splits, all} = await ask('/api/splits'), list = $('splits-list'), known = state?.online && !state.inQueue;
+  $('splits-title').textContent = `Saved splits: ${number(all)}`;
+  if (!$('splits').open) return;
+  const some = allSplits ? splits : splits.slice(0, SOME_SPLITS), key = some.map(s => s.number).join(' ');
+  // New rows only for other ones, so nothing moves away under a finger.
+  if (list.dataset.key !== key) {
+    list.dataset.key = key;
+    list.replaceChildren(...some.map(splitRow));
+  }
+  some.forEach((s, i) => {
+    const [, where, note] = list.children[i].querySelectorAll('b, span'), here = s.blocks !== null;
+    where.textContent = here ? `${number(s.blocks)} blocks away, ${about(s.seconds)}` : `In the ${NAMES[s.dimension] ?? 'other dimension'}` + (known ? ', so the bot has to be there first' : '');
+    note.textContent = s.going ? 'It is on the way there.' : s.own ? 'Of the trail it follows now, so it goes there by itself later.' : '';
+    note.hidden = !note.textContent;
+    list.children[i].querySelector('.go').disabled = s.going || known && !here;
+  });
+  $('splits-text').textContent = !all ? 'None. When a trail splits, the way it doesn\u2019t take is kept here, and so is a trail that it leaves for something else.'
+    : some.length < all ? `The closest ${number(some.length)} of ${number(all)}.` : '';
+  $('splits-more').hidden = splits.length <= SOME_SPLITS;
+  $('splits-more').textContent = allSplits ? 'Show fewer' : `Show ${number(splits.length)}`;
+});
+
+function splitRow(s) {
+  const one = make('li'), to = make('button', '', {className: 'to'}), go = make('button', 'Follow it', {className: 'go'});
+  const when = s.seen ? (s.left ? 'Left ' : 'Seen ') + new Date(s.seen).toLocaleString('en-GB', {day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'}) : 'It isn\u2019t known when it was seen';
+  to.append(make('b', `${s.left ? 'A trail it left here' : 'A split'}, going ${COMPASS[((Math.round(s.yaw / 45) % 8) + 8) % 8]}`), make('span'), make('span'), make('small', `${when}. Number ${s.number}`));
+  to.addEventListener('click', () => {
+    follow(false);
+    setDimension(s.dimension);
+    map.pin = {x: s.x, z: s.z};
+    map.goTo(s.x, s.z, 8);
+    openPanel(false);
+  });
+  go.addEventListener('click', async () => {
+    go.disabled = true;
+    await order({do: 'split', number: s.number});
+    loadSplits();
+  });
+  one.append(to, go);
+  return one;
+}
+
 const NAMES = {overworld: 'Overworld', the_nether: 'Nether', the_end: 'End'};
 
 function findRow(f) {
@@ -925,6 +972,11 @@ function listen() {
   $('kept').open = localStorage.getItem('kept') === 'true';
   $('kept').addEventListener('toggle', () => localStorage.setItem('kept', $('kept').open));
   $('days').addEventListener('toggle', loadDays);
+  $('splits').addEventListener('toggle', loadSplits);
+  $('splits-more').addEventListener('click', () => {
+    allSplits = !allSplits;
+    loadSplits();
+  });
   $('trip-stop').addEventListener('click', () => {
     $('trip-sure').hidden = false;
     $('trip-no').focus();
@@ -979,6 +1031,7 @@ function tick() {
     loadToday();
     loadDays();
   }
+  if (ticks % 5 === 1) loadSplits();
   if (ticks % 15 === 3) loadLikely();
   if (ticks % 5 === 3) loadPortals();
   ticks++;

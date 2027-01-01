@@ -115,13 +115,9 @@ public final class Diary {
         try {
             Past[] read = GSON.fromJson(Files.readString(pastFile), Past[].class);
             if (read != null) return Arrays.stream(read).filter(p -> p != null && p.valid()).sorted(Comparator.comparingLong(p -> p.day.from)).toList();
+            disk.aside(pastFile, false, "The days before today couldn't be read", null);
         } catch (JsonParseException | IOException e) {
-            disk.problem("The days before today couldn't be read", e);
-        }
-        try {
-            Files.move(pastFile, pastFile.resolveSibling(pastFile.getFileName() + ".damaged-" + System.currentTimeMillis()));
-        } catch (IOException e) {
-            disk.problem("The file with the days before today couldn't be put aside", e);
+            disk.aside(pastFile, false, "The days before today couldn't be read", e);
         }
         return List.of();
     }

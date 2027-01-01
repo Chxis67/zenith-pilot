@@ -27,6 +27,18 @@ public final class Disk {
 
     void problem(String text, Throwable e) { problem.accept(text, e); }
 
+    /** Puts a file that can't be read aside, so nothing in it is lost. @param copy the file itself stays too */
+    void aside(Path file, boolean copy, String why, Exception e) {
+        Path to = file.resolveSibling(file.getFileName() + ".damaged-" + System.currentTimeMillis());
+        try {
+            if (copy) Files.copy(file, to);
+            else Files.move(file, to);
+            problem.accept(why + ". The file is kept as " + to.getFileName(), e);
+        } catch (IOException | RuntimeException again) {
+            problem.accept(why + ", and the file couldn't be put aside", again);
+        }
+    }
+
     /** At once when asked by other work here, so what belongs together is done together. */
     public void run(Runnable work) {
         if (Thread.currentThread() == own) safely(work);

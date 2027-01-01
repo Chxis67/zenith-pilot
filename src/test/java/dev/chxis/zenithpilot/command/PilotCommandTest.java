@@ -184,6 +184,18 @@ class PilotCommandTest {
         does("pilot continue", "Going on with this: Lanes");
     }
 
+    @Test void savedSplits() throws Exception {
+        does("pilot splits", "No split is saved");
+        does("pilot splits follow 1", "no saved split with number 1");
+        // One that was left on the way to another.
+        does("pilot trail 8000 -160 90", "Flying to the trail");
+        does("pilot trail 100 200 -45", "Flying to the trail");
+        does("pilot splits", "**1.** A trail it left here, going west\nX 8000, Z -160 in the overworld", "7,343 blocks away, about 4 min", "Left ", "`.pilot splits follow 1`");
+        does("pilot splits follow 1", "Flying to split 1 at X 8000, Z -160 (7,343 blocks");
+        does("pilot splits", "**1.**", "It is on the way there", "**2.** A trail it left here, going southeast");
+        does("pilot splits follow 1", "on the way to that one already");
+    }
+
     @Test void saysWhatItTakes() throws CommandSyntaxException {
         items = List.of(new dev.chxis.zenithpilot.core.Item(6, "elytra", 1, 432, 432), new dev.chxis.zenithpilot.core.Item(7, "netherite_chestplate", 1, 9, 9), new dev.chxis.zenithpilot.core.Item(12, "firework_rocket", 64, 0, 0));
         does("pilot goto 108800 -1600", "a spiral", "about 25 of its 103 elytra durability", "After that its elytras last about 3 hours");
@@ -203,7 +215,7 @@ class PilotCommandTest {
     }
 
     @Test void wrongOnesChangeNothing() {
-        for (String c : List.of("pilot spiral 1000", "pilot goto 5", "pilot gap 0", "pilot goto 1 2 dance", "pilot box 1 2 3", "pilot lanes 9 400 50 0", "pilot goto 1 2 nether dance", "pilot goto 1 2 overworld dance", "pilot nether from", "pilot nether from far", "pilot goto nether", "pilot totems 0", "pilot totems never", "pilot swap", "pilot swap maybe", "pilot airplace")) {
+        for (String c : List.of("pilot spiral 1000", "pilot goto 5", "pilot gap 0", "pilot goto 1 2 dance", "pilot box 1 2 3", "pilot lanes 9 400 50 0", "pilot goto 1 2 nether dance", "pilot goto 1 2 overworld dance", "pilot nether from", "pilot nether from far", "pilot goto nether", "pilot totems 0", "pilot totems never", "pilot swap", "pilot swap maybe", "pilot splits follow", "pilot splits follow x", "pilot splits follow 0", "pilot airplace")) {
             assertThrows(CommandSyntaxException.class, () -> run(c), c);
         }
         assertNull(course);

@@ -83,7 +83,7 @@ class WebSiteTest {
     private static JsonNode json(HttpResponse<String> answer) { return WebSettings.JSON.readTree(answer.body()); }
 
     @Test void nothingWithoutLogin() throws Exception {
-        for (String path : List.of("/api/state", "/api/items", "/api/plan", "/api/finds", "/api/leads?dimension=overworld", "/api/route", "/api/tiles", "/api/estimate", "/api/nether?x=1&z=1", "/api/today", "/api/days", "/api/portals?dimension=overworld&x1=0&z1=0&x2=1&z2=1&apart=0", "/tile/terrain/overworld/1/0/0.png", "/item-pack/index.json", "/item-pack/b1.png?v=1", "/other")) {
+        for (String path : List.of("/api/state", "/api/items", "/api/plan", "/api/finds", "/api/leads?dimension=overworld", "/api/route", "/api/tiles", "/api/estimate", "/api/nether?x=1&z=1", "/api/today", "/api/days", "/api/splits", "/api/portals?dimension=overworld&x1=0&z1=0&x2=1&z2=1&apart=0", "/tile/terrain/overworld/1/0/0.png", "/item-pack/index.json", "/item-pack/b1.png?v=1", "/other")) {
             var answer = send(to(path));
             assertEquals(401, answer.statusCode(), path);
             assertFalse(answer.body().contains("Tester"));
@@ -155,6 +155,17 @@ class WebSiteTest {
         assertEquals(List.of("go on with 1700000000123"), asked);
         for (String bad : List.of("", ",\"at\":\"1\"", ",\"at\":0", ",\"at\":1e300")) assertEquals(400, send(post("/api/do", "{\"do\":\"continue\"" + bad + "}").header("Cookie", cookie)).statusCode(), bad);
         assertEquals(401, send(post("/api/do", "{\"do\":\"continue\",\"at\":5}")).statusCode());
+    }
+
+    @Test void savedSplits() throws Exception {
+        String cookie = login();
+        JsonNode answer = json(send(to("/api/splits").header("Cookie", cookie)));
+        assertEquals(1, answer.path("all").asInt());
+        assertEquals("{\"number\":4,\"left\":false,\"dimension\":\"the_end\",\"seen\":5,\"own\":true,\"going\":false,\"x\":1.5,\"z\":-2.0,\"yaw\":90.0,\"blocks\":null,\"seconds\":null}", answer.path("splits").get(0).toString());
+        assertTrue(json(send(post("/api/do", "{\"do\":\"split\",\"number\":4}").header("Cookie", cookie))).path("ok").asBoolean());
+        assertEquals(List.of("split 4"), asked);
+        for (String bad : List.of("", ",\"number\":\"4\"", ",\"number\":0", ",\"number\":1e12")) assertEquals(400, send(post("/api/do", "{\"do\":\"split\"" + bad + "}").header("Cookie", cookie)).statusCode(), bad);
+        assertEquals(401, send(post("/api/do", "{\"do\":\"split\",\"number\":4}")).statusCode());
     }
 
     @Test void theDaysBeforeToday() throws Exception {
@@ -501,6 +512,8 @@ class WebSiteTest {
             @Override public List<Kept> kept() { return List.of(new Kept(1_700_000_000_123L, "minecraft:overworld", "Spiral, lane 9", 10, -20.5, Double.NaN, Double.NaN, null)); }
             @Override public boolean keepsThis() { return true; }
             @Override public Answer goOnWith(long at) { return ok("go on with " + at); }
+            @Override public List<Split> splits() { return List.of(new Split(4, false, "minecraft:the_end", 1.5, -2, 90, 5, Double.NaN, Double.NaN, true, false)); }
+            @Override public Answer followSplit(int number) { return ok("split " + number); }
             @Override public boolean isLoggedOut() { return true; }
             @Override public long backAt() { return 1234; }
             @Override public Answer netherFrom(int blocks) { return ok("nether from " + blocks); }

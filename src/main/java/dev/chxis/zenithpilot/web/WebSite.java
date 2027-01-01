@@ -43,7 +43,7 @@ import java.util.zip.CRC32;
 /** The owner's website. Everything but the empty page itself needs a login. */
 public final class WebSite {
     private static final Logger LOG = LoggerFactory.getLogger("ZenithPilot");
-    private static final int THREADS = 6, MOST_BYTES = 4096, PLAN = 400, FINDS = 1000, TILES = 5000, LEADS = 30, LIKELY = 3000, PORTALS = 6000;
+    private static final int THREADS = 6, MOST_BYTES = 4096, PLAN = 400, FINDS = 1000, TILES = 5000, LEADS = 30, SPLITS = 200, LIKELY = 3000, PORTALS = 6000;
     private static final double EDGE = 30_000_000;
     private static final List<String> DIMENSIONS = List.of("overworld", "the_nether", "the_end");
     private static final Map<String, String> FILES = Map.of("/", "index.html", "/app.js", "app.js", "/items.js", "items.js", "/map.js", "map.js", "/marks.js", "marks.js", "/style.css", "style.css", "/items.css", "items.css", "/icon.svg", "icon.svg");
@@ -233,6 +233,7 @@ public final class WebSite {
             case "/api/today" -> json(exchange, 200, today());
             case "/api/days" -> json(exchange, 200, days());
             case "/api/finds" -> json(exchange, 200, finds());
+            case "/api/splits" -> json(exchange, 200, splits());
             case "/api/leads" -> json(exchange, 200, leads(query(exchange)));
             case "/api/likely" -> json(exchange, 200, likely(query(exchange)));
             case "/api/portals" -> json(exchange, 200, portals(query(exchange)));
@@ -324,6 +325,7 @@ public final class WebSite {
             case "trail" -> b.has("x") || b.has("z") ? tasks.trail(place(b, "x"), place(b, "z"), (float) number(b, "yaw", -360, 360)) : tasks.trail();
             case "gap" -> tasks.gap(gap(b));
             case "continue" -> tasks.goOnWith((long) number(b, "at", 1, 1L << 53));
+            case "split" -> tasks.followSplit((int) number(b, "number", 1, Integer.MAX_VALUE));
             case "hide" -> suggestions().hide(b.path("id").asString(""));
             case "show-hidden" -> suggestions().showHidden();
             case "stop-trip" -> pilot.stopTrip();
@@ -535,6 +537,22 @@ public final class WebSite {
         for (Finds.Find f : all.subList(Math.max(0, all.size() - FINDS), all.size())) {
             list.addObject().put("time", f.time()).put("dimension", SavedWorldMap.dimension(f.dimension())).put("x", f.x()).put("y", f.y()).put("z", f.z())
                 .put("title", f.title()).put("why", f.why()).put("big", f.big());
+        }
+        return out;
+    }
+
+    /** The closest ones. */
+    private ObjectNode splits() {
+        List<Tasks.Split> all = tasks.splits();
+        ObjectNode out = named().put("all", all.size());
+        var list = out.putArray("splits");
+        for (Tasks.Split s : all.subList(0, Math.min(SPLITS, all.size()))) {
+            ObjectNode one = list.addObject().put("number", s.number()).put("left", s.left()).put("dimension", SavedWorldMap.dimension(s.dimension())).put("seen", s.seen()).put("own", s.own()).put("going", s.going());
+            put(one, "x", s.x());
+            put(one, "z", s.z());
+            put(one, "yaw", s.yaw());
+            put(one, "blocks", s.blocks());
+            put(one, "seconds", s.seconds());
         }
         return out;
     }

@@ -18,6 +18,8 @@ Coordinates are blocks, gaps and lengths are chunks. `.p` is short for `.pilot`.
 | `.pilot estimate <x1> <z1> <x2> <z2> [gap]` | How long that would take |
 | `.pilot trail` | Follows the trail it is on |
 | `.pilot trail <x> <z> <yaw>` | Goes to a trail and follows it that way |
+| `.pilot splits` | The ways at splits that it didn't take, and trails it left, closest first, with their numbers. Also those of older trails |
+| `.pilot splits follow <number>` | Goes to one of them and follows it. The trail it is on is kept in the same list |
 | `.pilot zigzags <leave/follow>` | What to do with trails that go back and forth |
 | `.pilot gap <chunks/auto>` | The space between two rounds or lanes |
 | `.pilot saved` | The last five spirals, lanes and unfinished boxes that something else replaced, newest first |

@@ -44,7 +44,7 @@ public final class PilotParts {
         this.disk = disk;
         DiscordNews news = new DiscordNews(pilot, map, log::warn);
         finds = new FindLog(folder, disk);
-        tasks = new FlightTasks(folder, pilot, map, new ZenithLink(), news, finds::add, disk);
+        tasks = new FlightTasks(folder, pilot, map, new ZenithLink(), news, finds::add, finds.all(), disk);
         finder = new StashFinder(folder, BLOCK_DATA.blockStateRegistrySize(), BLOCK_DATA::getBlockDataFromBlockStateId, finds, news::find, log::info, disk);
         diary = new Diary(folder, disk, finds, ZoneId.systemDefault(), d -> news.day(d, finds(d)));
         portals = new Portals(folder, disk, log::warn);

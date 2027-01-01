@@ -56,27 +56,16 @@ final class KeptPatterns {
             Saved saved = SavedTask.GSON.fromJson(Files.readString(file), Saved.class);
             if (saved != null && saved.version == VERSION && saved.patterns != null) {
                 List<One> good = saved.patterns.stream().filter(o -> o != null && o.valid()).toList();
-                if (good.size() < saved.patterns.size()) aside(true, "Some of the patterns to go on with couldn't be read", null);
+                if (good.size() < saved.patterns.size()) disk.aside(file, true, "Some of the patterns to go on with couldn't be read", null);
                 return good;
             }
-            aside(false, why, null);
+            disk.aside(file, false, why, null);
         } catch (JsonParseException | CharacterCodingException e) {
-            aside(false, why, e);
+            disk.aside(file, false, why, e);
         } catch (IOException | RuntimeException e) {
             disk.problem(why, e);
         }
         return List.of();
-    }
-
-    private void aside(boolean copy, String why, Exception e) {
-        Path to = file.resolveSibling(file.getFileName() + ".damaged-" + System.currentTimeMillis());
-        try {
-            if (copy) Files.copy(file, to);
-            else Files.move(file, to);
-            disk.problem(why + ". The file is kept as " + to.getFileName(), e);
-        } catch (IOException | RuntimeException again) {
-            disk.problem(why + ", and the file couldn't be put aside", again);
-        }
     }
 
     List<One> all() { return all; }
