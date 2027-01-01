@@ -10,17 +10,19 @@ It builds a portal, flies through the nether, builds another one and goes on in 
 - [x] Get out of tight caves, and dig when there is no other way.
 - [x] Get away from monsters at the portal.
 - [x] Five whole trips in a row, and 32 more, on local servers.
-- [x] The first trips on 2b2t, while the owner watched: three of three, up to 55,000 blocks, without losing health.
+- [x] The first trips on 2b2t, while the owner watched: four of four, up to 105,000 blocks, without losing health.
 - [ ] Bring `sky-portal` into `main`.
 
-## First: the website
+## Done: the website
 
-- [ ] **One simple travel menu.** Click a place on the map, choose how to get there (overworld or nether) and what to do there (spiral, circle or straight on), and press Start. Now the "Nether trip" button only counts.
-- [ ] **Choose the way by itself.** Give it only a place: a long way goes through the nether when it has what that takes, a short one over land, and it says which and why. The owner can still choose. Now the command has to say `nether`.
-- [ ] **The current job.** See what it is working on, in words and on the map: a marked box with how much is done, a spiral, a trail it follows, or a place it flies to.
-- [ ] **What it takes, before it starts.** The same menu shows how many rockets, elytras and other things the whole way needs, next to what the account has. That exists for nether trips, but not for long flights and spirals. Discord shows it too, and warns when it probably won't be enough.
-- [ ] **The goal on the map.** A marker, a line from the bot to it, also while it is in the nether, and how far and how long is left.
-- [ ] **Change every colour.** New, old and 1.12 chunks, trails, routes, finds and everything else on the map.
+In the branch `website`, which comes into `main` together with `sky-portal`.
+
+- [x] One travel menu: click a place, choose how to get there and what to do there, and press Start.
+- [x] It chooses between the nether and the overworld by itself, and says why.
+- [x] What a way takes, next to what the account has, before it starts. Also in Discord, with a warning when it probably won't be enough.
+- [x] The goal on the map, with what is left. Also during a nether trip, which the website can end now.
+- [x] The current job in words and on the map, with how long a round or a lane takes.
+- [x] Every colour on the map can be changed.
 - [ ] **Older days**, not only today: blocks, finds, elytras and rockets.
 
 ## Nether trips
@@ -36,6 +38,7 @@ It builds a portal, flies through the nether, builds another one and goes on in 
 - [ ] **A base finder in the nether.** Follow trails there, and check the places where a portal was probably used to skip ahead: more land loaded around one spot, also when the trail goes on. It notes what it finds and goes on.
 - [ ] **Circle around a find once**, to see all of it, and then go on.
 - [ ] **Say what a find is**: a farm, a ruin, a stash or a big base. Now there are stashes and bases, each normal or big, with the reasons.
+- [ ] **Fewer false finds.** Each find gets a score for how sure it is, and Discord only hears about the surer ones. The rest stays on the website.
 - [ ] **Never forget a split.** When it is sent to a trail far away, the old splits stay in a file, but nothing reads that file again.
 - [ ] **One map of all trails**: splits, ends, portals and what was already looked at.
 - [ ] **Show nether portals** that it flies past on the map.
@@ -55,11 +58,19 @@ Whether the base finder or the highways come first is decided later.
 - [ ] **Record every bad moment**: kicks, lost glides, damage and danger log-outs, with what it was trying to do. Without coordinates. Being moved back by the server is recorded already.
 - [ ] Play such a recording back in a test, so the same mistake can't come back.
 
+## Testing
+
+- [ ] **Compare versions.** Before an update, measure on the same made-up worlds whether it flies and follows trails better or worse than the version before.
+
+## Control from other programs
+
+- [ ] **An API**, so that another program can read what the bot sees and give it tasks. An AI agent could then plan where to search. It gets its own key with its own rights, for reading only at first. The bot keeps flying and staying safe by itself, and no order from outside can turn its safety rules off.
+
 ## Low priority
 
 - [ ] **From a review by a visitor, January 2027:** fixed versions for the build instead of "the newest" and snapshots, so the same code always gives the same file. Save a task from one moment, all its values together. Split the biggest files (`GroundWork`, `TrailBrain`) when they are changed anyway. A limit for the queue of work on the disk.
 - [ ] Fill up from the shulker boxes it carries. Now it can count what is in them, but not take it out.
-- [ ] Several accounts that hunt together, and that can also be controlled one by one. Each account can already have its own folder and website, but it has only been used with one.
+- [ ] Several accounts that hunt together, and that can also be controlled one by one. Each gets its own area, and they tell each other what was searched, so that nobody searches the same land twice. Each account can already have its own folder and website, but it has only been used with one.
 - [ ] Run the unit tests on GitHub at each change. Now they only run by hand.
 
 ## Works already
@@ -80,4 +91,5 @@ Whether the base finder or the highways come first is decided later.
 - **Changing its own strategy from statistics:** big finds are too rare to learn from, so it would mostly learn luck.
 - **Supply stations:** a bot that flies to the same chests again and again leads others there. Filling up from its own shulker boxes comes first.
 - **One flight controller with eight modes:** each way of flying has its own code and tests, and a new one is easier to trust that way.
+- **Graphs of the server over time (Prometheus):** made for people who run many bots.
 - **Heatmaps and flight playback on the website:** nice to look at, but they find nothing. Recordings for tests are worth more.
