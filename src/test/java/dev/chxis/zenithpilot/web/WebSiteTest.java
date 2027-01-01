@@ -9,6 +9,8 @@ import dev.chxis.zenithpilot.core.Job;
 import dev.chxis.zenithpilot.core.Pilot;
 import dev.chxis.zenithpilot.core.PilotState;
 import dev.chxis.zenithpilot.core.Tasks;
+import dev.chxis.zenithpilot.task.Disk;
+import dev.chxis.zenithpilot.world.Portals;
 import dev.chxis.zenithpilot.world.SavedWorldMap;
 import dev.chxis.zenithpilot.world.SavedWorldMapTest;
 import dev.chxis.zenithpilot.xaero.SurfaceLog;
@@ -81,7 +83,7 @@ class WebSiteTest {
     private static JsonNode json(HttpResponse<String> answer) { return WebSettings.JSON.readTree(answer.body()); }
 
     @Test void nothingWithoutLogin() throws Exception {
-        for (String path : List.of("/api/state", "/api/items", "/api/plan", "/api/finds", "/api/leads?dimension=overworld", "/api/route", "/api/tiles", "/api/estimate", "/api/nether?x=1&z=1", "/api/today", "/tile/terrain/overworld/1/0/0.png", "/item-pack/index.json", "/item-pack/b1.png?v=1", "/other")) {
+        for (String path : List.of("/api/state", "/api/items", "/api/plan", "/api/finds", "/api/leads?dimension=overworld", "/api/route", "/api/tiles", "/api/estimate", "/api/nether?x=1&z=1", "/api/today", "/api/portals?dimension=overworld&x1=0&z1=0&x2=1&z2=1&apart=0", "/tile/terrain/overworld/1/0/0.png", "/item-pack/index.json", "/item-pack/b1.png?v=1", "/other")) {
             var answer = send(to(path));
             assertEquals(401, answer.statusCode(), path);
             assertFalse(answer.body().contains("Tester"));
@@ -285,6 +287,21 @@ class WebSiteTest {
         assertEquals("[[1,2,3,4,\"LIKELY\"],[5,6,7,8,\"GOES_ON\"]]", all.path("trails").toString());
         assertEquals(List.of("overworld -10.0 -20.0 30.0 40.0 5.0"), asked);
         assertEquals(400, send(to("/api/likely?dimension=overworld&x1=a").header("Cookie", cookie)).statusCode());
+        assertEquals(401, send(to(at)).statusCode());
+    }
+
+    @Test void netherPortals() throws Exception {
+        String cookie = login(), box = "&x1=-100&z1=-100&x2=100&z2=100", at = "/api/portals?dimension=the_nether" + box + "&apart=16";
+        assertEquals(404, send(to(at).header("Cookie", cookie)).statusCode());
+        Files.writeString(folder.resolve("portals.txt"), "n -3 2 1760000000\nn 400 2 1760000000\no 1 1 1750000000\n");
+        site.show(new Portals(folder, new Disk((text, e) -> { }), text -> { }));
+        JsonNode nether = json(send(to(at).header("Cookie", cookie)));
+        assertEquals("the_nether", nether.path("dimension").asString());
+        assertEquals("[-3,2,1760000000]", nether.path("portals").toString());
+        assertEquals("[1,1,1750000000]", json(send(to(at.replace("the_nether", "overworld")).header("Cookie", cookie))).path("portals").toString());
+        for (String bad : List.of("/api/portals", at.replace("the_nether", "../x"), at.replace("apart=16", "apart=NaN"), at.replace("x1=-100", "x1=a"))) {
+            assertEquals(400, send(to(bad).header("Cookie", cookie)).statusCode(), bad);
+        }
         assertEquals(401, send(to(at)).statusCode());
     }
 

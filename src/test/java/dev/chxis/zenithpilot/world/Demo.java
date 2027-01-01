@@ -84,6 +84,27 @@ public final class Demo {
         if (tiles.crowded()) tiles.save();
     }
 
+    /** Made-up portals: a few hundred around the spiral, and as many as a big map has in the nether, along four roads and all over. */
+    private static Portals portals(Path folder, long begin) throws Exception {
+        var random = new java.util.Random(7);
+        var file = new PortalFile();
+        for (int i = 0; i < 300; i++) add(file, "overworld", random.nextInt(-500, 500), random.nextInt(-500, 500), begin - i * 7_200_000L);
+        add(file, "overworld", 6, 4, begin - 86_400_000L);
+        add(file, "overworld", 7, 4, begin - 86_400_000L);
+        add(file, "the_nether", 5, 3, begin - 86_400_000L);
+        for (int i = 0; i < 33_000; i++) {
+            double far = Math.pow(random.nextDouble(), 3) * 200_000;
+            int along = (int) (random.nextBoolean() ? far : -far), beside = i % 3 == 0 ? random.nextInt(-3, 4) : (int) (random.nextGaussian() * far / 2);
+            add(file, "the_nether", i % 2 == 0 ? along : beside, i % 2 == 0 ? beside : along, begin - i * 60_000L);
+        }
+        SafeFile.write(folder.resolve(PortalFile.NAME), file.text().getBytes(java.nio.charset.StandardCharsets.ISO_8859_1));
+        return new Portals(folder, new dev.chxis.zenithpilot.task.Disk((text, e) -> { }), System.out::println);
+    }
+
+    private static void add(PortalFile file, String dimension, int x, int z, long time) {
+        if (PortalFile.isInWorld(x, z)) file.all.get(dimension).put(PortalFile.at(x, z), new PortalFile.Seen(time / 1000, 0));
+    }
+
     /** Only the ground below another flight. */
     private static void make(Path mapFolder, List<double[]> flown, long begin) throws Exception {
         TileStore tiles = new TileStore(mapFolder, 1L << 40, 160);
@@ -118,6 +139,12 @@ public final class Demo {
             }
         }
         further(tiles, begin);
+        byte[] rack = new byte[64];
+        for (int x = -60; x < 60; x++) for (int z = -60; z < 60; z++) {
+            byte[] shades = ground(x, z);
+            for (int i = 0; i < 64; i++) rack[i] = (byte) (35 << 2 | (shades[i] & 3) % 3);
+            tiles.put("the_nether", x, z, rack.clone(), age(x, z), begin);
+        }
         tiles.save();
         route.save(true);
         System.out.println(seen.size() + " chunks, " + tiles.size() + " bytes on disk, made in " + (System.currentTimeMillis() - begin) + " ms");
@@ -271,6 +298,7 @@ public final class Demo {
         GapTrails gapTrails = new GapTrails(map.squares());
         gapTrails.look(0);
         site.foresee(gapTrails);
+        site.show(portals(folder, begin));
         var diary = new dev.chxis.zenithpilot.task.Diary(folder.resolve("diary-demo"), new dev.chxis.zenithpilot.task.Disk((text, e) -> { }), () -> finds, java.time.ZoneId.systemDefault(), d -> { });
         for (int i = 0; i < 20_000; i++) diary.tick(new PilotState("DemoPilot", true, false, 0, false, true, false, "minecraft:overworld", i * 31.0, 300, 0, 0, 31, 20, 20, 7, 400 - i / 1500, 212, 2, "", ""), System.currentTimeMillis());
         site.count(diary);

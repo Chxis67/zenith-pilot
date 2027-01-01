@@ -1,12 +1,13 @@
 'use strict';
 
 /**
- * The likely trails, the route, the plan, the finds and where to search. A long plan has thousands of dashes, which can take longer than a frame,
+ * The nether portals, the likely trails, the route, the plan, the finds and where to search. A long plan has thousands of dashes, which can take longer than a frame,
  * so this runs as a worker and the map only shows the picture it makes.
  */
 function drawMarks(g, view, marks) {
   g.setTransform(view.ratio, 0, 0, view.ratio, view.margin, view.margin);
   g.lineJoin = g.lineCap = 'round';
+  drawPortals(g, view, marks.portals, marks.colors.portals);
   drawLikely(g, view, marks.likely, marks.colors.likely);
   const c = marks.colors;
   if (marks.job) drawJob(g, view, marks.job, c.job);
@@ -69,6 +70,22 @@ function partsInView(view, points) {
     [x1, y1] = [x2, y2];
   }
   return parts;
+}
+
+/** The chunks with a portal, filled. Never smaller than a few pixels, so they can be found from far away. */
+function drawPortals(g, view, portals, color) {
+  const edge = view.margin / view.ratio + 10, size = 16 / view.scale, least = 4, snap = n => Math.round(n * view.ratio) / view.ratio;
+  g.save();
+  g.fillStyle = color;
+  g.globalAlpha = size > least ? .7 : .95;
+  for (let i = 0; i < portals.length; i += 3) {
+    const x = markX(view, portals[i] * 16), y = markY(view, portals[i + 1] * 16);
+    if (x < -edge - size || y < -edge - size || x > view.width + edge || y > view.height + edge) continue;
+    // Whole device pixels, so there is no seam between two beside each other.
+    if (size > least) g.fillRect(snap(x), snap(y), snap(x + size) - snap(x), snap(y + size) - snap(y));
+    else g.fillRect(snap(x + size / 2 - least / 2), snap(y + size / 2 - least / 2), least, least);
+  }
+  g.restore();
 }
 
 /** Trails nobody has seen there yet, so thin and dashed. The less sure, the fainter. */

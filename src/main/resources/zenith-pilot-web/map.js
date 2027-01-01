@@ -13,7 +13,7 @@ class MapView {
   static MARGIN = 256;
   static NONE = [];
   /** The usual ones. Those of chunks have to be the same as in SavedWorldMap.ageColor, which draws them into the tiles. */
-  static COLORS = {fresh: '#4f8cff', old: '#e5343f', ancient: '#4fb04a', likely: '#ff6b74', route: '#ffffff', plan: '#fda4af', job: '#fb923c', goal: '#22d3ee', finds: '#facc15', leads: '#c084fc', bot: '#f43f5e'};
+  static COLORS = {fresh: '#4f8cff', old: '#e5343f', ancient: '#4fb04a', portals: '#e01bff', likely: '#ff6b74', route: '#ffffff', plan: '#fda4af', job: '#fb923c', goal: '#22d3ee', finds: '#facc15', leads: '#c084fc', bot: '#f43f5e'};
 
   constructor(canvas, events) {
     this.canvas = canvas;
@@ -23,10 +23,11 @@ class MapView {
     this.z = 0;
     this.scale = 4; // blocks per CSS pixel
     this.dimension = 'overworld';
-    this.layers = {terrain: true, fresh: false, old: true, ancient: true, likely: true, route: true, plan: true, job: true, goal: true, finds: true, leads: true};
+    this.layers = {terrain: true, fresh: false, old: true, ancient: true, portals: true, likely: true, route: true, plan: true, job: true, goal: true, finds: true, leads: true};
     this.account = null;
     this.colors = {...MapView.COLORS};
     this.tint = '';
+    this.portals = []; // chunk x, chunk z and the second it was seen, one after the other
     this.likely = [];
     this.route = [];
     this.plan = [];
@@ -308,11 +309,12 @@ class MapView {
     if (!this.width || !this.height) return;
     const plan = this.layers.plan && this.planDimension === this.dimension;
     const leads = this.shownLeads(), job = this.layers.job && this.planDimension === this.dimension ? this.job : null;
-    const about = [job, this.dimension, this.layers.likely && this.likely, this.layers.route && this.route, plan && this.plan, plan && a?.x, plan && a?.z, this.layers.finds && this.finds, leads, this.colors];
+    const about = [job, this.dimension, this.layers.portals && this.portals, this.layers.likely && this.likely, this.layers.route && this.route, plan && this.plan, plan && a?.x, plan && a?.z, this.layers.finds && this.finds, leads, this.colors];
     const isNew = about.some((one, i) => one !== this.about[i]);
     const marks = () => ({
       colors: this.colors,
       job,
+      portals: this.layers.portals ? this.portals : [],
       likely: this.layers.likely ? this.likely : [],
       route: this.layers.route ? this.route : [],
       plan: !plan ? [] : a ? this.ahead(a) : this.plan,
@@ -350,6 +352,18 @@ class MapView {
       if (far < best) [best, kind] = [far, one];
     }
     return kind;
+  }
+
+  /** The nearest chunk with a nether portal, when that is on or right beside this place, or null. */
+  portalAt(x, z) {
+    const all = this.portals;
+    let best = 8 * this.scale, found = null;
+    if (this.layers.portals) for (let i = 0; i < all.length; i += 3) {
+      const west = all[i] * 16, north = all[i + 1] * 16;
+      const far = Math.hypot(Math.max(west - x, 0, x - west - 16), Math.max(north - z, 0, z - north - 16));
+      if (far < best) [best, found] = [far, {x: west + 8, z: north + 8, seen: all[i + 2] * 1000}];
+    }
+    return found;
   }
 
   shownLeads() { return this.layers.leads && this.leadsDimension === this.dimension ? this.leads : MapView.NONE; }
@@ -575,7 +589,9 @@ class MapView {
       if (far < best) [find, lead, best] = [null, l, far];
     }
     if (lead) return this.events.pickedLead?.(lead);
-    this.events.picked?.(find ? find.x : Math.round(this.blockX(px)), find ? find.z : Math.round(this.blockZ(py)), find);
+    // From far away beside it can be thousands of blocks, so the place is the portal itself.
+    const at = find ?? this.portalAt(this.blockX(px), this.blockZ(py)) ?? {x: Math.round(this.blockX(px)), z: Math.round(this.blockZ(py))};
+    this.events.picked?.(at.x, at.z, find);
   }
 }
 

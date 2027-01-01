@@ -344,6 +344,7 @@ function routeSoon() {
   routeTimer = setTimeout(() => {
     loadRoute();
     loadLikely();
+    loadPortals();
   }, 250);
 }
 /** What is in view and a bit around it, for a question to the server. */
@@ -370,6 +371,28 @@ const loadLikely = () => quietly(async () => {
   lastLikely = now;
   map.likely = answer.trails;
   map.draw();
+});
+
+/** Following the bot moves the map all the time, so they are only asked for again after a while or when the view leaves what is here. */
+let portalsAsked = {};
+const loadPortals = () => quietly(async () => {
+  if (!state || !map.layers.portals) return;
+  const v = map.view(), was = portalsAsked, w = (v.x2 - v.x1) / 2, h = (v.z2 - v.z1) / 2;
+  // In steps, so the same ones stay while zooming. Closer than three pixels they would only be a patch.
+  const apart = 16 * 2 ** Math.max(0, Math.ceil(Math.log2(map.scale * 3 / 16)));
+  if (was.dimension === map.dimension && was.apart === apart && performance.now() - was.at < 20000 && v.x1 >= was.x1 && v.z1 >= was.z1 && v.x2 <= was.x2 && v.z2 <= was.z2) return;
+  const mine = portalsAsked = {dimension: map.dimension, apart, at: performance.now(), x1: v.x1 - w, z1: v.z1 - h, x2: v.x2 + w, z2: v.z2 + h};
+  try {
+    const answer = await ask(`/api/portals?${aroundView()}&apart=${apart}`);
+    if (mine !== portalsAsked || answer.dimension !== map.dimension) return;
+    // The same ones as before don't have to be drawn again.
+    if (answer.portals.join() === map.portals.join()) return;
+    map.portals = answer.portals;
+    map.draw();
+  } catch (e) {
+    if (mine === portalsAsked) portalsAsked = {};
+    throw e;
+  }
 });
 
 const loadFinds = key => quietly(async () => {
@@ -573,7 +596,7 @@ function place(x, z, find) {
   map.pin = {x, z};
   map.draw();
   const mine = card = {x, z}, away = elsewhere(), here = NAMES[state?.dimension] ?? 'other dimension';
-  const likely = !find && LIKELY[map.likelyAt(x, z)];
+  const likely = !find && LIKELY[map.likelyAt(x, z)], portal = !find && map.portalAt(x, z);
   let by = map.dimension === 'overworld' ? 'auto' : 'overworld', answer = null, failed = false;
 
   const ways = make('div', '', {className: 'ways'}), takes = make('div', '', {className: 'takes'}), more = make('div', '', {className: 'more'});
@@ -642,7 +665,7 @@ function place(x, z, find) {
     draw();
   };
 
-  show(find ? find.title : `${number(x)}, ${number(z)}`, likely && make('p', likely), find && make('p', `${number(find.x)}, ${number(find.y)}, ${number(find.z)}`), find && make('p', find.why),
+  show(find ? find.title : `${number(x)}, ${number(z)}`, portal && make('p', `Nether portal, seen ${new Date(portal.seen).toLocaleDateString([], {day: 'numeric', month: 'long', year: 'numeric'})}`), likely && make('p', likely), find && make('p', `${number(find.x)}, ${number(find.y)}, ${number(find.z)}`), find && make('p', find.why),
     names.length > 0 && ways, away && make('p', `The account is in the ${here}, so it can\u2019t fly here.`), field('When it\u2019s there', after), more, takes, make('div', '', {className: 'start'}));
   $('card').querySelector('.start').append(start);
   draw();
@@ -756,6 +779,8 @@ function setDimension(name) {
   map.dimension = name;
   map.route = [];
   map.likely = [];
+  map.portals = [];
+  portalsAsked = {};
   lastLikely = '';
   for (const one of document.querySelectorAll('[data-dimension]')) one.setAttribute('aria-pressed', one.dataset.dimension === name);
   loadLeads();
@@ -815,6 +840,7 @@ function listen() {
       localStorage.setItem('layers', JSON.stringify(map.layers));
       if (box.dataset.layer === 'route') loadRoute();
       if (box.dataset.layer === 'likely') loadLikely();
+      if (box.dataset.layer === 'portals') loadPortals();
       map.draw();
     });
   }
@@ -896,6 +922,7 @@ function tick() {
   if (ticks % 15 === 0) loadLeads();
   if (ticks % 15 === 1) loadToday();
   if (ticks % 15 === 3) loadLikely();
+  if (ticks % 5 === 3) loadPortals();
   ticks++;
 }
 
