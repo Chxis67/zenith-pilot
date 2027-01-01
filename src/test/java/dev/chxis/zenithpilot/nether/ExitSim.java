@@ -67,7 +67,7 @@ public final class ExitSim {
                 worst = Math.max(worst, g.worstWall);
                 least = Math.min(least, g.least);
                 if (!there) why.merge(g.end == null ? "NOTHING" : g.end.replaceAll("[0-9]+", "#").replaceAll("to the [a-z-]+", "to the ?"), 1, Integer::sum);
-                if (Boolean.getBoolean("list")) System.out.printf("%s seed %d at %.1f %.0f %.1f %s after %d ticks, %d rockets, %d touches, %.1f lost, walls " + g.walls + " " + String.format(java.util.Locale.ROOT, "%.1f", g.worstWall) + ", ends %.1f %.1f %.1f %s | %s%n", file.getFileName(), seed, e.x, e.y, e.z, there ? "OUT" : "STAYS", g.t, g.usedRockets, g.touches, g.damage, g.x, g.y, g.z, g.onGround ? "standing" : "in the air", g.end);
+                if (Boolean.getBoolean("list")) System.out.printf("%s seed %d at %.1f %.0f %.1f %s after %d ticks, %d rockets, %d touches, %.1f lost, lava " + g.lavaTouches + (g.lavaAtStart ? " at the start" : "") + ", walls " + g.walls + " " + String.format(java.util.Locale.ROOT, "%.1f", g.worstWall) + ", ends %.1f %.1f %.1f %s | %s%n", file.getFileName(), seed, e.x, e.y, e.z, there ? "OUT" : "STAYS", g.t, g.usedRockets, g.touches, g.damage, g.x, g.y, g.z, g.onGround ? "standing" : "in the air", g.end);
             }
         }
         System.out.printf("%d starts: %d out, %d said so, %d neither, %d dead, not out and in the air %d, lowest health %.1f%n", n, out, said, never, dead, inTheAir, least);
