@@ -503,6 +503,17 @@ class TripTest {
         for (int i = 0; i < 40 && d.what() == What.FLY; i++) d = trip.tick(up(Work.FAILED));
         assertEquals(What.STOP, d.what());
         assertEquals(Trip.NO_WAY_OUT, d.text());
+        // It comes back there, and then it is slow.
+        int outs = trip.saved().flightOuts;
+        assertTrue(trip.leavesFlight(0, 0));
+        trip.later();
+        trip.joined();
+        assertEquals(outs + 1, trip.saved().flightOuts, "it still knows how often");
+        d = trip.tick(up(Work.BUSY));
+        assertEquals(What.FLY, d.what(), d.toString());
+        assertTrue(trip.tooTight(true));
+        d = trip.tick(up(Work.BUSY));
+        assertEquals(What.PERCH, d.what(), d.toString());
     }
 
     /** Neither the next place nor the way back leads to where it was too narrow. */

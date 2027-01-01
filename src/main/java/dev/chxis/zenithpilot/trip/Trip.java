@@ -216,6 +216,13 @@ public final class Trip {
         save.run();
     }
 
+    /** It goes on by itself after a while. Unlike somebody who starts it again that doesn't forget how often it has left, or it would never end. */
+    public void later() {
+        saved.stopped = null;
+        saved.stands = false;
+        save.run();
+    }
+
     /** Someone stops it where it can't just end. */
     public void halt(String why) {
         saved.stopped = why;
@@ -282,6 +289,13 @@ public final class Trip {
         stuck = opened = looks = 0;
         bad = unknown = 0;
         tunnels = 0;
+    }
+
+    /** After a login it hangs there without any speed, so what didn't work before may work now. */
+    public void joined() {
+        forget();
+        perches = 0;
+        perch = given = false;
     }
 
     /** Once per tick. The same answer as before means going on with it. */

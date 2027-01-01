@@ -396,7 +396,7 @@ final class TripWork {
 
     /** Another connection, or the other side of a portal. */
     void forget() {
-        if (trip != null) trip.forget();
+        if (trip != null) trip.joined();
         now = null;
         verdict = null;
         looked = searching = down = starts = circled = 0;
@@ -604,6 +604,7 @@ final class TripWork {
                 }
                 out = true;
                 boolean again = nether && next.text().equals(Trip.NO_WAY_OUT) && CACHE.getPlayerCache().getThePlayer().getHealth() >= WELL && fly.fewTotems() == null && leavesFlight();
+                if (again) trip.later();
                 fly.out(next.text(), again ? AGAIN_IN : 0);
                 yield true;
             }
