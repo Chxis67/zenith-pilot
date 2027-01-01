@@ -35,7 +35,7 @@ input[type=number] { width: 92px; }
 #map.dragging { cursor: grabbing; }
 #map.boxing { cursor: crosshair; }
 
-#map-top { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; pointer-events: none; }
+#map-top { position: absolute; inset: 12px; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 8px; align-items: flex-start; pointer-events: none; }
 #map-top > * { pointer-events: auto; }
 #map-top button, #map-buttons button { background: rgba(22, 24, 31, .94); }
 #dimension { display: flex; }
@@ -43,7 +43,7 @@ input[type=number] { width: 92px; }
 #dimension button:first-child { border-radius: 9px 0 0 9px; margin: 0; }
 #dimension button:last-child { border-radius: 0 9px 9px 0; }
 #dimension button[aria-pressed=true] { position: relative; }
-#layers { position: relative; z-index: 1; flex-basis: 100%; max-width: 250px; max-height: calc(100vh - 130px); overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 6px 14px 12px; }
+#layers { position: relative; z-index: 1; flex-basis: 100%; max-width: 250px; max-height: calc(100% - 50px); overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 6px 14px 12px; }
 #layers legend { float: left; width: 100%; color: var(--dim); font-size: 13px; padding: 6px 0; }
 #layers label { clear: both; display: flex; align-items: center; gap: 10px; min-height: 36px; cursor: pointer; }
 .layer { clear: both; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
@@ -151,10 +151,10 @@ footer { margin-top: auto; display: flex; flex-wrap: wrap; align-items: center; 
   #panel:not(.open) #stats { grid-template-columns: repeat(4, auto); }
   button, select, input { min-height: 44px; }
   input, select { font-size: 16px; }
-  #map-top { top: 8px; left: 8px; right: 8px; gap: 6px; }
+  #map-top { inset: 8px; gap: 6px; }
   #map-top button { padding: 0 11px; }
   #hint { top: 110px; left: 8px; }
-  #layers { max-height: calc(100% - 64px); }
+  #layers { max-height: calc(100% - 100px); }
   input[type=color] { width: 44px; height: 36px; min-height: 0; }
   #card { left: 8px; right: 8px; bottom: 8px; width: auto; max-width: none; max-height: calc(100% - 68px); z-index: 2; }
   #toast { bottom: 40px; max-width: calc(100% - 130px); }
