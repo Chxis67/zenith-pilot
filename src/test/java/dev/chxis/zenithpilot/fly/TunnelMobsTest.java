@@ -1,0 +1,148 @@
+package dev.chxis.zenithpilot.fly;
+
+import com.zenith.cache.data.entity.EntityLiving;
+import com.zenith.mc.block.BlockRegistry;
+import com.zenith.mc.item.ItemRegistry;
+import dev.chxis.zenithpilot.ground.Cell;
+import dev.chxis.zenithpilot.ground.Hollow;
+import dev.chxis.zenithpilot.ground.Nook;
+import dev.chxis.zenithpilot.trip.Trip;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.EquipmentSlot;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.type.EntityType;
+import org.geysermc.mcprotocollib.protocol.data.game.item.ItemStack;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+import static com.zenith.Globals.CACHE;
+import static org.junit.jupiter.api.Assertions.*;
+
+/** A tunnel out of a closed place, and a large cave with piglins behind it. */
+class TunnelMobsTest {
+    private static final int FLOOR = FakeClient.FLOOR, END = 26;
+    private static final Cell BESIDE = new Cell(8, FLOOR, 7);
+    @TempDir Path folder;
+    private FakeClient c;
+
+    @BeforeEach void start() {
+        c = new FakeClient(folder);
+        c.pack();
+        c.tick(60);
+        c.fly.beginTrip(40_000, 0);
+        c.settle();
+        c.tick(50);
+        int rack = BlockRegistry.NETHERRACK.minStateId();
+        c.world(true, 4, (x, y, z) -> rack);
+        air(6, 11, 6, 10, 5);
+        c.portal();
+        air(12, END - 1, 7, 7, 2);
+        air(END, 60, -6, 24, 16);
+        c.leg(Trip.Leg.IN);
+        c.saved().beside = BESIDE;
+        c.saved().digging = true;
+    }
+
+    @AfterEach void end() { c.end(); }
+
+    private void air(int x1, int x2, int z1, int z2, int high) {
+        for (int x = x1; x <= x2; x++) for (int z = z1; z <= z2; z++) for (int y = FLOOR; y < FLOOR + high; y++) c.block(x, y, z, "air");
+    }
+
+    private void shooters(int many) {
+        for (int i = 0; i < many; i++) {
+            c.monster(EntityType.PIGLIN, 5 + i, END + 8.5 + i, FLOOR, 7.5, false);
+            ((EntityLiving) CACHE.getEntityCache().get(5 + i)).getEquipment().put(EquipmentSlot.MAIN_HAND, new ItemStack(ItemRegistry.REGISTRY.get("crossbow").id(), 1));
+        }
+    }
+
+    private void digs() {
+        c.at(END - 1.5, FLOOR, 7.5);
+        var way = new ArrayList<Cell>();
+        for (int x = END - 2; x <= END; x++) way.add(new Cell(x, FLOOR, 7));
+        c.fly.ground().tunnel(new Hollow.Way(way, 2, 4));
+    }
+
+    private void ground(int ticks) {
+        for (int i = 0; i < ticks && c.outs.isEmpty(); i++) {
+            c.fly.ground().count();
+            c.fly.ground().tick(false);
+        }
+    }
+
+    private Nook nook() { return (Nook) FakeClient.get(c.fly.ground(), "nook"); }
+
+    private void walled() { for (Cell w : nook().walls()) c.block(w.x(), w.y(), w.z(), "netherrack"); }
+
+    private void noBlocks() {
+        c.put(30, "stone_sword", 1);
+        c.put(20, "obsidian", 14);
+    }
+
+    @Test void closesTheTunnelInInsteadOfLeavingForGood() {
+        digs();
+        shooters(2);
+        ground(30);
+        assertEquals(List.of(), c.outs, c.warning());
+        assertNotNull(nook(), c.doing());
+        // In front and behind, and nothing else is open there.
+        assertEquals(2, nook().walls().size(), nook().walls().toString());
+        walled();
+        ground(30);
+        assertEquals(List.of(), c.outs, c.warning());
+        assertEquals(Trip.Work.FAILED, c.fly.ground().work(), c.doing()); // so the trip looks for another way
+    }
+
+    @Test void closesItselfInAfterALoginInTheTunnel() {
+        shooters(3);
+        c.at(END - 1.5, FLOOR, 7.5);
+        c.joinAgain();
+        shooters(3);
+        for (int i = 0; i < 60 && nook() == null; i++) {
+            c.tick(1);
+            assertEquals(List.of(), c.outs, c.warning());
+        }
+        assertNotNull(nook(), c.doing());
+    }
+
+    /** Without blocks it can't. With good health it comes back twice, and then it stays out. */
+    @Test void leavesForFiveMinutesWhenItCannotCloseItselfIn() {
+        noBlocks();
+        for (int i = 0; i < 3; i++) {
+            digs();
+            shooters(2);
+            c.outs.clear();
+            c.joinAgain();
+            c.know(true);
+            digs();
+            shooters(2);
+            ground(40);
+            assertEquals(List.of(i < 2 ? 5 : 0), c.outs, i + c.warning());
+        }
+    }
+
+    /** With little health beside some it stays out as ever. */
+    @Test void staysOutWithLittleHealth() {
+        noBlocks();
+        digs();
+        shooters(2);
+        c.health = 9;
+        CACHE.getPlayerCache().getThePlayer().setHealth(9f);
+        ground(40);
+        assertEquals(List.of(0), c.outs, c.warning());
+    }
+
+    /** In the series it stood closed in like this and didn't know the way back to the portal any more. */
+    @Test void knowsTheWayBackThroughItsOwnWall() {
+        c.at(END - 1.5, FLOOR, 7.5);
+        for (int x : new int[]{END - 3, END - 1}) c.block(x, FLOOR + 1, 7, "netherrack");
+        c.fly.ground().comeBack(BESIDE);
+        assertNotNull(FakeClient.get(c.fly.ground(), "tunnel"));
+        ground(5);
+        assertNotEquals(Trip.Work.FAILED, c.fly.ground().work(), c.doing());
+    }
+}

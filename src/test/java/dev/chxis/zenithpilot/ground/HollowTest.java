@@ -190,6 +190,20 @@ class HollowTest {
     }
 
     /** Longer ones, also cut off in the middle: from there it goes on, or back on foot. */
+    /** In the middle of the rock, closed in on both sides against what stands at the end. */
+    @Test void findsAWayOutOfWhereItIsClosedIn() {
+        Nest n = new Nest();
+        n.box(0, 60, 0, 0, 61, 0, Kind.AIR);
+        n.box(12, 50, -10, WIDE, 75, 10, Kind.AIR);
+        var way = look(n).way();
+        assertNotNull(way);
+        assertEquals(HERE, way.start());
+        World w = world(n, new Random(1), 2);
+        Tunnel t = new Tunnel(way, 6);
+        dig(w, t);
+        assertEquals(Tunnel.State.DONE, t.state(), t.why());
+    }
+
     @Test void goesOnOrBackFromTheMiddle() {
         for (int rock : new int[]{15, 22, 28}) for (int cut = 3; cut < rock; cut += 6) {
             Nest n = nest(rock);

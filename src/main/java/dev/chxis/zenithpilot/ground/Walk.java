@@ -196,6 +196,8 @@ public final class Walk {
         return false;
     }
 
+    public static boolean middle(Game g, Cell c) { return inMiddle(g, c); }
+
     /** Straight to a block close by, when a hit has pushed it away from there. */
     public static Act back(Game g, Cell to) { return to(g, to, feet(g)); }
 

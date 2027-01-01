@@ -280,6 +280,7 @@ public final class Hollow {
                     cost += facts.slow(c) ? SLOW : DIG;
                 }
                 cost += facts.seen(o.c, to);
+                ok &= cost < Double.POSITIVE_INFINITY;
                 int dug = o.dug + (blocks > 0 ? 1 : 0);
                 if (ok && dug <= LONG && o.blocks + blocks <= most) open.add(new Open(to, o, o.cost + cost, dug, o.blocks + blocks, o.put + (floor ? 0 : 1)));
             }
@@ -333,6 +334,18 @@ public final class Hollow {
             }
         }
         return null;
+    }
+
+    /** The same for when it has closed itself in there: what can be dug right around it may go. */
+    public static Way out(Blocks b, Cell from, Cell to, int filler) {
+        return over(new Blocks() {
+            @Override public Kind at(int x, int y, int z) {
+                Cell c = new Cell(x, y, z);
+                boolean near = Math.abs(x - from.x()) + Math.abs(z - from.z()) <= 1 && y >= from.y() && y <= from.y() + 2;
+                return near && b.at(c).full() && digs(b, c) && safe(b, c) ? Kind.AIR : b.at(c);
+            }
+            @Override public int top(int x, int z) { return b.top(x, z); }
+        }, from, to, filler, true);
     }
 
     /** At least so many steps. */
