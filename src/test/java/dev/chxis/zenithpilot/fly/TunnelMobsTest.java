@@ -97,6 +97,28 @@ class TunnelMobsTest {
         assertEquals(Trip.Work.FAILED, c.fly.ground().work(), c.doing()); // so the trip looks for another way
     }
 
+    /** Out of the tunnel already, with nothing around it. */
+    @Test void closesItselfInInTheOpenAsWell() {
+        digs();
+        c.at(END + 2.5, FLOOR, 7.5);
+        shooters(2);
+        ground(30);
+        assertEquals(List.of(), c.outs, c.warning());
+        assertEquals(4, nook().walls().size(), nook().walls().toString());
+    }
+
+    /** One step down from where the tunnel comes from, they look in over the wall there. */
+    @Test void closesTheStepAboveItAsWell() {
+        digs();
+        c.block(END - 1, FLOOR - 1, 7, "air");
+        c.block(END, FLOOR - 1, 7, "air");
+        c.at(END - 0.5, FLOOR - 1, 7.5);
+        shooters(2);
+        ground(30);
+        assertEquals(List.of(), c.outs, c.warning());
+        assertTrue(nook().walls().contains(new Cell(END - 2, FLOOR + 1, 7)), nook().walls().toString());
+    }
+
     @Test void closesItselfInAfterALoginInTheTunnel() {
         shooters(3);
         c.at(END - 1.5, FLOOR, 7.5);
