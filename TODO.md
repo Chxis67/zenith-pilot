@@ -17,6 +17,7 @@ It builds a portal, flies through the nether, builds another one and goes on in 
 
 - [ ] **One simple travel menu.** Click a place on the map, choose how to get there (overworld or nether) and what to do there (spiral, circle or straight on), and press Start. Now the "Nether trip" button only counts.
 - [ ] **Choose the way by itself.** Give it only a place: a long way goes through the nether when it has what that takes, a short one over land, and it says which and why. The owner can still choose. Now the command has to say `nether`.
+- [ ] **The current job.** See what it is working on, in words and on the map: a marked box with how much is done, a spiral, a trail it follows, or a place it flies to.
 - [ ] **What it takes, before it starts.** The same menu shows how many rockets, elytras and other things the whole way needs, next to what the account has. That exists for nether trips, but not for long flights and spirals. Discord shows it too, and warns when it probably won't be enough.
 - [ ] **The goal on the map.** A marker, a line from the bot to it, also while it is in the nether, and how far and how long is left.
 - [ ] **Change every colour.** New, old and 1.12 chunks, trails, routes, finds and everything else on the map.
