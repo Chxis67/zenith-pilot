@@ -723,7 +723,7 @@ public final class FlightTasks implements Tasks {
         PatternFlight next = flight(one);
         // The way back, and for a box also what is left of it.
         double rest = next.left(to), blocks = from == null ? Double.NaN : from.distance(to) + (Double.isNaN(rest) ? 0 : rest);
-        Way way = Way.of(pilot.state(), pilot.items(), blocks, pace);
+        Way way = Way.of(pilot.state(), pilot.items(), blocks, pace, pilot.savesElytra());
         fly(next, one);
         String nether = from == null || from.distance(to) < netherFrom() ? null : throughNether(to, "nether");
         return yes("Going on with this: " + next.describe() + ". It was left at " + Flight.text(to) + way(from, to) + "." + replaced

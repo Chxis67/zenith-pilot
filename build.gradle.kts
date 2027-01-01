@@ -103,6 +103,12 @@ tasks {
         maxHeapSize = "512m"
         args(listOf("from", "into", "threads").mapNotNull { findProperty(it) })
     }
+    register<JavaExec>("importPortals") {
+        description = "Adds the nether portals XaeroPlus knows to a file: -Pfrom=<Multiplayer_... folder> -Pinto=<portals.txt>"
+        classpath = importer.runtimeClasspath
+        mainClass = "dev.chxis.zenithpilot.world.PortalImport"
+        args(listOf("from", "into").mapNotNull { findProperty(it) })
+    }
     register<JavaExec>("itemPack") {
         description = "Makes the pictures for the website's inventory: -Pgame=<minecraft-...-client.jar> -Pinto=<item-pack.zip>"
         classpath = importer.runtimeClasspath
@@ -115,6 +121,6 @@ tasks {
         archiveFileName = "zenith-pilot-map-merge.jar"
         manifest { attributes("Main-Class" to "dev.chxis.zenithpilot.world.MapMerge") }
         from(importer.output) { include("**/MapMerge*", "**/MapFolder*") }
-        from(sourceSets.main.get().output) { include("**/world/Tile.class", "**/world/Tile$*", "**/MapColors*", "**/SafeFile*", "**/follow/Rim*") }
+        from(sourceSets.main.get().output) { include("**/world/Tile.class", "**/world/Tile$*", "**/MapColors*", "**/SafeFile*", "**/PortalFile*", "**/follow/Rim*") }
     }
 }

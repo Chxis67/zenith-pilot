@@ -70,7 +70,7 @@ public final class ChunkListener {
                 .inbound(ClientboundLevelChunkWithLightPacket.class, (packet, session) -> after(packet, () -> chunk(packet)))
                 .inbound(ClientboundBlockUpdatePacket.class, (packet, session) -> after(packet, () -> changed(packet.getEntry())))
                 .inbound(ClientboundSectionBlocksUpdatePacket.class, (packet, session) -> after(packet, () -> {
-                    if (!watched.isEmpty()) for (BlockChangeEntry entry : packet.getEntries()) changed(entry);
+                    for (BlockChangeEntry entry : packet.getEntries()) changed(entry);
                 }))
                 .build())
             .build();
@@ -102,7 +102,8 @@ public final class ChunkListener {
         long now = System.currentTimeMillis();
         Age age = AgeRules.age(sections, in.minSection(), name, packet.getX(), packet.getZ(), facts, biomes());
         boolean nether = name.equals("the_nether");
-        map.arrived(new SavedWorldMap.Look(name, packet.getX(), packet.getZ(), TopDown.draw(sections, nether, facts), age, now, surface(packet, in, nether)));
+        map.arrived(new SavedWorldMap.Look(name, packet.getX(), packet.getZ(), TopDown.draw(sections, nether, facts), age, now, surface(packet, in, nether),
+            Portals.in(sections, in.sectionCount(), facts)));
         At at = new At(packet.getX(), packet.getZ());
         watched.remove(at);
         if (age == Age.UNKNOWN && !AgeRules.hasFlown(sections, facts)) watched.put(at, now);
@@ -124,12 +125,18 @@ public final class ChunkListener {
     private static String name(Biome biome) { return biome == null ? "the_void" : biome.name(); }
 
     private void changed(BlockChangeEntry entry) {
+        if (facts.is(entry.getBlock(), BlockFacts.PORTAL)) lit(entry);
         if (watched.isEmpty() || !facts.is(entry.getBlock(), BlockFacts.FLOWING)) return;
         At at = new At(entry.getX() >> 4, entry.getZ() >> 4);
         Long came = watched.remove(at);
         long now = System.currentTimeMillis();
         DimensionData in = dimension != null ? dimension : CACHE.getChunkCache().getCurrentDimension();
         if (came != null && now - came < FLOWS && in != null) map.flowed(SavedWorldMap.dimension(in.name()), at.x(), at.z(), now);
+    }
+
+    private void lit(BlockChangeEntry entry) {
+        DimensionData in = dimension != null ? dimension : CACHE.getChunkCache().getCurrentDimension();
+        if (in != null) map.lit(SavedWorldMap.dimension(in.name()), entry.getX() >> 4, entry.getZ() >> 4, System.currentTimeMillis());
     }
 
     private static AgeRules.Biomes biomes() {

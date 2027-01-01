@@ -4,6 +4,7 @@ import dev.chxis.stashfinder.follow.Rim;
 import dev.chxis.zenithpilot.world.Tile.Key;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -16,7 +17,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Puts imported tiles into the map of an account. ZenithProxy must be stopped, since it keeps tiles in memory. Pictures
- * the account has stay, and of two ages the one found first counts. It can be stopped and started again.
+ * the account has stay, and of two ages the one found first counts. Nether portals are added to those it knows. It can be stopped and started again.
  */
 public final class MapMerge {
     private static final String[] DIMENSIONS = {"overworld", "the_nether", "the_end"};
@@ -36,8 +37,17 @@ public final class MapMerge {
 
     public static void main(String[] args) throws Exception {
         if (args.length < 2) {
-            System.out.println("Stop ZenithProxy, then give the folder \"map\" of the import, the folder with the account's map, and how many threads to use (1)");
+            System.out.println("Stop ZenithProxy, then give the folder \"map\" of the import or only its portals.txt, the folder with the account's map, and how many threads to use (1)");
             System.exit(1);
+        }
+        if (Files.isRegularFile(Path.of(args[0]))) {
+            try {
+                portals(Path.of(args[0]), Path.of(args[1]));
+            } catch (IOException e) {
+                System.out.println("Stopped: " + e);
+                System.exit(1);
+            }
+            return;
         }
         var merge = new MapMerge(Path.of(args[0]), Path.of(args[1]), args.length > 2 ? Integer.parseInt(args[2]) : 1);
         try {
@@ -51,10 +61,9 @@ public final class MapMerge {
 
     void run() throws Exception {
         if (!Files.isDirectory(from.folder.resolve(DIMENSIONS[0]))) throw new IOException("There are no tiles in " + from.folder);
-        if (!Files.isDirectory(to.folder)) throw new IOException("There is no folder " + to.folder);
-        try (var files = Files.newDirectoryStream(to.folder, "journal-*.bin")) {
-            if (files.iterator().hasNext()) throw new IOException("ZenithProxy is running, or it crashed. Start it if needed, and stop it properly");
-        }
+        checkStopped(to.folder);
+        Path portals = from.folder.resolve(PortalFile.NAME);
+        if (Files.exists(portals)) portals(portals, to.folder);
         for (String dimension : DIMENSIONS) {
             Set<Key> mine = to.keys(dimension, Tile.FIRST), touched = new HashSet<>();
             for (Key key : mine) for (Key up = key; up.level() < Tile.LAST; ) touched.add(up = up.parent());
@@ -72,6 +81,24 @@ public final class MapMerge {
                 });
             }
         }
+    }
+
+    private static void checkStopped(Path account) throws IOException {
+        if (!Files.isDirectory(account)) throw new IOException("There is no folder " + account);
+        try (var files = Files.newDirectoryStream(account, "journal-*.bin")) {
+            if (files.iterator().hasNext()) throw new IOException("ZenithProxy is running, or it crashed. Start it if needed, and stop it properly");
+        }
+    }
+
+    /** Nothing the account knows gets lost, and a portal it saw gone after the other one was found stays gone. */
+    static void portals(Path from, Path account) throws IOException {
+        checkStopped(account);
+        Path file = account.resolve(PortalFile.NAME);
+        PortalFile mine = PortalFile.read(file), theirs = PortalFile.read(from);
+        for (String d : PortalFile.DIMENSIONS) System.out.print(d + ": " + mine.standing(d) + " portals and " + theirs.standing(d) + " to add, ");
+        mine.add(theirs);
+        SafeFile.write(file, mine.text().getBytes(StandardCharsets.ISO_8859_1));
+        for (String d : PortalFile.DIMENSIONS) System.out.print(d + ": now " + mine.standing(d) + (d.equals("the_end") ? "\n" : ", "));
     }
 
     private void copy(Key key) throws IOException {

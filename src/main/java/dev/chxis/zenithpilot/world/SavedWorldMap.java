@@ -42,9 +42,10 @@ public final class SavedWorldMap implements WorldMap, Closeable {
     private static final long SETTLE = 10_000;
     private static final int LINES = 4000, FINDS = 500;
 
-    /** One chunk as it arrived. */
-    record Look(String dimension, int x, int z, byte[] colors, Age age, long time, Surface surface) {
-        Look(String dimension, int x, int z, byte[] colors, Age age, long time) { this(dimension, x, z, colors, age, time, null); }
+    /** One chunk as it arrived.
+     *  @param portal whether it has a nether portal, or null when that isn't known */
+    record Look(String dimension, int x, int z, byte[] colors, Age age, long time, Surface surface, Boolean portal) {
+        Look(String dimension, int x, int z, byte[] colors, Age age, long time) { this(dimension, x, z, colors, age, time, null, null); }
     }
 
     private final Path folder;
@@ -63,6 +64,7 @@ public final class SavedWorldMap implements WorldMap, Closeable {
     private final Deque<Look> held = new ArrayDeque<>();
     private long settled;
     private volatile SurfaceLog surfaces;
+    private volatile Portals portals;
 
     /**
      * @param folder        for this account alone
@@ -80,6 +82,8 @@ public final class SavedWorldMap implements WorldMap, Closeable {
 
     /** Also keeps the chunks for the owner's own Xaero map. */
     public void keepSurfaces(SurfaceLog in) { surfaces = in; }
+    /** Also notes the chunks with a nether portal. */
+    public void keepPortals(Portals in) { portals = in; }
 
     private void readAges(Key key) { ages.read(key, tiles); }
 
@@ -165,6 +169,14 @@ public final class SavedWorldMap implements WorldMap, Closeable {
         });
     }
 
+    /** A portal was lit in a chunk that is already here, as the bot does itself. */
+    void lit(String dimension, int x, int z, long time) {
+        run(() -> {
+            Portals also = portals;
+            if (also != null && isPlaying()) also.saw(dimension, x, z, true, time);
+        });
+    }
+
     /** The queue is a world of its own, which doesn't belong on the map. */
     private boolean isPlaying() {
         if (System.currentTimeMillis() < settled) return false;
@@ -177,6 +189,8 @@ public final class SavedWorldMap implements WorldMap, Closeable {
         ages.put(look.dimension(), look.x(), look.z(), age, tiles);
         SurfaceLog also = surfaces;
         if (also != null) also.add(look.dimension(), look.x(), look.z(), look.surface(), age, look.time());
+        Portals gates = portals;
+        if (gates != null && look.portal() != null) gates.saw(look.dimension(), look.x(), look.z(), look.portal(), look.time());
         if (tiles.overcrowded()) tiles.save();
         else if (tiles.crowded() && saving.compareAndSet(false, true)) writer.execute(safe(() -> {
             saving.set(false);

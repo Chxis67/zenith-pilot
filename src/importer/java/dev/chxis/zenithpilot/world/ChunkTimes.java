@@ -39,18 +39,23 @@ final class ChunkTimes implements AutoCloseable {
         if (Files.isDirectory(to)) return;
         Path part = to.resolveSibling(to.getFileName() + ".part");
         Files.createDirectories(part);
-        for (String name : FILES) for (int attempt = 1; ; attempt++) {
-            Files.deleteIfExists(part.resolve(name + "-shm"));
+        for (String name : FILES) copy(from, part, name);
+        Files.createFile(part.resolve(COPIED));
+        Files.move(part, to);
+    }
+
+    /** One database. */
+    static void copy(Path from, Path to, String name) throws IOException {
+        for (int attempt = 1; ; attempt++) {
+            Files.deleteIfExists(to.resolve(name + "-shm"));
             for (String end : new String[]{"", "-wal"}) {
-                Path source = from.resolve(name + end), copy = part.resolve(name + end);
+                Path source = from.resolve(name + end), copy = to.resolve(name + end);
                 Files.deleteIfExists(copy);
                 if (Files.exists(source)) Files.copy(source, copy);
             }
-            if (whole(part.resolve(name))) break;
+            if (whole(to.resolve(name))) return;
             if (attempt == 5) throw new IOException("No whole copy of " + name + ", because it keeps changing. Close the game and try again");
         }
-        Files.createFile(part.resolve(COPIED));
-        Files.move(part, to);
     }
 
     private static boolean whole(Path file) {
