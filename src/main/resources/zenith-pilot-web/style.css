@@ -101,6 +101,8 @@ details .needs { padding-top: 6px; }
 .facts span { font-size: 14px; min-width: 0; overflow-wrap: anywhere; }
 .facts .wide { grid-column: 1 / -1; }
 .facts small { display: block; line-height: 1.2; }
+#kept li { background: var(--raised); }
+#kept p { margin-top: 8px; }
 #trip { margin-top: 8px; display: grid; }
 #warning { background: #3a2c0c; color: #fde68a; border-radius: 9px; padding: 9px 12px; }
 #stats, #queue { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
@@ -132,13 +134,13 @@ input:disabled { opacity: .45; }
 #finds button.big { border-left-color: var(--on-map-finds); }
 #finds b { font-weight: 600; } #finds span { font-size: 13px; color: var(--dim); font-variant-numeric: tabular-nums; }
 #finds .none { color: var(--dim); }
-#leads { list-style: none; padding: 0; display: grid; gap: 8px; }
-#leads li { border: 1px solid var(--line); border-left: 3px solid var(--line); border-radius: 9px; padding: 10px 12px; display: grid; gap: 8px; }
+#leads, #kept-list { list-style: none; padding: 0; display: grid; gap: 8px; }
+#leads li, #kept li { border: 1px solid var(--line); border-left: 3px solid var(--line); border-radius: 9px; padding: 10px 12px; display: grid; gap: 8px; }
 #leads li.good { border-left-color: var(--on-map-leads); }
 #leads .none { border: 0; padding: 0; color: var(--dim); }
-#leads .to { min-height: 0; padding: 0; border: 0; background: none; text-align: left; white-space: normal; display: grid; gap: 2px; }
-#leads .to:hover b { text-decoration: underline; text-underline-offset: 3px; }
-#leads b { font-weight: 600; } #leads .to span { font-size: 13px; color: var(--dim); font-variant-numeric: tabular-nums; }
+#leads .to, #kept .to { min-height: 0; padding: 0; border: 0; background: none; text-align: left; white-space: normal; display: grid; gap: 2px; }
+#leads .to:hover b, #kept .to:hover b { text-decoration: underline; text-underline-offset: 3px; }
+#leads b, #kept b { font-weight: 600; } #leads .to span, #kept .to span, #kept small, #kept p { font-size: 13px; color: var(--dim); font-variant-numeric: tabular-nums; }
 #leads + .row { justify-content: space-between; } #leads + .row > button { flex: none; font-size: 13px; }
 footer { margin-top: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 14px; font-size: 13px; color: var(--dim); }
 

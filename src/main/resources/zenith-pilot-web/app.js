@@ -158,6 +158,7 @@ function showState() {
   map.account = s;
   showGoal(s);
   showJob(s);
+  showKept(s);
   // The queue is another world, so its position means nothing here.
   if (s.x !== null && !s.inQueue && (first || following)) {
     // Going through a portal takes the map along. Otherwise it stays in the dimension that was chosen.
@@ -278,6 +279,47 @@ function showJob(s) {
   $('job-facts').replaceChildren(...list(facts.filter(f => !f.more)));
   $('job-rest').replaceChildren(...list(facts.filter(f => f.more)));
   $('job-more').hidden = !facts.some(f => f.more);
+}
+
+/** What something else replaced. It only goes on when someone presses that. */
+function showKept(s) {
+  const all = s.kept ?? [], list = $('kept-list'), key = all.map(k => k.at).join(' ');
+  $('kept').hidden = !all.length;
+  $('kept-title').textContent = `Kept to go on with: ${all.length}`;
+  $('kept-this').hidden = !s.keepsThis;
+  // New rows only for other ones, so nothing moves away under a finger.
+  if (list.dataset.key !== key) {
+    list.dataset.key = key;
+    list.replaceChildren(...all.map(keptRow));
+  }
+  all.forEach((k, i) => {
+    const [what, where, nether] = list.children[i].querySelectorAll('b, span'), here = k.blocks !== null, known = s.online && !s.inQueue;
+    what.textContent = spaced(k.text);
+    where.textContent = here ? `${number(k.blocks)} blocks away, ${about(k.seconds)}` : `In the ${NAMES[k.dimension] ?? 'other dimension'}` + (known ? ', so the bot has to be there first' : '');
+    nether.textContent = spaced(k.nether ?? '');
+    nether.hidden = !k.nether;
+    list.children[i].querySelector('.go').disabled = known && !here;
+  });
+}
+
+function keptRow(k) {
+  const one = make('li'), to = make('button', '', {className: 'to'}), go = make('button', 'Go on with it', {className: 'go'});
+  const when = new Date(k.at).toLocaleString('en-GB', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'});
+  to.append(make('b'), make('span'), make('span'), make('small', 'Kept ' + when));
+  to.addEventListener('click', () => {
+    follow(false);
+    setDimension(k.dimension);
+    map.pin = {x: k.x, z: k.z};
+    map.goTo(k.x, k.z, 8);
+    openPanel(false);
+  });
+  go.addEventListener('click', async () => {
+    go.disabled = true;
+    await order({do: 'continue', at: k.at});
+    go.disabled = false;
+  });
+  one.append(to, go);
+  return one;
 }
 
 /** The whole job in view, with the bot, its goal and what is done so far. */
@@ -849,6 +891,8 @@ function listen() {
   // Open from the start where there is room for it.
   $('job-more').open = (localStorage.getItem('job-more') ?? String(window.innerWidth > 760)) === 'true';
   $('job-more').addEventListener('toggle', () => localStorage.setItem('job-more', $('job-more').open));
+  $('kept').open = localStorage.getItem('kept') === 'true';
+  $('kept').addEventListener('toggle', () => localStorage.setItem('kept', $('kept').open));
   $('trip-stop').addEventListener('click', () => {
     $('trip-sure').hidden = false;
     $('trip-no').focus();

@@ -143,6 +143,18 @@ class WebSiteTest {
         assertFalse(json(send(post("/api/do", "{\"do\":\"trail\"}").header("Cookie", cookie))).path("ok").asBoolean());
     }
 
+    @Test void goesOnWithWhatWasReplaced() throws Exception {
+        String cookie = login();
+        JsonNode state = json(send(to("/api/state").header("Cookie", cookie))), one = state.path("kept").get(0);
+        assertTrue(state.path("keepsThis").asBoolean());
+        assertEquals(1, state.path("kept").size());
+        assertEquals("{\"at\":1700000000123,\"dimension\":\"overworld\",\"text\":\"Spiral, lane 9\",\"nether\":null,\"x\":10,\"z\":-20.5,\"blocks\":null,\"seconds\":null}".replace("\"x\":10,", "\"x\":10.0,"), one.toString());
+        assertTrue(json(send(post("/api/do", "{\"do\":\"continue\",\"at\":1700000000123}").header("Cookie", cookie))).path("ok").asBoolean());
+        assertEquals(List.of("go on with 1700000000123"), asked);
+        for (String bad : List.of("", ",\"at\":\"1\"", ",\"at\":0", ",\"at\":1e300")) assertEquals(400, send(post("/api/do", "{\"do\":\"continue\"" + bad + "}").header("Cookie", cookie)).statusCode(), bad);
+        assertEquals(401, send(post("/api/do", "{\"do\":\"continue\",\"at\":5}")).statusCode());
+    }
+
     @Test void travelMenu() throws Exception {
         String cookie = login();
         for (String body : List.of("{\"do\":\"fly\",\"x\":1,\"z\":2,\"by\":\"nether\",\"after\":\"SPIRAL\",\"gap\":20}", "{\"do\":\"fly\",\"x\":1,\"z\":2,\"by\":\"overworld\",\"after\":\"LANES\",\"gap\":9,\"length\":50,\"yaw\":90}")) {
@@ -447,6 +459,9 @@ class WebSiteTest {
                 return new Job(Job.Kind.BOX, false, new double[]{5, 6.5}, new Job.Lines(13, 3, 2, 3000, 0, 0, 0, false, new Job.Times(60, false, 120, Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN, 6000, 9000, 80_000), new Job.Box(3200, 1600, 8, 0.99996, Double.POSITIVE_INFINITY)), null,
                     new Job.Shape(new double[]{0, 0, 3200, 0, 3200, 1600, 0, 1600}, List.of(new double[]{0, 0, 3200, 0, 3200, 400, 0, 400}), List.of(), new double[0]));
             }
+            @Override public List<Kept> kept() { return List.of(new Kept(1_700_000_000_123L, "minecraft:overworld", "Spiral, lane 9", 10, -20.5, Double.NaN, Double.NaN, null)); }
+            @Override public boolean keepsThis() { return true; }
+            @Override public Answer goOnWith(long at) { return ok("go on with " + at); }
             @Override public boolean isLoggedOut() { return true; }
             @Override public long backAt() { return 1234; }
             @Override public Answer netherFrom(int blocks) { return ok("nether from " + blocks); }

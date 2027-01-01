@@ -48,6 +48,19 @@ public final class DemoJobs {
                 tasks.spiral(Double.NaN, Double.NaN, 15);
                 fly(700);
             }
+            case "kept", "kept-far", "kept-nether" -> {
+                tasks.spiral(Double.NaN, Double.NaN, 15);
+                fly(700);
+                tasks.box(0, 0, 4800, 2400, 15);
+                fly(300);
+                tasks.lanes(Double.NaN, Double.NaN, 15, 200, 0);
+                fly(200);
+                if (kind.equals("kept")) break;
+                tasks.flyTo(2000, 2000, After.CIRCLE);
+                sim.x += 40_000;
+                if (kind.equals("kept-nether")) sim.dimension = "the_nether";
+                ticked = System.currentTimeMillis();
+            }
             case "lanes" -> {
                 tasks.lanes(Double.NaN, Double.NaN, 15, 200, 0);
                 fly(420);
