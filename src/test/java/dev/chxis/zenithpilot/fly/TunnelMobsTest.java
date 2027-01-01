@@ -308,6 +308,20 @@ class TunnelMobsTest {
         assertTrue(c.doing().contains("Going back to the portal"), c.doing());
     }
 
+    /** In a jump it took the air for the place to begin from, and after landing there was no way to that. */
+    @Test void looksForTheWayBackOnlyOnceItHasLanded() {
+        digs();
+        c.at(END - 1.5, FLOOR + 1.1, 7.5);
+        FakeClient.set(com.zenith.Globals.BOT, "onGround", false);
+        c.fly.ground().comeBack(BESIDE);
+        ground(2);
+        c.at(END - 1.5, FLOOR, 7.5);
+        ground(40);
+        assertNotEquals(Trip.Work.FAILED, c.fly.ground().work(), c.doing());
+        assertNotNull(FakeClient.get(c.fly.ground(), "tunnel"), c.doing());
+        assertEquals(List.of(), c.outs, c.warning());
+    }
+
     /** From where the next tunnel has led it, the first walls are further off, and they counted as rock. */
     @Test void knowsTheWayBackThroughItsFirstWalls() {
         digs();

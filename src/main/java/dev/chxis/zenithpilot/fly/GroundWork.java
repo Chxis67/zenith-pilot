@@ -322,7 +322,10 @@ public final class GroundWork extends Module implements Sky {
         walls = null;
         job(What.TUNNEL, feet, "Going back to the portal");
         tunnel = way == null ? null : new Tunnel(way, config.groundPace);
+        jumps = !BOT.isOnGround() && !BOT.isTouchingWater();
     }
+    /** It looked for the way in the middle of a jump, so it looks again once it has landed. */
+    private boolean jumps;
 
     /** How many blocks of a tunnel it can dig: with all pickaxes, but not what they need for the portals after that, and only with room for what it digs. */
     int digs() {
@@ -348,6 +351,7 @@ public final class GroundWork extends Module implements Sky {
         cover = null;
         watched = false;
         if (what != What.PORTAL) later = 0;
+        jumps = false;
         var next = new Order();
         next.what = what;
         next.through = next.trip = true;
@@ -754,6 +758,10 @@ public final class GroundWork extends Module implements Sky {
         if (order.what == What.BACK) return opensWall() || outside(order.text) || again();
         if (order.what == What.OPEN) return opening();
         if (order.what == What.UP) return builder == null && outside(order.text) || up();
+        if (order.what == What.TUNNEL && jumps) {
+            if (BOT.isOnGround()) comeBack(homeward);
+            return still(order.text);
+        }
         if (order.what == What.TUNNEL) return outside(order.text) || digging();
         return still(order.text != null ? order.text : "On the ground. It takes off when you start or resume it");
     }
