@@ -67,6 +67,8 @@ final class FakeClient {
         CACHE.getEntityCache().getEntities().clear();
         set(BOT, "isTouchingLava", false);
         set(BOT, "startedUsingItem", false);
+        // A flight in another test may have left it lying. Zenith itself sets it in every tick.
+        set(BOT, "pose", org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.Pose.STANDING);
         fly = new FlyModule(config, folder.resolve("records"));
         fly.onDanger(() -> outs.add(0));
         fly.onStranger(outs::add);
