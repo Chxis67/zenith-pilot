@@ -1,12 +1,27 @@
 package dev.chxis.zenithpilot.world;
 
+import com.zenith.mc.block.BlockRegistry;
 import com.zenith.mc.dimension.DimensionRegistry;
+import com.zenith.network.codec.PacketHandlerStateCodec;
+import com.viaversion.nbt.mini.MNBT;
 import dev.chxis.zenithpilot.core.PilotState;
 import dev.chxis.zenithpilot.core.WorldMap.Age;
 import dev.chxis.zenithpilot.task.Disk;
 import dev.chxis.zenithpilot.world.PortalFile.Seen;
 import dev.chxis.zenithpilot.world.Portals.Portal;
+import net.kyori.adventure.key.Key;
+import org.geysermc.mcprotocollib.network.Session;
+import org.geysermc.mcprotocollib.protocol.data.ProtocolState;
 import org.geysermc.mcprotocollib.protocol.data.game.chunk.ChunkSection;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.player.GameMode;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.player.PlayerSpawnInfo;
+import org.geysermc.mcprotocollib.protocol.data.game.level.LightUpdateData;
+import org.geysermc.mcprotocollib.protocol.data.game.level.block.BlockChangeEntry;
+import org.geysermc.mcprotocollib.protocol.data.game.level.block.BlockEntityInfo;
+import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.ClientboundRespawnPacket;
+import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.level.ClientboundBlockUpdatePacket;
+import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.level.ClientboundLevelChunkWithLightPacket;
+import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.level.ClientboundSectionBlocksUpdatePacket;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -111,7 +126,7 @@ class PortalsTest {
         assertEquals("o 1 2 1700000000\nn 8 9 1700000001\nn 4 4 1760000000\n", text());
     }
 
-    @Test void afileThatCantBeReadStopsNothing() throws IOException {
+    @Test void aFileThatCantBeReadStopsNothing() throws IOException {
         Files.createDirectory(file());
         Portals p = open();
         p.saw("overworld", 1, 1, true, NOW);
@@ -167,6 +182,32 @@ class PortalsTest {
         look(queue, 20, true);
         queue.close();
         assertEquals(3, all(p, "overworld").size());
+    }
+
+    private static ClientboundLevelChunkWithLightPacket sent(int x, int z, int portal) {
+        int rack = BlockRegistry.NETHERRACK.minStateId(), at = BlockRegistry.NETHER_PORTAL.minStateId();
+        var sections = make(16, false, WASTES, (bx, y, bz) -> y == portal && bx == 1 && bz == 1 ? at : y < 30 ? rack : AIR);
+        return new ClientboundLevelChunkWithLightPacket(x, z, sections, new MNBT(new byte[0]), new BlockEntityInfo[0], new LightUpdateData(new long[0], new long[0], new long[0], new long[0], List.of(), List.of()));
+    }
+
+    /** With the packets of the server and Zenith's own block names. */
+    @Test void packetsInTheNether() {
+        Portals p = open();
+        SavedWorldMap map = new SavedWorldMap(folder.resolve("map"), 100, () -> state(true), () -> null, List::of);
+        map.keepPortals(p);
+        PacketHandlerStateCodec<Session> server = new ChunkListener(map, BlockFacts.ofGame(), null).codec().getCodec(ProtocolState.GAME);
+        server.handleInbound(new ClientboundRespawnPacket(new PlayerSpawnInfo(DimensionRegistry.THE_NETHER.get().id(), Key.key("minecraft:the_nether"), 5, GameMode.SURVIVAL, GameMode.SURVIVAL, false, false, null, 0, 32), false, false), null);
+        int gate = BlockRegistry.NETHER_PORTAL.maxStateId();
+        server.handleInbound(sent(2, -3, 100), null);
+        server.handleInbound(sent(4, 4, 100), null);
+        server.handleInbound(sent(4, 4, -1), null);
+        // Lit while the chunk is here, the way the bot does it.
+        server.handleInbound(sent(-1, -1, -1), null);
+        server.handleInbound(new ClientboundSectionBlocksUpdatePacket(-1, 4, -1, new BlockChangeEntry(-5, 70, -16, gate), new BlockChangeEntry(-5, 71, -16, gate)), null);
+        server.handleInbound(new ClientboundBlockUpdatePacket(new BlockChangeEntry(160, 70, 15, gate)), null);
+        map.close();
+        assertEquals(List.of("-1 -1", "10 0", "2 -3"), all(p, "the_nether").stream().map(one -> one.x() + " " + one.z()).sorted().toList());
+        assertEquals(List.of(), all(p, "overworld"));
     }
 
     // From XaeroPlus
