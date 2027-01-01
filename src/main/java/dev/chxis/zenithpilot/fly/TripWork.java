@@ -473,9 +473,9 @@ final class TripWork {
             default -> Work.BUSY;
         };
         // It doesn't look the same after that.
-        if (now != null && (now.what() == What.OPEN && work == Work.DONE || now.what() == What.BACK && work == Work.FAILED)) verdict = null;
+        if (now != null && (now.what() == What.OPEN && work == Work.DONE || (now.what() == What.BACK || now.what() == What.STEP_OUT) && work == Work.FAILED)) verdict = null;
         // There may be another way from where it got to.
-        if (now != null && now.what() == What.TUNNEL && work == Work.FAILED) lookAgain();
+        if (now != null && (now.what() == What.TUNNEL || now.what() == What.STEP_OUT) && work == Work.FAILED) lookAgain();
         chart();
         trip.roads(roads());
         trip.tight(wings::bad);

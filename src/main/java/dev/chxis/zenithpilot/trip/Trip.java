@@ -187,6 +187,8 @@ public final class Trip {
     private final Runnable save;
     private Do last;
     private int bad, unknown;
+    /** How often it couldn't step out here. */
+    private int refused;
     /** How near to the goal it has been, and ticks since then. */
     private double closest;
     private Spot toward;
@@ -293,7 +295,7 @@ public final class Trip {
         walks = false;
         stuck = opened = looks = 0;
         bad = unknown = 0;
-        tunnels = 0;
+        tunnels = refused = 0;
     }
 
     /** After a login it hangs there without any speed, so what didn't work before may work now. */
@@ -621,13 +623,18 @@ public final class Trip {
             Do on = inTunnel(s);
             if (on != null) return on;
         }
-        if (did(What.STEP_OUT) && failed(work)) return stop("it couldn't get out of the portal " + where);
+        // What it wanted to walk over isn't there any more, such as with lava that runs in. Another look, and at once: in a moment the way back may be gone, too.
+        if (did(What.STEP_OUT) && failed(work)) {
+            if (++refused > 2 * TRIES) return stop("it couldn't get out of the portal " + where);
+            bad = COMPANY;
+        }
         if (did(What.OPEN) && failed(work) && !soon(s)) return stop("the portal " + where + " is closed in, and it can't open it: " + s.why());
         Verdict v = s.verdict();
         if (!s.ready() || v == null || v.how() == How.UNKNOWN) {
             return ++unknown > UNKNOWN ? stop("the world " + where + " didn't load") : plain(What.WAIT, "Looking round " + where);
         }
         unknown = 0;
+        if (v.how() == How.GOOD && refused >= TRIES) v = new Verdict(How.BAD, v.out(), "it couldn't get out of the portal", v.out());
         if (v.how() == How.GOOD) {
             bad = 0;
             Do other = s.nether() ? narrow(s, v) : null;
@@ -639,7 +646,7 @@ public final class Trip {
             return new Do(What.DIG_UP, v.out(), 0, 0, "Digging up out of a cave");
         }
         if (v.soon() && start(s)) return away(s);
-        if (!v.soon() && ++bad < (v.how() == How.COMPANY ? COMPANY : SURE)) return plain(What.WAIT, "Looking round " + where + ", " + v.why());
+        if (!v.soon() && (refused == 0 || s.inPortal()) && ++bad < (v.how() == How.COMPANY ? COMPANY : SURE)) return plain(What.WAIT, "Looking round " + where + ", " + v.why());
         bad = 0;
         if (v.out() == null && opened < (v.soon() ? 1 : TRIES)) {
             opened++; // what runs in there can close it again
@@ -1044,8 +1051,8 @@ public final class Trip {
     private Do leave(Seen s, Work work) {
         String where = s.nether() ? "in the nether" : "in the overworld";
         if (did(What.STEP_OUT)) {
-            if (failed(work)) return stop("it couldn't get out of the portal " + where);
-            return work == Work.BUSY ? last : null;
+            if (!failed(work)) return work == Work.BUSY ? last : null;
+            if (++refused >= TRIES) return stop("it couldn't get out of the portal " + where);
         }
         Verdict v = s.verdict();
         if (!s.ready() || v == null || v.how() == How.UNKNOWN) return ++unknown > UNKNOWN ? stop("the world " + where + " didn't load") : plain(What.WAIT, "Looking round " + where);

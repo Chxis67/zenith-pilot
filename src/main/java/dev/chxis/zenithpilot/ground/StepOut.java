@@ -11,14 +11,23 @@ public final class StepOut {
     private Cell to, from;
     private int ticks, outside;
     private boolean failed;
+    /** Whether it gives up when lava or fire comes to where it goes. */
+    private boolean dry;
 
-    public StepOut(Cell goal) { this.goal = goal; }
+    public StepOut(Cell goal) { this(goal, false); }
+    public StepOut(Cell goal, boolean dry) {
+        this.goal = goal;
+        this.dry = dry;
+    }
 
     public boolean done() { return outside >= OUTSIDE; }
     public boolean failed() { return failed; }
 
     public Act tick(Game g) {
         if (++ticks > LONGEST) failed = true;
+        boolean wet = dry && Arrival.flows(g, goal);
+        if (ticks == 1 && wet) dry = false; // it knew that
+        else if (wet) failed = true;
         Cell feet = Walk.feet(g);
         if (failed) return Act.still(g);
         if (!g.onGround()) return to == null ? Act.still(g) : Walk.to(g, to, from);

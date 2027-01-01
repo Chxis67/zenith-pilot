@@ -417,6 +417,45 @@ class TripTest {
         assertEquals(What.BACK, d.what());
     }
 
+    /** Lava runs in while it steps out. The portal still burns and nobody is hurt, so that is no end. */
+    @Test void goesBackWhenItCannotStepOut() {
+        var lava = new Verdict(How.BAD, new Cell(1, 65, 1), "lava or fire is at the portal");
+        for (boolean steps : new boolean[] {false, true}) {
+            Trip trip = stepsOut();
+            // Still in the portal, or beside it already.
+            assertEquals(new Do(What.BACK, new Cell(1, 65, 1), 0, 0, "Going back, because lava or fire is at the portal"), trip.tick(new Seen(true, true, false, 0, 0, Work.FAILED, "", lava, 40, !steps, null, false)));
+        }
+    }
+
+    /** The way out is there again, or the place looks good and it doesn't work all the same. */
+    @Test void triesToStepOutAgainAndThenGoesBack() {
+        Trip trip = stepsOut();
+        for (int i = 1; i < 3; i++) assertEquals(What.STEP_OUT, trip.tick(at(Work.FAILED)).what());
+        Do d = trip.tick(at(Work.FAILED));
+        assertEquals(What.BACK, d.what(), d.toString());
+        assertEquals("Going back, because it couldn't get out of the portal", d.text());
+    }
+
+    /** Only without a way back, and only after some tries, it is the end. */
+    @Test void endsWhenItCannotStepOutAndCannotGoBack() {
+        for (Verdict v : List.of(new Verdict(How.GOOD, new Cell(3, 65, 3), ""), new Verdict(How.BAD, new Cell(1, 65, 1), "lava or fire is at the portal", new Cell(4, 65, 4)), new Verdict(How.BAD, null, "the portal is closed in"))) {
+            Trip trip = stepsOut();
+            Do d = null;
+            int i = 0;
+            for (; i < 400 && (d == null || d.what() != What.STOP); i++) d = trip.tick(new Seen(true, true, false, 0, 0, d != null && d.what() == What.WAIT ? Work.BUSY : Work.FAILED, "", v, 40, false, null, false));
+            assertEquals(What.STOP, d.what(), v + " " + d);
+        }
+    }
+
+    private static Trip stepsOut() {
+        Trip trip = arrives();
+        trip.hollow(WIDE);
+        Do d = trip.tick(at(Work.BUSY));
+        for (int i = 0; i < 100 && d.what() == What.WAIT; i++) d = trip.tick(at(Work.BUSY));
+        assertEquals(What.STEP_OUT, d.what(), d.toString());
+        return trip;
+    }
+
     private static Seen on(Work work) { return new Seen(true, true, false, 0, 0, work, "", new Verdict(How.GOOD, new Cell(3, 65, 3), ""), 40, false, null, false); }
     private static Seen up(Work work) { return new Seen(true, true, true, 0, 0, work, "", null, 40, false, null, false); }
     private static Trip inTheAir() {
@@ -529,6 +568,7 @@ class TripTest {
         assertFalse(trip.fits(x, z));
     }
 
+    private static final Hollow.View WIDE = new Hollow.View(15, 0, false, null, new Cell(3, 65, 3));
     private static final Hollow.View SHUT = new Hollow.View(3, -1, true, null, new Cell(1, 65, 1));
     private static Seen at(Work work) { return new Seen(true, true, false, 0, 0, work, "", new Verdict(How.GOOD, new Cell(3, 65, 3), ""), 40, true, null, false); }
     private static Trip arrives() {

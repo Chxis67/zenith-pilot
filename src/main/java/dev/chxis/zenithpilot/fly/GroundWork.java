@@ -792,7 +792,8 @@ public final class GroundWork extends Module implements Sky {
     private boolean outside(String text) {
         if (work != Work.BUSY) return still(text);
         if (lower()) return true;
-        if (stepOut == null) stepOut = new StepOut(order.at);
+        // With a portal to go back into it doesn't stand beside lava that comes.
+        if (stepOut == null) stepOut = new StepOut(order.at, order.trip && order.what == What.OUT && lit());
         if (stepOut.done()) return false;
         input(stepOut.tick(this), false);
         fly.doing(text);

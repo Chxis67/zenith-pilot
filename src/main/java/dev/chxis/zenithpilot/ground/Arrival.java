@@ -98,7 +98,7 @@ public final class Arrival {
         return second;
     }
 
-    private static boolean flows(Blocks b, Cell c) {
+    static boolean flows(Blocks b, Cell c) {
         for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) for (int up = 0; up <= 2; up++) {
             Kind k = b.at(c.add(dx, up, dz));
             if (k == Kind.LAVA || k == Kind.FIRE) return true;

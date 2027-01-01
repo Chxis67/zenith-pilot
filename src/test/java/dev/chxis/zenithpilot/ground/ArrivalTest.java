@@ -193,6 +193,43 @@ class ArrivalTest {
         assertEquals(Arrival.How.UNKNOWN, judge(m, false).how());
     }
 
+    /** Lava runs in after it has begun to step out, at any moment of that. It isn't touched by it, and gets back into the portal. */
+    @Test void backWhenLavaComes() {
+        for (int seed = 0; seed < 120; seed++) {
+            Random r = new Random(seed);
+            Made m = platform(null);
+            Cell out = judge(m, false).out();
+            assertNotNull(out);
+            World w = new World(m, r);
+            w.stand(1.3 + r.nextDouble() * 1.4, 65, 0.5);
+            for (int i = 0; i < 5; i++) w.run(Act.look(0, 0));
+            StepOut o = new StepOut(out, true);
+            // Toward it from the far side of the platform, one block in ten ticks as in the nether.
+            int from = r.nextInt(25), way = Integer.signum(out.z()), t = 0;
+            Runnable runs = () -> { };
+            for (; !o.failed() && !o.done(); t++) {
+                lava(m, out, way, t - from);
+                w.run(o.tick(w));
+                assertTrue(t < 200);
+            }
+            if (!o.failed()) continue; // off before it came
+            Cell aside = Arrival.aside(m, Walk.feet(w));
+            if (aside == null) continue;
+            StepOut back = new StepOut(aside);
+            for (; !back.done(); t++) {
+                lava(m, out, way, t - from);
+                assertFalse(back.failed(), "seed " + seed);
+                w.run(back.tick(w));
+                assertFalse(Walk.inTrouble(w), "seed " + seed + " in it at " + t);
+            }
+        }
+    }
+
+    private static void lava(Made m, Cell out, int way, int since) {
+        int far = 3 - since / 10;
+        if (since >= 0 && far >= 0) for (int x = -3; x <= 6; x++) if (m.at(x, 65, out.z() + way * far).free()) m.set(x, 65, out.z() + way * far, Kind.LAVA);
+    }
+
     /** Out, and back in through the same portal, from anywhere in it. */
     private static void walk(Made m, Cell out) {
         for (int seed = 0; seed < 40; seed++) {
