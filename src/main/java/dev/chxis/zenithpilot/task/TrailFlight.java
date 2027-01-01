@@ -198,6 +198,9 @@ final class TrailFlight extends Flight {
         return new ArrayList<>(route.subList(0, Math.min(points, route.size())));
     }
 
+    /** It may look for the trail somewhere else then. */
+    @Override boolean findsBack() { return false; }
+
     @Override synchronized void store(SavedTask to) {
         if (brain != null && !over) memory = brain.memory();
         to.trail = !over;

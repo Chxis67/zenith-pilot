@@ -97,6 +97,7 @@ public final class PilotCommand extends Command {
                         "land",
                         "portal [through]",
                         "ground <on/off>",
+                        "circle <on/off>",
                         "swap <on/off>",
                         "airplace <on/off>",
                         "pause",
@@ -159,6 +160,7 @@ public final class PilotCommand extends Command {
                 .then(answer(literal("land"), c -> pilot.land()))
                 .then(answer(literal("portal"), c -> pilot.portal(false)).then(answer(literal("through"), c -> pilot.portal(true))))
                 .then(literal("ground").then(answer(literal("on"), c -> ground(true))).then(answer(literal("off"), c -> ground(false))))
+                .then(literal("circle").then(answer(literal("on"), c -> tasks.circleFinds(true))).then(answer(literal("off"), c -> tasks.circleFinds(false))))
                 .then(literal("swap").then(answer(literal("on"), c -> pilot.saveElytra(true))).then(answer(literal("off"), c -> pilot.saveElytra(false))))
                 .then(literal("airplace").then(answer(literal("on"), c -> pilot.airPortals(true))).then(answer(literal("off"), c -> pilot.airPortals(false))))
                 .then(answer(literal("pause"), c -> tasks.pause()))

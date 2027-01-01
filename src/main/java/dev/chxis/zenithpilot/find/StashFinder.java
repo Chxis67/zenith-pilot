@@ -5,6 +5,7 @@ import com.zenith.mc.block.BlockStatePropertyRegistry;
 import com.zenith.mc.block.properties.ChestType;
 import com.zenith.mc.block.properties.api.BlockStateProperties;
 import dev.chxis.stashfinder.core.StashHit;
+import dev.chxis.stashfinder.core.ChunkKey;
 import dev.chxis.stashfinder.finder.ChunkFinder;
 import dev.chxis.zenithpilot.core.Finds.Find;
 import dev.chxis.zenithpilot.task.Disk;
@@ -17,15 +18,29 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.IntFunction;
 
 /** Looks for stashes and bases in chunks as they arrive. A chunk is read at once and judged on the disk thread. */
 public final class StashFinder {
+    private static final int MOST_RECENT = 4000;
+    /** Chunks around a find. One reaches at most ten from its middle. */
+    private static final int AROUND = 12;
+
     private final IntFunction<Block> blocks;
     private final Disk disk;
     private final ChunkFinder finder;
+    private final FindLog log;
+    /** Chunks with something in them, for what is around a find. Only on the disk thread. */
+    private final Map<Long, ChunkFinder.Scanned> recent = new LinkedHashMap<>() {
+        @Override protected boolean removeEldestEntry(Map.Entry<Long, ChunkFinder.Scanned> eldest) { return size() > MOST_RECENT; }
+    };
+    private String where = "";
+    private final long started = System.currentTimeMillis();
 
     /**
      * @param states how many block states there are
@@ -34,6 +49,7 @@ public final class StashFinder {
     public StashFinder(Path folder, int states, IntFunction<Block> blocks, FindLog log, Consumer<Find> found, Consumer<String> skipped, Disk disk) {
         this.blocks = blocks;
         this.disk = disk;
+        this.log = log;
         ChunkFinder.Memory memory = new ChunkFinder.Memory() {
             @Override public List<String> lines(String name) {
                 Path file = file(name);
@@ -60,7 +76,30 @@ public final class StashFinder {
     public void chunk(String server, String dimension, int x, int z, int minSection, ChunkSection[] sections, BlockEntityInfo[] entities) {
         ChunkFinder.Scanned scanned = finder.scan(new Received(x, z, minSection, sections, entities));
         long now = now();
-        disk.run(() -> finder.add(server, dimension, scanned, now));
+        disk.run(() -> {
+            finder.add(server, dimension, scanned, now);
+            if (!where.equals(dimension)) recent.clear();
+            where = dimension;
+            long key = ChunkKey.of(x, z);
+            recent.remove(key);
+            if (!scanned.isEmpty()) recent.put(key, scanned);
+        });
+    }
+
+    /**
+     * It has flown around a find, so its notes get what was seen there.
+     * @param whole all the way around
+     * @param told  gets the find with its new notes, and only the new ones
+     */
+    public void wentAround(Find f, boolean whole, BiConsumer<Find, String> told) {
+        disk.run(() -> {
+            int cx = f.x() >> 4, cz = f.z() >> 4;
+            String seen = where.equals(f.dimension()) ? ChunkFinder.total(recent.values().stream().filter(s -> Math.max(Math.abs(s.x() - cx), Math.abs(s.z() - cz)) <= AROUND).toList()) : "";
+            // What came before a restart isn't known any more.
+            String text = (whole ? "Flown around once" : "Flown around only partly") + (seen.isEmpty() ? "" : f.time() < started ? ". Within 200 blocks there is at least this: " + seen : ". Seen within 200 blocks: " + seen);
+            Find now = log.note(f, text);
+            if (now != null) told.accept(now, text);
+        });
     }
 
     /** Once a second. */

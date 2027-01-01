@@ -31,7 +31,11 @@ public final class FindLog implements Finds {
         if (Files.exists(list)) for (String line : Files.readAllLines(list)) {
             try {
                 Find f = GSON.fromJson(line, Find.class);
-                if (f != null && f.dimension() != null && f.title() != null && f.why() != null) read.add(f);
+                if (f == null || f.dimension() == null || f.title() == null || f.why() == null) continue;
+                // A later line about the same one has the newer notes.
+                int at = index(read, f);
+                if (at < 0) read.add(f);
+                else read.set(at, f);
             } catch (JsonParseException e) {
                 // A line cut short by a crash.
             }
@@ -40,6 +44,26 @@ public final class FindLog implements Finds {
     }
 
     @Override public List<Find> all() { return List.copyOf(finds); }
+
+    private static int index(List<Find> in, Find f) {
+        // The newest are asked for most.
+        for (int i = in.size() - 1; i >= 0; i--) {
+            Find o = in.get(i);
+            if (o.time() == f.time() && o.x() == f.x() && o.y() == f.y() && o.z() == f.z() && o.title().equals(f.title()) && o.dimension().equals(f.dimension())) return i;
+        }
+        return -1;
+    }
+
+    /** Adds to the notes of a find. @return the find with them, or null when it isn't listed */
+    Find note(Find f, String more) {
+        int at = index(finds, f);
+        if (at < 0) return null;
+        Find old = finds.get(at), now = new Find(old.time(), old.dimension(), old.x(), old.y(), old.z(), old.title(), old.why() + ". " + more, old.big());
+        finds.set(at, now);
+        disk.append(list, GSON.toJson(now) + "\n");
+        disk.append(readable, "The " + old.title().toLowerCase(java.util.Locale.ROOT) + " at X " + old.x() + ", Y " + old.y() + ", Z " + old.z() + " in " + old.dimension() + ":\n  " + more + "\n\n");
+        return now;
+    }
 
     /** Something without a chest in it, such as the end of a trail. */
     public void add(Find f) {

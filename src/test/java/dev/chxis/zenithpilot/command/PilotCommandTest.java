@@ -154,6 +154,8 @@ class PilotCommandTest {
         does("pilot portal", "can't land");
         does("pilot portal through", "can't land");
         does("pilot ground off", "doesn't land");
+        does("pilot circle off", "flies on past");
+        does("pilot circle on", "once around each stash and base");
         does("pilot swap off", "saves false");
         does("pilot swap on", "saves true");
         does("pilot airplace off", "air false");
@@ -215,7 +217,7 @@ class PilotCommandTest {
     }
 
     @Test void wrongOnesChangeNothing() {
-        for (String c : List.of("pilot spiral 1000", "pilot goto 5", "pilot gap 0", "pilot goto 1 2 dance", "pilot box 1 2 3", "pilot lanes 9 400 50 0", "pilot goto 1 2 nether dance", "pilot goto 1 2 overworld dance", "pilot nether from", "pilot nether from far", "pilot goto nether", "pilot totems 0", "pilot totems never", "pilot swap", "pilot swap maybe", "pilot splits follow", "pilot splits follow x", "pilot splits follow 0", "pilot airplace")) {
+        for (String c : List.of("pilot spiral 1000", "pilot goto 5", "pilot gap 0", "pilot goto 1 2 dance", "pilot box 1 2 3", "pilot lanes 9 400 50 0", "pilot goto 1 2 nether dance", "pilot goto 1 2 overworld dance", "pilot nether from", "pilot nether from far", "pilot goto nether", "pilot totems 0", "pilot totems never", "pilot swap", "pilot swap maybe", "pilot circle", "pilot splits follow", "pilot splits follow x", "pilot splits follow 0", "pilot airplace")) {
             assertThrows(CommandSyntaxException.class, () -> run(c), c);
         }
         assertNull(course);

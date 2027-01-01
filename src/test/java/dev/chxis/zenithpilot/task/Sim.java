@@ -24,6 +24,9 @@ final class Sim implements Pilot {
     String trip;
     java.util.List<dev.chxis.zenithpilot.core.Item> items = java.util.List.of();
     int tookOff;
+    /** Someone plays on it, and how many rockets it has. */
+    boolean player;
+    int rockets = 128;
     boolean saves = true;
     Course course;
     /** Chunks along x for each z, counted from FAR west of zero. */
@@ -76,6 +79,6 @@ final class Sim implements Pilot {
     @Override public void startAgain() { }
     @Override public boolean savesElytra() { return saves; }
     @Override public PilotState state() {
-        return new PilotState("Some_One", online, queue, 7, false, online && !queue, paused, dimension, x, 200, z, (float) yaw, Math.hypot(vx, vz) * 20, 20, 20, 5, 400, 128, 1, "", "");
+        return new PilotState("Some_One", online, queue, 7, player, online && !queue, paused, dimension, x, 200, z, (float) yaw, Math.hypot(vx, vz) * 20, 20, 20, 5, 400, rockets, 1, "", "");
     }
 }

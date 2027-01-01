@@ -174,7 +174,7 @@ function showState() {
   }
   if (!s.inQueue) first = false;
   map.draw();
-  const key = s.finds + ' ' + s.lastFind;
+  const key = s.findsStamp;
   if (key !== findsKey) loadFinds(key);
 }
 
@@ -202,6 +202,7 @@ function jobNote(s, j) {
   if (s.playerInControl) return 'Someone is playing on the account.' + (on && on + 'afterwards.');
   if (s.paused) return 'Paused.' + (on && on + 'when you resume it.');
   if (!none && !s.trip && j.dimension !== s.dimension) return `Waiting. This belongs to the ${NAMES[j.dimension] ?? 'other dimension'}, and the bot is in the ${NAMES[s.dimension] ?? 'other dimension'}.`;
+  if (s.round) return s.round + '.' + (none ? '' : ' Then it goes on with this.');
   return none ? s.gliding ? 'It flies straight on until you give it one.' : 'It waits until you give it one.' : '';
 }
 

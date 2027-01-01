@@ -2,6 +2,12 @@ package dev.chxis.zenithpilot;
 
 public class Config {
     public Fly fly = new Fly();
+    public Finds finds = new Finds();
+
+    public static class Finds {
+        /** Flies once around each stash and base that is reported, and then goes on where it was. */
+        public boolean circle = true;
+    }
 
     public static class Fly {
         public boolean enabled = true;

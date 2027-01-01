@@ -24,6 +24,7 @@ import java.nio.file.Path;
 import java.util.List;
 
 import static com.zenith.Globals.CONFIG;
+import static com.zenith.Globals.saveConfigAsync;
 
 @Plugin(
     id = BuildConstants.PLUGIN_ID,
@@ -82,6 +83,7 @@ public class ZenithPilotPlugin implements ZenithProxyPlugin {
         if (parts == null) return;
 
         parts.tasks().shortestTrip(() -> config.fly.netherFrom);
+        parts.rounds(config.finds, () -> saveConfigAsync());
         pilot.onDanger(parts.tasks()::logOut);
         pilot.onStranger(parts.tasks()::logOutFor);
         api.registerModule(parts.module());

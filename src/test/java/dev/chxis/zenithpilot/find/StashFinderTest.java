@@ -110,6 +110,35 @@ class StashFinderTest {
         assertEquals(1, found.size());
     }
 
+    @Test void aRoundAddsToTheNotes() throws IOException {
+        StashFinder f = finder();
+        new Chunk(-5, 7).box(100, 40, BlockRegistry.CHEST, chest(ChestType.SINGLE), BlockEntityType.CHEST).send(f);
+        f.flush();
+        disk.awaitDone();
+        Find find = found.getFirst();
+        // What it sees on the round: more chests, a beacon, too little obsidian to mean anything, the first chunk again, and something far away.
+        new Chunk(-5, 7).box(100, 40, BlockRegistry.CHEST, chest(ChestType.SINGLE), BlockEntityType.CHEST).send(f);
+        new Chunk(4, 2).box(20, 40, BlockRegistry.CHEST, chest(ChestType.SINGLE), BlockEntityType.CHEST).block(1, 70, BlockRegistry.BEACON).send(f);
+        new Chunk(12, 7).box(20, 40, BlockRegistry.CHEST, chest(ChestType.SINGLE), BlockEntityType.CHEST).send(f);
+        List<String> told = new ArrayList<>();
+        f.wentAround(find, true, (now, text) -> told.add(now.title() + ": " + text));
+        disk.awaitDone();
+        assertEquals(List.of("Big stash: Flown around once. Seen within 200 blocks: chests: 120, beacons: 1"), told);
+        // In the same place of the list, also after a restart.
+        finder();
+        assertEquals(1, log.all().size());
+        assertEquals(find.why() + ". Flown around once. Seen within 200 blocks: chests: 120, beacons: 1", log.all().getFirst().why());
+        assertEquals(find.time(), log.all().getFirst().time());
+        f = finder();
+        new Chunk(4, 2).box(20, 40, BlockRegistry.CHEST, chest(ChestType.SINGLE), BlockEntityType.CHEST).send(f);
+        f.wentAround(log.all().getFirst(), false, (now, text) -> told.add(text));
+        disk.awaitDone();
+        assertEquals("Flown around only partly. Within 200 blocks there is at least this: chests: 20", told.getLast());
+        f.wentAround(new Find(1, "minecraft:overworld", 1, 2, 3, "Stash", "", false), true, (now, text) -> fail());
+        disk.awaitDone();
+        assertTrue(Files.readString(folder.resolve("finds.txt")).contains("Flown around once"));
+    }
+
     @Test void aFewChestsAreNothing() throws IOException {
         StashFinder f = finder();
         new Chunk(0, 0).box(10, 60, BlockRegistry.CHEST, chest(ChestType.SINGLE), BlockEntityType.CHEST).send(f);

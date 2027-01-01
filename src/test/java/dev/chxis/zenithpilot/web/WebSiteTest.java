@@ -168,6 +168,18 @@ class WebSiteTest {
         assertEquals(401, send(post("/api/do", "{\"do\":\"split\",\"number\":4}")).statusCode());
     }
 
+    @Test void roundsAroundFinds() throws Exception {
+        String cookie = login();
+        JsonNode state = json(send(to("/api/state").header("Cookie", cookie)));
+        assertTrue(state.path("circle").asBoolean());
+        assertEquals("Flying once around the stash", state.path("round").asString());
+        assertFalse(state.path("findsStamp").asString().isEmpty());
+        assertTrue(json(send(post("/api/do", "{\"do\":\"circle\",\"on\":false}").header("Cookie", cookie))).path("ok").asBoolean());
+        assertEquals(List.of("circle false"), asked);
+        assertEquals(400, send(post("/api/do", "{\"do\":\"circle\"}").header("Cookie", cookie)).statusCode());
+        assertEquals(401, send(post("/api/do", "{\"do\":\"circle\",\"on\":true}")).statusCode());
+    }
+
     @Test void theDaysBeforeToday() throws Exception {
         String cookie = login();
         assertEquals("[]", json(send(to("/api/days").header("Cookie", cookie))).path("days").toString());
@@ -514,6 +526,9 @@ class WebSiteTest {
             @Override public Answer goOnWith(long at) { return ok("go on with " + at); }
             @Override public List<Split> splits() { return List.of(new Split(4, false, "minecraft:the_end", 1.5, -2, 90, 5, Double.NaN, Double.NaN, true, false)); }
             @Override public Answer followSplit(int number) { return ok("split " + number); }
+            @Override public Answer circleFinds(boolean on) { return ok("circle " + on); }
+            @Override public boolean circlesFinds() { return true; }
+            @Override public String round() { return "Flying once around the stash"; }
             @Override public boolean isLoggedOut() { return true; }
             @Override public long backAt() { return 1234; }
             @Override public Answer netherFrom(int blocks) { return ok("nether from " + blocks); }

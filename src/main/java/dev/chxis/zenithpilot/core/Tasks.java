@@ -75,6 +75,11 @@ public interface Tasks {
     /** Whether to leave trails that go back and forth when a better one is known. */
     Answer zigzags(boolean leave);
     Answer gap(int chunks);
+    /** Whether it flies once around each stash and base that it finds. */
+    default boolean circlesFinds() { return false; }
+    default Answer circleFinds(boolean on) { return new Answer(false, "This can't fly around what it finds."); }
+    /** What it does on such a round, or null when it is on none. */
+    default String round() { return null; }
     Answer height(int y);
     /** Logs out for a while when a stranger is closer than this many blocks. 0 turns it off. */
     Answer strangers(int blocks);
