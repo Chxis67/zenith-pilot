@@ -939,7 +939,7 @@ public final class GroundWork extends Module implements Sky {
     private int burrows, landing;
     /** All walls of those. */
     private final Set<Cell> shut = new java.util.HashSet<>();
-    private static final int BURROWS = 4, BURROW_WALLS = 6, PLAIN = 16, LANDING = 20;
+    private static final int BURROWS = 4, BURROW_WALLS = 6, TUNNEL_WALLS = 4, PLAIN = 16, LANDING = 20;
 
     private boolean tunnels() { return order.trip && nether() && !inPortal() && (order.what == What.TUNNEL || fly.tripWork().digs()); }
 
@@ -955,6 +955,8 @@ public final class GroundWork extends Module implements Sky {
         var there = inTheWay();
         var next = Nook.here(this, feet, there);
         if (next.walls().size() > BURROW_WALLS || blocksLeft() < next.walls().size() || Bag.count(GroundWork::filler) - next.walls().size() < PLAIN || next.blocked(this, there)) return false;
+        // On its block in the air they would only keep it from digging, and there is nothing to put them against.
+        if (fly.tripWork().perched() && next.walls().size() > TUNNEL_WALLS) return false;
         burrows++;
         if (burrows == 1) shut.clear();
         shut.addAll(next.walls());

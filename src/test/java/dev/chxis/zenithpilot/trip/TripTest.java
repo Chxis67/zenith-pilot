@@ -467,6 +467,17 @@ class TripTest {
         }
     }
 
+    /** From a tunnel, from the air, from another tunnel: each kind begins anew, but together it ends. */
+    @Test void doesNotComeBackForEverFromTwoPlaces() {
+        Trip trip = inTheAir();
+        int back = 0;
+        for (int i = 0; i < 40; i++) if (trip.leaves(i % 2 * 60, 0, true) && (i % 3 > 0 || trip.leavesFlight(0, 0))) back++; else break;
+        assertEquals(6, trip.saved().allOuts - 1, "came back " + back + " times");
+        trip.again();
+        assertTrue(trip.leaves(0, 0, true));
+        for (int i = 0; i < 20; i++) assertTrue(trip.leaves(1000 * i, 0, true), "it gets on");
+    }
+
     /** Carried in fast it doesn't get the first block under itself. The second time it is slow already. */
     @Test void triesTheBlockInTheAirAgain() {
         Trip trip = inTheAir();
