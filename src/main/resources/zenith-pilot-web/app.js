@@ -152,6 +152,10 @@ function showState() {
   $('power').className = on ? '' : 'main';
   if (!on) $('power-sure').hidden = true;
   if (document.activeElement !== $('nether-from') && $('nether-from').dataset.now !== String(s.netherFrom)) $('nether-from').value = $('nether-from').dataset.now = s.netherFrom;
+  for (const one of document.querySelectorAll('[data-switch]')) if (!one.dataset.sent) {
+    one.checked = s[one.dataset.switch];
+    one.disabled = false;
+  }
   $('disk').textContent = s.mapFull ? 'The map is out of space. Only the age of new chunks is kept.' : `Map: ${number(s.mapMegabytes)} MB`;
   $('disk').className = s.mapFull ? 'bad' : '';
 
@@ -876,6 +880,11 @@ function listen() {
   $('nether-form').addEventListener('submit', e => {
     e.preventDefault();
     order({do: 'nether-from', blocks: +$('nether-from').value});
+  });
+  for (const one of document.querySelectorAll('[data-switch]')) one.addEventListener('change', async () => {
+    one.dataset.sent = '1'; // what the site asked before this doesn't change it back
+    if (!await order({do: one.dataset.switch, on: one.checked})) one.checked = !one.checked;
+    setTimeout(() => delete one.dataset.sent, 500);
   });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') closeCard();

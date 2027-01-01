@@ -16,7 +16,7 @@ import java.util.stream.Collectors;
  * @param wear       elytra durability it may take
  * @param durability what its elytras have until the last one is used up, as if all had Unbreaking III
  * @param climb      rockets to get up there
- * @param plate      whether it has a chestplate to save the elytra with
+ * @param plate      whether it saves the elytra with a chestplate: it has one, and that isn't turned off
  * @param needs      empty when it isn't known what the account has
  */
 public record Way(double blocks, double seconds, double wear, double durability, int climb, boolean plate, List<Need> needs) {
@@ -35,16 +35,19 @@ public record Way(double blocks, double seconds, double wear, double durability,
     private static final int WORN_OUT = 18;
     private static final int UNBREAKING = 3;
 
-    /** From where the account is, or null when it isn't in the overworld. */
-    public static Way from(PilotState s, List<Item> items, double x, double z, double pace) {
-        return in(s) ? of(s, items, Math.hypot(x - s.x(), z - s.z()), pace) : null;
+    /**
+     * From where the account is, or null when it isn't in the overworld.
+     * @param saves see {@link Pilot#savesElytra}
+     */
+    public static Way from(PilotState s, List<Item> items, double x, double z, double pace, boolean saves) {
+        return in(s) ? of(s, items, Math.hypot(x - s.x(), z - s.z()), pace, saves) : null;
     }
 
     /** For so many blocks from here on, or null when it isn't in the overworld. */
-    public static Way of(PilotState s, List<Item> items, double blocks, double pace) {
+    public static Way of(PilotState s, List<Item> items, double blocks, double pace, boolean saves) {
         if (!in(s) || !Double.isFinite(blocks)) return null;
         double seconds = blocks / Math.max(1, pace);
-        boolean plate = plate(items);
+        boolean plate = saves && plate(items);
         double wear = seconds / 3600 * (plate ? SAVED : WORN), durability = durability(items);
         double low = TOP - (Double.isFinite(s.y()) ? s.y() : 64);
         // In the air it is up already, or it was told to fly lower.
@@ -66,7 +69,7 @@ public record Way(double blocks, double seconds, double wear, double durability,
     }
 
     /** Seconds the elytras last in the overworld after so much durability is used. */
-    public static double lasts(List<Item> items, double used) { return Math.max(0, durability(items) - used) / (plate(items) ? SAVED : WORN) * 3600; }
+    public static double lasts(List<Item> items, double used, boolean saves) { return Math.max(0, durability(items) - used) / (saves && plate(items) ? SAVED : WORN) * 3600; }
 
     private static boolean in(PilotState s) { return s != null && s.online() && !s.inQueue() && s.dimension() != null && s.dimension().endsWith("overworld"); }
 

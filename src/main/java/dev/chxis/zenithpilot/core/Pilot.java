@@ -42,6 +42,14 @@ public interface Pilot {
     default boolean canPause() { return !inTheNether(); }
     /** Whether it takes the orders to land. */
     default void groundWork(boolean on) {}
+    /** Whether it wears the chestplate while it glides, so that the elytra hardly wears. That it may, not that it does right now. */
+    default boolean savesElytra() { return true; }
+    /** Off, it wears the elytra all the time. Never makes the account fall. */
+    default Tasks.Answer saveElytra(boolean on) { return new Tasks.Answer(false, "This can't be changed here."); }
+    /** Whether it builds portals in the air. Blocks that save its life in the nether don't depend on it. */
+    default boolean airPortals() { return true; }
+    /** Refused while it is on a trip, lands or builds: it may stand on such a portal, and has to know that. */
+    default Tasks.Answer airPortals(boolean on) { return new Tasks.Answer(false, "This can't be changed here."); }
     /** Logs out for a while when a stranger is closer than this many blocks. 0 turns it off. */
     default void strangers(int blocks) {}
     /** What the account has with it. Only for looking. */

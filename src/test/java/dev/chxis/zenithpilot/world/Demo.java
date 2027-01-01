@@ -191,6 +191,19 @@ public final class Demo {
                 return new Tasks.Answer(true, "It can't wait in the air in the nether, so it logs out. When you start it, it goes on with the trip.");
             }
             @Override public int heldSlot() { return 37; }
+            private volatile boolean swap = true, airplace = true;
+            @Override public boolean savesElytra() { return swap; }
+            @Override public Tasks.Answer saveElytra(boolean on) {
+                swap = on;
+                return new Tasks.Answer(true, on ? "It saves the elytra with the chestplate again, as soon as that is safe."
+                    : "It wears the elytra all the time now, which costs about 18 durability a minute, so a new one with Unbreaking III lasts about 23 minutes.");
+            }
+            @Override public boolean airPortals() { return airplace; }
+            @Override public Tasks.Answer airPortals(boolean on) {
+                if (trip[0] != null) return new Tasks.Answer(false, "It is on a trip, and builds all portals of a trip the same way. Try again after it. If the server takes no blocks in the air, it builds on the ground by itself.");
+                airplace = on;
+                return new Tasks.Answer(true, on ? "It builds portals in the air, from the next one on." : "It builds portals on the ground from the next one on, where it has to find a good place first and monsters can reach it.");
+            }
             @Override public PilotState state() {
                 look.run();
                 return state[0];
@@ -226,7 +239,7 @@ public final class Demo {
             }
             @Override public dev.chxis.zenithpilot.core.Choice choose(double x, double z) {
                 PilotState s = pilot.state();
-                return dev.chxis.zenithpilot.core.Choice.of(dev.chxis.zenithpilot.core.Way.from(s, pilot.items(), x, z, pace()), dev.chxis.zenithpilot.core.NetherTrip.from(s, pilot.items(), x, z), pilot.refuseTrip(x, z), from, dev.chxis.zenithpilot.task.Times::text);
+                return dev.chxis.zenithpilot.core.Choice.of(dev.chxis.zenithpilot.core.Way.from(s, pilot.items(), x, z, pace(), pilot.savesElytra()), dev.chxis.zenithpilot.core.NetherTrip.from(s, pilot.items(), x, z), pilot.refuseTrip(x, z), from, dev.chxis.zenithpilot.task.Times::text);
             }
             @Override public Answer travel(double x, double z, There t, boolean nether) {
                 var c = choose(x, z);

@@ -193,7 +193,7 @@ public final class FlightTasks implements Tasks {
     @Override public Choice choose(double x, double z) {
         PilotState s = pilot.state();
         List<Item> items = pilot.items();
-        Way way = Way.from(s, items, x, z, pace);
+        Way way = Way.from(s, items, x, z, pace, pilot.savesElytra());
         return way == null ? Choice.NONE : Choice.of(way, NetherTrip.from(s, items, x, z, pilot.totemsNeeded()), pilot.refuseTrip(x, z), netherFrom(), Times::text);
     }
 
@@ -467,7 +467,7 @@ public final class FlightTasks implements Tasks {
     private Way rest() {
         Flight now = flight;
         Vec2 from = place();
-        return now == null || from == null || pilot.trip() != null || !current.equals(dimension) ? null : Way.of(pilot.state(), pilot.items(), now.left(from), pace);
+        return now == null || from == null || pilot.trip() != null || !current.equals(dimension) ? null : Way.of(pilot.state(), pilot.items(), now.left(from), pace, pilot.savesElytra());
     }
 
     /** For the answer to an order. Whoever gave it knows it then. */

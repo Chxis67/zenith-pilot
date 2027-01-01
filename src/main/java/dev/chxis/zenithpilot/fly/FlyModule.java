@@ -117,8 +117,6 @@ public final class FlyModule extends Module implements Pilot {
     private static final int SEE_AHEAD = 12 * 16;
     /** Where a dive turns into a climb. */
     private static final double PULL_UP_PITCH = 10, STILL_SINKING = -0.2, SINKING_AGAIN = -0.1;
-    /** Rests longer than this are worth a message. */
-    private static final int LONG_REST = 3 * SaverWatch.MINUTE;
     /** Health, items and where we are have to arrive first. */
     private static final int JOIN_WAIT = 40;
     /** In the nether: ticks until it is clear that nobody flies it, and blocks that are more than a jump. */
@@ -215,6 +213,46 @@ public final class FlyModule extends Module implements Pilot {
     @Override public void totems(int limit) {
         config.netherTotems = limit;
         saveConfigAsync();
+    }
+    @Override public boolean savesElytra() { return config.saveElytra; }
+
+    /**
+     * Only the setting, between two ticks. Off, the next tick takes the same way out as for a meal or a player who joins: the
+     * elytra goes on with the next start of the glide, and stays on. On, it waits for everything it always waits for.
+     */
+    @Override public Answer saveElytra(boolean on) {
+        onBot(() -> {
+            if (on && !config.saveElytra) watch.tryAgain();
+            config.saveElytra = on;
+            saveConfigAsync();
+        });
+        return new Answer(true, on ? "It saves the elytra with the chestplate again, as soon as that is safe."
+            : "It wears the elytra all the time now, which costs about 18 durability a minute, so a new one with Unbreaking III lasts about 23 minutes.");
+    }
+
+    @Override public boolean airPortals() { return config.skyPortal; }
+
+    /** Never in the middle of something: whether it stands on a platform in the air, and has to open the elytra when it falls off, is only looked at with this on. */
+    @Override public Answer airPortals(boolean on) {
+        if (on != config.skyPortal && builds() != null) return new Answer(false, builds());
+        onBot(() -> {
+            if (on == config.skyPortal) return;
+            String why = builds(); // it may have begun in between
+            if (why != null) {
+                tell("Portals in the air are still turned " + (on ? "off. " : "on. ") + why);
+                return;
+            }
+            config.skyPortal = on;
+            saveConfigAsync();
+        });
+        return new Answer(true, on ? "It builds portals in the air, from the next one on."
+            : "It builds portals on the ground from the next one on, where it has to find a good place first and monsters can reach it.");
+    }
+
+    /** Why portals can't change now, or null. */
+    private String builds() {
+        if (trip.busy()) return "It is on a trip, and builds all portals of a trip the same way. Try again after it. If the server takes no blocks in the air, it builds on the ground by itself.";
+        return ground.busy() ? "It is landing, building, or standing where it landed. Try again when it flies." : null;
     }
     @Override public int totemsNeeded() { return Totems.needed(config.netherTotems); }
 
@@ -847,7 +885,7 @@ public final class FlyModule extends Module implements Pilot {
         ticks++;
         // Whoever sank on the last tick doesn't count as floating, however long nothing comes from them.
         boolean sinks = BOT.getVelocity().getY() < STILL_SINKING;
-        boolean wear = guest() || !early && !sinks && missingTicks > WAIT_WITH_PLATE;
+        boolean wear = guest() || !config.saveElytra || !early && !sinks && missingTicks > WAIT_WITH_PLATE;
         // After a teleport it doesn't fly yet, but the server goes on counting.
         if (flying || inAir) steady.hold(answer, wear, early ? config.restartTicks : WAIT_WITH_PLATE, !sinks, BOT.getYaw(), BOT.getPitch());
         // The server only looks for a glide when something comes from us. Without one, this would count as floating.
@@ -1501,10 +1539,10 @@ public final class FlyModule extends Module implements Pilot {
 
     private void restNews() {
         String why = watch.news();
-        if (why == null) return;
-        String text = why + ", so it wears the elytra normally for " + watch.rest() / 20 + " seconds.";
-        if (watch.rest() > LONG_REST) tell(text);
-        else info(text);
+        if (why != null) info(why + ", so it wears the elytra normally for " + watch.rest() / 20 + " seconds.");
+        String last = watch.stopped();
+        if (last != null) tell("Saving the elytra with the chestplate has stopped working. " + last + ". It flies on with the elytra on, which costs about 18 durability a minute, and tries again every 10 minutes or sooner."
+            + " To stop that, turn it off on the website or with: pilot swap off. This is only told once, until it has worked well again.");
     }
 
     // ---- what others see ----

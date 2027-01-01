@@ -19,7 +19,7 @@ class WayTest {
     private static final PilotState UP = at("minecraft:overworld", 500, true);
 
     @Test void glidingTakesLittle() {
-        Way w = Way.from(UP, List.of(elytra(432, 3), elytra(118, 3), PLATE, rockets(20)), 109_000, 0, 30);
+        Way w = Way.from(UP, List.of(elytra(432, 3), elytra(118, 3), PLATE, rockets(20)), 109_000, 0, 30, true);
         assertEquals(108_000, w.blocks(), 1e-6);
         assertEquals(3600, w.seconds(), 1e-6);
         assertEquals(Way.SAVED, w.wear(), 1e-6, "an hour");
@@ -30,28 +30,39 @@ class WayTest {
     }
 
     @Test void withoutAChestplateTheElytraWearsOut() {
-        Way w = Way.from(UP, List.of(elytra(432, 3), rockets(20)), 109_000, 0, 30);
+        Way w = Way.from(UP, List.of(elytra(432, 3), rockets(20)), 109_000, 0, 30, true);
         assertEquals(Way.WORN, w.wear(), 1e-6);
         assertFalse(w.enough());
         assertEquals("666 more elytra durability", w.missing());
     }
 
-    @Test void unbreakingCounts() { assertEquals(414 / 4.0, Way.from(UP, List.of(elytra(432, 0), PLATE), 0, 0, 30).durability(), 1e-6); }
+    /** 18 durability a minute, as measured, however many chestplates it has. */
+    @Test void withTheSavingOffTheElytraWearsOut() {
+        var items = List.of(elytra(432, 3), elytra(118, 3), PLATE, rockets(20));
+        Way w = Way.from(UP, items, 1000 + 30 * 600, 0, 30, false);
+        assertFalse(w.plate());
+        assertEquals(180, w.wear(), 1e-6, "ten minutes");
+        assertEquals("566 more elytra durability", Way.from(UP, items, 109_000, 0, 30, false).missing());
+        assertEquals(514 / 18.0 * 60, Way.lasts(items, 0, false), 1e-6);
+        assertEquals(514 / Way.SAVED * 3600, Way.lasts(items, 0, true), 1e-6);
+    }
+
+    @Test void unbreakingCounts() { assertEquals(414 / 4.0, Way.from(UP, List.of(elytra(432, 0), PLATE), 0, 0, 30, true).durability(), 1e-6); }
 
     @Test void fromTheGroundItNeedsRockets() {
         var items = new ArrayList<>(List.of(elytra(432, 3), PLATE, rockets(20)));
-        Way w = Way.from(at("overworld", 64, false), items, 5000, 0, 30);
+        Way w = Way.from(at("overworld", 64, false), items, 5000, 0, 30, true);
         assertEquals(14, w.climb());
         assertEquals("10 more rockets", w.missing());
         items.add(new Item(13, "red_shulker_box", 1, 0, 0, new Item.Look(null, false, 0, List.of(), null, -1, null, 0, List.of(rockets(64)))));
-        assertEquals(64, Way.from(at("overworld", 64, false), items, 5000, 0, 30).needs().getFirst().boxed());
-        assertEquals(0, Way.from(at("overworld", 210, true), items, 5000, 0, 30).climb(), "in the air it was told to fly that low");
+        assertEquals(64, Way.from(at("overworld", 64, false), items, 5000, 0, 30, true).needs().getFirst().boxed());
+        assertEquals(0, Way.from(at("overworld", 210, true), items, 5000, 0, 30, true).climb(), "in the air it was told to fly that low");
     }
 
     @Test void onlyWhenItIsKnown() {
-        assertNull(Way.from(at("the_nether", 90, true), List.of(), 0, 0, 30));
-        assertNull(Way.of(UP, List.of(), Double.NaN, 30), "something without an end");
-        Way w = Way.from(UP, List.of(), 0, 0, 30);
+        assertNull(Way.from(at("the_nether", 90, true), List.of(), 0, 0, 30, true));
+        assertNull(Way.of(UP, List.of(), Double.NaN, 30, true), "something without an end");
+        Way w = Way.from(UP, List.of(), 0, 0, 30, true);
         assertTrue(w.enough() && w.needs().isEmpty(), "the inventory isn't here yet");
     }
 

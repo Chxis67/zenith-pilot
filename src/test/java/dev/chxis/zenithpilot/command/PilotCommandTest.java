@@ -38,7 +38,7 @@ class PilotCommandTest {
     private final CommandDispatcher<CommandContext> dispatcher = new CommandDispatcher<>();
     private FlightTasks tasks;
     private Course course;
-    private boolean pictures = true;
+    private boolean pictures = true, saves = true;
     private List<dev.chxis.zenithpilot.core.Item> items = List.of();
 
     private final Pilot pilot = new Pilot() {
@@ -48,6 +48,9 @@ class PilotCommandTest {
         @Override public boolean paused() { return false; }
         @Override public void flyAbove(int y) { asked.add("height " + y); }
         @Override public List<dev.chxis.zenithpilot.core.Item> items() { return items; }
+        @Override public boolean savesElytra() { return saves; }
+        @Override public Tasks.Answer saveElytra(boolean on) { return new Tasks.Answer(true, "saves " + (saves = on)); }
+        @Override public Tasks.Answer airPortals(boolean on) { return new Tasks.Answer(false, "air " + on); }
         @Override public PilotState state() {
             return new PilotState("Some_One", true, false, 0, false, true, false, "overworld", 800, 210, -1600, 0, 31, 18, 20, 6, 390, 640, 1, "Climbing", "");
         }
@@ -151,6 +154,10 @@ class PilotCommandTest {
         does("pilot portal", "can't land");
         does("pilot portal through", "can't land");
         does("pilot ground off", "doesn't land");
+        does("pilot swap off", "saves false");
+        does("pilot swap on", "saves true");
+        does("pilot airplace off", "air false");
+        does("pilot airplace on", "air true");
         does("pilot updates 30", "every 30 min");
         does("pilot updates 0", "No more");
         does("pilot logout", "stays out");
@@ -166,6 +173,8 @@ class PilotCommandTest {
         does("pilot goto 9000000 -1600", "Careful: that probably won't last");
         assertFalse(run("pilot goto 108800 -1600 nether").description().contains("Usually"), "only when it goes");
         does("pilot nether 80800 -1600", "Usually about 11 min", "counts with 36 min");
+        run("pilot swap off");
+        does("pilot goto 108800 -1600", "Saving the elytra is turned off", "about 1,080 of its 103 elytra durability", "Careful: that probably won't last");
     }
 
     @Test void suggestions() throws CommandSyntaxException {
@@ -177,7 +186,7 @@ class PilotCommandTest {
     }
 
     @Test void wrongOnesChangeNothing() {
-        for (String c : List.of("pilot spiral 1000", "pilot goto 5", "pilot gap 0", "pilot goto 1 2 dance", "pilot box 1 2 3", "pilot lanes 9 400 50 0", "pilot goto 1 2 nether dance", "pilot goto 1 2 overworld dance", "pilot nether from", "pilot nether from far", "pilot goto nether", "pilot totems 0", "pilot totems never")) {
+        for (String c : List.of("pilot spiral 1000", "pilot goto 5", "pilot gap 0", "pilot goto 1 2 dance", "pilot box 1 2 3", "pilot lanes 9 400 50 0", "pilot goto 1 2 nether dance", "pilot goto 1 2 overworld dance", "pilot nether from", "pilot nether from far", "pilot goto nether", "pilot totems 0", "pilot totems never", "pilot swap", "pilot swap maybe", "pilot airplace")) {
             assertThrows(CommandSyntaxException.class, () -> run(c), c);
         }
         assertNull(course);

@@ -171,6 +171,15 @@ class WebSiteTest {
         assertEquals(400, send(post("/api/do", "{\"do\":\"nether-from\",\"blocks\":-1}").header("Cookie", cookie)).statusCode());
         assertEquals(15_000, json(send(to("/api/state").header("Cookie", cookie))).path("netherFrom").asInt());
 
+        // The two switches.
+        JsonNode was = json(send(to("/api/state").header("Cookie", cookie)));
+        assertTrue(was.path("swap").asBoolean() && was.path("airplace").asBoolean());
+        assertEquals("saves false", json(send(post("/api/do", "{\"do\":\"swap\",\"on\":false}").header("Cookie", cookie))).path("text").asString());
+        assertFalse(json(send(to("/api/state").header("Cookie", cookie))).path("swap").asBoolean());
+        assertFalse(json(send(post("/api/do", "{\"do\":\"airplace\",\"on\":false}").header("Cookie", cookie))).path("ok").asBoolean());
+        for (String wrong : List.of("{\"do\":\"swap\"}", "{\"do\":\"swap\",\"on\":\"no\"}", "{\"do\":\"airplace\",\"on\":0}"))
+            assertEquals(400, send(post("/api/do", wrong).header("Cookie", cookie)).statusCode());
+
         // Ending a running trip, and the place it was sent to.
         assertFalse(json(send(post("/api/do", "{\"do\":\"stop-trip\"}").header("Cookie", cookie))).path("ok").asBoolean());
         assertEquals(403, send(to("/api/do").POST(BodyPublishers.ofString("{\"do\":\"stop-trip\"}")).header("Cookie", cookie)).statusCode());
@@ -428,8 +437,12 @@ class WebSiteTest {
             @Override public void flyAbove(int y) { }
             @Override public List<Item> items() { return List.of(new Item(9, "elytra", 1, 253, 432), new Item(36, "firework_rocket", 64, 0, 0)); }
             @Override public PilotState state() { return now; }
+            @Override public boolean savesElytra() { return saves; }
+            @Override public Tasks.Answer saveElytra(boolean on) { return new Tasks.Answer(true, "saves " + (saves = on)); }
+            @Override public Tasks.Answer airPortals(boolean on) { return new Tasks.Answer(false, "It is on a trip."); }
         };
     }
+    private volatile boolean saves = true;
 
     private Tasks tasks() {
         return new Tasks() {
