@@ -157,3 +157,11 @@ Map Link fetches them from the website's server: `GET /xaero/new?since=<the X-Ne
 ## The code
 
 Packages `dev.chxis.stashfinder.*` are copies from Chxis Tools, a mod of mine that isn't public, without any game code. They are changed there first and then copied here. Only `finder/ChunkFinder.java` and `flight/PatternFile.java` were made for this plugin.
+
+## License
+
+Copyright (C) 2026-2027 Chxis
+
+Zenith Pilot is free software under the [GNU General Public License, version 3](LICENSE) (GPL-3.0-only). You may use, change and share it. Whoever shares it, changed or not, has to share the source code under the same license. It comes without any warranty, so use an account and items that you can afford to lose.
+
+That includes the packages copied from Chxis Tools. ZenithProxy is a separate program with its own license, the AGPL-3.0, which the GPL allows to be combined with this one.
