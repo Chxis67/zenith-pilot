@@ -54,6 +54,7 @@ public final class SkyServer {
             if (sim.room(x, y, z + dz / 40)) z += dz / 40;
         }
         put(x, y, z);
+        sim.pushedUntil = sim.tick + 4;
     }
 
     public void put(double x, double y, double z) {
