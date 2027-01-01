@@ -92,6 +92,8 @@ final class TripWork {
     private static final int CHART = 1100, CHART_EVERY = 200;
     /** After it came out under the sea it looks for land further off. */
     private static final int WIDE_CHART = 2900;
+    /** Ticks between two looks at all the land further out, which is a lot to read. */
+    private static final int FAR_EVERY = 1200;
     /** From there it walks to a portal that burns. */
     private static final int BESIDE = 7;
     /** By then it has gone from where the monster was. */
@@ -130,7 +132,7 @@ final class TripWork {
     private volatile Coasts coasts = (x, z, blocks) -> Coast.NOTHING;
     private volatile Coast coast = Coast.NOTHING;
     private final AtomicBoolean charting = new AtomicBoolean();
-    private int sinceChart = CHART_EVERY;
+    private int sinceChart = CHART_EVERY, charted;
     private Do now;
     private Work flown = Work.BUSY;
     private Arrival.Verdict verdict;
@@ -179,10 +181,12 @@ final class TripWork {
     /** The disk is slow, so that happens elsewhere. */
     private void chart() {
         trip.coast(coast);
-        if (++sinceChart < CHART_EVERY || !charting.compareAndSet(false, true)) return;
+        int around = trip.looksFar() ? Trip.FAR : trip.saved().seas.isEmpty() ? CHART : WIDE_CHART;
+        if (around > charted) sinceChart = FAR_EVERY;
+        if (++sinceChart < (around == Trip.FAR ? FAR_EVERY : CHART_EVERY) || !charting.compareAndSet(false, true)) return;
         sinceChart = 0;
+        charted = around;
         var exit = trip.exit();
-        int around = trip.saved().seas.isEmpty() ? CHART : WIDE_CHART;
         EXECUTOR.execute(() -> {
             try {
                 coast = coasts.around(exit.x(), exit.z(), around);
@@ -278,6 +282,7 @@ final class TripWork {
         FlyModule.onBot(() -> {
             coast = Coast.NOTHING;
             sinceChart = CHART_EVERY;
+            charted = 0;
             forget();
             ground.sky().begin();
             been.clear();
