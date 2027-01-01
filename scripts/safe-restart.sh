@@ -20,6 +20,8 @@ B=/srv/zenith/$3
 [ "$(sha256sum /tmp/zp-new.jar | cut -c1-16)" = "$2" ] || { echo "wrong file, nothing touched"; exit 1; }
 sudo mkdir -m 700 $B || exit 1
 sudo cp -a $J $A/config.json $C/zenith-pilot.json $C/zenith-pilot/task.json $C/zenith-pilot/website.json $C/zenith-pilot/finds.txt $B/ || { echo "backup failed, nothing touched"; exit 1; }
+# Files that only newer versions have.
+for f in kept-patterns.json portals.txt; do sudo test ! -e $C/zenith-pilot/$f || sudo cp -a $C/zenith-pilot/$f $B/ || { echo "backup failed, nothing touched"; exit 1; }; done
 swap() { # logs out first, so nothing can happen to it while the program is off
   date +%T; say 'pilot logout'; sleep 5; sudo systemctl stop zenith@acc101; sleep 1
   pgrep -u zenith java > /dev/null && { echo "still running, stopped here"; exit 1; }
