@@ -36,7 +36,10 @@ public final class Portals {
             read = PortalFile.read(file);
             if (read.damaged > 0) problem.accept(read.damaged + " lines of " + file.getFileName() + " can't be read and are left out");
             // Also because the next line would otherwise be added to half a line.
-            if (read.damaged > 0 || read.replaced > UNTIDY) disk.replace(file, read::text);
+            if (read.damaged > 0 || read.replaced > UNTIDY) {
+                String tidy = read.text();
+                disk.replace(file, () -> tidy);
+            }
         } catch (IOException | RuntimeException e) {
             problem.accept("The nether portals seen until now can't be read: " + e);
             read = new PortalFile();
