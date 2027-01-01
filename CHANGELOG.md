@@ -12,6 +12,7 @@ the nether, comes out near the mark and flies on. It goes on the account when fi
 - It shows what the way takes before the start, also for the overworld, and a realistic "usually" time for the nether. `.pilot goto` says it too, and it warns once when it probably won't last.
 - The goal is on the map, with a line to it and what is left. A running nether trip can be ended from the website.
 - "Current job" on the website: what the bot works on, how far that is, and the same on the map.
+- A spiral, lanes or an unfinished box that something else replaces is kept with its spot. `.pilot saved` and the website list the last five, and `.pilot continue` or "Go on with it" goes on with one. It never goes back by itself. `.pilot continue [number] nether` goes there through the nether.
 - Every colour on the map can be changed, under "Layers".
 - Changing between overworld and nether on the map goes to where the bot is.
 - Saving the elytra with the chestplate and building portals in the air can be turned off, on the website and with `.pilot swap off` and `.pilot airplace off`. What a way takes counts with that.

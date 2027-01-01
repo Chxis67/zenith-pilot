@@ -6,6 +6,7 @@ import dev.chxis.stashfinder.flight.Heading;
 import dev.chxis.stashfinder.flight.Pattern;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -47,7 +48,7 @@ final class Legs {
         this.yaw = yaw;
         this.right = right;
         this.gap = laneGap = gap;
-        java.util.Arrays.fill(seen, gap);
+        Arrays.fill(seen, gap);
     }
 
     static Legs spiral(Vec2 start, double yaw, int gap) {
@@ -318,6 +319,22 @@ final class Legs {
             if (!l.next()) return Double.NaN;
         }
         return l.laneGap == laneGap && l.start().distance(start()) < 0.01 && l.end().distance(end()) < 0.01 ? sum : Double.NaN;
+    }
+
+    /** About how many blocks of it are flown, also when the gap has changed. Lanes beside a box that is done only count from there on. */
+    double flownAbout(double progress) {
+        double now = length() - left(progress), lane = far - near;
+        if (besideBox()) return s <= depth ? 0 : (Math.floor((s - depth) / (laneGap * 16.0)) + (turning() ? 1 : 0)) * lane + now;
+        double before = flown();
+        return Double.isNaN(before) ? chunks(progress) * 16 / gap : before + now;
+    }
+
+    /** Whether the other one has the same lines and is not further along them. Only when that is certain. */
+    boolean covers(double progress, Legs o, double its) {
+        if (shape != o.shape || x != o.x || z != o.z || yaw != o.yaw || right != o.right || gap != o.gap) return false;
+        if (near != o.near || far != o.far || length != o.length || depth != o.depth || shifted != o.shifted) return false;
+        if (leg != o.leg) return leg > o.leg && !Double.isNaN(flown()) && !Double.isNaN(o.flown());
+        return a == o.a && s == o.s && toA == o.toA && toS == o.toS && laneGap == o.laneGap && Arrays.equals(out, o.out) && Arrays.equals(seen, o.seen) && progress >= its;
     }
 
     /** Chunks that are searched. */

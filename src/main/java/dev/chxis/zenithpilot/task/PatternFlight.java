@@ -13,6 +13,9 @@ import java.util.function.DoubleSupplier;
  * corner can't cause circling.
  */
 final class PatternFlight extends Flight {
+    /** Seconds. */
+    private static final int HARDLY_BEGUN = 60;
+
     private final Legs legs;
     /** Blocks per second, for the time left. */
     private final DoubleSupplier pace;
@@ -73,6 +76,9 @@ final class PatternFlight extends Flight {
     private double near() { return Math.max(50, 2 * radius() + drift()); }
     /** Before the spot, so we are lined up again when passing it. */
     private Vec2 joinAt() { return legs.point(legs.progress(spot) - 2 * near()); }
+
+    /** Not a box that is done, and nothing that has hardly begun. */
+    synchronized boolean isWorthKeeping() { return !arriving && !done && legs.flownAbout(legs.progress(spot)) >= HARDLY_BEGUN * Math.max(1, pace.getAsDouble()); }
 
     /** The box is done, and flying goes on beside it. */
     synchronized void goOn() {

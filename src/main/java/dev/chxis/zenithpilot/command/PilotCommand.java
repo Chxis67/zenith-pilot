@@ -45,6 +45,7 @@ import static com.mojang.brigadier.arguments.IntegerArgumentType.integer;
 public final class PilotCommand extends Command {
     private static final Map<String, Float> DIRECTIONS = Map.of("south", 0f, "west", 90f, "north", 180f, "east", -90f);
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("d MMM HH:mm", Locale.ENGLISH);
+    private static final String NOTHING_KEPT = "Nothing is kept. When something else replaces a spiral, lanes or a box that isn't done, it is kept here.";
     private static final int ACROSS = 4096, SUGGESTIONS = 5;
 
     private final FlightTasks tasks;
@@ -87,6 +88,8 @@ public final class PilotCommand extends Command {
                         "trail <x> <z> <yaw>",
                         "zigzags <leave/follow>",
                         "gap <chunks/auto>",
+                        "saved",
+                        "continue [number] [nether]",
                         "height <y>",
                         "strangers <blocks/off>",
                         "land",
@@ -141,6 +144,9 @@ public final class PilotCommand extends Command {
                 .then(answer(literal("trail"), c -> tasks.trail())
                         .then(number("x").then(number("z").then(answer(argument("yaw", integer(-360, 360)), c -> tasks.trail(x(c), z(c), getInteger(c, "yaw")))))))
                 .then(literal("zigzags").then(answer(literal("leave"), c -> tasks.zigzags(true))).then(answer(literal("follow"), c -> tasks.zigzags(false))))
+                .then(literal("saved").executes(c -> { saved(c.getSource()); }))
+                .then(answer(literal("continue"), c -> goOn(1, false)).then(answer(literal("nether"), c -> goOn(backAlready() ? 0 : 1, true)))
+                        .then(answer(argument("number", integer(1)), c -> goOn(getInteger(c, "number"), false)).then(answer(literal("nether"), c -> goOn(getInteger(c, "number"), true)))))
                 .then(literal("gap").then(gap(c -> tasks.gap(getInteger(c, "gap")))).then(answer(literal("auto"), c -> tasks.gap(0))))
                 .then(literal("height").then(answer(argument("y", integer()), c -> tasks.height(getInteger(c, "y")))))
                 .then(literal("strangers").then(answer(argument("blocks", integer()), c -> tasks.strangers(getInteger(c, "blocks"))))
@@ -205,6 +211,32 @@ public final class PilotCommand extends Command {
         if (!on && pilot.inTheNether()) return new Answer(false, "It is on a trip and in the nether now, and couldn't get out of there without it.");
         pilot.groundWork(on);
         return new Answer(true, on ? "It can land and build a portal when you tell it to, and takes off with few rockets." : "It doesn't land any more.");
+    }
+
+    /** On the way back to a pattern over land. */
+    private boolean backAlready() { return tasks.job().back() != null; }
+
+    /** @param number as in the list, where 1 is the newest, or 0 for the one it is flying back to */
+    private Answer goOn(int number, boolean nether) {
+        if (number == 0) return tasks.goOnThroughNether(0);
+        var kept = tasks.kept();
+        if (kept.isEmpty()) return new Answer(false, NOTHING_KEPT);
+        return number > kept.size() ? new Answer(false, "There " + (kept.size() == 1 ? "is only one." : "are only " + kept.size() + ".") + " See them with: pilot saved") : nether ? tasks.goOnThroughNether(kept.get(number - 1).at()) : tasks.goOnWith(kept.get(number - 1).at());
+    }
+
+    private void saved(CommandContext c) {
+        var kept = tasks.kept();
+        StringBuilder text = new StringBuilder(kept.isEmpty() ? NOTHING_KEPT : "");
+        for (int i = 0; i < kept.size(); i++) {
+            var k = kept.get(i);
+            text.append("**").append(i + 1).append(".** ").append(k.text()).append("\nGoes on at ").append(Look.place(k.dimension(), k.x(), 0, k.z()).replace(", Y 0", "").replace("\n", ", "));
+            if (Double.isFinite(k.blocks())) text.append(String.format(Locale.ROOT, ", %,.0f blocks away, about %s", k.blocks(), Times.text(k.seconds())));
+            text.append("\nKept ").append(TIME.format(Instant.ofEpochMilli(k.at()).atZone(ZoneId.systemDefault())));
+            if (k.nether() != null) text.append("\n").append(k.nether());
+            text.append("\n\n");
+        }
+        if (!kept.isEmpty()) text.append("`.pilot continue 1` goes on with the newest.").append(tasks.keepsThis() ? " What it flies now is kept too then." : "");
+        title(c, "Kept to go on with", Tone.INFO).description(text.toString());
     }
 
     private interface Ask extends Function<com.mojang.brigadier.context.CommandContext<CommandContext>, Answer> { }

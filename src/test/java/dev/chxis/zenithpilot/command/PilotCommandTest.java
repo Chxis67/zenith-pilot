@@ -167,6 +167,23 @@ class PilotCommandTest {
         assertTrue(asked.containsAll(List.of("height 240", "out")));
     }
 
+    @Test void goesOnWithWhatWasReplaced() throws CommandSyntaxException {
+        does("pilot saved", "Nothing is kept");
+        does("pilot continue", "Nothing is kept");
+        does("pilot lanes here 9 400 south", "from here");
+        for (int i = 0; i < 200; i++) course.yaw(800, -1600 + i * 20, 30);
+        does("pilot goto 1000 -2000 circle", "circling", "is kept, so you can go on with it: pilot continue");
+        does("pilot saved", "**1.** Lanes, lane 1, gap 9", "Goes on at X 800, Z 2380 in the overworld", "3,980 blocks away, about 2 min", "Kept ", "`.pilot continue 1` goes on");
+        does("pilot continue 2", "There is only one.");
+        does("pilot continue 1", "Going on with this: Lanes, lane 1, gap 9", "X 800, Z 2380 (3,980 blocks");
+        does("pilot saved", "Nothing is kept");
+        does("pilot goto 0 0 circle", "is kept");
+        for (String c : List.of("pilot continue nether", "pilot continue 1 nether")) assertTrue(run(c).description().contains("Nothing was changed"), c);
+        does("pilot continue", "Going on with this");
+        does("pilot spiral", "is kept");
+        does("pilot continue", "Going on with this: Lanes");
+    }
+
     @Test void saysWhatItTakes() throws CommandSyntaxException {
         items = List.of(new dev.chxis.zenithpilot.core.Item(6, "elytra", 1, 432, 432), new dev.chxis.zenithpilot.core.Item(7, "netherite_chestplate", 1, 9, 9), new dev.chxis.zenithpilot.core.Item(12, "firework_rocket", 64, 0, 0));
         does("pilot goto 108800 -1600", "a spiral", "about 25 of its 103 elytra durability", "After that its elytras last about 3 hours");

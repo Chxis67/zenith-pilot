@@ -60,6 +60,9 @@ public final class FlightTasks implements Tasks {
     private final News news;
     private final Consumer<Find> notes;
     private final Disk disk;
+    private final KeptPatterns kept;
+    /** About the pattern that the last new task replaced, for its answer. */
+    private String replaced = "";
 
     private volatile Flight flight;
     /** Where the flight belongs. */
@@ -124,6 +127,7 @@ public final class FlightTasks implements Tasks {
         } else if (saved.target != null) flight = new PointFlight(saved.target, saved.circle, saved.arrived, saved.yaw);
         else if (saved.trail) flight = trail(saved.memory, saved.yaw);
         if (flight != null) flight.onSave(this::save);
+        kept = new KeptPatterns(folder.resolve("kept-patterns.json"), disk, now());
     }
 
     /** Goes on with what was saved. Call once, when the pilot is ready and before Zenith connects. */
@@ -174,7 +178,7 @@ public final class FlightTasks implements Tasks {
         String but = way.ok() ? pilot.warnTrip(x, z) : null;
         if (way.ok()) pilot.beginTrip(x, z);
         return way.ok() ? yes("Through the nether to about " + Flight.text(new Vec2(x, z)) + ". It lands at the next good place by day and makes a portal, and another one near the mark to come out. Then: "
-                + there.after().name().toLowerCase(Locale.ROOT) + ". End it with: pilot nether stop." + (but == null ? "" : "\n\nCareful: " + but)) : way;
+                + there.after().name().toLowerCase(Locale.ROOT) + ". End it with: pilot nether stop." + replaced + (but == null ? "" : "\n\nCareful: " + but)) : way;
     }
 
     /** @param blocks the shortest trip through the nether that isn't refused */
@@ -226,7 +230,7 @@ public final class FlightTasks implements Tasks {
             case CIRCLE -> "circling there";
             case STRAIGHT -> "straight on";
         };
-        return yes("Flying to " + Flight.text(to) + way(from, to) + ", then " + then + "." + offline() + careful());
+        return yes("Flying to " + Flight.text(to) + way(from, to) + ", then " + then + "." + replaced + offline() + careful());
     }
 
     /** How long one lane takes, for the answer. */
@@ -243,7 +247,7 @@ public final class FlightTasks implements Tasks {
         int chunks = gap == 0 ? usualGap() : gap;
         Vec2 start = here ? place() : new Vec2(x, z);
         fly(pattern(Legs.spiral(start, straight(heading()), chunks), start, !here));
-        return yes("Spiral " + (here ? "from here" : "around " + Flight.text(start) + way(place(), start)) + ", gap " + chunks + " chunks." + offline() + careful());
+        return yes("Spiral " + (here ? "from here" : "around " + Flight.text(start) + way(place(), start)) + ", gap " + chunks + " chunks." + replaced + offline() + careful());
     }
 
     @Override public synchronized Answer lanes(double x, double z, int gap, int laneLengthChunks, float yaw) {
@@ -253,7 +257,7 @@ public final class FlightTasks implements Tasks {
         int chunks = gap == 0 ? usualGap() : gap, length = laneLengthChunks == 0 ? LANE : laneLengthChunks;
         Vec2 start = here ? place() : new Vec2(x, z);
         fly(pattern(Legs.lanes(start, Float.isFinite(yaw) ? yaw : straight(heading()), chunks, length * 16.0), start, !here));
-        return yes(String.format(Locale.ROOT, "Lanes %s, %,d chunks long, gap %d chunks.", here ? "from here" : "from " + Flight.text(start) + way(place(), start), length, chunks) + offline() + careful());
+        return yes(String.format(Locale.ROOT, "Lanes %s, %,d chunks long, gap %d chunks.", here ? "from here" : "from " + Flight.text(start) + way(place(), start), length, chunks) + replaced + offline() + careful());
     }
 
     private Answer check(boolean here, double x, double z, There there) {
@@ -278,7 +282,7 @@ public final class FlightTasks implements Tasks {
         double seconds = (legs.length() + legs.after()) / pace;
         fly(pattern(legs, legs.start(), true));
         return yes(String.format(Locale.ROOT, "Searching %,d x %,d chunks with gap %d. That is about %s of flying, and %s to get there.", box.width(), box.depth(),
-                chunks, Times.text(seconds), from == null ? "some time" : Times.text(from.distance(legs.start()) / pace)) + offline() + careful());
+                chunks, Times.text(seconds), from == null ? "some time" : Times.text(from.distance(legs.start()) / pace)) + replaced + offline() + careful());
     }
 
     private static Box box(double x1, double z1, double x2, double z2) { return Box.of(chunk(x1), chunk(z1), chunk(x2), chunk(z2)); }
@@ -295,7 +299,7 @@ public final class FlightTasks implements Tasks {
         lastTrail = memory;
         trailDimension = current;
         fly(trail(memory, heading()));
-        return yes(goOn ? "Going on with the trail from " + Flight.text(memory.lastTrail()) + "." : "Following the trail it is flying along.");
+        return yes((goOn ? "Going on with the trail from " + Flight.text(memory.lastTrail()) + "." : "Following the trail it is flying along.") + replaced);
     }
 
     @Override public synchronized Answer trail(double x, double z, float yaw) {
@@ -311,7 +315,7 @@ public final class FlightTasks implements Tasks {
         lastTrail = new TrailBrain.Memory(to, yaw, 0, near, List.of(), same ? lastTrail.stops() : null);
         trailDimension = current;
         fly(trail(lastTrail, yaw));
-        return yes("Flying to the trail at " + Flight.text(to) + way(from, to) + ", then following it." + offline());
+        return yes("Flying to the trail at " + Flight.text(to) + way(from, to) + ", then following it." + replaced + offline());
     }
 
     /** Its branches are never lost. */
@@ -471,8 +475,9 @@ public final class FlightTasks implements Tasks {
     }
 
     /** For the answer to an order. Whoever gave it knows it then. */
-    private String careful() {
-        Way way = rest();
+    private String careful() { return careful(rest()); }
+
+    private String careful(Way way) {
         if (way == null || way.enough()) return "";
         warned = true;
         save();
@@ -634,20 +639,98 @@ public final class FlightTasks implements Tasks {
         return new TrailFlight(memory, yaw, (x, z) -> map.age(where, x, z), link::chunkLoaded, () -> System.nanoTime() / 1_000_000, () -> leaveZigzags);
     }
 
-    private void fly(Flight next) {
+    private void fly(Flight next) { fly(next, null); }
+
+    /** @param again the kept one that this is, or null */
+    private void fly(Flight next, KeptPatterns.One again) {
         rememberTrail();
+        KeptPatterns.One old = keepsThis() ? now() : null, gone = old == null && again == null ? null : kept.change(old, again);
+        replaced = old == null ? "" : (again == null ? " What it flew before is kept, so you can go on with it: pilot continue." : " What it flew until now is kept too.")
+                + (gone == null ? "" : " The oldest one had to make room for it: " + text(gone) + ", at " + Flight.text(gone.spot()) + ".");
         next.onSave(this::save);
         dimension = current;
         toldWaiting = warned = false;
         low = 0;
         flight = next;
-        since = System.currentTimeMillis();
+        since = again == null ? System.currentTimeMillis() : again.since();
         paused = false;
         pilot.follow(next);
         pilot.pause(false);
         pilot.takeOff();
         save();
+        if (again != null) kept.settle();
     }
+
+    /** The pattern that it flies as it is now, or null. */
+    private KeptPatterns.One now() {
+        if (!(flight instanceof PatternFlight p) || dimension == null) return null;
+        SavedTask s = new SavedTask();
+        p.store(s);
+        return new KeptPatterns.One(System.currentTimeMillis(), since, dimension, s.legs, s.spot);
+    }
+
+    private PatternFlight flight(KeptPatterns.One one) { return new PatternFlight(one.legs().copy(), one.spot(), false, () -> pace); }
+    private String text(KeptPatterns.One one) { return flight(one).describe(); }
+
+    @Override public boolean keepsThis() { return flight instanceof PatternFlight p && p.isWorthKeeping(); }
+
+    @Override public List<Kept> kept() {
+        PilotState s = pilot.state();
+        List<KeptPatterns.One> all = kept.all();
+        return all.stream().map(one -> {
+            Vec2 to = one.spot();
+            double blocks = isIn(s) && name(s.dimension()).equals(one.dimension()) ? to.distance(new Vec2(s.x(), s.z())) : Double.NaN;
+            String nether = blocks >= netherFrom() ? throughNether(to, all.indexOf(one) + 1 + " nether") : null;
+            return new Kept(one.kept(), one.dimension(), text(one), to.x(), to.z(), blocks, blocks / Math.max(1, pace), nether);
+        }).toList();
+    }
+
+    /** Why the nether is the better way to where a pattern goes on, and how to order that, or null. Nothing takes it by itself. */
+    private String throughNether(Vec2 to, String order) {
+        Choice way = choose(to.x(), to.z());
+        return way.nether() ? way.why() + " For that: pilot continue " + order : null;
+    }
+
+    @Override public synchronized Answer goOnThroughNether(long at) {
+        if (inside() != null) return inside();
+        KeptPatterns.One one = at == 0 ? now() : kept.get(at);
+        if (at == 0 ? job().back() == null || one == null : one == null) return no(at == 0 ? "It isn't flying back to a pattern now. Nothing was changed." : "That one isn't kept any more. Nothing was changed.");
+        place();
+        if (!one.dimension().equals(current)) return otherDimension(one);
+        Vec2 to = one.spot();
+        String why = pilot.refuseTrip(to.x(), to.z());
+        if (why != null) return no(why + " Nothing was changed.");
+        PatternFlight next = flight(one);
+        replaced = "";
+        if (at != 0) fly(next, one);
+        else if (paused) resume();
+        String but = pilot.warnTrip(to.x(), to.z());
+        pilot.beginTrip(to.x(), to.z());
+        return yes("Through the nether to about " + Flight.text(to) + ", and then it goes on with this: " + next.describe() + ". End the trip with: pilot nether stop." + replaced + (but == null ? "" : "\n\nCareful: " + but));
+    }
+
+    private Answer otherDimension(KeptPatterns.One one) {
+        return no("That one is in the " + plain(one.dimension()) + ", and the account " + (place() == null ? "was last in the " : "is in the ") + plain(current) + ". Go on with it when the account is there. Nothing was changed.");
+    }
+
+    @Override public synchronized Answer goOnWith(long at) {
+        if (inside() != null) return inside();
+        KeptPatterns.One one = kept.get(at);
+        if (one == null) return no("That one isn't kept any more. Nothing was changed.");
+        if (pilot.trip() != null) return no("It is on a trip through the nether. Wait until that is over, or end it with: pilot nether stop. Nothing was changed.");
+        Vec2 from = place(), to = one.spot();
+        if (!one.dimension().equals(current)) return otherDimension(one);
+        PatternFlight next = flight(one);
+        // The way back, and for a box also what is left of it.
+        double rest = next.left(to), blocks = from == null ? Double.NaN : from.distance(to) + (Double.isNaN(rest) ? 0 : rest);
+        Way way = Way.of(pilot.state(), pilot.items(), blocks, pace);
+        fly(next, one);
+        String nether = from == null || from.distance(to) < netherFrom() ? null : throughNether(to, "nether");
+        return yes("Going on with this: " + next.describe() + ". It was left at " + Flight.text(to) + way(from, to) + "." + replaced
+                + (nether == null ? "" : " It flies there over land. " + nether) + offline() + careful(way));
+    }
+
+    private static String plain(String dimension) { return dimension.substring(dimension.indexOf(':') + 1).replaceFirst("^the_", "").replace('_', ' '); }
 
     private void rememberTrail() {
         if (!(flight instanceof TrailFlight t)) return;

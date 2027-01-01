@@ -318,6 +318,7 @@ public final class WebSite {
             case "box" -> tasks.box(place(b, "x1"), place(b, "z1"), place(b, "x2"), place(b, "z2"), gap(b));
             case "trail" -> b.has("x") || b.has("z") ? tasks.trail(place(b, "x"), place(b, "z"), (float) number(b, "yaw", -360, 360)) : tasks.trail();
             case "gap" -> tasks.gap(gap(b));
+            case "continue" -> tasks.goOnWith((long) number(b, "at", 1, 1L << 53));
             case "hide" -> suggestions().hide(b.path("id").asString(""));
             case "show-hidden" -> suggestions().showHidden();
             case "stop-trip" -> pilot.stopTrip();
@@ -411,6 +412,7 @@ public final class WebSite {
             put(to, "seconds", goal.seconds());
         }
         job(out, s);
+        kept(out);
         out.put("trip", pilot.trip()).put("tripInNether", pilot.inTheNether()).put("swap", pilot.savesElytra()).put("airplace", pilot.airPortals());
         out.put("netherFrom", tasks.netherFrom());
         out.put("mapMegabytes", map.megabytes()).put("mapFull", map.isFull());
@@ -452,6 +454,19 @@ public final class WebSite {
             out.put("doing", t.doing()).put("splits", t.splits());
             put(out, "followed", t.followed());
             if (t.at() != null) pair(out.putObject("at"), t.at());
+        }
+    }
+
+    /** What something else replaced, to go on with. */
+    private void kept(ObjectNode state) {
+        state.put("keepsThis", tasks.keepsThis());
+        var all = state.putArray("kept");
+        for (Tasks.Kept k : tasks.kept()) {
+            ObjectNode one = all.addObject().put("at", k.at()).put("dimension", SavedWorldMap.dimension(k.dimension())).put("text", k.text()).put("nether", k.nether());
+            put(one, "x", k.x());
+            put(one, "z", k.z());
+            put(one, "blocks", k.blocks());
+            put(one, "seconds", k.seconds());
         }
     }
 
