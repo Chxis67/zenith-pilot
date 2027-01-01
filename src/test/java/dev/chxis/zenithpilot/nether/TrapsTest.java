@@ -10,11 +10,13 @@ import static org.junit.jupiter.api.Assertions.*;
 class TrapsTest {
     /** A slot 3 wide and 15 high under the roof. A gap one block wide leads from its end into a hall. */
     private static Terrain slot() {
-        return Terrain.made(16, 24, (x, y, z) -> {
-            boolean slot = x >= 127 && x < 130 && y >= 105 && y < 120 && z >= 20 && z < 46, gap = x == 128 && y >= 108 && y < 110 && z >= 46 && z < 52;
-            boolean hall = x > 90 && x < 170 && y > 50 && y < 110 && z >= 52 && z < 370;
-            return slot || gap || hall ? Terrain.AIR : Terrain.SOLID;
-        });
+        return Terrain.made(16, 24, TrapsTest::slot);
+    }
+
+    private static int slot(int x, int y, int z) {
+        boolean slot = x >= 127 && x < 130 && y >= 105 && y < 120 && z >= 20 && z < 46, gap = x == 128 && y >= 108 && y < 110 && z >= 46 && z < 52;
+        boolean hall = x > 90 && x < 170 && y > 50 && y < 110 && z >= 52 && z < 370;
+        return slot || gap || hall ? Terrain.AIR : Terrain.SOLID;
     }
 
     private static FakeGame inSlot(long seed, double y, boolean login) {
@@ -97,6 +99,21 @@ class TrapsTest {
             g.onGround = true;
             while (g.t < 119 && g.tick()) assertEquals(0, g.usedRockets, "took off at " + g.t);
             assertTrue(g.flight.doing().startsWith("Waiting for"), g.flight.doing());
+        }
+    }
+
+    /** A spring in the wall of the slot runs down to where it would wait. */
+    @Test void doesNotWaitWhereLavaRunsTo() {
+        for (long seed = 1; seed <= 4; seed++) {
+            var faults = NetherSim.faults("normal");
+            faults.oldLand = 0;
+            faults.notYet = z -> z >= 3;
+            faults.notUntil = 300;
+            var spring = slot().with(126, 26, 126, 26, (x, y, z) -> x == 126 && y == 108 && z == 26 ? Terrain.LAVA : slot(x, y, z));
+            var g = new FakeGame(spring, faults, seed, new RouteSearch(), 128.5, 105, 32.5, 128, 340, 30);
+            g.gliding = false;
+            g.onGround = true;
+            while (g.t < 300 && g.tick()) assertEquals(0, g.lavaTicks, "in lava at " + g.t + " " + g.flight.doing());
         }
     }
 }
