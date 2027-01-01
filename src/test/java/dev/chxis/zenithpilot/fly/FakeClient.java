@@ -153,6 +153,13 @@ final class FakeClient {
         set(CACHE.getChunkCache(), "thunderStrength", 1f);
     }
 
+    /** It hits, and the server tells that and the health. @param by what does it, or -1 for a fall or fire */
+    void hit(int by, float takes) {
+        health -= takes;
+        CACHE.getPlayerCache().getThePlayer().setHealth(health);
+        if (by >= 0) fly.hit(by);
+    }
+
     /** Something a creeper tells before it goes off. */
     void swell(int id) { ((EntityLiving) CACHE.getEntityCache().get(id)).getMetadata().put(16, new IntEntityMetadata(16, MetadataTypes.INT, 1)); }
 

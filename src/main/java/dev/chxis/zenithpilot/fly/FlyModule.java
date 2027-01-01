@@ -35,6 +35,7 @@ import dev.chxis.zenithpilot.ground.Ascent;
 import dev.chxis.zenithpilot.ground.Cell;
 import dev.chxis.zenithpilot.ground.Kind;
 import dev.chxis.zenithpilot.ground.Lander;
+import dev.chxis.zenithpilot.ground.Hits;
 import dev.chxis.zenithpilot.ground.Mauled;
 import dev.chxis.zenithpilot.ground.Totems;
 import dev.chxis.zenithpilot.trip.Coast;
@@ -322,6 +323,8 @@ public final class FlyModule extends Module implements Pilot {
 
     private void connected() {
         warning = out = "";
+        hits.reset();
+        sinceLogin = 0;
         trail.forget();
         arrivals.forget();
         safety.reset();
@@ -615,7 +618,7 @@ public final class FlyModule extends Module implements Pilot {
     }
 
     private void tick() {
-        if (getsNowhere()) return;
+        if (struck() || getsNowhere()) return;
         if (!canAct()) {
             if (CACHE.getPlayerCache().getTeleportQueue().isEmpty()) inAir = false;
             stop();
@@ -679,6 +682,45 @@ public final class FlyModule extends Module implements Pilot {
             return;
         }
         fly();
+    }
+
+    private final Hits hits = new Hits();
+    private int sinceLogin;
+    /** From the id of whoever did it, or -1. */
+    private int hitBy = -1;
+    /** Ticks after the login that follows such a log-out, in which every hit means that it is still there. */
+    private static final int AT_ONCE = 100;
+    private static final int STRUCK_MINUTES = 5;
+    /** With so much health left it can come back by itself. */
+    private static final float COMES_BACK = 10;
+
+    /** Something has hit it, told by the server. */
+    void hit(int by) {
+        hitBy = by;
+        hits.hit();
+    }
+
+    Hits hits() { return hits; }
+
+    /**
+     * Something hits it, and the next time could be too much. This is asked before everything else in the tick, whatever it does:
+     * whoever waits for something here waits without it. Only lava, where it would come back in, and a totem have their own rules.
+     */
+    private boolean struck() {
+        sinceLogin++;
+        var me = CACHE.getPlayerCache().getThePlayer();
+        Float extra = me.getMetadataValue(15, MetadataTypes.FLOAT, Float.class);
+        float health = me.getHealth() + (extra == null ? 0 : extra);
+        if (netherPop || totemUsed) hits.totem();
+        hits.tick(health);
+        if (leaving() || !me.isAlive() || Proxy.getInstance().isInQueue() || !trip.busy() && !ground.busy() || BOT.isTouchingLava() || netherPop || totemUsed) return false;
+        boolean foot = ground.onFoot(), again = sinceLogin < AT_ONCE && config.logOutHealth > 0 && hits.any() && (foot ? ground.fled() : trip.cameBack());
+        if (!again && !hits.enough(health, config.logOutHealth)) return false;
+        var who = CACHE.getEntityCache().get(hitBy);
+        String why = (who == null ? "something" : "a " + GroundWork.name(who)) + (again ? " still hits it there" : " hit it");
+        if (foot) return ground.struck(why, health >= COMES_BACK ? STRUCK_MINUTES : 0);
+        out(why + ", and it has about " + Math.round(health) + " health", inNether() && (health >= COMES_BACK || !trip.cameBack()) & trip.leavesFlight() ? STRUCK_MINUTES : 0);
+        return true;
     }
 
     private final Mauled mauled = new Mauled();

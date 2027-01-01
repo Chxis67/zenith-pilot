@@ -277,6 +277,9 @@ public final class GroundWork extends Module implements Sky {
         return body.hurting() && !body.burning() && !BOT.isTouchingLava() && body.health() <= DYING;
     }
     private static final int DYING = 10;
+    /** Ticks in which it gets healthy again after such a login, before it does anything else. */
+    private static final int MENDS = 1200;
+    private static final float MENDED = 19.5f;
     boolean ready() { return sinceJoin >= JOIN_WAIT && (healthKnown || healthWait >= HEALTH_WAIT); }
 
     int sinceJoin() { return sinceJoin; }
@@ -740,6 +743,7 @@ public final class GroundWork extends Module implements Sky {
         if (next.what() == Foot.What.MEAL) {
             if (meal(next.meal())) return true;
             if (next.heals()) return still("Healing after a totem");
+            if (fled() && sinceJoin < MENDS && body.health() < MENDED) return still("Healing, because a monster was here");
             if (!ready) return still("Waiting for the world");
             if (World.getCurrentDimension().name().contains("overworld") && order.what != What.OUT && !winged && !leaving() && dress()) return still("Putting the chestplate on");
         }
@@ -1755,6 +1759,16 @@ public final class GroundWork extends Module implements Sky {
     boolean sees(Choice.Near m, Cell place) { return visible(place.middleX(), place.y() + 1.6, place.middleZ(), m.x(), m.y() + (m.what() == Choice.Mob.GHAST ? 2.6 : 1.4), m.z()); }
 
     /** With nothing left to do on the ground, or after too many times, someone has to look first. */
+    /** Something has hit it too hard. What did that is still there when it comes back. */
+    boolean struck(String why, int minutes) {
+        if (order.trip) fly.tripWork().fled();
+        else if (minutes > 0 && order.what == What.PORTAL) order.fled = true;
+        return leave(why + beware(body()), minutes, true);
+    }
+
+    /** Whether it had to leave here because of a monster, and has joined again. */
+    boolean fled() { return order != null && (order.trip ? fly.tripWork().cameFled() : order.fled); }
+
     private boolean leave(String why, int minutes) { return leave(why, minutes, false); }
     private boolean leave(String why, int minutes, boolean mob) {
         if (fly.leaving()) return true; // counted once, although some ticks still come
@@ -1929,6 +1943,7 @@ public final class GroundWork extends Module implements Sky {
     private void hit(ClientboundDamageEventPacket p) {
         var type = DamageTypeRegistry.REGISTRY.get(p.getSourceTypeId());
         if (type != null && type.name().endsWith("fly_into_wall")) fly.tripWork().wall();
+        if (p.getSourceCauseId() >= 0 || p.getSourceDirectId() >= 0) fly.hit(p.getSourceCauseId());
         Entity who = CACHE.getEntityCache().get(p.getSourceCauseId());
         String what = (type == null ? "something" : type.name()) + (who == null ? "" : " from a " + who.getEntityType().name().toLowerCase(java.util.Locale.ROOT) + " "
             + Math.round(Math.hypot(Math.hypot(who.getX() - x(), who.getZ() - z()), who.getY() - y())) + " blocks away");

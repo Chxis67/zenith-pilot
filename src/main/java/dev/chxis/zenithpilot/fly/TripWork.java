@@ -345,6 +345,12 @@ final class TripWork {
     /** It has come back to where a monster was. */
     boolean back() { return back && ground.sinceJoin() < BACK_TICKS; }
 
+    /** The same for as long as it is still there, also before the first tick. */
+    boolean cameFled() {
+        Trip t = trip;
+        return back || t != null && t.saved().fled;
+    }
+
     /** @return whether it comes back by itself */
     boolean leaves(boolean mob) {
         Trip t = trip;
