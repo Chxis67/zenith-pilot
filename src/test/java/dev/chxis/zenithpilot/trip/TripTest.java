@@ -1107,6 +1107,29 @@ assertEquals(What.ONWARD, d.what());
 
     // ---- further out ----
 
+    /** Every portal there fails, so it stands on the ground when nothing is left. It says so there, and doesn't take off once more. */
+    @Test void endsOnTheGroundWhenNoPortalWorks() {
+        Trip t = looking(Leg.LAST);
+        t.saved().failed = 11;
+        Do d = null;
+        int built = 0;
+        double x = 0, z = 0;
+        for (int i = 0; i < 400 && (d == null || d.what() != What.STOP); i++) {
+            boolean up = d != null && (d.what() == What.FLY || d.what() == What.LAND);
+            if (up && d.what() == What.FLY) {
+                x = d.x();
+                z = d.z();
+            }
+            d = t.tick(seen(true, up && i % 3 != 0, x, z, Work.BUSY));
+            if (d.what() != What.PORTAL) continue;
+            built++;
+            d = t.tick(seen(true, false, x, z, Work.FAILED));
+        }
+        assertEquals(What.STOP, d.what());
+        assertEquals(9, built);
+        assertTrue(t.saved().stands && d.text().contains("It stands in the nether"), d.text());
+    }
+
     /** The goals it is sent to in the nether, without those that are the same one again. */
     private static List<Trip.Spot> goals(Fake f, double cuts, int longest, Do[] end) {
         var all = new ArrayList<Trip.Spot>();
@@ -1226,9 +1249,9 @@ assertEquals(What.ONWARD, d.what());
             Do d = run(f, run % 2 == 0 ? 0 : 1.0 / 3000, 600_000);
             assertNotNull(d, "run " + run + " never ended: " + f.file);
             var s = f.trip.saved();
-            assertFalse(s.home, "run " + run);
-            // After a login this world forgets what is around a portal.
+            // After a login this world forgets what is around a portal, and the server can put it back to where it came in.
             if (run % 2 != 0) continue;
+            assertFalse(s.home, "run " + run);
             assertTrue(s.entered.away(f.x / 8, f.z / 8) > 5000, "run " + run);
             assertEquals(What.STOP, d.what(), "run " + run + " " + d.text());
             assertTrue(d.text().contains("looked further out already") && !f.nether, "run " + run + " " + d.text());

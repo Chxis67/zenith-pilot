@@ -131,6 +131,8 @@ public final class Trip {
         /** Those it has flown to, and the clock when that began. None of them comes twice, also after a login. */
         public List<Spot> outside = new ArrayList<>();
         public long outsideSince;
+        /** It came back from a bad exit with too few blocks for another portal, so it lands and logs out. */
+        public boolean lacks;
         /** Where it shouldn't build again, for each side in its own blocks. */
         public List<Spot> spoiledHere = new ArrayList<>(), spoiledNether = new ArrayList<>();
         /** Where it came down for a portal and then left without one, on this side. */
@@ -516,7 +518,7 @@ public final class Trip {
     private String because() { return noPlace() ? saved.low : "it is running low, " + saved.low; }
     /** Down first when it can't get out of the nether, because whoever logs in there comes back at that place. */
     private Do nowhere(Seen s) {
-        if (!s.airborne() && saved.settled != OUTSIDE && !spent) return stop("there is no place to land in the nether");
+        if (!s.airborne() && saved.settled == 2) return stop("there is no place to land in the nether");
         if (!saved.home || another(s)) {
             saved.low = NO_PLACE + (saved.settled == OUTSIDE || spent ? ", near the mark or further out" : "");
             saved.failed = 0;
@@ -599,6 +601,7 @@ public final class Trip {
             if (s.nether() && !saved.home && (saved.badExits >= EXITS || !another(s)) && begun(s.x(), s.z())) home(s);
             else if (s.nether() && !saved.home && saved.badExits >= EXITS && saved.settled != OUTSIDE) spent = !outside(s);
             else if (s.nether()) elsewhere(s);
+            saved.lacks = s.nether() && !saved.home && !another(s);
             save.run();
         }
         if (s.airborne()) saved.fled = false;
@@ -1097,8 +1100,10 @@ public final class Trip {
 
     private Do flying(Seen s, Work work) {
         if (s.airborne()) walked = false;
-        // It has come back from a bad exit, and can't build another portal anywhere.
-        if (s.airborne() && s.ready() && !saved.home && !saved.wrong.isEmpty() && !another(s) && !begun(s.x(), s.z())) return down(s, TURNS_NOT);
+        if (saved.lacks && s.airborne() && s.ready()) {
+            saved.lacks = false;
+            if (!another(s)) return down(s, TURNS_NOT);
+        }
         // Around something closed the flyer keeps finding land that it hasn't seen, further and further off.
         if (s.airborne()) {
             double left = target().away(s.x(), s.z());
@@ -1220,7 +1225,7 @@ public final class Trip {
             if (work == Work.NEVER) return stop(s.why() + ". " + MORE);
             spoil(s);
             if (++saved.failed < PLACES) elsewhere(s);
-            else if (!settle(s)) return stop("building the second portal failed too often, the last time because " + s.why());
+            else if (!settle(s)) return saved.settled == OUTSIDE ? nowhere(s) : stop("building the second portal failed too often, the last time because " + s.why());
             leg(Leg.FLY);
             return flying(s, Work.BUSY);
         }
@@ -1303,8 +1308,8 @@ public final class Trip {
     }
 
     /**
-     * The next place out there, further and further away: no further from the mark than needed, rather on land that the map knows, and where it has not been
-     * yet. Nothing that its rockets and wings aren't enough for.
+     * The next place out there, further and further away: no further from the mark than needed, rather on land that the map knows,
+     * and where it has not been yet. Nothing that its rockets and wings aren't enough for.
      */
     private boolean further(Seen s) {
         if (saved.outside.size() >= OUT_PLACES || tooLong()) return false;
@@ -1336,7 +1341,8 @@ public final class Trip {
 
     /** Nothing is left out there, or it has flown around for too long. */
     private Do spent(Seen s) {
-        if (!s.nether() || !(spent || saved.settled == OUTSIDE && s.airborne() && did(What.FLY) && tooLong())) return null;
+        // What it is building may still become one.
+        if (!s.nether() || did(What.PORTAL) && s.work() == Work.BUSY || !(spent || saved.settled == OUTSIDE && s.airborne() && did(What.FLY) && tooLong())) return null;
         if (!s.inPortal() || s.airborne()) return nowhere(s);
         // Whoever logs in there would go through.
         saved.leave = true;

@@ -17,6 +17,8 @@ the nether, comes out near the mark and flies on. It goes on the account when fi
 - Nether portals are on the map, as purple chunks. The bot notes those it sees, and the ones XaeroPlus knows can be added.
 - Changing between overworld and nether on the map goes to where the bot is.
 - Saving the elytra with the chestplate and building portals in the air can be turned off, on the website and with `.pilot swap off` and `.pilot airplace off`. What a way takes counts with that.
+- A nether trip without a place for the second portal near the mark looks further out instead of flying back to the start, and flies the rest. When nothing works it lands in the nether, logs out and says where it stands.
+- Low on rockets or elytras in the overworld it lands at a good place first and then logs out, with one message. Before this it left in the air when the last elytra was used up. Only with work on the ground turned on.
 - One message when saving the elytra has clearly stopped working, instead of one for each long rest.
 
 ## v0.11 (2027-01-01, jar d562fe7027fe7e41)

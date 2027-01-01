@@ -194,6 +194,41 @@ class LowSuppliesTest {
             if (e.getEntityId() >= 100) assertTrue(Math.hypot(e.getX() - d.site().x(), e.getZ() - d.site().z()) >= 24, d.site().toString());
     }
 
+    /** Each climb back up costs rockets, so it doesn't go on with that for ever. */
+    @Test void givesUpAfterThreeLandings() {
+        rockets(12);
+        for (int i = 0; i < 3; i++) {
+            FakeClient.set(c.fly, "launching", false);
+            flies(300);
+            assertTrue(descends(), i + " " + c.doing());
+            assertEquals("", c.warning());
+            for (int k = 0; k < 25; k++) c.monster(EntityType.ZOMBIE, 100 + k, k % 5 * 16 - 24, FakeClient.FLOOR, k / 5 * 16 - 24, false);
+            c.at(8.5, FakeClient.FLOOR + 50, 8.5);
+            c.tick(8);
+            assertFalse(descends(), c.doing());
+            for (int k = 0; k < 25; k++) CACHE.getEntityCache().getEntities().remove(100 + k);
+        }
+        assertTrue(c.warning().contains("only 12 rockets left") && c.warning().contains("third time"), c.warning());
+        FakeClient.set(c.fly, "launching", false);
+        flies(600);
+        assertFalse(lands(), c.doing());
+        assertEquals(List.of(), c.outs);
+    }
+
+    /** Without rockets it couldn't get away again, so it lands beside the monster, and leaves there. */
+    @Test void landsAnywayWithoutRockets() {
+        rockets(0);
+        flies(300);
+        assertTrue(descends(), c.doing());
+        for (int k = 0; k < 25; k++) c.monster(EntityType.ZOMBIE, 100 + k, k % 5 * 16 - 24, FakeClient.FLOOR, k / 5 * 16 - 24, false);
+        c.at(8.5, FakeClient.FLOOR + 50, 8.5);
+        c.tick(20);
+        assertTrue(descends(), c.doing());
+        down();
+        c.tick(150);
+        assertEquals(List.of(0), c.outs.stream().distinct().toList(), c.doing() + c.warning());
+    }
+
     /** Somebody who wants it to fly on is right, until there was enough in between. */
     @Test void fliesOnWhenItIsTold() {
         rockets(5);
