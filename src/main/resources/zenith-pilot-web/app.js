@@ -620,7 +620,7 @@ function place(x, z, find) {
     for (const one of buttons) {
       const a = answer?.[one.name === 'auto' ? answer.auto.by : one.name];
       one.button.setAttribute('aria-pressed', one.name === by);
-      one.time.textContent = a?.known ? one.name === 'auto' ? NAMES[answer.auto.by === 'nether' ? 'the_nether' : 'overworld'] : 'about ' + time(a.seconds) : answer || failed ? '\u2013' : '\u2026';
+      one.time.textContent = a?.known ? one.name === 'auto' ? NAMES[answer.auto.by === 'nether' ? 'the_nether' : 'overworld'] : about(a.seconds) : answer || failed ? '\u2013' : '\u2026';
     }
     const pattern = after.value === 'SPIRAL' || after.value === 'LANES';
     more.hidden = !pattern;

@@ -44,7 +44,7 @@ input[type=number] { width: 92px; }
 #dimension button:last-child { border-radius: 0 9px 9px 0; }
 #dimension button[aria-pressed=true] { position: relative; }
 #layers { position: relative; z-index: 1; flex-basis: 100%; max-width: 250px; max-height: calc(100% - 50px); overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 6px 14px 12px; }
-#layers legend { float: left; width: 100%; color: var(--dim); font-size: 13px; padding: 6px 0; }
+#layers-name { color: var(--dim); font-size: 13px; padding: 6px 0; }
 #layers label { clear: both; display: flex; align-items: center; gap: 10px; min-height: 36px; cursor: pointer; }
 .layer { clear: both; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .layer label { flex: 1; }

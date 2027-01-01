@@ -37,8 +37,8 @@
       </div>
       <button id="layers-button" aria-expanded="false" aria-controls="layers">Layers</button>
       <button id="box-button" aria-pressed="false">Search a box</button>
-      <fieldset id="layers" hidden>
-        <legend>Show on the map</legend>
+      <div id="layers" role="group" aria-labelledby="layers-name" hidden>
+        <div id="layers-name">Show on the map</div>
         <div class="layer"><label><input type="checkbox" data-layer="terrain"> Terrain</label></div>
         <div class="layer"><label><input type="checkbox" data-layer="fresh"> New chunks</label><input type="color" data-color="fresh" aria-label="Colour of new chunks"></div>
         <div class="layer"><label><input type="checkbox" data-layer="old"> Old chunks</label><input type="color" data-color="old" aria-label="Colour of old chunks"></div>
@@ -52,7 +52,7 @@
         <div class="layer"><label><input type="checkbox" data-layer="leads"> Where to search</label><input type="color" data-color="leads" aria-label="Colour of where to search"></div>
         <div class="layer"><label for="color-bot">The bot</label><input id="color-bot" type="color" data-color="bot" aria-label="Colour of the bot"></div>
         <button id="colors-reset">Usual colours</button>
-      </fieldset>
+      </div>
     </div>
 
     <div id="map-buttons">
