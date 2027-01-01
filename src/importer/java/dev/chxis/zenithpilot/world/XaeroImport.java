@@ -75,6 +75,7 @@ public final class XaeroImport {
 
     void run() throws Exception {
         ChunkTimes.copy(source, databases);
+        PortalImport.add(source, map.folder.resolve(PortalFile.NAME));
         for (Dimension dimension : DIMENSIONS) {
             Path regions = source.resolve(dimension.folder());
             Set<Long> places = new TreeSet<>(regions(regions));

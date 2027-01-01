@@ -12,6 +12,7 @@ import dev.chxis.zenithpilot.task.Diary;
 import dev.chxis.zenithpilot.task.Disk;
 import dev.chxis.zenithpilot.task.FlightTasks;
 import dev.chxis.zenithpilot.task.ZenithLink;
+import dev.chxis.zenithpilot.world.Portals;
 import org.slf4j.Logger;
 
 import java.io.IOException;
@@ -30,6 +31,7 @@ public final class PilotParts {
     private final FlightTasks tasks;
     private final StashFinder finder;
     private final Diary diary;
+    private final Portals portals;
     private final PilotModule module;
     private final PilotCommand command;
 
@@ -45,6 +47,7 @@ public final class PilotParts {
         tasks = new FlightTasks(folder, pilot, map, new ZenithLink(), news, finds::add, disk);
         finder = new StashFinder(folder, BLOCK_DATA.blockStateRegistrySize(), BLOCK_DATA::getBlockDataFromBlockStateId, finds, news::find, log::info, disk);
         diary = new Diary(folder, disk, finds, ZoneId.systemDefault(), d -> news.day(d, finds(d)));
+        portals = new Portals(folder, disk, log::warn);
         module = new PilotModule(pilot, tasks, finder, news, diary);
         command = new PilotCommand(tasks, finds, leads, pilot, map, diary);
     }
@@ -54,6 +57,7 @@ public final class PilotParts {
     public FlightTasks tasks() { return tasks; }
     public Diary diary() { return diary; }
     public Finds finds() { return finds; }
+    public Portals portals() { return portals; }
     public Module module() { return module; }
     public Command command() { return command; }
 

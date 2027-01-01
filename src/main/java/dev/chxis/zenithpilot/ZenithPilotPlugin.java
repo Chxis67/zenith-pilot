@@ -69,6 +69,7 @@ public class ZenithPilotPlugin implements ZenithProxyPlugin {
             log.error("Nothing is kept for the Xaero map, everything else goes on", e);
             xaero = null;
         }
+        if (parts != null) map.keepPortals(parts.portals());
         map.start();
         PacketCodecRegistries.CLIENT_REGISTRY.register(new ChunkListener(map, BlockFacts.ofGame(), xaero).codec());
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
@@ -76,6 +77,7 @@ public class ZenithPilotPlugin implements ZenithProxyPlugin {
             gapTrails.stop();
             if (site != null) site.stop();
             map.close();
+            if (parts != null) parts.portals().finish();
         }, "Zenith Pilot map shutdown"));
         if (parts == null) return;
 
@@ -92,6 +94,7 @@ public class ZenithPilotPlugin implements ZenithProxyPlugin {
             site = new WebSite(WebSettings.load(FOLDER), pilot, parts.tasks(), parts.finds(), map, Queue::getQueueWait);
             site.suggest(suggestions);
             site.foresee(gapTrails);
+            site.show(parts.portals());
             gapTrails.start();
             site.count(parts.diary());
             if (surfaces != null) openForMapLink(surfaces, log);

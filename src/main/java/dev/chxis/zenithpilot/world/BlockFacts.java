@@ -9,7 +9,7 @@ import static com.zenith.Globals.BLOCK_DATA;
 
 /** What the map needs to know about each block state, looked up by its number. */
 public final class BlockFacts {
-    static final byte FLUID = 1, FLOWING = 2, STONE = 4, DEEP = 8, NETHERRACK = 16, NEW_NETHER = 32;
+    static final byte FLUID = 1, FLOWING = 2, STONE = 4, DEEP = 8, NETHERRACK = 16, NEW_NETHER = 32, PORTAL = 64;
     private static final Set<String> STONES = Set.of("stone", "granite", "diorite", "andesite", "dirt", "gravel");
     /** In every nether chunk made since 1.16, and in none before. */
     private static final Set<String> NETHER_1_16 = Set.of("nether_gold_ore", "ancient_debris", "blackstone", "basalt", "soul_soil",
@@ -49,6 +49,7 @@ public final class BlockFacts {
         if (name.equals("deepslate") || name.equals("tuff") || name.startsWith("deepslate_") && name.endsWith("_ore")) fact |= DEEP;
         if (name.equals("netherrack")) fact |= NETHERRACK;
         if (NETHER_1_16.contains(name)) fact |= NEW_NETHER;
+        if (name.equals("nether_portal")) fact |= PORTAL;
         facts[state] = (byte) fact;
     }
 
