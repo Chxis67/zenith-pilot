@@ -39,16 +39,18 @@
       <button id="box-button" aria-pressed="false">Search a box</button>
       <fieldset id="layers" hidden>
         <legend>Show on the map</legend>
-        <label><input type="checkbox" data-layer="terrain"> Terrain</label>
-        <label><input type="checkbox" data-layer="fresh"><i class="swatch fresh"></i> New chunks</label>
-        <label><input type="checkbox" data-layer="old"><i class="swatch old"></i> Old chunks</label>
-        <label><input type="checkbox" data-layer="ancient"><i class="swatch ancient"></i> 1.12 chunks</label>
-        <label><input type="checkbox" data-layer="likely"><i class="swatch likely"></i> Likely trails</label>
-        <label><input type="checkbox" data-layer="route"><i class="swatch route"></i> Flown route</label>
-        <label><input type="checkbox" data-layer="plan"><i class="swatch plan"></i> Planned route</label>
-        <label><input type="checkbox" data-layer="goal"><i class="swatch goal"></i> Goal</label>
-        <label><input type="checkbox" data-layer="finds"><i class="swatch finds"></i> Finds</label>
-        <label><input type="checkbox" data-layer="leads"><i class="swatch leads"></i> Where to search</label>
+        <div class="layer"><label><input type="checkbox" data-layer="terrain"> Terrain</label></div>
+        <div class="layer"><label><input type="checkbox" data-layer="fresh"> New chunks</label><input type="color" data-color="fresh" aria-label="Colour of new chunks"></div>
+        <div class="layer"><label><input type="checkbox" data-layer="old"> Old chunks</label><input type="color" data-color="old" aria-label="Colour of old chunks"></div>
+        <div class="layer"><label><input type="checkbox" data-layer="ancient"> 1.12 chunks</label><input type="color" data-color="ancient" aria-label="Colour of 1.12 chunks"></div>
+        <div class="layer"><label><input type="checkbox" data-layer="likely"> Likely trails</label><input type="color" data-color="likely" aria-label="Colour of likely trails"></div>
+        <div class="layer"><label><input type="checkbox" data-layer="route"> Flown route</label><input type="color" data-color="route" aria-label="Colour of the flown route"></div>
+        <div class="layer"><label><input type="checkbox" data-layer="plan"> Planned route</label><input type="color" data-color="plan" aria-label="Colour of the planned route"></div>
+        <div class="layer"><label><input type="checkbox" data-layer="goal"> Goal</label><input type="color" data-color="goal" aria-label="Colour of the goal"></div>
+        <div class="layer"><label><input type="checkbox" data-layer="finds"> Finds</label><input type="color" data-color="finds" aria-label="Colour of finds"></div>
+        <div class="layer"><label><input type="checkbox" data-layer="leads"> Where to search</label><input type="color" data-color="leads" aria-label="Colour of where to search"></div>
+        <div class="layer"><label for="color-bot">The bot</label><input id="color-bot" type="color" data-color="bot" aria-label="Colour of the bot"></div>
+        <button id="colors-reset">Usual colours</button>
       </fieldset>
     </div>
 

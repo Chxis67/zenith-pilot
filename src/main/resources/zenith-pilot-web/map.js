@@ -12,6 +12,8 @@ class MapView {
   /** Device pixels around the picture of the lines and dots, so there is something to move into view. */
   static MARGIN = 256;
   static NONE = [];
+  /** The usual ones. Those of chunks have to be the same as in SavedWorldMap.ageColor, which draws them into the tiles. */
+  static COLORS = {fresh: '#4f8cff', old: '#e5343f', ancient: '#4fb04a', likely: '#ff6b74', route: '#ffffff', plan: '#fda4af', goal: '#22d3ee', finds: '#facc15', leads: '#c084fc', bot: '#f43f5e'};
 
   constructor(canvas, events) {
     this.canvas = canvas;
@@ -23,6 +25,8 @@ class MapView {
     this.dimension = 'overworld';
     this.layers = {terrain: true, fresh: false, old: true, ancient: true, likely: true, route: true, plan: true, goal: true, finds: true, leads: true};
     this.account = null;
+    this.colors = {...MapView.COLORS};
+    this.tint = '';
     this.likely = [];
     this.route = [];
     this.plan = [];
@@ -98,6 +102,13 @@ class MapView {
     this.draw();
   }
 
+  /** Chunks get their new colour here and not on the server, so its tiles and the browser's copies of them stay as they are. */
+  paintWith(colors) {
+    this.colors = {...MapView.COLORS, ...colors};
+    this.tint = ['fresh', 'old', 'ancient'].map(name => this.colors[name]).join();
+    this.draw();
+  }
+
   // Tiles
 
   level() { return Math.min(MapView.LAST, Math.max(MapView.FIRST, Math.round(Math.log2(this.scale / this.ratio)))); }
@@ -153,15 +164,17 @@ class MapView {
     const tile = this.tiles.get(name) ?? {image: null, stamp: null, wait: 0};
     this.tiles.set(name, tile);
     tile.busy = true;
+    const tint = this.tint, colors = this.colors;
     this.loading++;
     try {
       const answer = await fetch(name + stamp, {priority: 'low'});
       if (answer.status === 401) this.events.loggedOut?.();
       if (!answer.ok) throw new Error();
-      const image = answer.status === 200 ? await createImageBitmap(await answer.blob()) : null;
+      const image = answer.status === 200 ? await createImageBitmap(name.startsWith('/tile/ages/') ? await recolored(answer, colors) : await answer.blob()) : null;
       tile.image?.close();
       tile.image = image;
       tile.stamp = stamp;
+      tile.tint = tint;
     } catch {
       tile.wait = performance.now() + 2000;
     }
@@ -191,7 +204,7 @@ class MapView {
       this.tiles.delete(name);
       this.tiles.set(name, tile); // the least used is always first
     }
-    if (stamp && tile?.stamp !== stamp && !tile?.busy && !(tile?.wait > performance.now())) {
+    if (stamp && (tile?.stamp !== stamp || kind === 'ages' && tile.tint !== this.tint) && !tile?.busy && !(tile?.wait > performance.now())) {
       const size = MapView.TILE * 2 ** level;
       this.wanted.push({name, stamp, order: order * 1e9 + Math.hypot((x + .5) * size - this.x, (z + .5) * size - this.z)});
     }
@@ -287,9 +300,10 @@ class MapView {
     if (!this.width || !this.height) return;
     const plan = this.layers.plan && this.planDimension === this.dimension;
     const leads = this.shownLeads();
-    const about = [this.dimension, this.layers.likely && this.likely, this.layers.route && this.route, plan && this.plan, plan && a?.x, plan && a?.z, this.layers.finds && this.finds, leads];
+    const about = [this.dimension, this.layers.likely && this.likely, this.layers.route && this.route, plan && this.plan, plan && a?.x, plan && a?.z, this.layers.finds && this.finds, leads, this.colors];
     const isNew = about.some((one, i) => one !== this.about[i]);
     const marks = () => ({
+      colors: this.colors,
       likely: this.layers.likely ? this.likely : [],
       route: this.layers.route ? this.route : [],
       plan: !plan ? [] : a ? this.ahead(a) : this.plan,
@@ -353,7 +367,7 @@ class MapView {
   drawGoal(a) {
     const g = this.g, to = this.goal, by = this.factor(to.dimension), from = a && !a.inQueue && a.x !== null ? this.factor(a.dimension) : NaN;
     if (!by) return;
-    const x = to.x * by, z = to.z * by, px = this.toX(x), py = this.toY(z), color = '#22d3ee';
+    const x = to.x * by, z = to.z * by, px = this.toX(x), py = this.toY(z), color = this.colors.goal;
     if (from && !to.there) drawLine(g, this.place(0), [a.x * from, a.z * from, x, z], color, 1.5);
     if (px < -200 || py < -60 || px > this.width + 200 || py > this.height + 60) return;
     for (const [style, width] of [['rgba(0,0,0,.7)', 6], [color, 3]]) {
@@ -403,7 +417,7 @@ class MapView {
     g.lineWidth = 3;
     g.strokeStyle = '#fff';
     g.stroke();
-    g.fillStyle = a.online ? '#f43f5e' : '#8a90a0';
+    g.fillStyle = a.online ? this.colors.bot : '#8a90a0';
     g.fill();
     g.restore();
   }
@@ -553,6 +567,33 @@ class MapView {
     if (lead) return this.events.pickedLead?.(lead);
     this.events.picked?.(find ? find.x : Math.round(this.blockX(px)), find ? find.z : Math.round(this.blockZ(py)), find);
   }
+}
+
+const CRC = Uint32Array.from({length: 256}, (_, n) => {
+  for (let i = 0; i < 8; i++) n = n & 1 ? n >>> 1 ^ 0xedb88320 : n >>> 1;
+  return n;
+});
+
+/** A tile of chunk ages has a list of at most 16 colours near its start. Only that is changed, which takes no time. */
+async function recolored(answer, colors) {
+  const bytes = new Uint8Array(await answer.arrayBuffer()), view = new DataView(bytes.buffer), rgb = color => parseInt(color.slice(1), 16);
+  const changed = new Map(['fresh', 'old', 'ancient'].filter(name => colors[name] !== MapView.COLORS[name]).map(name => [rgb(MapView.COLORS[name]), rgb(colors[name])]));
+  const PLTE = 0x504c5445;
+  for (let at = 8; changed.size && at + 12 <= bytes.length;) {
+    const length = view.getUint32(at), from = at + 8, end = from + length;
+    if (view.getUint32(at + 4) === PLTE && end + 4 <= bytes.length) {
+      for (let i = from; i + 2 < end; i += 3) {
+        const to = changed.get(bytes[i] << 16 | bytes[i + 1] << 8 | bytes[i + 2]);
+        if (to !== undefined) bytes.set([to >> 16, to >> 8 & 255, to & 255], i);
+      }
+      let sum = -1;
+      for (let i = at + 4; i < end; i++) sum = CRC[(sum ^ bytes[i]) & 255] ^ sum >>> 8;
+      view.setUint32(end, ~sum >>> 0);
+      break;
+    }
+    at = end + 4;
+  }
+  return new Blob([bytes], {type: 'image/png'});
 }
 
 function short(n) {

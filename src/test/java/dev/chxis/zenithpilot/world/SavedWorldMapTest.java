@@ -73,6 +73,18 @@ public class SavedWorldMapTest {
         assertEquals(Coast.Is.UNKNOWN, coast.at(90_000, 0), "not on this piece");
     }
 
+    /** The website looks for these colours in the tiles to put its own there. */
+    @Test void theWebsiteKnowsTheColoursOfChunks() throws IOException {
+        String js;
+        try (var in = SavedWorldMap.class.getResourceAsStream("/zenith-pilot-web/map.js")) { js = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8); }
+        byte[] signs = {Tile.NEW, Tile.OLD, Tile.OLD_1_12};
+        String[] names = {"fresh", "old", "ancient"};
+        for (int level : new int[]{1, 9}) for (int i = 0; i < 3; i++) {
+            String color = String.format("%s: '#%06x'", names[i], SavedWorldMap.ageColor(signs[i], level, true, true, true) & 0xffffff);
+            assertTrue(js.contains(color), color);
+        }
+    }
+
     @Test void drawsAPicture() throws IOException {
         SavedWorldMap map = map(state(true, false));
         fill(map);

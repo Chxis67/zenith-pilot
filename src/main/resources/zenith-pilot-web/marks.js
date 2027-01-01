@@ -7,11 +7,12 @@
 function drawMarks(g, view, marks) {
   g.setTransform(view.ratio, 0, 0, view.ratio, view.margin, view.margin);
   g.lineJoin = g.lineCap = 'round';
-  drawLikely(g, view, marks.likely);
-  for (const line of marks.route) drawLine(g, view, line, '#ffffff', 2);
-  drawLine(g, view, marks.plan, '#fda4af', 2.5, [8, 7]);
-  for (const l of marks.leads) drawLead(g, view, l);
-  for (const f of marks.finds) drawDot(g, view, f.x, f.z, f.big ? 7 : 4.5, '#facc15');
+  drawLikely(g, view, marks.likely, marks.colors.likely);
+  const c = marks.colors;
+  for (const line of marks.route) drawLine(g, view, line, c.route, 2);
+  drawLine(g, view, marks.plan, c.plan, 2.5, [8, 7]);
+  for (const l of marks.leads) drawLead(g, view, l, c.leads);
+  for (const f of marks.finds) drawDot(g, view, f.x, f.z, f.big ? 7 : 4.5, c.finds);
 }
 
 const markX = (view, x) => (x - view.x) / view.scale + view.width / 2;
@@ -69,8 +70,8 @@ function partsInView(view, points) {
   return parts;
 }
 
-/** Trails nobody has seen there yet, so thin and dashed in the colour of old chunks. The less sure, the fainter. */
-function drawLikely(g, view, likely) {
+/** Trails nobody has seen there yet, so thin and dashed. The less sure, the fainter. */
+function drawLikely(g, view, likely, color) {
   const edge = view.margin / view.ratio + 10, sure = new Path2D(), maybe = new Path2D();
   for (const [x1, z1, x2, z2, kind] of likely) {
     const ax = markX(view, x1), ay = markY(view, z1), bx = markX(view, x2), by = markY(view, z2);
@@ -81,7 +82,7 @@ function drawLikely(g, view, likely) {
   }
   g.save();
   g.lineCap = 'butt';
-  g.strokeStyle = '#ff6b74';
+  g.strokeStyle = color;
   g.lineWidth = 2;
   g.setLineDash([6, 4]);
   g.stroke(sure);
@@ -108,7 +109,7 @@ function drawDot(g, view, x, z, radius, color) {
 }
 
 /** A diamond, full when it's a good one, with a line towards where it goes on. */
-function drawLead(g, view, l) {
+function drawLead(g, view, l, color) {
   const px = markX(view, l.x), py = markY(view, l.z), edge = view.margin / view.ratio + 40, r = 7;
   if (px < -edge || py < -edge || px > view.width + edge || py > view.height + edge) return;
   const shape = new Path2D();
@@ -126,8 +127,8 @@ function drawLead(g, view, l) {
   g.strokeStyle = 'rgba(0,0,0,.7)';
   g.stroke(shape);
   g.lineWidth = 2.5;
-  g.strokeStyle = '#c084fc';
-  g.fillStyle = l.good ? '#c084fc' : '#16181f';
+  g.strokeStyle = color;
+  g.fillStyle = l.good ? color : '#16181f';
   g.fill(shape);
   g.stroke(shape);
 }

@@ -641,6 +641,22 @@ function setGap(value) {
   localStorage.setItem('gap', gap);
 }
 
+let colorTimer;
+/** The list and the dots beside it. */
+function showColors(colors) {
+  for (const [name, color] of Object.entries(colors)) document.documentElement.style.setProperty('--on-map-' + name, color);
+  for (const input of document.querySelectorAll('[data-color]')) if (input.value !== colors[input.dataset.color]) input.value = colors[input.dataset.color];
+  $('colors-reset').disabled = Object.keys(colors).every(name => colors[name] === MapView.COLORS[name]);
+}
+
+/** Only what differs from the usual is kept, in this browser. */
+function setColors(wanted) {
+  const own = Object.fromEntries(Object.entries(wanted ?? {}).filter(([name, color]) => MapView.COLORS[name] && /^#[0-9a-f]{6}$/.test(color) && color !== MapView.COLORS[name]));
+  map.paintWith(own);
+  showColors(map.colors);
+  localStorage.setItem('colors', JSON.stringify(own));
+}
+
 function openPanel(open) {
   $('panel').classList.toggle('open', open);
   $('more').setAttribute('aria-expanded', open);
@@ -672,6 +688,17 @@ function listen() {
       map.draw();
     });
   }
+  for (const input of document.querySelectorAll('[data-color]')) input.addEventListener('input', () => {
+    const colors = Object.fromEntries([...document.querySelectorAll('[data-color]')].map(one => [one.dataset.color, one.value]));
+    // The picker sends many while it is dragged, and each of them draws the map again.
+    clearTimeout(colorTimer);
+    showColors(colors);
+    colorTimer = setTimeout(() => setColors(colors), 120);
+  });
+  $('colors-reset').addEventListener('click', () => {
+    clearTimeout(colorTimer);
+    setColors({});
+  });
   $('pause').addEventListener('click', () => order({do: state?.paused ? 'resume' : 'pause'}));
   $('leads-more').addEventListener('click', () => {
     allLeads = !allLeads;
@@ -788,6 +815,9 @@ async function enter() {
       loggedOut: showLogin,
     });
     try { Object.assign(map.layers, JSON.parse(localStorage.getItem('layers') ?? '{}')); } catch { /* the usual ones then */ }
+    let colors = {};
+    try { colors = JSON.parse(localStorage.getItem('colors') ?? '{}'); } catch { /* the usual ones then */ }
+    setColors(colors);
     setGap(Math.min(256, Math.max(0, Math.round(+localStorage.getItem('gap') || 0))));
     listen();
     showScale();

@@ -116,6 +116,8 @@ Changing between overworld and nether on the map goes to the bot, or to the matc
 
 The place it was sent to is a target on the map with a line to it, blocks and time left, in both dimensions and also while it waits there. In the middle of a spiral there is none. While a trip through the nether runs, the controls have "End the nether trip", which is the same as `.pilot nether stop`.
 
+Every colour on the map can be changed under "Layers", and "Usual colours" puts them back. They are kept in the browser, so a phone and a PC can differ. The tiles on the server stay as they are: the browser changes the list of colours inside each picture of chunk ages. Maps in Discord keep the usual colours.
+
 ## A trip through the nether
 
 `.pilot goto <x> <z> nether [spiral/lanes/circle/straight]` is the trip itself. It has only been flown on local test servers so far. It flies toward the mark until there is a good place, builds a portal and goes through, looks round on the other side, and near the mark lands in the nether and builds the second one. When the other side is bad (lava, closed in, a cave, monsters, a fortress) it goes back and tries at least 48 nether blocks further. When it can't fly out of there, because it is shut in or too tight, or not away after 15 seconds, it digs a tunnel of up to 12 blocks to a wide place. Without a safe tunnel it goes back for that, at most twice in a trip. After three bad arrivals it flies on through the overworld, and after two bad exits it logs out and tells. It needs `.pilot ground on`, everything on the list, and at least 30,000 blocks to go (`fly.netherFrom`).
