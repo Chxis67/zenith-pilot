@@ -105,14 +105,14 @@ class DangerTest {
     }
 
     /** Whoever starts it again finds it beside the rock, with the way it wanted to dig forgotten. */
-    @Test void closesTheTunnelAgainstTwoEndermenAndGoesOnLater() {
+    @Test void goesToThePortalFromTwoEndermenAndGoesOnLater() {
         digs();
         for (int i = 5; i < 7; i++) c.monster(EntityType.ENDERMAN, i, 8.5 + (i - 5), FakeClient.FLOOR, 13.5, true);
         c.tick(3);
-        // It closes the tunnel in first. They are too tall for that, and only hit what they see.
+        // The portal is close by, and it goes back in there.
         assertEquals(List.of(), c.outs, c.doing());
         assertTrue(c.warning().contains("2 angry endermen are near"), c.warning());
-        assertTrue(c.doing().contains("Closing the tunnel"), c.doing());
+        assertTrue(c.doing().contains("the portal"), c.doing());
         CACHE.getEntityCache().getEntities().clear();
         c.outs.clear();
         c.joinAgain();

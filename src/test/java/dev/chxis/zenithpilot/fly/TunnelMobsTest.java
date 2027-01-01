@@ -88,6 +88,7 @@ class TunnelMobsTest {
     }
 
     private void noBlocks() {
+        for (int slot = 9; slot <= Bag.OFFHAND; slot++) if (Bag.item(slot) != null && GroundWork.filler(Bag.item(slot)) || Bag.item(slot) != null && Bag.item(slot).getId() == ItemRegistry.REGISTRY.get("obsidian").id()) c.put(slot, "obsidian", 0);
         c.put(30, "stone_sword", 1);
         c.put(20, "obsidian", 14);
     }
@@ -199,28 +200,101 @@ class TunnelMobsTest {
     }
 
     /** Beside the portal after the first try has failed, with two of them in the room. For that moment it isn't digging. */
-    private void looksRound() {
+    private void looksRound() { looksRound(8.5, 7.5, 11.5, 9.5); }
+    private void looksRound(double x, double z, double theirX, double theirZ) {
         c.saved().digging = false;
-        c.at(8.5, FLOOR, 7.5);
+        c.at(x, FLOOR, z);
         for (int i = 0; i < 2; i++) {
-            c.monster(EntityType.PIGLIN, 5 + i, 11.5, FLOOR, 9.5 + i, false);
+            c.monster(EntityType.PIGLIN, 5 + i, theirX, FLOOR, theirZ + i, false);
             ((EntityLiving) CACHE.getEntityCache().get(5 + i)).getEquipment().put(EquipmentSlot.MAIN_HAND, new ItemStack(ItemRegistry.REGISTRY.get("crossbow").id(), 1));
         }
         c.fly.ground().linger("Looking round first");
     }
 
-    @Test void closesItselfInWhileItLooksRoundBesideThePortal() {
+    /**
+     * Two steps from the portal it came through it goes back in there, and closes that. On the server it closed itself in out
+     * there, with its own wall between it and the portal, and that was the end of all three trips.
+     */
+    private void backThroughThePortal() {
         looksRound();
+        backThrough();
+    }
+    private void backThrough() {
         ground(30);
         assertEquals(List.of(), c.outs, c.warning());
-        assertNotNull(nook(), c.doing());
-        assertTrue(c.saved().trapped && c.saved().digging);
+        assertTrue(c.doing().contains("Back into the portal"), c.doing());
+        assertEquals(4, nook().walls().size(), nook().walls().toString()); // as in the portal itself, and nothing out here
+        c.at(8.5, FLOOR, 8.5);
+        ground(3);
+        assertTrue(c.doing().contains("Closing the portal"), c.doing());
+        walled();
+        ground(60);
+        assertTrue(c.fly.ground().closed(), c.doing());
+        assertEquals(List.of(), c.outs, c.warning());
+        // The portal takes it along. What is on the other side leads back to them, so it goes on to another place.
+        c.world(false);
+        c.portal();
+        c.settle();
+        c.tick(100);
+        assertEquals(Trip.Leg.GOING, c.saved().leg);
+        assertEquals(1, c.saved().badArrivals);
+        assertFalse(c.saved().spoiledHere.isEmpty());
+        assertEquals(List.of(), c.outs, c.warning());
+        assertNull(c.saved().stopped);
     }
 
-    /** Few plain blocks stay for the way back, and obsidian is for the portals. So it leaves twice for a while, and then it stays out. */
-    @Test void leavesTwiceWithMuchObsidianAndFewBlocks() {
-        c.put(30, "netherrack", 15);
+    @Test void goesBackThroughThePortalWhileItLooksRoundBesideIt() { backThroughThePortal(); }
+
+    /** The second hit of a sword comes a second after the first, and with what is left then it stays out for good. */
+    @Test void leavesForFiveMinutesAfterTheFirstHitOnTheWayIn() {
+        looksRound(6.5, 7.5, 11.5, 6.5);
+        ground(20);
+        assertTrue(c.doing().contains("Back into the portal"), c.doing());
+        c.monster(EntityType.PIGLIN, 9, 6.5, FLOOR, 10.4, false); // only this one is beside it
+        c.health = 12;
+        CACHE.getPlayerCache().getThePlayer().setHealth(12f);
+        ground(4);
+        assertEquals(List.of(5), c.outs, c.doing() + c.warning());
+    }
+
+    /** A tunnel often begins beside the frame, and from there the portal is around the corner. */
+    @Test void goesBackThroughThePortalAroundItsFrame() {
+        looksRound(11.5, 7.5, 6.5, 6.3);
+        backThrough();
+    }
+
+    /** That takes four blocks. */
+    @Test void goesBackThroughThePortalWithFewBlocks() {
+        c.put(30, "netherrack", 5);
         c.put(20, "obsidian", 64);
+        backThroughThePortal();
+    }
+
+    /** Around a corner it can't go straight back. Then its own wall goes first. */
+    @Test void getsBackThroughItsOwnWall() {
+        digs();
+        shooters(2);
+        ground(30);
+        walled();
+        ground(5);
+        assertTrue(c.fly.ground().closed(), c.doing());
+        c.fly.ground().back(BESIDE);
+        ground(20);
+        assertNotNull(FakeClient.get(c.fly.ground(), "tunnel"), c.doing());
+        assertNotEquals(Trip.Work.FAILED, c.fly.ground().work(), c.doing());
+        assertTrue(c.doing().contains("Going back through the portal"), c.doing());
+    }
+
+    /** Obsidian is used when there is nothing else, as long as enough for the portals is left. */
+    @Test void goesBackThroughThePortalWithObsidianOnly() {
+        noBlocks();
+        c.put(20, "obsidian", 64);
+        backThroughThePortal();
+    }
+
+    /** Without any block for that it leaves twice for a while, and then it stays out. */
+    @Test void leavesTwiceWithNoBlocksToSpare() {
+        noBlocks();
         for (int i = 0; i < 3; i++) {
             looksRound();
             c.outs.clear();
@@ -244,6 +318,20 @@ class TunnelMobsTest {
         ground(40);
         assertNotEquals(Trip.Work.FAILED, c.fly.ground().work(), c.doing());
         assertTrue(c.doing().contains("Going back to the portal"), c.doing());
+    }
+
+    /** In a jump it took the air for the place to begin from, and after landing there was no way to that. */
+    @Test void looksForTheWayBackOnlyOnceItHasLanded() {
+        digs();
+        c.at(END - 1.5, FLOOR + 1.1, 7.5);
+        FakeClient.set(com.zenith.Globals.BOT, "onGround", false);
+        c.fly.ground().comeBack(BESIDE);
+        ground(2);
+        c.at(END - 1.5, FLOOR, 7.5);
+        ground(40);
+        assertNotEquals(Trip.Work.FAILED, c.fly.ground().work(), c.doing());
+        assertNotNull(FakeClient.get(c.fly.ground(), "tunnel"), c.doing());
+        assertEquals(List.of(), c.outs, c.warning());
     }
 
     /** From where the next tunnel has led it, the first walls are further off, and they counted as rock. */
