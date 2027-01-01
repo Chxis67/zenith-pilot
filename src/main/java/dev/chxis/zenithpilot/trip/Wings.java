@@ -42,6 +42,8 @@ public interface Wings {
     default void gaps(boolean on) { }
     /** Whether a place is in open space and not behind a gap that is too narrow to find from far away. */
     default boolean roomy(Cell c) { return true; }
+    /** Whether the land there has arrived. */
+    default boolean knows(double x, double z) { return true; }
     /** Whether a rocket pushes or may do so soon. Nobody can take over before that is done. */
     boolean pushed();
     /** Like the first, but it lets its speed go and uses a rocket only when nothing else keeps it off the ground. */

@@ -284,7 +284,7 @@ class SkyTripTest {
 
     /** It tries one place after the other. The land here ends before there is one, so it leaves in the end, but never near the wither. */
     @Test void neverBuildsNearAWitherAndDoesNotCircleForever() {
-        second(100, 8);
+        second(100, 103); // it runs low 40 blocks from it there
         s.c.monster(EntityType.WITHER, 60, 100, 0);
         int[] clicks = {0};
         until(20_000, () -> {
@@ -294,8 +294,8 @@ class SkyTripTest {
         });
         // Where the land here ends it can wait for minutes each time, as on a slow server. That is no circling.
         assertTrue(s.inPortal() || !s.c.outs.isEmpty() || s.c.doing().contains("until the land ahead loads"), this::told);
-        // Where it gives up, too, as whoever logs in there later comes back to it. The land ends 150 blocks out, so it can't always
-        // get 110 away. A wither sees 40 blocks far.
+        // Where it gives up, too, as whoever logs in there later comes back to it. The land ends somewhere, so it can't always get
+        // 110 away. A wither sees 40 blocks far and shoots 30.
         assertTrue(Math.hypot(s.server.x() - 60, s.server.z()) > 60, () -> Math.hypot(s.server.x() - 60, s.server.z()) + " from it: " + told());
         // Each place that it gives up is one. Forgetting it in every tick would be hundreds.
         assertTrue(flights <= s.ticks / 50, flights + " times it forgot the way: " + told());

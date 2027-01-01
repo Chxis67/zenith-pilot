@@ -402,6 +402,11 @@ final class TripWork {
         looked = searching = down = starts = circled = 0;
         flown = Work.BUSY;
         out = false;
+        // Or it would leave at once after someone started it again.
+        last = null;
+        from = to = null;
+        leaves = stays = 0;
+        farthest = 0;
         stands = null;
         noHollow();
         floorY = Double.NaN;
@@ -614,9 +619,31 @@ final class TripWork {
     /** Why it stays out, while it still gets away from a wither. Whoever logs in there later comes back right beside it. */
     private String last;
     private Trip.Spot from, to;
-    private int leaves;
+    private int leaves, stays;
+    private double farthest;
     /** Blocks between them, and ticks for that. A wither is slower than the wings, and no longer in sight there. */
-    private static final int WITHER_FAR = 110, LEAVES = 400;
+    private static final int WITHER_FAR = 110, LEAVES = 600;
+    /** Ticks without getting further from it, and then it chooses again. */
+    private static final int STAYS = 60;
+    /** Blocks that the flight wants to know around the place it goes to, or it stands still before that. */
+    private static final int KNOWN = 24;
+
+    /** Where it gets furthest from there over land that the flight knows. At the end of that the flight would only wait, in sight of it. */
+    private Trip.Spot awayFrom(Trip.Spot from, double x, double z) {
+        double straight = from.away(x, z) < 1 ? 0 : Math.atan2(z - from.z(), x - from.x());
+        Trip.Spot best = new Trip.Spot(x + 2 * WITHER_FAR * Math.cos(straight), z + 2 * WITHER_FAR * Math.sin(straight));
+        double most = from.away(x, z) + 16;
+        for (int side = 0; side <= 90; side += 15) for (int s = -1; s <= 1; s += 2) {
+            double way = straight + Math.toRadians(side * s), dx = Math.cos(way), dz = Math.sin(way);
+            int far = 0;
+            while (far < 2 * WITHER_FAR && wings.knows(x + dx * (far + 8), z + dz * (far + 8))) far += 8;
+            var to = new Trip.Spot(x + dx * (far - KNOWN), z + dz * (far - KNOWN));
+            if (far <= KNOWN || from.away(to.x(), to.z()) <= most + 1) continue;
+            most = from.away(to.x(), to.z());
+            best = to;
+        }
+        return best;
+    }
 
     private static Trip.Spot wither() {
         return GroundWork.dangers().stream().filter(m -> m.what() == Choice.Mob.WITHER).map(m -> new Trip.Spot(m.x(), m.z()))
@@ -628,12 +655,22 @@ final class TripWork {
         Trip.Spot seen = wither();
         if (seen != null) from = seen;
         double x = BOT.getX(), z = BOT.getZ(), away = from.away(x, z);
-        if (to == null) {
-            double k = 2 * WITHER_FAR / Math.max(1, away);
-            to = new Trip.Spot(away < 1 ? x + 2 * WITHER_FAR : from.x() + (x - from.x()) * k, away < 1 ? z : from.z() + (z - from.z()) * k);
+        if (away > farthest + 2) {
+            farthest = away;
+            stays = 0;
+        } else if (++stays > STAYS) {
+            stays = 0;
+            farthest = away;
+            to = null;
         }
+        if (to == null) to = awayFrom(from, x, z);
         fly.doing("Getting away from a wither before it logs out");
         Work way = away >= WITHER_FAR || ++leaves > LEAVES ? Work.DONE : wings.tick(to.x(), to.z(), GOAL);
+        // It is there, and the land goes on.
+        if (way == Work.DONE && away < WITHER_FAR && leaves <= LEAVES) {
+            to = null;
+            return true;
+        }
         if (way == Work.BUSY) return true;
         out = true;
         fly.out(last, 0);

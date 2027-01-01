@@ -109,6 +109,16 @@ final class SkyClient {
         c.call("moved");
         c.call("look");
         CACHE.getPlayerCache().getThePlayer().setHealth(c.health);
+        searched();
+    }
+
+    /** Ways are looked for on another thread. A real tick is long enough for that, but here hundreds would pass meanwhile, and more of them the busier the PC is. */
+    private void searched() {
+        Object flight = FakeClient.get(FakeClient.get(c.fly, "wings"), "flight");
+        if (flight == null) return;
+        Object router = FakeClient.get(flight, "router");
+        var found = (java.util.concurrent.atomic.AtomicReference<?>) FakeClient.get(router, "found");
+        for (long end = System.nanoTime() + 10_000_000_000L; (boolean) FakeClient.get(router, "busy") && found.get() == null && System.nanoTime() < end; ) Thread.onSpinWait();
     }
 
     /** The client sees each rocket that pushes it, and the wings look for that. Without it they take every rocket for a dud and go on firing. */

@@ -377,7 +377,7 @@ public final class Land {
     void lookAgain() { missing.clear(); }
 
     /** Whether we may be in the chunk this place is in. */
-    boolean ready(double x, double z) {
+    public boolean ready(double x, double z) {
         Chunk c = at(chunk(x), chunk(z));
         return c != null && c.ready;
     }

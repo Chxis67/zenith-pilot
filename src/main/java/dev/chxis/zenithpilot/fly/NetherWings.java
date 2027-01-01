@@ -124,6 +124,7 @@ final class NetherWings implements Wings {
     }
     private static final WorldBlocks LAND = new WorldBlocks();
 
+    @Override public boolean knows(double x, double z) { return land.ready(x, z); }
     @Override public boolean roomy(Cell c) { return land.roomy(c.x() + 0.5, c.y(), c.z() + 0.5); }
     @Override public void gaps(boolean on) { gaps = on; }
     private boolean gaps;
