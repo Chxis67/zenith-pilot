@@ -605,7 +605,7 @@ public final class WebSite {
         PilotState s = pilot.state();
         List<Item> items = pilot.items();
         Way way = Way.from(s, items, x, z, tasks.pace());
-        NetherTrip trip = NetherTrip.from(s, items, x, z, pilot.totemsNeeded());
+        NetherTrip trip = NetherTrip.from(s, items, x, z, pilot.totemsNeeded(), pilot.minesEnderChests());
         ObjectNode out = named();
         Choice choice = tasks.choose(x, z);
         out.putObject("auto").put("by", choice.nether() ? "nether" : "overworld").put("why", choice.why());
@@ -628,7 +628,7 @@ public final class WebSite {
 
     private static void needs(ObjectNode out, List<NetherTrip.Need> needs) {
         var list = out.putArray("needs");
-        for (NetherTrip.Need n : needs) list.addObject().put("name", n.name()).put("need", n.need()).put("have", n.have()).put("boxed", n.boxed()).put("enough", n.enough());
+        for (NetherTrip.Need n : needs) list.addObject().put("name", n.name()).put("need", n.need()).put("have", n.have()).put("boxed", n.boxed()).put("enough", n.enough()).put("chests", n.chests()).put("mined", n.mined());
     }
 
     private static String dimension(String name) {

@@ -20,7 +20,7 @@ class EnderChestsTest {
         assertNull(c.wrong());
         assertEquals(58, c.usable(), "two stay with the owner");
         assertEquals(2, c.needed());
-        assertTrue(c.enough());
+        assertTrue(EnderChests.of(List.of(pickaxe("netherite_pickaxe", 2000, "fortune"), some(11, "ender_chest", 3), some(12, "obsidian", 24))).wrong().contains("takes 2"), "one that it may use is too few");
         assertEquals(5, EnderChests.of(List.of()).needed());
         assertEquals(0, EnderChests.of(List.of(some(9, "obsidian", 36))).needed());
     }

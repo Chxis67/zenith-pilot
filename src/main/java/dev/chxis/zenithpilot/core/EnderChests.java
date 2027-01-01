@@ -35,18 +35,16 @@ public record EnderChests(int carried, int obsidian, int room, boolean pickaxe) 
     private static boolean silk(Item i) { return i.look().enchantments().stream().anyMatch(e -> e.name().equals("silk_touch")); }
 
     /** Those it may use, or 0 when it can't mine them. */
-    public int usable() { return wrong() == null ? Math.max(0, carried - KEPT) : 0; }
+    public int usable() { return wrong() == null ? carried - KEPT : 0; }
 
     /** How many it takes to get to {@link #GOAL}. */
     public int needed() { return (Math.max(0, GOAL - obsidian) + EACH - 1) / EACH; }
-
-    /** Whether those it may use are enough for that. */
-    public boolean enough() { return usable() >= needed(); }
 
     /** Why it can't mine them, or null. */
     public String wrong() {
         if (!pickaxe) return "that takes a diamond or netherite pickaxe without Silk Touch and with at least " + LEFT + " durability left";
         if (room < needed() * EACH) return "there is no room in its bag for " + needed() * EACH + " more obsidian";
+        if (carried - KEPT < needed() || carried <= KEPT) return "it takes " + needed() + " of them, and it keeps " + KEPT;
         return null;
     }
 }

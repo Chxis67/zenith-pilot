@@ -10,3 +10,6 @@ How it fits together:
 
 Done:
 - [x] ChestMine and its tests in the made-up world
+- [x] needs list, refusals, order, Discord and website texts, tests (EnderChestsTripTest)
+- [ ] README, CHANGELOG, whole suite
+- [ ] a try on a local Paper server. Without that it is not ready for the real bot.

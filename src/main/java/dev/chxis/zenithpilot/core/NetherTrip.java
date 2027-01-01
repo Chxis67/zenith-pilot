@@ -24,10 +24,16 @@ public record NetherTrip(double blocks, double seconds, double overworldSeconds,
     /**
      * @param have  within reach
      * @param boxed more of it in shulker boxes, which it can't take out by itself
+     * @param chests ender chests that it may mine for more of it
      */
-    public record Need(String name, int need, int have, int boxed) {
-        public boolean enough() { return have >= need; }
-        public int missing() { return Math.max(0, need - have); }
+    public record Need(String name, int need, int have, int boxed, int chests) {
+        public Need(String name, int need, int have, int boxed) { this(name, need, have, boxed, 0); }
+        public boolean enough() { return have + mined() >= need; }
+        public int missing() { return Math.max(0, need - have - mined()); }
+        /** What those give. */
+        public int mined() { return chests * EnderChests.EACH; }
+        /** What to say after "has 24", or nothing. */
+        public String more() { return chests == 0 ? "" : String.format(Locale.ROOT, ", and %,d ender chests for %,d more", chests, mined()); }
     }
 
     /** Below this the portals take longer than the way. */
@@ -37,7 +43,8 @@ public record NetherTrip(double blocks, double seconds, double overworldSeconds,
     /** Ordinary food. In the nether it eats whenever it isn't full. */
     private static final int FOOD = 16;
     /** For three portals, so that one can go wrong. Each takes 10 obsidian, and up to 4 other blocks for corners and a step. */
-    private static final int OBSIDIAN = 30, FILL = 12;
+    public static final int OBSIDIAN = 30;
+    private static final int FILL = 12;
     /** Enchanted apples or fire potions that are kept for lava. */
     private static final int EMERGENCY = 2;
     /**
@@ -48,6 +55,8 @@ public record NetherTrip(double blocks, double seconds, double overworldSeconds,
     private static final double ROCKETS = 35 / 1000.0, WAITING = 0.12;
     /** Two take-offs, and as many spare ones. */
     private static final int ROCKETS_KEPT = 40;
+    /** What one take-off uses at most before it glides on. */
+    private static final int UP_AGAIN = 6;
     /** For each nether block. */
     private static final double SECONDS = 1 / 20.0 + WAITING;
     private static final double OVERWORLD_SPEED = 30, PORTALS = 8 * 60;
@@ -75,12 +84,14 @@ public record NetherTrip(double blocks, double seconds, double overworldSeconds,
 
     /** @param totems one more than it has to have left after the first one goes off */
     public static NetherTrip of(double fromX, double fromZ, double toX, double toZ, List<Item> items, int totems) { return of(fromX, fromZ, toX, toZ, items, totems, false); }
+    /** @param mines whether it makes obsidian out of ender chests before it starts */
+    public static NetherTrip of(double fromX, double fromZ, double toX, double toZ, List<Item> items, int totems, boolean mines) { return of(fromX, fromZ, toX, toZ, items, totems, false, mines); }
 
     /** Rockets for so many overworld blocks, before the first portal. */
     public static int rockets(double blocks) { return (int) Math.ceil(blocks / SCALE * ROCKETS - 1e-9) + ROCKETS_KEPT; }
 
     /** What is missing right before it goes into the nether, or null. */
-    public static String missingAtPortal(double fromX, double fromZ, double toX, double toZ, List<Item> items, int totems) { return of(fromX, fromZ, toX, toZ, items, totems, true).missing(); }
+    public static String missingAtPortal(double fromX, double fromZ, double toX, double toZ, List<Item> items, int totems) { return of(fromX, fromZ, toX, toZ, items, totems, true, false).missing(); }
 
     /** Whether it is enough for so many nether blocks back to the first portal, which still stands there. If it went out, it has to light it again. */
     public static boolean back(double nether, List<Item> items) {
@@ -89,17 +100,20 @@ public record NetherTrip(double blocks, double seconds, double overworldSeconds,
     }
 
     /** @param built the first portal stands. What landing and building it took is gone by then, so less is enough */
-    private static NetherTrip of(double fromX, double fromZ, double toX, double toZ, List<Item> items, int totems, boolean built) {
+    private static NetherTrip of(double fromX, double fromZ, double toX, double toZ, List<Item> items, int totems, boolean built, boolean mines) {
         double blocks = Math.hypot(toX - fromX, toZ - fromZ), nether = blocks / SCALE;
         int rockets = count(items, NetherTrip::rocket);
         // In elytras that are new and have Unbreaking III, because that is what people count in.
         double wings = items.stream().mapToDouble(NetherTrip::life).sum() / ELYTRA;
         var needs = new ArrayList<Need>();
-        needs.add(need("Rockets", rockets(blocks) - (built ? 20 : 0), items, NetherTrip::rocket));
+        Need obsidian = need("Obsidian", built ? OBSIDIAN - 10 : OBSIDIAN, items, named("obsidian"));
+        if (mines && !obsidian.enough()) obsidian = new Need(obsidian.name(), obsidian.need(), obsidian.have(), obsidian.boxed(), EnderChests.of(items).usable());
+        // It comes down once more for that.
+        needs.add(need("Rockets", rockets(blocks) - (built ? 20 : 0) + (obsidian.chests() > 0 ? UP_AGAIN : 0), items, NetherTrip::rocket));
         boolean last = built && wings * ELYTRA >= (nether * SECONDS + LANDINGS) * DETOURS; // a bit worn by then, so not whole ones
         needs.add(new Need("Elytras, counted as new ones", elytras(nether), last ? elytras(nether) : (int) (wings + 1e-9), boxed(items, NetherTrip::good)));
         needs.add(new Need("Good elytras, with a spare", 2, count(items, NetherTrip::good), boxed(items, NetherTrip::good)));
-        needs.add(need("Obsidian", built ? OBSIDIAN - 10 : OBSIDIAN, items, named("obsidian")));
+        needs.add(obsidian);
         needs.add(together("Blocks to build with", built ? FILL - 4 : FILL, items, i -> Filler.is(i.name()), named("obsidian"), built ? OBSIDIAN - 10 : OBSIDIAN));
         needs.add(need("Flint and steel", 1, items, i -> i.name().equals("flint_and_steel") && i.left() >= (built ? 5 : 10)));
         needs.add(need("Diamond or netherite pickaxe", 1, items, i -> (i.name().equals("diamond_pickaxe") || i.name().equals("netherite_pickaxe")) && i.left() >= (built ? 100 : 200)));
@@ -115,10 +129,13 @@ public record NetherTrip(double blocks, double seconds, double overworldSeconds,
     /** From where the account is, or null if it can't go from there. */
     public static NetherTrip from(PilotState s, List<Item> items, double x, double z) { return from(s, items, x, z, TOTEMS); }
 
-    public static NetherTrip from(PilotState s, List<Item> items, double x, double z, int totems) {
+    public static NetherTrip from(PilotState s, List<Item> items, double x, double z, int totems) { return from(s, items, x, z, totems, false); }
+
+    /** @param mines see {@link #of(double, double, double, double, List, int, boolean)} */
+    public static NetherTrip from(PilotState s, List<Item> items, double x, double z, int totems, boolean mines) {
         if (s == null || !s.online() || s.inQueue() || s.dimension() == null || s.dimension().endsWith("the_end")) return null;
         int scale = s.dimension().endsWith("the_nether") ? SCALE : 1;
-        return of(s.x() * scale, s.z() * scale, x, z, items, totems);
+        return of(s.x() * scale, s.z() * scale, x, z, items, totems, mines && scale == 1);
     }
 
     /** How long it probably takes. {@link #seconds} is for land that nobody has loaded. */

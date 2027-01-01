@@ -5,7 +5,9 @@ import com.google.gson.JsonParseException;
 import com.zenith.Proxy;
 import com.zenith.feature.player.World;
 import dev.chxis.zenithpilot.Config;
+import dev.chxis.zenithpilot.core.EnderChests;
 import dev.chxis.zenithpilot.core.NetherTrip;
+import dev.chxis.zenithpilot.core.Tasks;
 import dev.chxis.zenithpilot.core.Tasks.Answer;
 import dev.chxis.zenithpilot.ground.Arrival;
 import dev.chxis.zenithpilot.ground.Cell;
@@ -260,13 +262,39 @@ final class TripWork {
         if (Proxy.getInstance().hasActivePlayer()) return "Someone is playing on the account.";
         if (!fly.canAct()) return "The account isn't in the world.";
         if (!World.getCurrentDimension().name().contains("overworld")) return "A trip has to start in the overworld.";
-        NetherTrip needs = NetherTrip.of(BOT.getX(), BOT.getZ(), x, z, fly.items(), fly.totemsNeeded());
+        NetherTrip needs = NetherTrip.of(BOT.getX(), BOT.getZ(), x, z, fly.items(), fly.totemsNeeded(), fly.minesEnderChests());
         if (needs.blocks() < config.netherFrom) return String.format(java.util.Locale.ROOT, "That is %,.0f blocks away, and below %,d the portals take longer than the way.", needs.blocks(), config.netherFrom);
-        if (!needs.enough()) return "Something is missing: " + needs.missing() + ".";
+        if (!needs.enough()) return "Something is missing: " + needs.missing() + "." + chests(needs);
         if (!Bag.totem(Bag.item(Bag.OFFHAND))) return "It needs a totem in the other hand.";
-        int blocks = Bag.count(GroundWork.stuff(Stuff.OBSIDIAN)) + Bag.count(GroundWork::filler);
-        if (config.skyPortal && blocks < SKY_BLOCKS) return "Portals in the air take " + SKY_BLOCKS + " blocks with a third one to spare, 30 of them obsidian, and it has " + blocks + ".";
+        int obsidian = Bag.count(GroundWork.stuff(Stuff.OBSIDIAN)), filler = Bag.count(GroundWork::filler), blocks = obsidian + filler;
+        // After mining it has at least the goal, and that has to be enough too. Or it would land for nothing.
+        if (tooFewBlocks(mines() != null ? Math.max(obsidian, EnderChests.GOAL) + filler : blocks)) return "Portals in the air take " + SKY_BLOCKS + " blocks with a third one to spare, 30 of them obsidian, and it has " + blocks + ".";
         return null;
+    }
+
+    private boolean tooFewBlocks(int blocks) { return config.skyPortal && blocks < SKY_BLOCKS; }
+
+    /** About the ender chests, when obsidian is missing and it has some, or nothing. */
+    private String chests(NetherTrip needs) {
+        if (needs.needs().stream().noneMatch(n -> n.name().equals("Obsidian") && !n.enough())) return "";
+        var has = EnderChests.of(fly.items());
+        if (has.carried() <= EnderChests.KEPT) return "";
+        if (fly.minesEnderChests()) return " It doesn't mine its " + has.carried() + " ender chests for that: " + has.wrong() + ".";
+        return has.wrong() != null ? "" : " It carries " + has.carried() + " ender chests that it could mine for obsidian, but that is turned off (fly.enderChests in the config file).";
+    }
+
+    /** What it mines before this trip, or null when it has enough or doesn't do that. */
+    private EnderChests mines() {
+        if (!fly.minesEnderChests()) return null;
+        var has = EnderChests.of(fly.items());
+        int obsidian = Bag.count(GroundWork.stuff(Stuff.OBSIDIAN)), filler = Bag.count(GroundWork::filler);
+        boolean few = obsidian < NetherTrip.OBSIDIAN || tooFewBlocks(obsidian + filler) && !tooFewBlocks(EnderChests.GOAL + filler);
+        return few && obsidian < EnderChests.GOAL && has.needed() > 0 && has.usable() > 0 ? has : null;
+    }
+
+    Answer mineFirst(double x, double z, Tasks.There there) {
+        var has = mines();
+        return has == null ? null : ground.chests(x, z, there, has);
     }
 
     void begin(double x, double z) {
@@ -279,6 +307,9 @@ final class TripWork {
             coast = Coast.NOTHING;
             sinceChart = CHART_EVERY;
             forget();
+            // It takes off from where it has mined, and the portal comes after that.
+            var made = ground.made();
+            if (made != null && BOT.isOnGround() && made.away(BOT.getX(), BOT.getZ()) < SAME) s.spoiledHere.add(made);
             ground.sky().begin();
             been.clear();
             ground.cancel();
@@ -289,6 +320,7 @@ final class TripWork {
     }
 
     Answer stop() {
+        if (!busy() && ground.mines()) return ground.stopMining();
         if (!busy()) return new Answer(false, "It isn't on a trip through the nether.");
         if (fly.offline()) {
             boolean stood = trip.saved().stopped != null && trip.saved().stands;

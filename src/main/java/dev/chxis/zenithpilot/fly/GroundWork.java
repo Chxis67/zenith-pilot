@@ -325,6 +325,12 @@ public final class GroundWork extends Module implements Sky {
         return at;
     }
 
+    /** Someone plays. The order ends with that, like every other one. */
+    void guest() {
+        if (mines()) fly.say("Someone plays on the account, so it makes no obsidian, and the trip through the nether doesn't begin. Order it again afterwards.");
+        cancel();
+    }
+
     /** Someone doesn't want the trip any more. */
     Answer stopMining() {
         FlyModule.onBot(() -> {
@@ -339,6 +345,7 @@ public final class GroundWork extends Module implements Sky {
     private boolean mine() {
         working++;
         if (order.chests == null || order.next == null) return gaveUp("it doesn't know any more what it was for");
+        if (!config.enderChests) return gaveUp("mining ender chests was turned off");
         if (mine == null) mine = new ChestMine(order.chests, EnderChests.GOAL, config.groundPace, this::save);
         if (mine.state() == ChestMine.State.DONE) return trip();
         fly.doing("Mining its ender chests for the trip, " + has(Stuff.OBSIDIAN) + " of " + EnderChests.GOAL + " obsidian");
@@ -382,7 +389,7 @@ public final class GroundWork extends Module implements Sky {
 
     /** Back to what it did before. Its task has never changed. */
     private boolean gaveUp(String reason) {
-        boolean leaves = mine != null && mine.leaves(this);
+        boolean leaves = order.chests != null && order.chests.chest != null && enderChest(order.chests.chest);
         fly.say(noTrip(reason) + (leaves ? " One of its ender chests still stands there." : ""));
         cancel();
         fly.takeOffAfterTrip();

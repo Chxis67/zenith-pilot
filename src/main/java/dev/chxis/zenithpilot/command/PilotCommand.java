@@ -299,7 +299,7 @@ public final class PilotCommand extends Command {
 
     /** Only counts what a trip would take. */
     private void nether(CommandContext c, double x, double z) {
-        NetherTrip trip = NetherTrip.from(pilot.state(), pilot.items(), x, z, pilot.totemsNeeded());
+        NetherTrip trip = NetherTrip.from(pilot.state(), pilot.items(), x, z, pilot.totemsNeeded(), pilot.minesEnderChests());
         if (trip == null) {
             title(c, "The account has to be in the overworld or the nether to work this out", Tone.WARNING);
             return;
@@ -308,7 +308,7 @@ public final class PilotCommand extends Command {
         if (!trip.worth()) text.append(" That is too short to be worth it.");
         text.append(String.format(Locale.ROOT, "\nIts rockets and elytras are enough for about %,.0f blocks.\n", trip.reach()));
         for (NetherTrip.Need n : trip.needs()) {
-            text.append(n.enough() ? "\n\u2705 " : "\n\u274c ").append(String.format(Locale.ROOT, "%s: needs %,d, has %,d", n.name(), n.need(), n.have()));
+            text.append(n.enough() ? "\n\u2705 " : "\n\u274c ").append(String.format(Locale.ROOT, "%s: needs %,d, has %,d", n.name(), n.need(), n.have())).append(n.more());
             if (!n.enough() && n.boxed() > 0) text.append(String.format(Locale.ROOT, " (%,d more in shulker boxes)", n.boxed()));
         }
         if (trip.noBlocks()) text.append("\n\nNO PLAIN BLOCKS: when the obsidian is gone down there, there is nothing left to build a way back with, and it only lands and logs out. Bring a stack of cobblestone or blackstone.");

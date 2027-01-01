@@ -61,7 +61,7 @@ public final class ChestMine {
     /** Something else needed the hands. */
     public void again() { builder.again(); }
     /** Whether one of its own still stands there. */
-    public boolean leaves(Game g) { return kept.chest != null && g.enderChest(kept.chest); }
+    private boolean leaves(Game g) { return kept.chest != null && g.enderChest(kept.chest); }
 
     /** Once per tick, before the account moves. */
     public Act tick(Game g, boolean alive) {
