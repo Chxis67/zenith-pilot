@@ -88,15 +88,38 @@ public final class Arrival {
 
     /** Right beside the portal, for a moment. Lava level with the floor next to it is fine when there is nothing better, and so is a wall of magma. */
     public static Cell aside(Blocks b, Cell feet) {
-        Cell second = null;
+        Cell best = null, second = null;
+        int most = -1, more = -1;
         List<Cell> exits = Walk.exits(b, feet);
-        // A portal that went out has nobody standing in it any more, but the ways out are the same.
-        for (Cell c : b.at(feet) == Kind.PORTAL ? exits : Walk.around(b, exits, 1)) {
-            if (!hurts(b, c, 1)) return c;
-            if (second == null && !flows(b, c)) second = c;
+        // A portal that went out has nobody standing in it any more, but the ways out are the same. Lava that comes from one side is slower than the way through to the other.
+        for (Cell c : b.at(feet) == Kind.PORTAL ? exits : Walk.around(b, exits, flows(b, feet) ? THROUGH : 1)) {
+            if (b.at(c) == Kind.PORTAL) continue;
+            int far = dry(b, c);
+            if (far > most && !hurts(b, c, 1)) {
+                best = c;
+                most = far;
+            }
+            if (far > more && !flows(b, c)) {
+                second = c;
+                more = far;
+            }
         }
-        return second;
+        return best != null ? best : second;
     }
+
+    private static final int THROUGH = 3, FAR = 4;
+
+    /** Blocks from there to the nearest lava or fire that is no lower, up to some. */
+    private static int dry(Blocks b, Cell c) {
+        int near = FAR;
+        for (int dx = -FAR; dx <= FAR; dx++) for (int dz = -FAR; dz <= FAR; dz++) for (int up = 0; up <= 2; up++) {
+            int far = Math.max(Math.abs(dx), Math.abs(dz));
+            if (far < near && hot(b.at(c.add(dx, up, dz)))) near = far;
+        }
+        return near;
+    }
+
+    private static boolean hot(Kind k) { return k == Kind.LAVA || k == Kind.FIRE; }
 
     static boolean flows(Blocks b, Cell c) {
         for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) for (int up = 0; up <= 2; up++) {
