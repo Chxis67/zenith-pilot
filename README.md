@@ -116,6 +116,8 @@ Changing between overworld and nether on the map goes to the bot, or to the matc
 
 "Current job" at the top says what it works on: a box with percent, lanes and time left, a spiral with its lane and how far out it is, lanes, a trail with how far it followed it and its saved splits, or the way to a place and what comes after. It also says why it doesn't work on it, such as paused or logged out. On the map the job has its own colour: the searched part is filled, a box has its outline, and a trail is a wide line. Pressing the job shows all of it. A spiral also tells how long this side, this round and the next one take, and lanes and a box how long one lane takes, worked out from their length and the pace it usually flies. Blocks flown are left out when the gap was changed underway. When a job was started is only known for those given from this version on.
 
+**Nether portals** are on the map too: each chunk that holds one is filled in purple, in the overworld, the nether and the End, each with its own. From far away a chunk is drawn bigger than it is, and where there are very many only some are shown. Click on or beside one and the travel card also says when it was first seen. The bot notes them in every chunk it gets, at any height, and its own as soon as they are lit. One goes from the map when the bot sees the whole chunk again without it. They are in `plugins/config/zenith-pilot/portals.txt`, a line for each.
+
 The place it was sent to is a target on the map with a line to it, blocks and time left, in both dimensions and also while it waits there. In the middle of a spiral there is none. While a trip through the nether runs, the controls have "End the nether trip", which is the same as `.pilot nether stop`.
 
 Every colour on the map can be changed under "Layers", and "Usual colours" puts them back. They are kept in the browser, so a phone and a PC can differ. The tiles on the server stay as they are: the browser changes the list of colours inside each picture of chunk ages. Maps in Discord keep the usual colours.
@@ -143,6 +145,8 @@ Every day at 20:00 Discord gets a message with what the last day gave and cost: 
 `gradlew importXaero -Pfrom=<...\world-map\Multiplayer_...> -Pinto=<folder> -Pthreads=2` makes map tiles from Xaero's World Map and the ages XaeroPlus found. It only reads the source, and goes on where it stopped when it is started again. Chunks that XaeroPlus has no age for stay unknown.
 
 `gradlew mergeJar` makes `build/libs/zenith-pilot-map-merge.jar`, which puts them into an account's map: stop ZenithProxy, then `java -jar zenith-pilot-map-merge.jar <folder>/map plugins/config/<plugin id>`. The bot's own pictures stay, and of two ages the first one found counts.
+
+The nether portals XaeroPlus knows come along. For those alone, `gradlew importPortals -Pfrom=<...\world-map\Multiplayer_...> -Pinto=<portals.txt>` adds them to that file, once for each game folder you have. Then stop ZenithProxy and run `java -jar zenith-pilot-map-merge.jar <portals.txt> plugins/config/<plugin id>`. The bot's own stay, and one that it saw gone after XaeroPlus found it stays gone. It can be done again at any time.
 
 ## Chunks for a Xaero map
 

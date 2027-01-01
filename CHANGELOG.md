@@ -13,6 +13,7 @@ the nether, comes out near the mark and flies on. It goes on the account when fi
 - The goal is on the map, with a line to it and what is left. A running nether trip can be ended from the website.
 - "Current job" on the website: what the bot works on, how far that is, and the same on the map.
 - Every colour on the map can be changed, under "Layers".
+- Nether portals are on the map, as purple chunks. The bot notes those it sees, and the ones XaeroPlus knows can be added.
 - Changing between overworld and nether on the map goes to where the bot is.
 
 ## v0.11 (2027-01-01, jar d562fe7027fe7e41)
