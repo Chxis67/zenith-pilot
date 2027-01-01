@@ -721,9 +721,11 @@ public final class FlightTasks implements Tasks {
         Vec2 from = place(), to = one.spot();
         if (!one.dimension().equals(current)) return otherDimension(one);
         PatternFlight next = flight(one);
+        // The way back, and for a box also what is left of it.
+        double rest = next.left(to), blocks = from == null ? Double.NaN : from.distance(to) + (Double.isNaN(rest) ? 0 : rest);
+        Way way = Way.of(pilot.state(), pilot.items(), blocks, pace);
         fly(next, one);
         String nether = from == null || from.distance(to) < netherFrom() ? null : throughNether(to, "nether");
-        Way way = rest() != null || from == null ? rest() : Way.from(pilot.state(), pilot.items(), to.x(), to.z(), pace);
         return yes("Going on with this: " + next.describe() + ". It was left at " + Flight.text(to) + way(from, to) + "." + replaced
                 + (nether == null ? "" : " It flies there over land. " + nether) + offline() + careful(way));
     }
