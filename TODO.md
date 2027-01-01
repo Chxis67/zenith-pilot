@@ -57,6 +57,7 @@ Whether the base finder or the highways come first is decided later.
 
 ## Low priority
 
+- [ ] **From a review by a visitor, January 2027:** fixed versions for the build instead of "the newest" and snapshots, so the same code always gives the same file. Save a task from one moment, all its values together. Split the biggest files (`GroundWork`, `TrailBrain`) when they are changed anyway. A limit for the queue of work on the disk.
 - [ ] Fill up from the shulker boxes it carries. Now it can count what is in them, but not take it out.
 - [ ] Several accounts that hunt together, and that can also be controlled one by one. Each account can already have its own folder and website, but it has only been used with one.
 - [ ] Run the unit tests on GitHub at each change. Now they only run by hand.
