@@ -46,6 +46,7 @@
         <label><input type="checkbox" data-layer="likely"><i class="swatch likely"></i> Likely trails</label>
         <label><input type="checkbox" data-layer="route"><i class="swatch route"></i> Flown route</label>
         <label><input type="checkbox" data-layer="plan"><i class="swatch plan"></i> Planned route</label>
+        <label><input type="checkbox" data-layer="goal"><i class="swatch goal"></i> Goal</label>
         <label><input type="checkbox" data-layer="finds"><i class="swatch finds"></i> Finds</label>
         <label><input type="checkbox" data-layer="leads"><i class="swatch leads"></i> Where to search</label>
       </fieldset>
@@ -69,6 +70,7 @@
       <button id="more" aria-expanded="false" aria-controls="rest">More</button>
     </header>
     <p id="doing"></p>
+    <button id="goal" hidden><b>Goal</b> <span id="goal-text"></span></button>
     <p id="warning" hidden></p>
     <dl id="queue" hidden>
       <div><dt>Place in the queue</dt><dd id="queue-place"></dd></div>
@@ -90,6 +92,14 @@
           <button id="pause">Pause</button>
           <button id="trail">Follow a trail</button>
           <button id="power">Log out</button>
+        </div>
+        <div id="trip" hidden>
+          <button id="trip-stop">End the nether trip</button>
+          <div id="trip-sure" class="sure" hidden>
+            <span id="trip-text"></span>
+            <button id="trip-yes" class="main">End the trip</button>
+            <button id="trip-no">Cancel</button>
+          </div>
         </div>
         <div id="power-sure" class="sure" hidden>
           <span id="power-text"></span>

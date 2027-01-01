@@ -32,7 +32,7 @@ class ChoiceTest {
 
     @Test void farAwayItTakesTheNether() {
         assertTrue(choose(15_000, kit(64), null, 15_000).nether());
-        assertEquals(new Choice(true, "Through the nether, usually about 7 min instead of 31 min."), choose(55_000, kit(64), null, 15_000));
+        assertEquals(new Choice(true, "Through the nether, usually about 8 min instead of 31 min."), choose(55_000, kit(64), null, 15_000));
     }
 
     @Test void saysWhatIsMissing() {

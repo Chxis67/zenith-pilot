@@ -107,12 +107,14 @@ Click a place on the website's map. One card asks how to get there (automatic, o
 **Automatic** (`core/Choice.java`) takes the nether when the place is at least 15,000 blocks away, everything a trip needs is there and nothing speaks against it, and otherwise the overworld. It says why. The number is in the controls on the website and in `.pilot nether from <blocks>`, and never counts as less than `fly.netherFrom`, below which trips are refused. When the card said one way and it would be the other one at "Start", nothing starts. Only a place you give is chosen like that: trails, suggestions and spirals stay in the overworld.
 
 - **Overworld** (`core/Way.java`): it glides without rockets and wears the chestplate, so it counts with 25 durability an hour. That is measured: a bad evening on 2b2t cost 70 in a little under three hours, before most of the reasons were mended. Worked out from logs it is probably about 10 now. Without a chestplate it counts with 18 a minute, measured too. The time uses the account's own speed of the last minutes. From the ground it adds a rocket for every 30 blocks up to Y 464. 16 rockets are kept for emergencies, and how many of them a flight really uses was never counted.
-- **Nether** (`core/NetherTrip.java`): what it *needs* comes from trips on a local test server that had to make all the land first, so it is a safety margin. "Usually" is a line through three real trips on 2b2t of 13,100, 22,500 and 55,000 blocks. Further than that is a guess.
+- **Nether** (`core/NetherTrip.java`): what it *needs* comes from trips on a local test server that had to make all the land first, so it is a safety margin. "Usually" is a line through four real trips on 2b2t of 13,100, 22,500, 55,000 and 105,000 blocks. Further than that is a guess.
 - A spiral or "straight on" has no end, so there is no total for it, only how long the elytras last afterwards.
 
 When the supplies probably won't last for a way, it says so once: in the answer to the order, or in Discord when it only turns out later.
 
 Changing between overworld and nether on the map goes to the bot, or to the matching place (an eighth, or eight times as far), where it is drawn faint.
+
+The place it was sent to is a target on the map with a line to it, blocks and time left, in both dimensions and also while it waits there. In the middle of a spiral there is none. While a trip through the nether runs, the controls have "End the nether trip", which is the same as `.pilot nether stop`.
 
 ## A trip through the nether
 

@@ -481,6 +481,25 @@ public final class FlightTasks implements Tasks {
                 dimension, s.x(), s.z());
     }
 
+    @Override public String planDimension() { return dimension; }
+
+    @Override public Goal goal() {
+        Flight now = flight;
+        Vec2 to = now == null ? null : now.goal();
+        if (to == null) return null;
+        PilotState s = pilot.state();
+        double blocks = Double.NaN, seconds = Double.NaN;
+        boolean there = false;
+        if (isIn(s)) {
+            boolean same = name(s.dimension()).equals(dimension), nether = name(s.dimension()).equals("minecraft:the_nether") && "minecraft:overworld".equals(dimension);
+            if (same || nether) blocks = Math.hypot(to.x() - s.x() * (nether ? 8 : 1), to.z() - s.z() * (nether ? 8 : 1));
+            if (pilot.trip() != null) seconds = NetherTrip.usualSeconds(blocks, nether);
+            else if (same) seconds = blocks / Math.max(1, pace);
+            there = same && Double.isNaN(now.left(to));
+        }
+        return new Goal(dimension, to.x(), to.z(), blocks, seconds, there);
+    }
+
     @Override public double[] plan(int points) {
         Flight now = flight;
         if (now == null || points <= 0) return new double[0];

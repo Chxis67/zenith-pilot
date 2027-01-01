@@ -59,13 +59,14 @@ public record NetherTrip(double blocks, double seconds, double overworldSeconds,
     /** Landing twice, and something for a way that isn't straight. */
     private static final double LANDINGS = 120, DETOURS = 1.25;
     /**
-     * What it really took on 2b2t, with both portals: 13,100 blocks in 3.5 minutes with 33 rockets, 22,500 in about 3.5 with 32, and
-     * 55,000 in about 7 with about 90 and 105 durability. Only three trips, and none was longer, so this is for telling and never for what it needs.
+     * What it really took on 2b2t: 13,100 blocks in 3.5 minutes with 33 rockets, 22,500 in about 3.5 with 32, 55,000 in about 7 with
+     * about 90 and 105 durability, and 105,000 in 13.7 with about 180, 3.5 of them to find a way round something. That last time is only
+     * the nether, without the portals. A line through four trips, none longer, so this is for telling and never for what it needs.
      */
-    private static final double USUAL_START = 120, USUAL_SECONDS = 5.4 / 1000, USUAL_ROCKETS = 1.5 / 1000, USUAL_WEAR = 105 / 55_000.0;
-    private static final int USUAL_TAKE_OFF = 8;
+    private static final double USUAL_START = 80, USUAL_SECONDS = 6.9 / 1000, USUAL_ROCKETS = 1.7 / 1000, USUAL_WEAR = 105 / 55_000.0;
+    private static final int USUAL_TAKE_OFF = 2;
     /** The longest of them, in blocks. */
-    public static final int LONGEST_TRIED = 55_000;
+    public static final int LONGEST_TRIED = 105_000;
     /** What a new elytra with Unbreaking III lasts. */
     private static final double ELYTRA = (NEW - WORN) * (1 + UNBREAKING) * POINT;
 
@@ -121,7 +122,9 @@ public record NetherTrip(double blocks, double seconds, double overworldSeconds,
     }
 
     /** How long it probably takes. {@link #seconds} is for land that nobody has loaded. */
-    public double usualSeconds() { return USUAL_START + blocks * USUAL_SECONDS; }
+    public double usualSeconds() { return usualSeconds(blocks, false); }
+    /** @param inside it is in the nether already, so the first portal is behind it */
+    public static double usualSeconds(double blocks, boolean inside) { return (inside ? 0 : USUAL_START) + blocks * USUAL_SECONDS; }
     public int usualRockets() { return (int) Math.round(USUAL_TAKE_OFF + blocks * USUAL_ROCKETS); }
     /** Elytra durability with Unbreaking III. */
     public double usualWear() { return blocks * USUAL_WEAR; }

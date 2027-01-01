@@ -316,7 +316,7 @@ public final class PilotCommand extends Command {
         String why = pilot.refuseTrip(x, z);
         String but = pilot.warnTrip(x, z);
         if (but != null) text.append("\n\n\u26a0 ").append(but);
-        text.append(String.format(Locale.ROOT, "\n\nThis only counts. What it needs is from a local test server, and more than it usually uses. \"Usually\" is from three trips on 2b2t, the longest %,d blocks. ", NetherTrip.LONGEST_TRIED)).append(why == null ? String.format(Locale.ROOT, "`.pilot goto %.0f %.0f nether` starts the trip.", x, z) : why);
+        text.append(String.format(Locale.ROOT, "\n\nThis only counts. What it needs is from a local test server, and more than it usually uses. \"Usually\" is from four trips on 2b2t, the longest %,d blocks. ", NetherTrip.LONGEST_TRIED)).append(why == null ? String.format(Locale.ROOT, "`.pilot goto %.0f %.0f nether` starts the trip.", x, z) : why);
         title(c, trip.enough() ? "It has enough for this trip" : "Something is missing for this trip", trip.enough() ? Tone.GOOD : Tone.WARNING).description(text.toString());
     }
 

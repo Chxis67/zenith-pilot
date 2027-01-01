@@ -152,6 +152,7 @@ function showState() {
   $('disk').className = s.mapFull ? 'bad' : '';
 
   map.account = s;
+  showGoal(s);
   // The queue is another world, so its position means nothing here.
   if (s.x !== null && !s.inQueue && (first || following)) {
     // Going through a portal takes the map along. Otherwise it stays in the dimension that was chosen.
@@ -165,6 +166,18 @@ function showState() {
   map.draw();
   const key = s.finds + ' ' + s.lastFind;
   if (key !== findsKey) loadFinds(key);
+}
+
+/** The place it was sent to: on the map, and in words that take the map there. */
+function showGoal(s) {
+  const g = s.goal ?? null;
+  map.goal = g && {...g, text: g.there ? 'It is here' : g.blocks === null ? '' : `${number(g.blocks)} blocks` + (g.seconds === null ? '' : `, about ${time(g.seconds)}`)};
+  $('goal').hidden = !g;
+  if (g) $('goal-text').textContent = `${number(g.x)}, ${number(g.z)}` + (map.goal.text ? ` \u2013 ${map.goal.text}` : '');
+  $('trip').hidden = !s.trip;
+  if (!s.trip) $('trip-sure').hidden = true;
+  $('trip-text').textContent = s.tripInNether ? 'In the air in the nether it can\u2019t wait, so this logs the account out. When you start it again, it goes on with the trip. On the ground the trip ends, and it stays there.'
+    : 'The trip ends. In the air it flies on through the overworld, and on the ground it stays there.';
 }
 
 function showAccounts(s) {
@@ -515,7 +528,7 @@ function supplies(t, by, failed) {
   if (!t.known) return [verdict ?? make('p', 'What it takes can be worked out when the account is in the overworld.')];
   return [make('p', `${number(t.blocks)} blocks. ${spaced(t.text)}`), verdict, nether && !t.refused && t.careful && make('p', 'Careful: ' + t.careful), needsList(t.needs),
     nether && t.noBlocks && make('p', 'It has no plain blocks. When the obsidian is gone down there, it can\u2019t build a way back. Bring a stack of cobblestone.'),
-    nether && make('small', `\u201cUsually\u201d is from three real trips, the longest ${number(t.tried)} blocks.`)];
+    nether && make('small', `\u201cUsually\u201d is from four real trips, the longest ${number(t.tried)} blocks.`)];
 }
 
 const ALWAYS = ['Rockets', 'Elytra durability', 'Elytras, counted as new ones'];
@@ -675,6 +688,24 @@ function listen() {
     $('power-sure').hidden = false;
     $('power-yes').focus();
   });
+  $('goal').addEventListener('click', () => {
+    const g = state?.goal;
+    if (!g) return;
+    follow(false);
+    if (SCALES[g.dimension] === undefined || SCALES[map.dimension] === undefined) setDimension(g.dimension);
+    const by = (SCALES[g.dimension] ?? 1) / (SCALES[map.dimension] ?? 1);
+    map.goTo(g.x * by, g.z * by);
+    openPanel(false);
+  });
+  $('trip-stop').addEventListener('click', () => {
+    $('trip-sure').hidden = false;
+    $('trip-no').focus();
+  });
+  $('trip-yes').addEventListener('click', () => {
+    $('trip-sure').hidden = true;
+    order({do: 'stop-trip'});
+  });
+  $('trip-no').addEventListener('click', () => $('trip-sure').hidden = true);
   $('power-yes').addEventListener('click', () => {
     $('power-sure').hidden = true;
     order({do: 'logout'});

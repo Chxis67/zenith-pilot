@@ -359,6 +359,47 @@ class FlightTasksTest {
         assertNull(sim.trip, "a trail it goes back to is never a reason for the nether");
     }
 
+    @Test void theGoalIsKnownInBothDimensions() throws IOException {
+        FlightTasks t = tasks();
+        assertNull(t.goal());
+        sim.items = kit();
+        t.goThroughNether(80_000, 8_000, After.CIRCLE);
+        var g = t.goal();
+        assertEquals("minecraft:overworld", g.dimension());
+        assertEquals(80_000, g.x());
+        assertEquals(Math.hypot(80_000 - sim.x, 8_000 - sim.z), g.blocks(), 1);
+        assertTrue(g.seconds() > 60 && !g.there());
+
+        sim.dimension = "the_nether";
+        sim.x = 9_000;
+        sim.z = 1_000;
+        t.tick();
+        g = t.goal();
+        assertEquals(8_000, g.blocks(), 1, "eight for each block in there");
+        assertEquals(80_000, g.x(), "it stays where it is");
+        assertEquals("minecraft:overworld", t.planDimension());
+
+        sim.dimension = "overworld";
+        sim.trip = null;
+        sim.x = 79_000;
+        sim.z = 8_000;
+        t.tick();
+        assertEquals(1000 / t.pace(), t.goal().seconds(), 1);
+        fly(t, 120);
+        assertTrue(t.goal().there(), "it circles there");
+        sim.online = false;
+        assertTrue(Double.isNaN(t.goal().blocks()) && !t.goal().there());
+        sim.online = true;
+
+        t.flyTo(79_000, 8_000, After.SPIRAL);
+        assertNotNull(t.goal());
+        fly(t, 120);
+        assertNull(t.goal(), "in the middle of a spiral there is none");
+        t.flyTo(79_000, 8_000, After.STRAIGHT);
+        fly(t, 300);
+        assertNull(t.goal());
+    }
+
     @Test void fromHowFarItTakesTheNether() throws IOException {
         FlightTasks t = tasks();
         sim.items = kit();

@@ -165,7 +165,7 @@ class PilotCommandTest {
         does("pilot goto 108800 -1600", "a spiral", "about 25 of its 103 elytra durability", "After that its elytras last about 3 hours");
         does("pilot goto 9000000 -1600", "Careful: that probably won't last");
         assertFalse(run("pilot goto 108800 -1600 nether").description().contains("Usually"), "only when it goes");
-        does("pilot nether 80800 -1600", "Usually about 9 min", "counts with 36 min");
+        does("pilot nether 80800 -1600", "Usually about 11 min", "counts with 36 min");
     }
 
     @Test void suggestions() throws CommandSyntaxException {

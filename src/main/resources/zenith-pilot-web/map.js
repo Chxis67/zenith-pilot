@@ -21,7 +21,7 @@ class MapView {
     this.z = 0;
     this.scale = 4; // blocks per CSS pixel
     this.dimension = 'overworld';
-    this.layers = {terrain: true, fresh: false, old: true, ancient: true, likely: true, route: true, plan: true, finds: true, leads: true};
+    this.layers = {terrain: true, fresh: false, old: true, ancient: true, likely: true, route: true, plan: true, goal: true, finds: true, leads: true};
     this.account = null;
     this.likely = [];
     this.route = [];
@@ -29,6 +29,7 @@ class MapView {
     this.finds = [];
     this.leads = []; // of the dimension in leadsDimension
     this.pin = null;
+    this.goal = null; // where the account was sent
     this.box = null;
     this.boxing = false;
     this.tiles = new Map();
@@ -264,6 +265,7 @@ class MapView {
     g.lineJoin = g.lineCap = 'round';
     if (this.box) this.drawBox();
     if (this.pin) drawDot(g, this.place(0), this.pin.x, this.pin.z, 6, '#f43f5e');
+    if (this.goal && this.layers.goal) this.drawGoal(a);
     if (here) this.drawAccount(a);
     else this.drawOtherSide(a);
   }
@@ -341,9 +343,41 @@ class MapView {
     return best < 300 ? [a.x, a.z, x, z, ...p.slice(from)] : p;
   }
 
+  /** How much a place of that dimension has to be multiplied by here, or NaN when the two have nothing to do with each other. */
+  factor(dimension) {
+    const scales = {overworld: 1, the_nether: 8};
+    return dimension === this.dimension ? 1 : scales[dimension] / scales[this.dimension];
+  }
+
+  /** A target, a line to it from the account, and how far it is. */
+  drawGoal(a) {
+    const g = this.g, to = this.goal, by = this.factor(to.dimension), from = a && !a.inQueue && a.x !== null ? this.factor(a.dimension) : NaN;
+    if (!by) return;
+    const x = to.x * by, z = to.z * by, px = this.toX(x), py = this.toY(z), color = '#22d3ee';
+    if (from && !to.there) drawLine(g, this.place(0), [a.x * from, a.z * from, x, z], color, 1.5);
+    if (px < -200 || py < -60 || px > this.width + 200 || py > this.height + 60) return;
+    for (const [style, width] of [['rgba(0,0,0,.7)', 6], [color, 3]]) {
+      g.strokeStyle = style;
+      g.lineWidth = width;
+      g.beginPath();
+      g.arc(px, py, 11, 0, 7);
+      g.stroke();
+    }
+    drawDot(g, this.place(0), x, z, 4, color);
+    g.font = '600 13px system-ui, sans-serif';
+    g.textAlign = 'center';
+    g.lineWidth = 4;
+    g.strokeStyle = 'rgba(0,0,0,.8)';
+    g.fillStyle = '#fff';
+    const text = to.text || 'Goal', y = py + (py > this.height - 60 ? -20 : 30);
+    g.strokeText(text, px, y);
+    g.fillText(text, px, y);
+    g.textAlign = 'left';
+  }
+
   /** Faint, where it would be on the other side of a portal. */
   drawOtherSide(a) {
-    const scales = {overworld: 1, the_nether: 8}, by = scales[a?.dimension] / scales[this.dimension];
+    const by = this.factor(a?.dimension);
     if (!by || a.inQueue || a.x === null) return;
     this.g.globalAlpha = .55;
     this.drawAccount({...a, x: a.x * by, z: a.z * by});

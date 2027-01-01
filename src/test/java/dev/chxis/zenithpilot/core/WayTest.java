@@ -55,9 +55,9 @@ class WayTest {
         assertTrue(w.enough() && w.needs().isEmpty(), "the inventory isn't here yet");
     }
 
-    /** Close to the three trips on 2b2t, and never more than what it counts with. */
+    /** Close to the four trips on 2b2t, and never more than what it counts with. */
     @Test void usualTripsThroughTheNether() {
-        double[][] real = {{13_100, 3.5 * 60, 33}, {22_500, 3.5 * 60, 32}, {55_000, 7 * 60, 90}};
+        double[][] real = {{13_100, 3.5 * 60, 33}, {22_500, 3.5 * 60, 32}, {55_000, 7 * 60, 90}, {105_000, 822, 180}};
         for (double[] r : real) {
             NetherTrip t = NetherTrip.of(0, 0, r[0], 0, List.of());
             assertEquals(r[1], t.usualSeconds(), 45);

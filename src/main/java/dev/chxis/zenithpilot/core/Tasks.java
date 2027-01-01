@@ -52,6 +52,18 @@ public interface Tasks {
     OptionalLong estimate(double x1, double z1, double x2, double z2, int gap);
     /** Blocks per second it usually makes in the overworld. */
     default double pace() { return 30; }
+    /**
+     * The place it was sent to.
+     * @param dimension where that is
+     * @param blocks    to go, as blocks of that dimension, or NaN when it isn't known
+     * @param seconds   left, or NaN
+     * @param there     it has arrived and waits there
+     */
+    record Goal(String dimension, double x, double z, double blocks, double seconds, boolean there) { }
+    /** Null when it isn't on the way to a place, as in the middle of a spiral. */
+    default Goal goal() { return null; }
+    /** The dimension of {@link #plan}, or null for the one the account is in. */
+    default String planDimension() { return null; }
     /** The planned line ahead as x, z pairs, for the map. */
     double[] plan(int points);
 }

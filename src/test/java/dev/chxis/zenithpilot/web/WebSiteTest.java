@@ -170,6 +170,16 @@ class WebSiteTest {
         assertEquals(400, send(post("/api/do", "{\"do\":\"nether-from\",\"blocks\":-1}").header("Cookie", cookie)).statusCode());
         assertEquals(15_000, json(send(to("/api/state").header("Cookie", cookie))).path("netherFrom").asInt());
 
+        // Ending a running trip, and the place it was sent to.
+        assertFalse(json(send(post("/api/do", "{\"do\":\"stop-trip\"}").header("Cookie", cookie))).path("ok").asBoolean());
+        assertEquals(403, send(to("/api/do").POST(BodyPublishers.ofString("{\"do\":\"stop-trip\"}")).header("Cookie", cookie)).statusCode());
+        JsonNode state = json(send(to("/api/state").header("Cookie", cookie)));
+        assertTrue(state.path("trip").isNull() && !state.path("tripInNether").asBoolean());
+        assertEquals("overworld", state.path("goal").path("dimension").asString());
+        assertEquals(-800, state.path("goal").path("z").asInt());
+        assertTrue(state.path("goal").path("seconds").isNull(), "NaN isn't known");
+        assertEquals("the_end", json(send(to("/api/plan").header("Cookie", cookie))).path("dimension").asString(), "of the plan, not where it is");
+
         // In the queue nobody knows where it is.
         JsonNode t = json(send(to("/api/travel?x=36100&z=100").header("Cookie", cookie)));
         assertFalse(t.path("overworld").path("known").asBoolean() || t.path("nether").path("known").asBoolean());
@@ -184,7 +194,7 @@ class WebSiteTest {
         assertFalse(over.path("enough").asBoolean(), "no chestplate, so 360 durability for 58");
         assertEquals("Elytra durability", over.path("needs").path(1).path("name").asString());
         assertTrue(nether.path("known").asBoolean());
-        assertEquals(314, nether.path("seconds").asInt());
+        assertEquals(328, nether.path("seconds").asInt());
         assertTrue(nether.path("text").asString().startsWith("Usually about 5 min"), nether.toString());
         assertTrue(nether.path("needs").size() > 8);
         assertTrue(asked.isEmpty(), "it only counts");
@@ -411,6 +421,8 @@ class WebSiteTest {
             @Override public Answer goThroughNether(double x, double z, There t) { return ok("nether " + x + " " + z + " " + t.after() + " " + t.gap()); }
             @Override public dev.chxis.zenithpilot.core.Choice choose(double x, double z) { return new dev.chxis.zenithpilot.core.Choice(true, "because"); }
             @Override public Answer travel(double x, double z, There t, boolean nether) { return ok("travel " + x + " " + z + " " + t.after() + " " + nether); }
+            @Override public Goal goal() { return new Goal("minecraft:overworld", 80_000, -800, 1234, Double.NaN, false); }
+            @Override public String planDimension() { return "minecraft:the_end"; }
             @Override public Answer netherFrom(int blocks) { return ok("nether from " + blocks); }
             @Override public Answer spiral(double x, double z, int gap) { return ok("spiral " + x + " " + z + " " + gap); }
             @Override public Answer lanes(double x, double z, int gap, int length, float yaw) { return ok("lanes " + x + " " + z + " " + gap + " " + length + " " + yaw); }

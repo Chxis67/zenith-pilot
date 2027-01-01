@@ -318,6 +318,7 @@ public final class WebSite {
             case "gap" -> tasks.gap(gap(b));
             case "hide" -> suggestions().hide(b.path("id").asString(""));
             case "show-hidden" -> suggestions().showHidden();
+            case "stop-trip" -> pilot.stopTrip();
             case "nether-from" -> tasks.netherFrom((int) number(b, "blocks", 0, EDGE * 2));
             case "height" -> tasks.height((int) number(b, "y", -64, 1000));
             case "pause" -> tasks.pause();
@@ -392,6 +393,15 @@ public final class WebSite {
         put(out, "health", s.health());
         out.put("food", s.food()).put("elytras", s.goodElytras()).put("elytraDurability", s.elytraDurability()).put("rockets", s.rockets()).put("totems", s.totems());
         out.put("doing", s.doing()).put("warning", s.warning());
+        Tasks.Goal goal = tasks.goal();
+        if (goal != null) {
+            ObjectNode to = out.putObject("goal").put("dimension", SavedWorldMap.dimension(goal.dimension())).put("there", goal.there());
+            put(to, "x", goal.x());
+            put(to, "z", goal.z());
+            put(to, "blocks", goal.blocks());
+            put(to, "seconds", goal.seconds());
+        }
+        out.put("trip", pilot.trip()).put("tripInNether", pilot.inTheNether());
         out.put("netherFrom", tasks.netherFrom());
         out.put("mapMegabytes", map.megabytes()).put("mapFull", map.isFull());
         List<Finds.Find> all = finds.all();
@@ -410,7 +420,8 @@ public final class WebSite {
     private ObjectNode plan() {
         ObjectNode out = named();
         PilotState s = pilot.state();
-        out.put("dimension", s == null ? null : SavedWorldMap.dimension(s.dimension()));
+        String where = tasks.planDimension() != null ? tasks.planDimension() : s == null ? null : s.dimension();
+        out.put("dimension", where == null ? null : SavedWorldMap.dimension(where));
         var line = out.putArray("line");
         double[] points = tasks.plan(PLAN);
         if (points != null) for (int i = 0; i + 1 < points.length; i += 2) {

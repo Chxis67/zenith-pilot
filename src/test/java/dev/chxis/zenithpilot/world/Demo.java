@@ -110,12 +110,16 @@ public final class Demo {
 
         if (!Files.isDirectory(mapFolder)) make(mapFolder, flown, begin);
 
+        String[] trip = {mode.startsWith("trip") ? mode.equals("trip") ? "in the nether" : "to the first portal" : null};
+        double[][] goal = {mode.startsWith("trip") || mode.equals("sent") ? new double[]{52_000, -31_000} : null};
         boolean[] now = {mode.equals("paused"), !mode.equals("offline")};
         PilotState[] state = {null};
         Runnable look = () -> {
             double[] p = at(flown + (System.currentTimeMillis() - begin) / 1000.0 * SPEED);
+            if (mode.equals("trip")) p = new double[]{2000 + (System.currentTimeMillis() - begin) / 1000.0 * 40, -1100, -60};
+            if (mode.equals("waiting")) goal[0] = new double[]{p[0] + 100, p[1] + 60};
             boolean queue = mode.equals("queue");
-            state[0] = new PilotState("DemoPilot", now[1] && !queue, queue, queue ? 214 : 0, false, now[1], now[0], mode.equals("nether") ? "the_nether" : "overworld", p[0], 212 + 9 * Math.sin(System.currentTimeMillis() / 4000.0), p[1],
+            state[0] = new PilotState("DemoPilot", now[1] && !queue, queue, queue ? 214 : 0, false, now[1], now[0], mode.equals("nether") || mode.equals("trip") && trip[0] != null ? "the_nether" : "overworld", p[0], 212 + 9 * Math.sin(System.currentTimeMillis() / 4000.0), p[1],
                 (float) p[2], SPEED + Math.sin(System.currentTimeMillis() / 3000.0), 20, 18, 7, 361, 212, 2, queue ? "Waiting in the queue" : now[0] ? "Paused, circling in the air" : "Spiral, lane 25, gap 40",
                 mode.equals("paused") ? "Few rockets left. It lands at 16." : null);
         };
@@ -144,6 +148,13 @@ public final class Demo {
                 return trip.enough() ? null : "Something is missing: " + trip.missing() + ".";
             }
             @Override public String warnTrip(double x, double z) { return "The map doesn't know the land there. If it is sea, it will probably come out in a cave under it."; }
+            @Override public String trip() { return trip[0]; }
+            @Override public boolean inTheNether() { return trip[0] != null && mode.equals("trip"); }
+            @Override public Tasks.Answer stopTrip() {
+                System.out.println("The trip is ended");
+                trip[0] = null;
+                return new Tasks.Answer(true, "It can't wait in the air in the nether, so it logs out. When you start it, it goes on with the trip.");
+            }
             @Override public int heldSlot() { return 37; }
             @Override public PilotState state() {
                 look.run();
@@ -155,10 +166,21 @@ public final class Demo {
                 System.out.println(text);
                 return new Answer(true, text);
             }
-            @Override public Answer flyTo(double x, double z, There t) { return ok("Flying to " + (int) x + ", " + (int) z + ", then " + t.after().name().toLowerCase() + ", gap " + t.gap() + "."); }
+            @Override public Answer flyTo(double x, double z, There t) {
+                goal[0] = new double[]{x, z};
+                return ok("Flying to " + (int) x + ", " + (int) z + ", then " + t.after().name().toLowerCase() + ", gap " + t.gap() + ".");
+            }
             @Override public Answer goThroughNether(double x, double z, There t) {
                 String why = pilot.refuseTrip(x, z);
                 return why != null ? new Answer(false, why) : ok("Through the nether to about " + (int) x + ", " + (int) z + ", then " + t.after().name().toLowerCase() + ", gap " + t.gap() + ".");
+            }
+            @Override public String planDimension() { return "minecraft:overworld"; }
+            @Override public Goal goal() {
+                if (goal[0] == null) return null;
+                PilotState s = pilot.state();
+                int by = s.dimension().endsWith("nether") ? 8 : 1;
+                double blocks = Math.hypot(goal[0][0] - s.x() * by, goal[0][1] - s.z() * by);
+                return new Goal("minecraft:overworld", goal[0][0], goal[0][1], blocks, trip[0] == null ? blocks / SPEED : dev.chxis.zenithpilot.core.NetherTrip.usualSeconds(blocks, by == 8), mode.equals("waiting"));
             }
             private int from = 30_000;
             @Override public int netherFrom() { return from; }
