@@ -118,7 +118,7 @@ class StashFinderTest {
         Find find = found.getFirst();
         // What it sees on the round: more chests, a beacon, too little obsidian to mean anything, the first chunk again, and something far away.
         new Chunk(-5, 7).box(100, 40, BlockRegistry.CHEST, chest(ChestType.SINGLE), BlockEntityType.CHEST).send(f);
-        new Chunk(4, 2).box(20, 40, BlockRegistry.CHEST, chest(ChestType.SINGLE), BlockEntityType.CHEST).block(1, 70, BlockRegistry.BEACON).send(f);
+        new Chunk(4, 2).box(20, 40, BlockRegistry.CHEST, chest(ChestType.SINGLE), BlockEntityType.CHEST).block(40, 70, BlockRegistry.STONE).block(1, 70, BlockRegistry.BEACON).send(f);
         new Chunk(12, 7).box(20, 40, BlockRegistry.CHEST, chest(ChestType.SINGLE), BlockEntityType.CHEST).send(f);
         List<String> told = new ArrayList<>();
         f.wentAround(find, true, (now, text) -> told.add(now.title() + ": " + text));

@@ -27,6 +27,7 @@ Coordinates are blocks, gaps and lengths are chunks. `.p` is short for `.pilot`.
 | `.pilot continue [number] nether` | The same, but it goes there through the nether. Without a number also when it is already on the way back |
 | `.pilot height <y>` | How high it flies |
 | `.pilot strangers <blocks/off>` | Logs out for a while when someone comes that close |
+| `.pilot circle <on/off>` | Flies once around each stash and base that it reports, and then goes on where it was. On at first |
 | `.pilot swap <on/off>` | Saves the elytra with the chestplate, on at first. Off, the elytra wears about 18 durability a minute |
 | `.pilot airplace <on/off>` | Builds portals in the air, on at first. Off, it builds them on the ground, where monsters can reach it. Not during a trip or a landing |
 | `.pilot pause` and `.pilot resume` | Stops, and goes on with the same task |

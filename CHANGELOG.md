@@ -18,6 +18,7 @@ the nether, comes out near the mark and flies on. It goes on the account when fi
 - Changing between overworld and nether on the map goes to where the bot is.
 - Saving the elytra with the chestplate and building portals in the air can be turned off, on the website and with `.pilot swap off` and `.pilot airplace off`. What a way takes counts with that.
 - Splits of older trails aren't forgotten any more. `.pilot splits` and "Saved splits" on the website list them all, with how far away they are and when they were seen, and `.pilot splits follow <number>` or "Follow it" goes to one. One that was followed disappears. A trail that is left for something else is in the same list. By itself it only goes to an old one within 20,000 blocks, when its own trail has ended.
+- It flies once around each stash and base that it reports, adds what it saw to the notes, and goes on at the same spot. `.pilot circle off` or the website turns it off.
 - "Earlier days" under "Today" on the website: blocks, finds, and elytras and rockets used on each day. Days are kept from this version on, for a year.
 - One message when saving the elytra has clearly stopped working, instead of one for each long rest.
 

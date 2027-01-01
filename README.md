@@ -11,7 +11,7 @@ The account can be kicked, die and lose everything it carries, and a server may 
 - **Flies** in a spiral, in lanes, over an area between two corners, to a place, or straight on.
 - **Saves the elytra:** it keeps the chestplate on and wears the elytra only for the moments when the glide is started again.
 - **Follows trails** of old chunks, also over crossings and gaps.
-- **Looks for stashes and bases** in the chunks it passes, and sends them to Discord.
+- **Looks for stashes and bases** in the chunks it passes, and sends them to Discord. It flies once around each one and then goes on where it was.
 - **Draws a map** on a website of its own, behind a password, where you can also give it tasks.
 - **Logs out** when its health is low, a totem was used, it sinks too low or the elytras run out, and if you want also when a stranger comes close.
 
@@ -73,6 +73,12 @@ It stays on the trail it is on. Where another one crosses, it goes on where its 
 Ways at splits that it didn't take stay in a list of all trails (`splits.json`), and so does a trail that it leaves for something else. `.pilot splits` and "Saved splits" on the website show them, closest first, and it goes to one when you say so. One that it has followed disappears. When its own trail has ended and nothing is left of that, it goes on by itself with an old one that is at most 20,000 blocks away, and never with one further away. Places where it only guessed that there might be a trail aren't listed.
 
 When a trail ends it takes the nearest saved one, and rather one that leads away from the middle of the world. A trail that goes back and forth is usually someone searching. The bot says so, and follows it anyway. `.pilot zigzags leave` makes it take a better saved trail instead, if there is one within 25,000 blocks.
+
+## Once around a find
+
+When a stash or a base is reported, it flies back to it and once around, 80 to 160 blocks from the middle, which depends on how far the server lets it see. Then it goes on at the same spot of its spiral, lanes, box, trail or line, so no lane has a hole. That takes about one to two and a half minutes. What it saw within 200 blocks is added to the notes of the find, and comes on Discord without a ping.
+
+Each place gets one round, also after a restart (`rounds.json`): finds closer than 320 blocks to one that had its round belong to that one. There are at most six rounds in an hour. It doesn't go for one on a nether trip or in the nether, when someone plays on the account, when it sees a player who isn't a friend, or when two or fewer good elytras or 32 or fewer rockets are left. If a stranger comes or the supplies run low on the way, it goes back at once. After a kick it goes on with the round. `.pilot circle off` or "Fly once around each find" on the website turns it off (`finds.circle` in the config file).
 
 ## On the ground
 
