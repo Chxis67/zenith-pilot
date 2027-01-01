@@ -54,5 +54,7 @@ public final class Hits {
     public int all() { return all; }
 
     /** Whether the next one like that could take it below the limit. @param limit 0 turns it off */
-    public boolean enough(float health, int limit) { return limit > 0 && any() && health <= limit + Math.max(SPARE, most); }
+    public boolean enough(float health, int limit) { return enough(health, limit, false); }
+    /** @param fights it hits back and eats in between, so only the small room counts */
+    public boolean enough(float health, int limit, boolean fights) { return limit > 0 && any() && health <= limit + (fights ? SPARE : Math.max(SPARE, most)); }
 }

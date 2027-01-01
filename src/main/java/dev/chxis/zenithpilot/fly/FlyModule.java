@@ -688,15 +688,21 @@ public final class FlyModule extends Module implements Pilot {
     private int sinceLogin;
     /** From the id of whoever did it, or -1. */
     private int hitBy = -1;
+    /** Ticks since something shot it. */
+    private int shotAt = 1000;
+    private static final int SHOT = 100;
     /** Ticks after the login that follows such a log-out, in which every hit means that it is still there. */
-    private static final int AT_ONCE = 100;
+    static final int AT_ONCE = 100;
     private static final int STRUCK_MINUTES = 5;
+    /** With more than that it can take a hit and do something about it. */
+    static final float WEAK = 16;
     /** With so much health left it can come back by itself. */
-    private static final float COMES_BACK = 10;
+    static final float COMES_BACK = 10;
 
     /** Something has hit it, told by the server. */
     void hit(int by) {
         hitBy = by;
+        if (GroundWork.shoots(CACHE.getEntityCache().get(by))) shotAt = 0;
         hits.hit();
     }
 
@@ -708,14 +714,19 @@ public final class FlyModule extends Module implements Pilot {
      */
     private boolean struck() {
         sinceLogin++;
+        shotAt++;
         var me = CACHE.getPlayerCache().getThePlayer();
         Float extra = me.getMetadataValue(15, MetadataTypes.FLOAT, Float.class);
         float health = me.getHealth() + (extra == null ? 0 : extra);
         if (netherPop || totemUsed) hits.totem();
         hits.tick(health);
         if (leaving() || !me.isAlive() || Proxy.getInstance().isInQueue() || !trip.busy() && !ground.busy() || BOT.isTouchingLava() || netherPop || totemUsed) return false;
-        boolean foot = ground.onFoot(), again = sinceLogin < AT_ONCE && config.logOutHealth > 0 && hits.any() && (foot ? ground.fled() : trip.cameBack());
-        if (!again && !hits.enough(health, config.logOutHealth)) return false;
+        boolean foot = ground.onFoot(), back = sinceLogin < AT_ONCE && config.logOutHealth > 0 && health < WEAK && (foot ? ground.fled() : trip.cameBack());
+        // They stand where they stood, and the first hit comes a second or two after the login.
+        var beside = back && foot && ground.knowsHealth() && !hits.any() ? ground.hitter() : null;
+        if (beside != null && (health <= COMES_BACK || !ground.helpsItself())) return ground.struck("a " + GroundWork.name(beside) + " is still beside it there", 0);
+        boolean again = back && hits.any();
+        if (!again && !hits.enough(health, config.logOutHealth, foot && shotAt > SHOT && ground.fightsBack())) return false;
         var who = CACHE.getEntityCache().get(hitBy);
         String why = (who == null ? "something" : "a " + GroundWork.name(who)) + (again ? " still hits it there" : " hit it");
         if (foot) return ground.struck(why, health >= COMES_BACK ? STRUCK_MINUTES : 0);

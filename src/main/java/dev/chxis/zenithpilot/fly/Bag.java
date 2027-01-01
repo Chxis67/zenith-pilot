@@ -28,7 +28,7 @@ import static com.zenith.Globals.CACHE;
  * What we do is put into the cache at once, and the server's answers correct it.
  */
 final class Bag {
-    static final int CHEST = 6, HOTBAR = 36, OFFHAND = 45;
+    static final int HEAD = 5, LEGS = 7, FEET = 8, CHEST = 6, HOTBAR = 36, OFFHAND = 45;
     /** A hit would destroy a chestplate about to break. */
     private static final int CHESTPLATE_LEFT = 10;
 

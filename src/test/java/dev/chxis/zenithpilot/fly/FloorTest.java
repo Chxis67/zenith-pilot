@@ -240,11 +240,94 @@ class FloorTest {
 
     /** It is still there, so it doesn't wait until the health is low. */
     @Test void leavesAtOnceWhenItIsHitRightAfterComingBack() {
-        backAfterAMonster(20);
-        c.tick(20);
+        backAfterAMonster(15);
+        c.tick(5);
         c.hit(BY, 2);
         c.tick(1);
         assertEquals(List.of(5), c.outs, c.warning());
+    }
+
+    /** With full health it can do something about it. On the server it left three times with more than 20, and then for good. */
+    @Test void staysWhenItIsHitAfterComingBackHealthy() {
+        backAfterAMonster(20);
+        c.tick(5);
+        c.hit(BY, 2);
+        c.tick(1);
+        assertEquals(List.of(), c.outs, c.warning());
+    }
+
+    /** They stand where they stood, and the first hit comes before it has eaten. */
+    @Test void staysOutWhenItComesBackHurtRightBesideOne() {
+        backAfterAMonster(12);
+        c.put(21, "enchanted_golden_apple", 0);
+        c.monster(EntityType.PIGLIN, BY, END - 3.5, FLOOR, 7.5, false);
+        c.tick(1);
+        assertEquals(List.of(0), c.outs, c.warning());
+        assertTrue(c.warning().contains("a piglin is still beside it there, and it has about 12 health"), c.warning());
+    }
+
+    /** The apple is quicker than their first hit, which comes a second or two after the login. */
+    @Test void eatsBeforeTheFirstHitWhenItComesBackHurtBesideOne() {
+        backAfterAMonster(12);
+        c.monster(EntityType.PIGLIN, BY, END - 3.5, FLOOR, 7.5, false);
+        c.tick(5);
+        assertEquals(List.of(), c.outs, c.warning());
+        assertTrue(c.doing().contains("Eating"), c.doing());
+    }
+
+    /** Two steps from the portal, that takes it away from them. */
+    @Test void goesIntoThePortalWhenItComesBackHurtBesideOne() {
+        nether(Trip.Leg.IN);
+        c.at(8.5, FLOOR, 7.5);
+        c.fly.tripWork().fled();
+        c.health = 12;
+        CACHE.getPlayerCache().getThePlayer().setHealth(12f);
+        c.joinAgain();
+        c.monster(EntityType.PIGLIN, BY, 11.5, FLOOR, 6.5, false);
+        for (int i = 0; i < 30 && !c.doing().contains("into the portal"); i++) c.tick(1);
+        assertEquals(List.of(), c.outs, c.warning());
+        assertTrue(c.doing().contains("into the portal"), c.doing());
+    }
+
+    /** One that it wins against. It eats in between, and leaving would only bring it back beside them with less. */
+    private void swords(int many, String more) {
+        order(GroundWork.What.STAND);
+        CACHE.getEntityCache().getEntities().clear();
+        c.put(5, "diamond_helmet", 1);
+        c.put(7, "diamond_leggings", 1);
+        c.put(8, "diamond_boots", 1);
+        c.put(36, "netherite_sword", 1);
+        if (more.equals("no boots")) c.put(8, "diamond_boots", 0);
+        c.tick(50);
+        for (int i = 0; i < many; i++) {
+            c.monster(EntityType.PIGLIN, BY + i, 11.5, FLOOR, 8.5 + i, false);
+            ((EntityLiving) CACHE.getEntityCache().get(BY + i)).getEquipment().put(EquipmentSlot.MAIN_HAND, new ItemStack(ItemRegistry.REGISTRY.get("golden_sword").id(), 1));
+        }
+        if (more.equals("archer")) {
+            c.monster(EntityType.SKELETON, 30, 20.5, FLOOR, 8.5, false);
+            c.hit(30, 0.5f);
+        }
+        c.tick(3);
+        c.hit(BY, 7.9f);
+        c.tick(1);
+    }
+
+    @Test void fightsOnAfterTheFirstSword() {
+        swords(2, "");
+        assertEquals(List.of(), c.outs, c.warning());
+        c.hit(BY, 3);
+        c.tick(1);
+        assertEquals(1, c.outs.size(), c.warning()); // that is 9 now
+    }
+
+    @Test void leavesAfterTheFirstSwordWithoutAllItsArmour() {
+        swords(2, "no boots");
+        assertEquals(1, c.outs.size(), c.warning());
+    }
+
+    @Test void leavesAfterTheFirstSwordWhenSomethingShootsAsWell() {
+        swords(1, "archer");
+        assertEquals(1, c.outs.size(), c.warning());
     }
 
     /** Healthy first, and then whatever there is to do. */

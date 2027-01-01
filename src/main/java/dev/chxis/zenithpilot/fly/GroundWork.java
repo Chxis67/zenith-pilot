@@ -640,6 +640,15 @@ public final class GroundWork extends Module implements Sky {
 
     // ---- on foot ----
 
+    /** In the last tick there were only those around that it can beat. */
+    private boolean fightsBack;
+    boolean fightsBack() { return fightsBack; }
+    /** A totem in the hand, and nothing missing that it can wear beside the elytra. */
+    private static boolean armed() {
+        return Bag.totem(Bag.item(Bag.OFFHAND)) && Bag.item(Bag.HEAD) != null && Bag.worn() != null && Bag.item(Bag.LEGS) != null && Bag.item(Bag.FEET) != null;
+    }
+    static boolean shoots(Entity e) { return e instanceof EntityLiving l && (type(l) == Fight.Type.ARCHER || type(l) == Fight.Type.CROSSBOW); }
+
     private boolean foot(boolean airborne) {
         boolean ready = ready();
         // A totem brings 40 seconds of fire resistance. In lava it gets out with that first, or it would come back in there.
@@ -652,10 +661,12 @@ public final class GroundWork extends Module implements Sky {
         if (stranger()) return true;
         boolean ground = !airborne && BOT.isOnGround(), calm = (builder == null || builder.calm()) && (tunnel == null || tunnel.calm());
         var body = body();
+        fightsBack = false;
         boolean shelter = sheltered = shelter();
         List<Fight.Foe> foes = shelter ? List.of() : foes();
         boolean creeper = foes.stream().anyMatch(f -> f.type() == Fight.Type.CREEPER);
         out = inPortal() ? 0 : out + 1;
+        if (!shelter && helps(foes)) return true;
         var stay = staying();
         // Each login beside those costs about 5 health, so it doesn't come back to them by itself. Into the portal beside it is quicker, unless they already hit it.
         var many = shelter || soon || stay == Danger.Stay.PORTAL && !body.hurting() ? List.<Fight.Foe>of() : Fight.tooHard(this, foes);
@@ -732,6 +743,7 @@ public final class GroundWork extends Module implements Sky {
         // Not with the last totems, and not when it should leave after each one.
         boolean able = config.fightMonsters && (healthKnown ? eat.heals() || body.health() + body.extra() >= Fight.FIT : early) && Bag.count(Bag::totem) > Math.max(1, fly.totemLimit())
             && (early ? Fight.few(this, foes, dare) : Fight.able(this, foes, dare));
+        fightsBack = able && healthKnown && armed() && Fight.swords(this, foes);
         // Into the portal beside it takes less time than a fight, but not less than a creeper.
         boolean fights = able && healthKnown && !eat.heals() && (stay != Danger.Stay.PORTAL || creeper || body.hurting()) && fight.wants(this, foes, dare);
         var next = Foot.next(new Foot.Now(body, Eat.carried(), monsters(able), order.what == What.STAND && !order.trip ? -1 : working, ready, stay,
@@ -760,7 +772,7 @@ public final class GroundWork extends Module implements Sky {
         if (next.what() == Foot.What.MEAL) {
             if (meal(next.meal())) return true;
             if (next.heals()) return still("Healing after a totem");
-            if (fled() && sinceJoin < MENDS && body.health() < MENDED) return still("Healing, because a monster was here");
+            if (fled() && sinceJoin < MENDS && body.health() < MENDED && hitter() == null) return still("Healing, because a monster was here");
             if (!ready) return still("Waiting for the world");
             if (World.getCurrentDimension().name().contains("overworld") && order.what != What.OUT && !winged && !leaving() && dress()) return still("Putting the chestplate on");
         }
@@ -1787,6 +1799,25 @@ public final class GroundWork extends Module implements Sky {
         if (order.trip) fly.tripWork().fled();
         else if (minutes > 0 && order.what == What.PORTAL) order.fled = true;
         return leave(why + beware(body()), minutes, true);
+    }
+
+    /** Hurt beside a monster after such a login: whether the portal is right there, or there is something to eat against the first hit. */
+    boolean helpsItself() {
+        var c = Eat.carried();
+        return inPortal() || c.enchanted() + c.apples() > 0 || besidePortal();
+    }
+    private boolean besidePortal() {
+        var in = Nook.in(this, Walk.feet(this), inTheWay(), REACH_BACK);
+        return in != null && in.way().way().size() <= TWO_STEPS;
+    }
+    private static final int TWO_STEPS = 3; // with the one it stands on
+
+    /** Into the portal, or an apple before the first hit. @return whether it does one of those */
+    private boolean helps(List<Fight.Foe> foes) {
+        var body = body();
+        if (!healthKnown || !fled() || sinceJoin >= FlyModule.AT_ONCE || body.health() + body.extra() >= FlyModule.WEAK || body.health() + body.extra() <= FlyModule.COMES_BACK || inPortal() || hitter() == null) return false;
+        if (!foes.isEmpty() && order.trip && nether() && besidePortal() && retreats(foes, Walk.feet(this), inTheWay())) return still("Back into the portal, because monsters are still there");
+        return meal(Eat.carried().enchanted() > 0 ? Care.Do.ENCHANTED : Eat.carried().apples() > 0 ? Care.Do.APPLE : Care.Do.NOTHING);
     }
 
     /** Whether it had to leave here because of a monster, and has joined again. */

@@ -166,6 +166,13 @@ public final class Fight {
     /** How many of them hit hard, for whether an apple comes before they are there. */
     public static int hard(Game g, List<Foe> foes) { return foes.stream().filter(f -> away(g, f) < f.type.from).mapToInt(f -> f.type.hard).sum(); }
 
+    /** Whether only one or two stand near it that hit from beside it, as it mostly wins against those. */
+    public static boolean swords(Game g, List<Foe> foes) {
+        var near = foes.stream().filter(f -> away(g, f) < f.type.from).toList();
+        return !near.isEmpty() && near.size() <= SWORDS && near.stream().noneMatch(f -> f.type == Type.ARCHER || f.type == Type.CROSSBOW || f.type == Type.BRUTE || f.type == Type.CREEPER);
+    }
+    private static final int SWORDS = 2;
+
     /** Those near it, when one of them hits hard and they are more than it wins against. Otherwise none. */
     public static List<Foe> tooHard(Game g, List<Foe> foes) {
         var near = foes.stream().filter(f -> away(g, f) < f.type.from).toList();
