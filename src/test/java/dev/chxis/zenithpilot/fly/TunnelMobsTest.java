@@ -160,6 +160,63 @@ class TunnelMobsTest {
         assertNotNull(nook(), c.doing());
     }
 
+    private void skeletons(int many) {
+        for (int i = 0; i < many; i++) {
+            c.monster(EntityType.SKELETON, 5 + i, END + 8.5 + i, FLOOR, 7.5, false);
+            ((EntityLiving) CACHE.getEntityCache().get(5 + i)).getEquipment().put(EquipmentSlot.MAIN_HAND, new ItemStack(ItemRegistry.REGISTRY.get("bow").id(), 1));
+        }
+    }
+
+    /** Four blocks take longer than the next arrow. One skeleton took it from 20 health to 0 like that. */
+    @Test void leavesAtTheFirstArrowWhenThatTakesManyBlocks() {
+        digs();
+        c.at(END + 2.5, FLOOR, 7.5); // in the open
+        skeletons(1);
+        c.hit(5, 4);
+        ground(5);
+        assertNull(nook(), c.doing());
+        assertEquals(List.of(5), c.outs, c.warning());
+    }
+
+    /** The second arrow comes before the wall stands. */
+    @Test void leavesAtTheSecondArrowWhileItClosesItselfIn() {
+        digs();
+        skeletons(1);
+        c.hit(5, 3);
+        ground(5);
+        assertNotNull(nook(), c.doing());
+        assertEquals(List.of(), c.outs, c.warning());
+        c.hit(5, 3);
+        ground(2);
+        assertEquals(List.of(5), c.outs, c.doing());
+    }
+
+    /** The server doesn't take one of the blocks. It doesn't try again and again while it is shot at. */
+    @Test void doesNotTryAgainUnderFire() {
+        digs();
+        skeletons(1);
+        c.hit(5, 3);
+        ground(3);
+        var first = FakeClient.get(c.fly.ground(), "walls");
+        assertNotNull(first);
+        FakeClient.set(first, "done", true); // and nothing stands there
+        ground(3);
+        assertEquals(List.of(5), c.outs, c.doing());
+    }
+
+    /** The portal is only a few steps away, and takes it out of there. */
+    @Test void goesIntoThePortalFromASingleArcher() {
+        c.saved().digging = false;
+        c.at(8.5, FLOOR, 7.5);
+        c.monster(EntityType.SKELETON, 5, 11.5, FLOOR, 9.5, false);
+        c.fly.ground().linger("Looking round first");
+        ground(20);
+        c.hit(5, 3);
+        ground(5);
+        assertEquals(List.of(), c.outs, c.warning());
+        assertTrue(c.doing().contains("into the portal") || c.doing().contains("Closing the portal"), c.doing());
+    }
+
     @Test void closesItselfInAfterALoginInTheTunnel() {
         shooters(3);
         c.at(END - 1.5, FLOOR, 7.5);

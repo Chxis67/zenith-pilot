@@ -660,7 +660,7 @@ public final class GroundWork extends Module implements Sky {
         // Each login beside those costs about 5 health, so it doesn't come back to them by itself. Into the portal beside it is quicker, unless they already hit it.
         var many = shelter || soon || stay == Danger.Stay.PORTAL && !body.hurting() ? List.<Fight.Foe>of() : Fight.tooHard(this, foes);
         if (!many.isEmpty()) {
-            if (burrows(many)) return still("Closing the tunnel in against monsters");
+            if (burrows(many, body.hurting())) return still("Closing the tunnel in against monsters");
             if (order.trip) fly.tripWork().fled();
             // With good health it may look once more when they have calmed down. After that it goes back through the portal.
             boolean well = healthKnown && body.health() + body.extra() >= WELL && Bag.count(Bag::totem) >= fly.totemLimit();
@@ -668,7 +668,7 @@ public final class GroundWork extends Module implements Sky {
         }
         // A single one that shoots from further off hits again and again, and can't be hit back.
         var shoots = body.hurting() && !shelter && !soon ? foes.stream().filter(f -> f.type() == Fight.Type.CROSSBOW || f.type() == Fight.Type.ARCHER).toList() : List.<Fight.Foe>of();
-        if (!shoots.isEmpty() && burrows(shoots)) return still("Closing the tunnel in against monsters");
+        if (!shoots.isEmpty() && burrows(shoots, true)) return still("Closing the tunnel in against monsters");
         // What it is low from is still beside it. After a totem, too: the next hit would only cost another one.
         Entity by = nether() && healthKnown && (!shelter || body.hurting()) && body.health() + body.extra() < Mauled.WELL ? hitter() : null;
         if (by != null) {
@@ -681,6 +681,12 @@ public final class GroundWork extends Module implements Sky {
         }
         if (shelter && !walls.done()) {
             eat.reset();
+            // That wasn't quick enough, and the next wall wouldn't be either.
+            if (!retreat && fly.hits().all() != hitsThen) {
+                if (burrow && retreats(foes(), Walk.feet(this), inTheWay())) return still("Back into the portal, because it is hit");
+                fly.tripWork().fled();
+                return leave("something went on hitting it while it closed itself in" + beware(body), MANY_MINUTES, true);
+            }
             // The next hit comes sooner than the walls. Like this it can still come back by itself.
             if (body.hurting() && healthKnown && body.health() + body.extra() < 2 * Mauled.WELL && nook.walls().stream().filter(c -> !at(c).full()).count() > (retreat ? 0 : 1)
                 && near().stream().filter(c -> Math.hypot(c.middleX() - x(), c.middleZ() - z()) < NOOK_SOON).count() > (retreat ? 0 : 1)) {
@@ -949,6 +955,7 @@ public final class GroundWork extends Module implements Sky {
 
     private Cover wall(Nook n) {
         sinceNook = 0;
+        hitsThen = fly.hits().all();
         return new Cover(n.walls(), Stuff.FILLER, n.walls().size(), config.groundPace, config.skyPace);
     }
     /** What it was before the walls along the tunnel, while those are missing. */
@@ -969,12 +976,14 @@ public final class GroundWork extends Module implements Sky {
     private int burrows, landing;
     /** All walls of those. */
     private final Set<Cell> shut = new java.util.HashSet<>();
-    private static final int BURROWS = 4, BURROW_WALLS = 6, TUNNEL_WALLS = 4, PLAIN = 16, LANDING = 20;
+    /** How often something had hit it when it began to close itself in. */
+    private int hitsThen;
+    private static final int BURROWS = 4, QUICK_WALLS = 2, BURROW_WALLS = 6, TUNNEL_WALLS = 4, PLAIN = 16, LANDING = 20;
 
     private boolean tunnels() { return order.trip && nether() && !inPortal() && (order.what == What.TUNNEL || fly.tripWork().digs()); }
 
-    /** What is at the end of a tunnel has only seen it so far. @return whether it closes itself in against that */
-    private boolean burrows(List<Fight.Foe> many) {
+    /** What is at the end of a tunnel has mostly only seen it so far. @param hit whether it has hit it, @return whether it closes itself in against that */
+    private boolean burrows(List<Fight.Foe> many, boolean hit) {
         if (!tunnels()) return false;
         if (home != null && Math.hypot(home.middleX() - x(), home.middleZ() - z()) > Trip.APART) burrows = 0;
         if (burrows >= BURROWS) return false;
@@ -985,6 +994,8 @@ public final class GroundWork extends Module implements Sky {
         var there = inTheWay();
         if (retreats(many, feet, there)) return true;
         var next = Nook.here(this, feet, there);
+        // Under fire only what stands within a second, and no second time.
+        if (hit && (next.walls().size() > QUICK_WALLS || burrows > 0)) return false;
         if (next.walls().size() > BURROW_WALLS || blocksLeft() < next.walls().size() || Bag.count(GroundWork::filler) - next.walls().size() < PLAIN || next.blocked(this, there)) return false;
         // On its block in the air they would only keep it from digging, and there is nothing to put them against.
         if (fly.tripWork().perched() && next.walls().size() > TUNNEL_WALLS) return false;
@@ -1085,7 +1096,7 @@ public final class GroundWork extends Module implements Sky {
         if (walls.done() && !rose && !nook.closed(this)) {
             boolean digs = cell == null && lined;
             // One of them stood where the block belongs.
-            if ((!digs || burrow && (!told || order.what != What.TUNNEL)) && ++again < WALLS) walls = wall(nook);
+            if ((!digs || burrow && (!told || order.what != What.TUNNEL)) && !(burrow && fly.hits().any()) && ++again < WALLS) walls = wall(nook);
             else if (backAlone()) return true;
             else if (cell != null && cell.closed(this)) {
                 nook = cell;
