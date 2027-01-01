@@ -315,7 +315,8 @@ function keptRow(k) {
   });
   go.addEventListener('click', async () => {
     go.disabled = true;
-    await order({do: 'continue', at: k.at});
+    // On a phone the answer needs the room.
+    if (await order({do: 'continue', at: k.at}) && window.innerWidth <= 760) $('kept').open = false;
     go.disabled = false;
   });
   one.append(to, go);
