@@ -25,6 +25,8 @@ public final class Disk {
 
     public Disk(BiConsumer<String, Throwable> problem) { this.problem = problem; }
 
+    void problem(String text, Throwable e) { problem.accept(text, e); }
+
     /** At once when asked by other work here, so what belongs together is done together. */
     public void run(Runnable work) {
         if (Thread.currentThread() == own) safely(work);

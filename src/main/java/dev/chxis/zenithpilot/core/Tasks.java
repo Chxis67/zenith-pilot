@@ -1,5 +1,6 @@
 package dev.chxis.zenithpilot.core;
 
+import java.util.List;
 import java.util.OptionalLong;
 
 /** Everything a person can ask for. Discord commands and the website both use only this. Coordinates are blocks, gaps are chunks. */
@@ -34,6 +35,22 @@ public interface Tasks {
     Answer spiral(double x, double z, int gap);
     Answer lanes(double x, double z, int gap, int laneLengthChunks, float yaw);
     Answer box(double x1, double z1, double x2, double z2, int gap);
+    /**
+     * A spiral, lanes or a box that something else replaced. It never goes on by itself.
+     * @param at      when it was replaced, as milliseconds. No two have the same, so it also names one
+     * @param text    what it is and how far
+     * @param x       where it goes on, and z
+     * @param blocks  to there, or NaN when the account isn't in that dimension
+     * @param seconds the same through the overworld
+     * @param nether  why the nether would be the better way there and how to order that, or null
+     */
+    record Kept(long at, String dimension, String text, double x, double z, double blocks, double seconds, String nether) { }
+    /** Newest first. */
+    default List<Kept> kept() { return List.of(); }
+    /** Whether what it flies now would be kept too. */
+    default boolean keepsThis() { return false; }
+    /** Goes on with one of those where it was left. @param at its name */
+    default Answer goOnWith(long at) { return new Answer(false, "This can't go on with an older task."); }
     Answer trail();
     /** Flies to a trail and follows it from there. @param yaw the direction it goes on in */
     Answer trail(double x, double z, float yaw);
