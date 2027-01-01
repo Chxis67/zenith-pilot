@@ -50,6 +50,7 @@ Whether the base finder or the highways come first is decided later.
 
 ## Staying alive
 
+- [ ] **Switches for the tricks a server may stop.** Turn saving the elytra with the chestplate, and portals in the air, on and off from the website and Discord. Now that is only in the config file. Say it once on Discord when one of them has stopped working, and count the estimates without it.
 - [ ] **Low supplies in the overworld:** land somewhere safe, log out, and say so on Discord. Now Discord gets a warning, and it logs out in the air when the elytras are used up. In the nether it already lands first.
 - [ ] **Record every bad moment**: kicks, lost glides, damage and danger log-outs, with what it was trying to do. Without coordinates. Being moved back by the server is recorded already.
 - [ ] Play such a recording back in a test, so the same mistake can't come back.
