@@ -21,7 +21,7 @@ final class Paper implements Squares {
         return squares.get(place);
     }
 
-    private byte at(int x, int z) {
+    byte at(int x, int z) {
         byte[] square = squares.get(new Place(x >> 8, z >> 8));
         return square == null ? UNSEEN : square[(z & 255) * 256 + (x & 255)];
     }

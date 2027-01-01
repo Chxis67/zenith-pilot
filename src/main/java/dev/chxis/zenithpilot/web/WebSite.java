@@ -4,6 +4,7 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import dev.chxis.zenithpilot.core.Finds;
 import dev.chxis.zenithpilot.core.Leads;
+import dev.chxis.zenithpilot.core.LikelyTrails;
 import dev.chxis.zenithpilot.core.NetherTrip;
 import dev.chxis.zenithpilot.core.Pilot;
 import dev.chxis.zenithpilot.core.PilotState;
@@ -35,7 +36,7 @@ import java.util.zip.CRC32;
 /** The owner's website. Everything but the empty page itself needs a login. */
 public final class WebSite {
     private static final Logger LOG = LoggerFactory.getLogger("ZenithPilot");
-    private static final int THREADS = 6, MOST_BYTES = 4096, PLAN = 400, FINDS = 1000, TILES = 5000, LEADS = 30;
+    private static final int THREADS = 6, MOST_BYTES = 4096, PLAN = 400, FINDS = 1000, TILES = 5000, LEADS = 30, LIKELY = 3000;
     private static final double EDGE = 30_000_000;
     private static final List<String> DIMENSIONS = List.of("overworld", "the_nether", "the_end");
     private static final Map<String, String> FILES = Map.of("/", "index.html", "/app.js", "app.js", "/items.js", "items.js", "/map.js", "map.js", "/marks.js", "marks.js", "/style.css", "style.css", "/items.css", "items.css", "/icon.svg", "icon.svg");
@@ -62,6 +63,7 @@ public final class WebSite {
     private final Map<String, Page> pages = new HashMap<>();
     private volatile MapLinkDoor mapLink;
     private volatile Leads leads;
+    private volatile LikelyTrails likely;
     private volatile Diary diary;
     private final Object drawing = new Object();
     private HttpServer server;
@@ -91,6 +93,8 @@ public final class WebSite {
 
     /** Shows where it's worth searching. */
     public void suggest(Leads from) { leads = from; }
+    /** Shows where trails likely run between the flights. */
+    public void foresee(LikelyTrails from) { likely = from; }
     public void count(Diary from) { diary = from; }
 
     private static String type(String name) {
@@ -220,6 +224,7 @@ public final class WebSite {
             case "/api/today" -> json(exchange, 200, today());
             case "/api/finds" -> json(exchange, 200, finds());
             case "/api/leads" -> json(exchange, 200, leads(query(exchange)));
+            case "/api/likely" -> json(exchange, 200, likely(query(exchange)));
             case "/api/route" -> json(exchange, 200, route(query(exchange)));
             case "/api/tiles" -> json(exchange, 200, tiles(query(exchange)));
             case "/api/estimate" -> json(exchange, 200, estimate(query(exchange)));
@@ -420,6 +425,20 @@ public final class WebSite {
             ObjectNode one = list.addObject().put("id", l.id()).put("title", l.kind().title).put("x", l.x()).put("z", l.z()).put("good", l.good()).put("why", l.why());
             put(one, "yaw", l.yaw());
             put(one, "away", l.away());
+        }
+        return out;
+    }
+
+    /** The lines through a box as x1, z1, x2, z2 and what kind it is. */
+    private ObjectNode likely(Map<String, String> q) {
+        LikelyTrails from = likely;
+        if (from == null) throw new Refused(404, "There are no likely trails here.");
+        String dimension = dimension(q.get("dimension"));
+        ObjectNode out = named().put("dimension", dimension).put("ready", from.ready());
+        var list = out.putArray("trails");
+        for (LikelyTrails.Piece p : from.in(dimension, number(q, "x1", -EDGE * 2, EDGE * 2), number(q, "z1", -EDGE * 2, EDGE * 2),
+                number(q, "x2", -EDGE * 2, EDGE * 2), number(q, "z2", -EDGE * 2, EDGE * 2), number(q, "shortest", 0, EDGE), LIKELY)) {
+            list.addArray().add(p.x1()).add(p.z1()).add(p.x2()).add(p.z2()).add(p.kind().name());
         }
         return out;
     }

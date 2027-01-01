@@ -1,0 +1,54 @@
+# Versions
+
+Each version that flew on 2b2t for a longer time has a tag and a release with the finished jar. "Jar" is the start of its sha256.
+How to go back to one of them: [docs/UPDATE-AND-ROLL-BACK.md](docs/UPDATE-AND-ROLL-BACK.md).
+
+## Not out yet: v1.0, the nether
+
+Branches `sky-portal` (joins everything), `monsters`, `climb`. Finds a place, builds a portal in the air or on the ground, flies through
+the nether, comes out near the mark and flies on. It goes on the account when five whole test trips in a row are clean.
+
+## v0.11 (2027-01-01, jar d562fe7027fe7e41)
+
+- The website draws where trails of old chunks likely run between the lanes. Only a picture, nothing flies by it.
+- Tried by hiding every second lane of real land: 892 of 942 "likely" lines ran within 100 blocks of a real trail, and 58 of 83 "maybe" lines.
+- Never opens the elytra in a hop, or with a ceiling right above it. In a small cave that ended in hits against the ceiling and a log-out.
+
+Known problem: in a cave with a high ceiling it can still fly into it when it falls a long way.
+
+## v0.10 (2026-12-31, jar 23e71fac78628b6b)
+
+- Gains height along every line and in every direction, also while land comes slowly. Below coordinate 0 it looked at the wrong chunk before.
+- In local tests v0.9 stood still on those lines for 53 to 150 of about 2,200 ticks, this version for none.
+- 72 forced teleports on a local server: no kicks, no lost glides, and the elytra wears the same as in v0.9.
+
+## v0.9 (2026-12-31, jar 032a029c95779c79)
+
+- Starts the glide again when the server never confirmed it, so a stop doesn't end in a fall or a worn elytra.
+- Never climbs into land that is too short. That got the account kicked for floating.
+- Test with 32 stops in a row at 120 ms ping: 71 durability lost, v0.8 lost 940.
+
+Known problem: along some lines below coordinate 0 it gains no height while land comes slowly. Fixed in v0.10.
+
+## v0.8 (2026-12-30, jar 4a8b34f344bb36ac)
+
+- A Discord ping before elytras, rockets or totems run out.
+- `.pilot today` and a daily summary at 20:00.
+- Looks around less often while standing still, which wears the elytra less.
+
+## v0.7 (2026-12-30, jar a7e459116d841d8c)
+
+- The new trail follower: stays on its own trail at crossings and turns back when it took the wrong one.
+- Suggestions for where to search, on the website and with `.pilot suggest`.
+- The inventory on the website looks like the game's own.
+- Waits for land in climbs instead of wearing the elytra.
+
+## Before that (2026-12-30)
+
+The first flight, the elytra saving, the map website, the import of the Xaero map, the logout when strangers come close, and the first
+fixes for being moved back by the server. No releases; everything is in the history.
+
+## Taken back
+
+`Don't start the glide while Zenith thinks it stands on the ground` flew on 2026-12-31 for less than half an hour. After a teleport in
+the air the glide might never have started again.

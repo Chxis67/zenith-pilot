@@ -5,7 +5,7 @@ import java.util.Arrays;
 /** Three by three squares of the map, one byte for each chunk. What lies in the middle one can be judged with all that is around it. */
 final class Land {
     static final int SQUARE = Squares.SIDE, SIDE = SQUARE * 3;
-    static final byte UNSEEN = Squares.UNSEEN, OLD = Squares.OLD, ANCIENT = Squares.OLD_1_12;
+    static final byte UNSEEN = Squares.UNSEEN, NEW = Squares.NEW, OLD = Squares.OLD, ANCIENT = Squares.OLD_1_12;
 
     final byte[] cells = new byte[SIDE * SIDE];
     /** The chunk at the first cell. */
