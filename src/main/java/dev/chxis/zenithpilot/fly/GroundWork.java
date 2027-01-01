@@ -738,6 +738,9 @@ public final class GroundWork extends Module implements Sky {
             ground || BOT.isTouchingLava(), calm, harmed(), eat.eating(), nether(), config.logOutHealth, sinceApple, fireTicks(), fly.shaken(), eat.failed(), healthKnown, floorY - y() > OFF_THE_EDGE, sinceHurt, sinceTotem,
             fights, fights && Fight.settled(this, foes), fights ? Fight.hard(this, foes) : 0));
         if (next.what() == Foot.What.LEAVE) {
+            // Archers stand beside it again when it comes back. The portal close by or a quick wall is better than that.
+            if (next.mob() && next.minutes() > 0 && !shelter && !foes.isEmpty() && foes.stream().allMatch(f -> f.type() == Fight.Type.ARCHER || f.type() == Fight.Type.CROSSBOW)
+                && burrows(foes, body.hurting())) return still("Closing the tunnel in against monsters");
             if (next.mob()) fly.info("Not fighting: {}", around(able, foes));
             if (next.mob() && order.trip) fly.tripWork().fled();
             if (next.mob() && next.minutes() > 0 && order.what == What.PORTAL && !order.trip) order.fled = true;

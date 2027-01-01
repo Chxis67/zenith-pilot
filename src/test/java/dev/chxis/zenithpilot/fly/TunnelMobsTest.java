@@ -178,6 +178,20 @@ class TunnelMobsTest {
         assertEquals(List.of(5), c.outs, c.warning());
     }
 
+    /** They only see it so far, and the portal is two steps away. On the server it left, and they stood beside it each time it came back. */
+    @Test void goesIntoThePortalFromTwoArchersBeforeTheyHitIt() {
+        c.saved().digging = false;
+        c.at(8.5, FLOOR, 7.5);
+        for (int i = 0; i < 2; i++) {
+            c.monster(EntityType.SKELETON, 5 + i, 11.5, FLOOR, 6.5 + i, false);
+            ((EntityLiving) CACHE.getEntityCache().get(5 + i)).getEquipment().put(EquipmentSlot.MAIN_HAND, new ItemStack(ItemRegistry.REGISTRY.get("bow").id(), 1));
+        }
+        c.fly.ground().linger("Looking round first");
+        ground(20);
+        assertEquals(List.of(), c.outs, c.warning());
+        assertTrue(c.doing().contains("into the portal") || c.doing().contains("Closing the portal"), c.doing());
+    }
+
     /** On the server the wall behind it came first, and the skeleton went on shooting until the one toward it stood. */
     @Test void putsTheWallTowardTheArcherFirst() {
         digs();
