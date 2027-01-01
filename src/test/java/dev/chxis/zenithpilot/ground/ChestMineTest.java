@@ -276,6 +276,28 @@ class ChestMineTest {
         assertTrue(done > RUNS / 5, done + " of " + RUNS);
     }
 
+    /** On the local server it came down on a slope once, and had to give up there. */
+    @Test void whereItLandsIsEnough() {
+        int landed = 0, without = 0;
+        for (int seed = 0; seed < RUNS * 4; seed++) {
+            Hills land = new Hills(seed, seed % 3);
+            Cell feet = Site.surface(land, 0, 0);
+            if (feet == null || Site.wrong(land, feet, java.util.List.of()) != null) continue;
+            if (!ChestMine.room(land, feet)) {
+                without++;
+                continue;
+            }
+            reset();
+            World w = world(land, seed);
+            w.stand(0.5, feet.y(), 0.5);
+            w.delay = seed % 5;
+            ChestMine m = run(w);
+            assertEquals(ChestMine.State.DONE, m.state(), seed + ": " + m.why());
+            landed++;
+        }
+        assertTrue(landed > RUNS / 20, landed + " places, and " + without + " without room");
+    }
+
     @Test void endsInTime() {
         World w = world(new Flat(), 1);
         kept.ticks = 5990;

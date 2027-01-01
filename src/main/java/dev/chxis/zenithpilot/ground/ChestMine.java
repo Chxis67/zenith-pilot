@@ -192,6 +192,12 @@ public final class ChestMine {
         return null;
     }
 
+    /** Whether it can do its work from here. For choosing where to land: most places that are good for that are too uneven for this. */
+    public static boolean room(Blocks b, Cell feet) {
+        for (Side s : Side.FLAT) if (good(b, feet.to(s))) return true;
+        return false;
+    }
+
     /** Whether one can go there, and everything that comes out of it stays near. */
     static boolean good(Blocks b, Cell c) {
         if (b.at(c) != Kind.AIR || b.at(c.up(1)) != Kind.AIR || !b.at(c.up(-1)).firm() || !Walk.holds(b, c.up(-1))) return false;

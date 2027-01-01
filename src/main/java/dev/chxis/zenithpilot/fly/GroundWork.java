@@ -785,7 +785,11 @@ public final class GroundWork extends Module implements Sky {
             fly.say("No good place to land for " + FAR_WITHOUT + " blocks. It keeps looking.");
         }
         var v = BOT.getVelocity();
-        Cell site = search.look(blocks, x + v.getX() * 30, z + v.getZ() * 30, y, mobs(), c -> order.what != What.PORTAL || Frame.near(blocks, c, Frame.REACH) != null);
+        Cell site = search.look(blocks, x + v.getX() * 30, z + v.getZ() * 30, y, mobs(), c -> switch (order.what) {
+            case PORTAL -> Frame.near(blocks, c, Frame.REACH) != null;
+            case CHESTS -> ChestMine.room(blocks, c);
+            default -> true;
+        });
         if (site != null) descent = new Descent(site, true);
         return site != null;
     }
