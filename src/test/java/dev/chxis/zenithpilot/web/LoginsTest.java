@@ -43,12 +43,10 @@ class LoginsTest {
         String cookie = logins.open();
         hash = Passwords.hash("another password");
         assertEquals(Logins.Result.WRONG, logins.check("right password", "a"));
-        assertTrue(logins.isOpen(cookie));
         assertEquals(Logins.Result.OK, logins.check("another password", "a"));
         assertFalse(logins.isOpen(cookie));
     }
 
-    /** Made by scripts/website-password for "a test password". */
     @Test void aNewPasswordEndsOldLoginsBeforeAnyoneLogsInAgain() {
         String cookie = logins.open();
         assertTrue(logins.isOpen(cookie));
@@ -60,6 +58,14 @@ class LoginsTest {
         assertTrue(logins.isOpen(next));
     }
 
+    @Test void aWrongGuessEndsNoLogin() {
+        String cookie = logins.open();
+        assertEquals(Logins.Result.WRONG, logins.check("guess", "a"));
+        now.addAndGet(Logins.LOOKS);
+        assertTrue(logins.isOpen(cookie));
+    }
+
+    /** Made by scripts/website-password for "a test password". */
     @Test void theScriptMakesTheSameHash() {
         assertTrue(Passwords.matches("a test password", "pbkdf2$310000$CNwrKoGuL8wx5XuAk/AUcw==$ruGRC57B2xBbrvju/ml3WY+hPXhWsltl9UozpE5ffNA="));
     }
