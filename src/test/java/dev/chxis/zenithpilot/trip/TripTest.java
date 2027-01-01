@@ -530,6 +530,96 @@ class TripTest {
         }
     }
 
+    /** What the ground and the flight answer to each step at one place. It never gets anywhere there. */
+    private interface Answer { Work to(What what, int nth); }
+
+    /** @return how many ticks it takes until it stops, or -1 */
+    private static int ends(Trip trip, Verdict v, Hollow.View hollow, boolean in, boolean tight, int login, int lasts, int most, Answer answer, List<Do> did) {
+        Do d = null;
+        int since = 0, nth = 0;
+        for (int i = 0; i < most; i++) {
+            if (login > 0 && i % login == login - 1) {
+                trip.joined();
+                d = null;
+            }
+            Work w = d == null || d.what() == What.WAIT || ++since < lasts ? Work.BUSY : answer.to(d.what(), nth);
+            if (d != null && d.what() == What.FLY && w == Work.FAILED && tight && trip.tooTight(false)) w = Work.BUSY;
+            trip.hollow(hollow);
+            Do next = trip.tick(new Seen(true, true, false, 0, 0, w, "it didn't work", v, 53, in, null, trip.circles()));
+            if (next.what() == What.STOP) return i;
+            if (!next.equals(d)) {
+                did.add(next);
+                since = 0;
+                nth++;
+            }
+            d = next;
+        }
+        return -1;
+    }
+
+    /**
+     * 40 minutes beside the first portal. Its own walls were on the other side of it, where it wanted to go back from, so that failed.
+     * The step to where there is room worked at once, because it stood there, the flight was too tight, and it began again.
+     */
+    @Test void goesBackFromTheSideItStandsOn() {
+        Cell other = new Cell(1, 65, -1), here = new Cell(1, 65, 1);
+        var v = new Verdict(How.BAD, here, "lava or fire is at the portal", here);
+        Trip trip = new Trip(new Trip.Saved(), () -> { });
+        trip.saved().x = 100_000;
+        trip.saved().leg = Leg.IN;
+        trip.saved().beside = other;
+        trip.saved().trapped = true;
+        List<Do> did = new ArrayList<>();
+        ends(trip, v, SHUT, false, true, 0, 2, 200, (what, n) -> Work.FAILED, did);
+        assertEquals(List.of(other, here), did.stream().filter(d -> d.what() == What.BACK).map(Do::at).limit(2).toList(), did.toString());
+        // And when that doesn't work either, as in the log: every step out works, and it stays where it is.
+        for (int login : new int[] {0, 400}) {
+            trip = new Trip(new Trip.Saved(), () -> { });
+            trip.saved().x = 100_000;
+            trip.saved().leg = Leg.IN;
+            trip.saved().beside = other;
+            trip.saved().trapped = true;
+            did.clear();
+            int ticks = ends(trip, v, SHUT, false, true, login, 20, 6000, (what, n) -> what == What.STEP_OUT ? Work.DONE : Work.FAILED, did);
+            assertTrue(ticks > 0, "login " + login + ": " + did);
+        }
+    }
+
+    /** Whatever the steps are that lead nowhere: it ends, also when it logs in again in between. */
+    @Test void noStepGoesOnForEver() {
+        Cell out = new Cell(1, 65, 1), far = new Cell(4, 65, 4);
+        var way = new Hollow.Way(List.of(new Cell(1, 65, 1), new Cell(6, 65, 1)), 5, 11);
+        var verdicts = List.of(new Verdict(How.GOOD, far, ""), new Verdict(How.BAD, out, "lava or fire is at the portal", far), new Verdict(How.BAD, out, "there is no room to take off"),
+            new Verdict(How.BAD, null, "the portal is closed in"), new Verdict(How.COMPANY, out, "something dangerous is near"), new Verdict(How.BAD, out, "lava", far, false, true));
+        var hollows = new ArrayList<>(List.of(SHUT, WIDE, new Hollow.View(5, -1, true, way, out)));
+        hollows.add(null);
+        int longest = 0, slowest = 0, all = 0;
+        for (What one : What.values()) for (int mode = 0; mode < 4; mode++) for (Verdict v : verdicts) for (Hollow.View h : hollows)
+            for (Leg leg : List.of(Leg.IN, Leg.FLY, Leg.LAST)) for (boolean in : new boolean[] {true, false}) for (int login : new int[] {0, 2000}) {
+                int how = mode;
+                Random r = new Random(all);
+                Trip trip = looking(leg);
+                trip.saved().x = leg == Leg.LAST ? 0 : 100_000;
+                trip.saved().beside = r.nextBoolean() ? new Cell(1, 65, -1) : null;
+                trip.saved().trapped = r.nextBoolean();
+                List<Do> did = new ArrayList<>();
+                int ticks = ends(trip, v, h, in, r.nextBoolean(), login, 1 + r.nextInt(40), 40_000, (what, n) -> switch (how) {
+                    case 0 -> Work.FAILED;
+                    case 1 -> what == one ? Work.FAILED : Work.DONE;
+                    case 2 -> what == one ? Work.DONE : Work.FAILED;
+                    default -> r.nextBoolean() ? Work.DONE : Work.FAILED;
+                }, did);
+                String which = one + " mode " + mode + " " + v + " " + h + " " + leg + " in " + in + " login " + login;
+                assertTrue(ticks >= 0, () -> which + ": " + did.stream().map(d -> d.what() + " " + d.text()).limit(25).toList() + " of " + did.size());
+                // Only when nobody ever measures how wide it is there, and that waits 30 s each time, it takes longer.
+                if (h != null) longest = Math.max(longest, ticks);
+                else slowest = Math.max(slowest, ticks);
+                all++;
+            }
+        System.out.println("the longest of " + all + " took " + longest / 20 + " s, and without a measurement " + slowest / 20 + " s");
+        assertTrue(longest < 6000 && slowest < 24_000, longest + " and " + slowest);
+    }
+
     /** What counts is where it stands, not what it remembers. */
     @Test void leavesNoPortalThatItIsNotIn() {
         for (boolean in : new boolean[] {true, false}) {
@@ -685,6 +775,7 @@ assertEquals(What.ONWARD, d.what());
         }
         assertTrue(t.saved().lefts.isEmpty() && t.saved().spoiledNether.isEmpty());
         for (int i = 1; i <= 6; i++) {
+            t.saved().steps.clear(); // it flew somewhere in between
             t.tick(seen(true, true, 0, 0, Work.BUSY));
             t.saved().leg = Leg.LAST;
             t.fled();

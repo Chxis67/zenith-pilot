@@ -88,6 +88,13 @@ public final class Trip {
         /** Whether it has to get out of the portal it stands in before anything else. */
         public boolean leave;
         public int badArrivals, badExits, failed;
+        /** When the last steps on foot began, in ticks of the trip, and where. And what it carried then. */
+        public List<Long> steps = new ArrayList<>();
+        public long clock;
+        public Spot stepsAt;
+        public int carried = -1;
+        /** Whether it has gone back because of those already. */
+        public boolean circled;
         /** How often in a row it left for a while, and where the last time. */
         public int outs;
         /** How many of those were because of monsters. */
@@ -189,8 +196,8 @@ public final class Trip {
     private final Runnable save;
     private Do last;
     private int bad, unknown;
-    /** How often it couldn't step out here. */
-    private int refused;
+    /** How often it couldn't step out here, and how often it has tried to fly out because there was no way back. */
+    private int refused, aways;
     /** How near to the goal it has been, and ticks since then. */
     private double closest;
     private Spot toward;
@@ -212,6 +219,8 @@ public final class Trip {
     public void again() {
         saved.outs = saved.mobs = saved.flightOuts = 0;
         saved.left.clear();
+        saved.steps.clear();
+        saved.circled = false;
         saved.recheck = saved.low != null;
         if (saved.stopped == null) return;
         saved.stopped = null;
@@ -297,7 +306,15 @@ public final class Trip {
         walks = false;
         stuck = opened = looks = 0;
         bad = unknown = 0;
-        tunnels = refused = 0;
+        tunnels = refused = aways = 0;
+    }
+
+    /** The same place, so what didn't work there still counts. */
+    private void afresh() {
+        int before = refused, flown = aways;
+        forget();
+        refused = before;
+        aways = flown;
     }
 
     /** After a login it hangs there without any speed, so what didn't work before may work now. */
@@ -325,7 +342,7 @@ public final class Trip {
         if (saved.leave && s.ready() && !s.inPortal() && !(did(What.STEP_OUT) && !failed(work))) {
             saved.leave = false;
             if (did(What.STEP_OUT)) {
-                forget();
+                afresh();
                 work = Work.BUSY;
             }
         }
@@ -333,7 +350,7 @@ public final class Trip {
         if (next == null) {
             if (did(What.STEP_OUT) && work == Work.DONE && saved.leave) {
                 saved.leave = false;
-                forget();
+                afresh();
                 work = Work.BUSY;
             }
             if (s.nether()) nearest(s);
@@ -347,11 +364,12 @@ public final class Trip {
             // Nothing takes off inside a portal, and it would be carried away while it tries.
             if (s.inPortal() && !s.airborne() && (next.what == What.ONWARD || next.what == What.FLY || next.what == What.FINISH)) {
                 saved.leave = true;
-                forget();
+                afresh();
                 next = leave(s, Work.BUSY);
             }
         }
         next = onceMore(s, from, fled, failed, next);
+        next = circles(s, work, next);
         if (next.what == What.FINISH || next.what == What.STOP || !next.equals(last)) {
             if (next.what == What.BACK) saved.back = true;
             if (next.what == What.STOP) {
@@ -361,6 +379,52 @@ public final class Trip {
             save.run();
         }
         return last = next;
+    }
+
+    /** Steps on foot that may begin at one place within this time, when nothing comes of them, and how many however long it takes. */
+    private static final int STEPS = 12, STEPS_IN = 3600, ALL_STEPS = 30;
+    private static final double MOVED = 3;
+    public static final String CIRCLES = "it tried one thing after another at the same place in the nether, and none of them got it any further";
+
+    /** Whether it is about to give that up. Only then somebody has to look whether a portal burns next to it. */
+    public boolean circles() { return many(1); }
+    private boolean many(int more) { return saved.steps.size() + more > (saved.circled ? STEPS : ALL_STEPS) || saved.steps.stream().filter(at -> at >= saved.clock - STEPS_IN).count() + more > STEPS; }
+
+    /** The full blocks and the pickaxes it has. A step that uses some of them does something. */
+    public void carries(int now) {
+        if (now == saved.carried) return;
+        if (saved.carried >= 0) saved.steps.clear();
+        saved.carried = now;
+    }
+
+    /**
+     * Whatever it is that doesn't work, and whoever forgets how often: after this many steps that lead nowhere it goes back through
+     * the portal, or out for a while. It is stored, so a login doesn't change it, and how often it leaves has its own limit.
+     */
+    private Do circles(Seen s, Work work, Do next) {
+        saved.clock++;
+        if (!s.nether()) {
+            saved.steps.clear();
+            return next;
+        }
+        if (saved.stepsAt == null || saved.stepsAt.away(s.x(), s.z()) > MOVED) {
+            saved.stepsAt = new Spot(s.x(), s.z());
+            saved.steps.clear();
+            saved.circled = false;
+            refused = aways = 0;
+        }
+        if (s.airborne() || next.what == What.WAIT || next.what == What.FINISH || next.what == What.STOP || next.equals(last) && work == Work.BUSY) return next;
+        saved.steps.add(saved.clock);
+        if (!many(0)) return next;
+        saved.steps.clear();
+        Cell beside = s.verdict() != null && s.verdict().how() != How.GOOD && s.verdict().out() != null ? s.verdict().out() : saved.beside != null && !gone(s) ? saved.beside : null;
+        if (!saved.circled && (s.inPortal() || s.lit()) && beside != null && (saved.leg == Leg.IN || saved.leg == Leg.FLY)) {
+            saved.circled = true;
+            leg(Leg.IN);
+            return new Do(What.BACK, beside, 0, 0, "Going back, because nothing else has worked here");
+        }
+        saved.circled = false;
+        return stop(CIRCLES);
     }
 
     /**
@@ -656,6 +720,9 @@ public final class Trip {
             if (!failed(work)) return last;
             // The place is good, only narrow. So it goes on trying to fly out.
             if (s.nether() && s.verdict() != null && s.verdict().how() == How.GOOD) return anyway(s.verdict());
+            // That was the other side of the portal, and it may have closed that itself. Where it stands it can still step in.
+            Cell near = s.verdict() == null ? null : s.verdict().out();
+            if (s.nether() && near != null && !near.equals(last.at)) return new Do(What.BACK, near, 0, 0, "Going back from this side, because " + s.verdict().why());
             if (start(s)) return away(s);
             // It went out while it was on the way in, and there is no room to take off. The block is dry, and the way in isn't.
             if (soon(s) && s.verdict().out() != null && ++flooding < TRIES) return new Do(What.BACK, s.verdict().out(), 0, 0, "Getting away from the lava at the portal " + where);
@@ -673,6 +740,8 @@ public final class Trip {
             bad = COMPANY;
         }
         // A hit can push it up in the portal, and there is nothing beside it there.
+        if (did(What.OPEN) && failed(work) && !soon(s) && opened >= TRIES && s.nether() && saved.beside != null && !s.inPortal() && !gone(s))
+            return new Do(What.BACK, saved.beside, 0, 0, "Going back, because it is closed in beside the portal");
         if (did(What.OPEN) && failed(work) && !soon(s) && opened >= TRIES) return stop("the portal " + where + " is closed in, and it can't open it: " + s.why());
         Verdict v = s.verdict();
         if (!s.ready() || v == null || v.how() == How.UNKNOWN) {
@@ -980,6 +1049,11 @@ public final class Trip {
     private static boolean soon(Seen s) { return s.verdict() != null && s.verdict().soon(); }
     private Do away(Seen s) {
         saved.back = false;
+        // Too tight again, and everything else has failed before. Then the flight goes on all the same, until it knows no way.
+        if (aways++ > 0) {
+            saved.tight = saved.trapped = false;
+            given = true;
+        }
         return new Do(What.STEP_OUT, s.verdict().start(), 0, 0, "Flying out, because there is no way back");
     }
 

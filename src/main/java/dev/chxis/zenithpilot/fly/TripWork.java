@@ -497,13 +497,14 @@ final class TripWork {
             save();
         }
         trip.enough(far -> NetherTrip.back(far, Bag.all()));
+        if (nether && ground.ready()) trip.carries(Bag.count(GroundWork.stuff(Stuff.OBSIDIAN)) + Bag.count(GroundWork::filler) + 10_000 * ground.digs());
         if (nether) hollow(air);
         boolean fled = trip.saved().fled;
         back |= fled;
         String why = now != null && flies(now) ? now.what() == What.FLY ? wings.why() : "no good place was found" : now == null || now.what() != What.ONWARD ? ground.why() : fly.refused() != null ? fly.refused() : "it always landed again";
         Cell feet = Walk.at(ground, BOT.getX(), BOT.getY(), BOT.getZ());
         Do next = trip.tick(new Trip.Seen(nether, ground.ready(), air, BOT.getX(), BOT.getZ(), work, why, air ? null : look(nether), obsidian(),
-            ground.at(feet) == Kind.PORTAL, nether ? low(air) : null, fled && Frame.burning(ground, feet, REACH_BACK) != null));
+            ground.at(feet) == Kind.PORTAL, nether ? low(air) : null, (fled || trip.circles()) && Frame.burning(ground, feet, REACH_BACK) != null));
         String news = trip.news();
         if (news != null) fly.say(news);
         boolean fresh = !next.equals(now);
@@ -614,7 +615,8 @@ final class TripWork {
                     yield leaves();
                 }
                 out = true;
-                boolean again = nether && next.text().equals(Trip.NO_WAY_OUT) && CACHE.getPlayerCache().getThePlayer().getHealth() >= WELL && fly.fewTotems() == null && leavesFlight();
+                boolean circles = next.text().equals(Trip.CIRCLES);
+                boolean again = nether && (circles || next.text().equals(Trip.NO_WAY_OUT)) && CACHE.getPlayerCache().getThePlayer().getHealth() >= WELL && fly.fewTotems() == null && (circles ? leaves(false) : leavesFlight());
                 if (again) trip.later();
                 fly.out(next.text(), again ? AGAIN_IN : 0);
                 yield true;

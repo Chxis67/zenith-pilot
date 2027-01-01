@@ -505,6 +505,26 @@ class DangerTest {
         assertTrue(c.fly.inTheNether(), c.doing());
     }
 
+    /** Nothing it did there got it any further, and it has gone back once already. That counts like every other time it leaves. */
+    @Test void leavesForAWhileWhenItGoesRoundInCircles() {
+        for (int i = 1; i <= 4; i++) {
+            c.outs.clear();
+            if (i == 1) across();
+            else {
+                c.joinAgain();
+                c.tick(2);
+            }
+            var t = c.saved();
+            assertNull(t.stopped);
+            t.leg = Trip.Leg.IN;
+            t.circled = true;
+            for (int k = 0; k < 12; k++) t.steps.add(t.clock);
+            for (int k = 0; k < 1500 && c.outs.isEmpty(); k++) c.tick(1);
+            assertEquals(List.of(i <= 3 ? 5 : 0), c.outs, i + ": " + c.doing());
+            assertEquals(i <= 3 ? null : Trip.CIRCLES, c.saved().stopped);
+        }
+    }
+
     @Test void leavesInTheMiddleOfAStep() {
         c.tick(30);
         assertTrue(c.doing().contains("Building a portal"), c.doing());

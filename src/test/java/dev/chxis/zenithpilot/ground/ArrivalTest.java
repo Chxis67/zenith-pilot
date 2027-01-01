@@ -106,6 +106,34 @@ class ArrivalTest {
         }
     }
 
+    /** Its own blocks are on the other side of the portal, and it stands on this one. From here the other side can't be reached, and its own can. */
+    @Test void backFromThisSideOfItsOwnWalls() {
+        Made m = platform(null);
+        m.fill(-9, 64, -9, 12, 64, 9, Kind.GROUND);
+        Made b = m.portal();
+        m.fill(0, 65, -1, 3, 68, -1, Kind.GROUND);
+        // Low, and lava a bit off.
+        m.fill(-9, 68, -9, 12, 69, 9, Kind.GROUND);
+        m.fill(-3, 65, 5, 6, 65, 5, Kind.LAVA);
+        World w = new World(m, new Random(1));
+        w.stand(1.5, 65, 1.5);
+        for (int i = 0; i < 5; i++) w.run(Act.look(0, 0));
+        var v = judge(b, Walk.feet(w));
+        assertNotEquals(Arrival.How.GOOD, v.how());
+        assertNotNull(v.out(), v.why());
+        StepOut other = new StepOut(new Cell(1, 65, -1)), here = new StepOut(v.out());
+        for (int i = 0; i < 100 && !other.failed(); i++) w.run(other.tick(w));
+        assertTrue(other.failed());
+        for (int i = 0; i < 100 && !here.done(); i++) {
+            w.run(here.tick(w));
+            assertFalse(here.failed(), "to " + v.out());
+        }
+        assertTrue(here.done());
+        assertFalse(Walk.inTrouble(w));
+    }
+
+    private static Arrival.Verdict judge(Blocks b, Cell feet) { return Arrival.judge(b, feet, false, List.of(), NATURAL); }
+
     /** A floor three blocks wide in a lake. It has to go out for a moment, or the portal doesn't take it back. */
     @Test void lavaAllAround() {
         Made m = new Made(Kind.AIR);
