@@ -29,6 +29,15 @@ public interface Game extends Blocks {
     default boolean taken(Cell c) { return false; }
     /** Where to look for hitting something that doesn't fill its block, such as a flower. */
     default double[] middle(Cell c) { return new double[]{c.middleX(), c.y() + 0.5, c.middleZ()}; }
+    /** Whether an ender chest stands there. */
+    default boolean enderChest(Cell c) { return false; }
+    /** Obsidian that still fits into the bag. */
+    default int fits() { return 0; }
+    /** Where obsidian lies around, as x, y and z. */
+    default java.util.List<double[]> obsidian() { return java.util.List.of(); }
+    /** Whether a chest or something like it is open. */
+    default boolean window() { return false; }
+    default void closeWindow() { }
     /** The number of the last thing we did to a block. */
     int sequence();
     /** Whether the server has dealt with everything up to that number, so that the world is what the server says. */

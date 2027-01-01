@@ -115,6 +115,13 @@ final class Bag {
         return false;
     }
 
+    /** How many more of this fit in, when a stack of it is 64. */
+    static int fits(Predicate<ItemStack> what) {
+        int n = 0;
+        for (int i = 9; i < OFFHAND; i++) if (item(i) == null) n += 64; else if (what.test(item(i))) n += Math.max(0, 64 - item(i).getAmount());
+        return n;
+    }
+
     /** The offhand first, then the hotbar, or -1. */
     static int inReach(Predicate<ItemStack> what) {
         if (what.test(item(OFFHAND))) return OFFHAND;

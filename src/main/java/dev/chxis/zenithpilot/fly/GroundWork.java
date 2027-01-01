@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
 import com.zenith.cache.data.entity.Entity;
 import com.zenith.mc.damage_type.DamageTypeRegistry;
+import com.zenith.mc.enchantment.EnchantmentRegistry;
 import com.zenith.Proxy;
 import com.zenith.cache.data.entity.EntityStandard;
 import com.zenith.cache.data.entity.EntityLiving;
@@ -19,7 +20,9 @@ import com.zenith.module.api.Module;
 import com.zenith.network.codec.PacketHandlerCodec;
 import com.zenith.network.codec.PacketHandlerStateCodec;
 import dev.chxis.zenithpilot.Config;
+import dev.chxis.zenithpilot.core.EnderChests;
 import dev.chxis.zenithpilot.core.Filler;
+import dev.chxis.zenithpilot.core.Tasks;
 import dev.chxis.zenithpilot.core.Tasks.Answer;
 import dev.chxis.zenithpilot.ground.Act;
 import dev.chxis.zenithpilot.ground.Arrival;
@@ -28,6 +31,7 @@ import dev.chxis.zenithpilot.ground.Builder;
 import dev.chxis.zenithpilot.ground.Care;
 import dev.chxis.zenithpilot.ground.Blocks;
 import dev.chxis.zenithpilot.ground.Cell;
+import dev.chxis.zenithpilot.ground.ChestMine;
 import dev.chxis.zenithpilot.ground.Choice;
 import dev.chxis.zenithpilot.ground.Cover;
 import dev.chxis.zenithpilot.ground.Danger;
@@ -65,12 +69,14 @@ import org.geysermc.mcprotocollib.protocol.data.game.entity.player.InteractActio
 import org.geysermc.mcprotocollib.protocol.data.game.entity.EquipmentSlot;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.type.EntityType;
 import org.geysermc.mcprotocollib.protocol.data.game.item.ItemStack;
+import org.geysermc.mcprotocollib.protocol.data.game.item.component.DataComponentTypes;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.ClientboundLoginPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.entity.ClientboundDamageEventPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.ClientboundRespawnPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.entity.player.ClientboundBlockChangedAckPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.entity.player.ClientboundSetHealthPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.level.ClientboundSetTimePacket;
+import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.inventory.ServerboundContainerClosePacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundInteractPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundSwingPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundUseItemOnPacket;
@@ -139,8 +145,8 @@ public final class GroundWork extends Module implements Sky {
     private static final Set<EntityType> CALM = EnumSet.of(EntityType.PLAYER, EntityType.ZOMBIFIED_PIGLIN, EntityType.ENDERMAN, EntityType.PIGLIN, EntityType.HOGLIN, EntityType.IRON_GOLEM, EntityType.WOLF,
         EntityType.BEE, EntityType.POLAR_BEAR, EntityType.PANDA, EntityType.LLAMA, EntityType.TRADER_LLAMA);
 
-    /** The last five are only for a trip. */
-    enum What { STAND, PORTAL, OUT, BACK, OPEN, UP, TUNNEL }
+    /** The last five before CHESTS are only for a trip, and that is before one. */
+    enum What { STAND, PORTAL, OUT, BACK, OPEN, UP, TUNNEL, CHESTS }
 
     /** Kept in a file, so that it goes on after a disconnect or a restart. What has been done is seen from the world. */
     private static final class Order {
@@ -158,7 +164,21 @@ public final class GroundWork extends Module implements Sky {
         boolean trip;
         Cell at;
         String text;
+        /** Only while it makes obsidian for a trip: the order for that, what it has done, and ticks since the order. */
+        Next next;
+        ChestMine.Kept chests;
+        long ticks;
     }
+
+    /** The trip that begins once there is enough obsidian. @param yaw null for the usual one */
+    private record Next(double x, double z, Tasks.After after, int gap, int length, Float yaw) {
+        Tasks.There there() { return new Tasks.There(after, gap, length, yaw == null ? Float.NaN : yaw); }
+    }
+
+    /** Begins the trip like someone who orders it, with everything that is checked then. */
+    public interface Starts { Answer go(double x, double z, Tasks.There there); }
+    private volatile Starts starts = (x, z, there) -> new Answer(false, "Nobody can begin it.");
+    public void onObsidian(Starts trip) { starts = trip; }
 
     private final FlyModule fly;
     private final Config.Fly config;
@@ -250,6 +270,12 @@ public final class GroundWork extends Module implements Sky {
         next.what = what;
         next.through = through;
         next.dimension = dimension;
+        begin(next);
+        String then = what == What.PORTAL ? through ? "builds a portal and goes through" : "builds a portal and lights it" : up ? "waits there" : "stays where it is";
+        return new Answer(true, (up ? "It lands at the next good place, and then " : "It ") + then + ". Any order to fly, such as resume, ends that.");
+    }
+
+    private void begin(Order next) {
         FlyModule.onBot(() -> {
             forget();
             sky.begin();
@@ -257,8 +283,123 @@ public final class GroundWork extends Module implements Sky {
             order = next;
             save();
         });
-        String then = what == What.PORTAL ? through ? "builds a portal and goes through" : "builds a portal and lights it" : up ? "waits there" : "stays where it is";
-        return new Answer(true, (up ? "It lands at the next good place, and then " : "It ") + then + ". Any order to fly, such as resume, ends that.");
+    }
+
+    // ---- obsidian for a trip ----
+
+    private ChestMine mine;
+    /** Ticks with enough in the bag, and whether it has asked for the trip. */
+    private int enough;
+    private boolean asked;
+    /** Where it made the obsidian for the trip that begins next, or null. */
+    private Trip.Spot made;
+    /** An hour in the air, and blocks without a place. */
+    private static final int LOOKS_LONGEST = 72_000, LOOKS_FAR = 2;
+    private int farWithout;
+    /** Ticks until everything that counts the bag has seen the last of it. */
+    private static final int COUNTED = 40;
+
+    /** Lands, makes obsidian out of ender chests, and then begins this trip. Only after {@link TripWork#refuse}. */
+    Answer chests(double x, double z, Tasks.There there, EnderChests has) {
+        if (TPS.getTPSValue() < SLOWEST_TPS) return new Answer(false, "It would have to mine obsidian for this first, and the server is too slow for that right now, " + TPS.getTPS() + " ticks a second.");
+        var next = new Order();
+        next.what = What.CHESTS;
+        next.dimension = World.getCurrentDimension().name();
+        next.next = new Next(x, z, there.after(), there.gap(), there.length(), Float.isFinite(there.yaw()) ? there.yaw() : null);
+        next.chests = new ChestMine.Kept();
+        begin(next);
+        return new Answer(true, "The trip takes more obsidian than the " + has.obsidian() + " it has. So first it " + (BOT.isOnGround() ? "stays on the ground" : "lands at the next good place by day") + " and mines about "
+            + has.needed() + " of its " + has.carried() + " ender chests, and then it begins the trip by itself. Until then it keeps the task it has. Any order to fly, such as resume, ends that, and so does: pilot nether stop");
+    }
+
+    /** Whether it makes obsidian for a trip that hasn't begun. */
+    boolean mines() {
+        var o = order;
+        return config.ground && o != null && o.what == What.CHESTS;
+    }
+
+    /** Where it has just made obsidian, asked once. */
+    Trip.Spot made() {
+        var at = made;
+        made = null;
+        return at;
+    }
+
+    /** Someone doesn't want the trip any more. */
+    Answer stopMining() {
+        FlyModule.onBot(() -> {
+            if (!mines()) return;
+            boolean stands = order.landed;
+            callOff();
+            if (stands && !fly.offline()) fly.takeOffAfterTrip();
+        });
+        return new Answer(true, "It makes no obsidian, and the trip doesn't begin. It goes on with its task.");
+    }
+
+    private boolean mine() {
+        working++;
+        if (order.chests == null || order.next == null) return gaveUp("it doesn't know any more what it was for");
+        if (mine == null) mine = new ChestMine(order.chests, EnderChests.GOAL, config.groundPace, this::save);
+        if (mine.state() == ChestMine.State.DONE) return trip();
+        fly.doing("Mining its ender chests for the trip, " + has(Stuff.OBSIDIAN) + " of " + EnderChests.GOAL + " obsidian");
+        input(mine.tick(this, silent < ALIVE), false);
+        return mine.state() != ChestMine.State.FAILED || gaveUp(mine.why());
+    }
+
+    /** It has enough. Whoever gives the order reads the map from the disk, so that isn't done here. */
+    private boolean trip() {
+        if (has(Stuff.OBSIDIAN) < EnderChests.GOAL) { // the server went back in time
+            mine = null;
+            enough = 0;
+            return still("Mining its ender chests for the trip");
+        }
+        if (!asked && ++enough > COUNTED) {
+            asked = true;
+            made = new Trip.Spot(x(), z());
+            var now = order;
+            var to = order.next;
+            fly.say("It has " + has(Stuff.OBSIDIAN) + " obsidian now, after " + order.chests.put + (order.chests.put == 1 ? " ender chest" : " ender chests") + ". Now the trip through the nether.");
+            EXECUTOR.execute(() -> {
+                Answer a;
+                try {
+                    a = starts.go(to.x, to.z, to.there());
+                } catch (RuntimeException e) {
+                    error("The trip couldn't begin", e);
+                    a = new Answer(false, "Something went wrong.");
+                }
+                if (a.ok()) return;
+                String text = a.text();
+                FlyModule.onBot(() -> {
+                    if (order != now) return;
+                    made = null;
+                    if (fly.offline()) asked = false; // once more when it is back
+                    else gaveUp(text);
+                });
+            });
+        }
+        return still("It has enough obsidian, and the trip begins");
+    }
+
+    /** Back to what it did before. Its task has never changed. */
+    private boolean gaveUp(String reason) {
+        boolean leaves = mine != null && mine.leaves(this);
+        fly.say(noTrip(reason) + (leaves ? " One of its ender chests still stands there." : ""));
+        cancel();
+        fly.takeOffAfterTrip();
+        return still("Getting ready to take off");
+    }
+    private static String noTrip(String reason) { return "The trip through the nether doesn't begin, because it has too little prepared: " + reason.strip() + (reason.strip().endsWith(".") ? "" : ".") + " It goes on with what it did before."; }
+
+    /** In the air, before it has found a place. @return whether it stops looking */
+    private boolean looksNoMore() {
+        if (order.what != What.CHESTS) return false;
+        if (++order.ticks % STIR == 0) save();
+        if (order.ticks < LOOKS_LONGEST && farWithout < LOOKS_FAR) return false;
+        order = null;
+        farWithout = 0;
+        save();
+        fly.say(noTrip("it found no good place to land"));
+        return true;
     }
 
     // ---- for a trip, on the bot's thread ----
@@ -456,6 +597,9 @@ public final class GroundWork extends Module implements Sky {
     void forget() {
         descent = null;
         builder = null;
+        mine = null;
+        enough = 0;
+        asked = false;
         stepOut = null;
         still = dressed = 0;
         winged = false;
@@ -515,7 +659,8 @@ public final class GroundWork extends Module implements Sky {
         descent = null;
         upThere(); // before anything looks for level ground
         save();
-        if (!order.trip) fly.say(order.what == What.STAND ? "On the ground. It stays there until an order to fly, such as resume." : "On the ground. Now the portal.");
+        if (order.what == What.CHESTS) fly.say("On the ground. Now it makes obsidian out of its ender chests.");
+        else if (!order.trip) fly.say(order.what == What.STAND ? "On the ground. It stays there until an order to fly, such as resume." : "On the ground. Now the portal.");
         return foot(true);
     }
 
@@ -592,6 +737,7 @@ public final class GroundWork extends Module implements Sky {
         double x = BOT.getX(), y = BOT.getY(), z = BOT.getZ();
         if (descent == null && order.what == What.PORTAL && sky.wanted())
             return sky.coming() && (fly.hurt() || stranger()) || sky.overworld(sky.coming() || sinceJoin >= JOIN_WAIT && fit(config.skyByDay));
+        if (descent == null && looksNoMore()) return false;
         if (descent == null) {
             if (Descent.isLow(blocks, x, y, z)) descent = Descent.low(blocks, x, y, z);
             else if (!look(x, y, z)) return false;
@@ -603,12 +749,13 @@ public final class GroundWork extends Module implements Sky {
             String why = descent.why();
             descent = null;
             search.restart();
+            boolean chests = order.what == What.CHESTS;
             boolean enough = ++order.spoiled >= SPOILED_MAX;
             if (enough) order = null;
             if (enough) fail(Work.FAILED, "there was no good place to land");
             save();
             fly.climbAway();
-            fly.say("It didn't land, because " + why + (enough ? ". That was the third time, so it flies on." : ". It looks for another place."));
+            fly.say("It didn't land, because " + why + (enough ? ". That was the third time, so it flies on." + (chests ? " " + noTrip("it couldn't land") : "") : ". It looks for another place."));
             return false;
         }
         var v = BOT.getVelocity();
@@ -627,6 +774,7 @@ public final class GroundWork extends Module implements Sky {
         fly.doing("Looking for a place to land");
         if (searched > FAR_WITHOUT) {
             searched = 0;
+            farWithout++;
             fly.say("No good place to land for " + FAR_WITHOUT + " blocks. It keeps looking.");
         }
         var v = BOT.getVelocity();
@@ -670,7 +818,7 @@ public final class GroundWork extends Module implements Sky {
         }
         if ((healthKnown || BOT.isTouchingLava()) && getOut()) return true;
         if (stranger()) return true;
-        boolean ground = !airborne && BOT.isOnGround(), calm = (builder == null || builder.calm()) && (tunnel == null || tunnel.calm());
+        boolean ground = !airborne && BOT.isOnGround(), calm = (builder == null || builder.calm()) && (mine == null || mine.calm()) && (tunnel == null || tunnel.calm());
         var body = body();
         fightsBack = false;
         boolean shelter = sheltered = shelter();
@@ -766,7 +914,7 @@ public final class GroundWork extends Module implements Sky {
                 && burrows(foes, body.hurting())) return still("Closing the tunnel in against monsters");
             if (next.mob()) fly.info("Not fighting: {}", around(able, foes));
             if (next.mob() && order.trip) fly.tripWork().fled();
-            if (next.mob() && next.minutes() > 0 && order.what == What.PORTAL && !order.trip) order.fled = true;
+            if (next.mob() && next.minutes() > 0 && works() && !order.trip) order.fled = true;
             // As weak as now it would be when it comes back, and it isn't given the time to eat there.
             if (next.mob() && next.minutes() > 0 && healthKnown && body.health() + body.extra() <= WEAK) return leave(next.why() + beware(body), 0, true);
             return leave(next.why(), next.minutes(), next.mob());
@@ -775,6 +923,7 @@ public final class GroundWork extends Module implements Sky {
         if (next.what() == Foot.What.FIGHT) {
             eat.reset();
             builder = null; // it may be pushed anywhere
+            mine = null;
             if (tunnel != null) tunnel.again();
             input(fight.tick(this, foes, calm()), false);
             fly.doing("Fighting off " + (foes.size() == 1 ? "a monster" : foes.size() + " monsters"));
@@ -790,6 +939,7 @@ public final class GroundWork extends Module implements Sky {
         if (order.fled && ready && !fly.leaving()) {
             order.fled = false;
             save();
+            if (order.what == What.CHESTS) return gaveUp("a monster came while it mined its ender chests");
             // Mobs don't go away while nobody is there. It isn't left in the nether, because nothing flies there without a trip.
             if (!nether() && (order.frame == null || !order.frame.lit(this))) {
                 fly.say("A monster came while it built the portal, so it gives that up and flies on. Once more, at the next good place: pilot portal" + (order.through ? " through" : ""));
@@ -799,6 +949,7 @@ public final class GroundWork extends Module implements Sky {
             }
         }
         if (order.what == What.PORTAL) return hold && order.trip ? held() : portal();
+        if (order.what == What.CHESTS) return mine();
         if (!order.trip) return standing();
         if (order.what == What.OUT) return outside(order.text) || higher() || done();
         if (order.what == What.BACK) return opensWall() || outside(order.text) || again();
@@ -1237,6 +1388,7 @@ public final class GroundWork extends Module implements Sky {
     /** Something else needs the hands for a while. */
     private void interrupted() {
         if (builder != null) builder.again();
+        if (mine != null) mine.again();
         if (tunnel != null) tunnel.again();
     }
 
@@ -1824,7 +1976,7 @@ public final class GroundWork extends Module implements Sky {
     /** Something has hit it too hard. What did that is still there when it comes back. */
     boolean struck(String why, int minutes) {
         if (order.trip) fly.tripWork().fled();
-        else if (minutes > 0 && order.what == What.PORTAL) order.fled = true;
+        else if (minutes > 0 && works()) order.fled = true;
         return leave(why + beware(body()), minutes, true);
     }
 
@@ -1846,6 +1998,9 @@ public final class GroundWork extends Module implements Sky {
         if (!foes.isEmpty() && order.trip && nether() && besidePortal() && retreats(foes, Walk.feet(this), inTheWay())) return still("Back into the portal, because monsters are still there");
         return meal(Eat.carried().enchanted() > 0 ? Care.Do.ENCHANTED : Eat.carried().apples() > 0 ? Care.Do.APPLE : Care.Do.NOTHING);
     }
+
+    /** It does more than standing there, so it doesn't just go on when a monster made it leave. */
+    private boolean works() { return order.what == What.PORTAL || order.what == What.CHESTS; }
 
     /** Whether it had to leave here because of a monster, and has joined again. */
     boolean fled() { return order != null && (order.trip ? fly.tripWork().cameFled() : order.fled); }
@@ -1917,10 +2072,35 @@ public final class GroundWork extends Module implements Sky {
             case OBSIDIAN -> s.getId() == ItemRegistry.OBSIDIAN.id();
             case FILLER -> filler(s);
             case HARD -> Filler.hard(name(s));
+            case CHEST -> s.getId() == ItemRegistry.ENDER_CHEST.id();
+            case PLAIN_PICKAXE -> stuff(Stuff.PICKAXE).test(s) && !silk(s);
             case LIGHTER -> s.getId() == ItemRegistry.FLINT_AND_STEEL.id();
             case SWORD -> name(s).endsWith("_sword") && Bag.left(s) > SOMETHING_LEFT;
             case PICKAXE -> (s.getId() == ItemRegistry.DIAMOND_PICKAXE.id() || s.getId() == ItemRegistry.NETHERITE_PICKAXE.id()) && Bag.left(s) > SOMETHING_LEFT;
         };
+    }
+
+    private static boolean silk(ItemStack s) {
+        var all = Bag.component(s, DataComponentTypes.ENCHANTMENTS);
+        return all != null && all.getEnchantments().keySet().stream().anyMatch(id -> EnchantmentRegistry.REGISTRY.get(id) == null || EnchantmentRegistry.REGISTRY.get(id).name().equals("silk_touch"));
+    }
+
+    @Override public boolean enderChest(Cell c) {
+        Block b = World.getBlock(c.x(), c.y(), c.z());
+        return b != null && b.name().equals("ender_chest");
+    }
+    @Override public int fits() { return Bag.fits(stuff(Stuff.OBSIDIAN)); }
+    @Override public List<double[]> obsidian() {
+        var all = new ArrayList<double[]>();
+        for (var e : CACHE.getEntityCache().getEntities().values())
+            if (e.getEntityType() == EntityType.ITEM && e.getMetadataValue(8, MetadataTypes.ITEM, ItemStack.class) instanceof ItemStack s && stuff(Stuff.OBSIDIAN).test(s)) all.add(new double[]{e.getX(), e.getY(), e.getZ()});
+        return all;
+    }
+    @Override public boolean window() { return CACHE.getPlayerCache().getInventoryCache().getOpenContainerId() != 0; }
+    @Override public void closeWindow() {
+        int id = CACHE.getPlayerCache().getInventoryCache().getOpenContainerId();
+        Bag.send(new ServerboundContainerClosePacket(id));
+        CACHE.getPlayerCache().getInventoryCache().closeContainer(id);
     }
 
     /** What it has dug up counts as soon as it is in the bag. */
@@ -1961,11 +2141,17 @@ public final class GroundWork extends Module implements Sky {
         try (var prediction = CACHE.getChunkCache().getBlockStatePredictionHandler().startPredicting()) {
             sequence = prediction.currentSequence();
             // Like the game: it stands on what it puts at once, and takes it back if the server says so.
-            if (put != null) CACHE.getChunkCache().updateBlock(put.x(), put.y(), put.z(), block(name).minStateId());
+            if (put != null) CACHE.getChunkCache().updateBlock(put.x(), put.y(), put.z(), name.equals("ender_chest") ? dry(block(name)) : block(name).minStateId());
         }
         Bag.send(new ServerboundUseItemOnPacket(on.x(), on.y(), on.z(), Direction.VALUES[spot.side().ordinal()], Hand.MAIN_HAND,
             (float) (spot.x() - on.x()), (float) (spot.y() - on.y()), (float) (spot.z() - on.z()), false, false, sequence));
         Bag.send(new ServerboundSwingPacket(Hand.MAIN_HAND));
+    }
+
+    /** The first state of an ender chest is one under water. */
+    private static int dry(Block b) {
+        for (int s = b.minStateId(); s <= b.maxStateId(); s++) if (BLOCK_DATA.getFluidState(s) == null) return s;
+        return b.minStateId();
     }
 
     private static Block block(String name) {
