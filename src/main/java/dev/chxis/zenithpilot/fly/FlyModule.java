@@ -176,6 +176,7 @@ public final class FlyModule extends Module implements Pilot {
     private float heading;
     /** Taken away for a moment, so that Zenith doesn't move the account. */
     private Chunk hidden;
+    private boolean letGo;
     private int missingTicks, waited, forLand, climbingTo, looks, sinceJoin, sinceChange, sinceFetch, noWayUp, groundTicks, bare, ticks;
     private double blocksPerSecond, lastX, lastZ, movedX, movedY, movedZ;
 
@@ -590,6 +591,7 @@ public final class FlyModule extends Module implements Pilot {
         ground.forget();
         trip.forget();
         sinceJoin = groundTicks = missingTicks = alone = 0;
+        letGo = false;
         stood = false;
         nowhere.forget();
         waitsWith = 0;
@@ -635,6 +637,12 @@ public final class FlyModule extends Module implements Pilot {
         }
         alone = 0;
         waitsWith = 0;
+        // Zenith only tells the server about a key that changes, also after a login. One that was held at the log-out and is
+        // pressed again at once would never get there, so every key is let go of first.
+        if (!letGo) {
+            letGo = true;
+            INPUTS.submit(InputRequest.builder().owner(this).priority(INPUT_PRIORITY + 1).input(Input.builder().build()).build());
+        }
         // After a teleport Zenith takes us to be on the ground, also in the air.
         // And while the server moves back each start of a glide, it only does so on every other tick. Then the height tells.
         boolean level = BOT.getY() == lastY;
