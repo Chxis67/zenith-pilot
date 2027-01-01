@@ -8,6 +8,7 @@ How to go back to one of them: [docs/UPDATE-AND-ROLL-BACK.md](docs/UPDATE-AND-RO
 Branches `sky-portal` (joins everything), `monsters`, `climb`. Finds a place, builds a portal in the air or on the ground, flies through
 the nether, comes out near the mark and flies on. It goes on the account when five whole test trips in a row are clean.
 
+- Makes the obsidian for a trip by itself: it lands, mines some of the ender chests it carries and then begins the trip (`fly.enderChests`). Off at first, and not tried on a real server.
 - One travel card on the website: overworld or nether, and what to do there. The nether trip starts from it, and "Automatic" chooses the way itself and says why.
 - It shows what the way takes before the start, also for the overworld, and a realistic "usually" time for the nether. `.pilot goto` says it too, and it warns once when it probably won't last.
 - The goal is on the map, with a line to it and what is left. A running nether trip can be ended from the website.
