@@ -22,6 +22,8 @@ Coordinates are blocks, gaps and lengths are chunks. `.p` is short for `.pilot`.
 | `.pilot gap <chunks/auto>` | The space between two rounds or lanes |
 | `.pilot height <y>` | How high it flies |
 | `.pilot strangers <blocks/off>` | Logs out for a while when someone comes that close |
+| `.pilot swap <on/off>` | Saves the elytra with the chestplate, on at first. Off, the elytra wears about 18 durability a minute |
+| `.pilot airplace <on/off>` | Builds portals in the air, on at first. Off, it builds them on the ground, where monsters can reach it. Not during a trip or a landing |
 | `.pilot pause` and `.pilot resume` | Stops, and goes on with the same task |
 | `.pilot logout` | Leaves the server and stays away |
 | `.pilot start` | Joins again and goes on |

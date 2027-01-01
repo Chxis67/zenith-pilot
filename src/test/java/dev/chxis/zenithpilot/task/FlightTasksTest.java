@@ -508,6 +508,18 @@ class FlightTasksTest {
         assertEquals(1, Collections.frequency(news, warning));
     }
 
+    /** Enough for weeks with the chestplate, and for 23 minutes without. */
+    @Test void saysItWhenTheSavingIsTurnedOffOnTheWay() throws IOException {
+        sim.items = bag(432, 200);
+        FlightTasks t = tasks();
+        assertFalse(t.flyTo(300_000, 0, After.SPIRAL).text().contains("Careful"));
+        fly(t, 100);
+        sim.saves = false;
+        fly(t, 400);
+        assertEquals(1, Collections.frequency(news, "It probably won't last that far"));
+        assertTrue(t.flyTo(300_000, 0, After.SPIRAL).text().contains("Careful"));
+    }
+
     @Test void throughTheNether() throws IOException {
         FlightTasks t = tasks();
         sim.refuses = "Something is missing: 3 x totems.";

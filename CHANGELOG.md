@@ -14,6 +14,8 @@ the nether, comes out near the mark and flies on. It goes on the account when fi
 - "Current job" on the website: what the bot works on, how far that is, and the same on the map.
 - Every colour on the map can be changed, under "Layers".
 - Changing between overworld and nether on the map goes to where the bot is.
+- Saving the elytra with the chestplate and building portals in the air can be turned off, on the website and with `.pilot swap off` and `.pilot airplace off`. What a way takes counts with that.
+- One message when saving the elytra has clearly stopped working, instead of one for each long rest.
 
 ## v0.11 (2027-01-01, jar d562fe7027fe7e41)
 

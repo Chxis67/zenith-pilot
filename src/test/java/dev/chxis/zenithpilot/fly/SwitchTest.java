@@ -136,7 +136,7 @@ class SwitchTest {
         until(20, () -> (int) FakeClient.get(c.fly, "missingTicks") > 1);
         assertTrue(steady.plate());
         c.fly.saveElytra(false);
-        until(60, () -> !steady.plate());
+        until(10, () -> !steady.plate()); // it would do that by itself, but later
         assertTrue(elytraOn && glides && Bag.elytra(Bag.worn()));
         for (int i = 0; i < 100; i++) {
             step();
