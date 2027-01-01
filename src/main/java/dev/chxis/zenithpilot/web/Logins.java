@@ -12,7 +12,7 @@ import java.util.function.Supplier;
 /** Who is logged in, and how often someone has tried. */
 final class Logins {
     static final int TRIES = 5, ALL_TRIES = 40;
-    static final long WAIT = 15 * 60_000L, LASTS = 30L * 24 * 3600_000;
+    static final long WAIT = 15 * 60_000L, LASTS = 30L * 24 * 3600_000, LOOKS = 5000;
     private static final int MOST = 20, MOST_ADDRESSES = 1000;
 
     enum Result { OK, WRONG, WAIT }
@@ -21,6 +21,8 @@ final class Logins {
 
     private final Supplier<String> passwordHash;
     private String lastHash;
+    /** When it last looked whether the password is another one. */
+    private long looked;
     private final LongSupplier clock;
     /** Hashes of the cookies, so that looking one up tells nothing about it. */
     private final Map<String, Long> sessions = new LinkedHashMap<>();
@@ -53,9 +55,7 @@ final class Logins {
         String hash = passwordHash.get();
         if (!Passwords.matches(password, hash)) return Result.WRONG;
         synchronized (this) {
-            // Whoever logged in with the old password has to do it again.
-            if (!hash.equals(lastHash)) sessions.clear();
-            lastHash = hash;
+            changed(hash);
             Tries here = tries.remove(address);
             if (here != null) all = new Tries(Math.max(0, all.count() - here.count()), all.since());
         }
@@ -72,11 +72,22 @@ final class Logins {
     synchronized boolean isOpen(String cookie) {
         if (cookie == null || cookie.length() > 100) return false;
         String key = hash(cookie);
+        // The password is in a file, which isn't read again for every picture of the map.
+        if (sessions.containsKey(key) && Math.abs(clock.getAsLong() - looked) >= LOOKS) {
+            looked = clock.getAsLong();
+            changed(passwordHash.get());
+        }
         Long until = sessions.get(key);
         if (until == null) return false;
         if (until > clock.getAsLong()) return true;
         sessions.remove(key);
         return false;
+    }
+
+    /** Whoever logged in with the old password has to do it again. */
+    private void changed(String hash) {
+        if (!hash.equals(lastHash)) sessions.clear();
+        lastHash = hash;
     }
 
     synchronized void close(String cookie) {

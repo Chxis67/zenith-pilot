@@ -49,6 +49,17 @@ class LoginsTest {
     }
 
     /** Made by scripts/website-password for "a test password". */
+    @Test void aNewPasswordEndsOldLoginsBeforeAnyoneLogsInAgain() {
+        String cookie = logins.open();
+        assertTrue(logins.isOpen(cookie));
+        hash = Passwords.hash("another password");
+        now.addAndGet(Logins.LOOKS);
+        assertFalse(logins.isOpen(cookie));
+        String next = logins.open();
+        now.addAndGet(Logins.LOOKS);
+        assertTrue(logins.isOpen(next));
+    }
+
     @Test void theScriptMakesTheSameHash() {
         assertTrue(Passwords.matches("a test password", "pbkdf2$310000$CNwrKoGuL8wx5XuAk/AUcw==$ruGRC57B2xBbrvju/ml3WY+hPXhWsltl9UozpE5ffNA="));
     }
