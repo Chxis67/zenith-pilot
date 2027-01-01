@@ -628,7 +628,8 @@ public final class Trip {
             if (++refused > 2 * TRIES) return stop("it couldn't get out of the portal " + where);
             bad = COMPANY;
         }
-        if (did(What.OPEN) && failed(work) && !soon(s)) return stop("the portal " + where + " is closed in, and it can't open it: " + s.why());
+        // A hit can push it up in the portal, and there is nothing beside it there.
+        if (did(What.OPEN) && failed(work) && !soon(s) && opened >= TRIES) return stop("the portal " + where + " is closed in, and it can't open it: " + s.why());
         Verdict v = s.verdict();
         if (!s.ready() || v == null || v.how() == How.UNKNOWN) {
             return ++unknown > UNKNOWN ? stop("the world " + where + " didn't load") : plain(What.WAIT, "Looking round " + where);

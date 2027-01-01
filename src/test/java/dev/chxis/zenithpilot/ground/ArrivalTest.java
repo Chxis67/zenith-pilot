@@ -206,13 +206,13 @@ class ArrivalTest {
             StepOut o = new StepOut(out, true);
             // Toward it from the far side of the platform, one block in ten ticks as in the nether.
             int from = r.nextInt(25), way = Integer.signum(out.z()), t = 0;
-            Runnable runs = () -> { };
             for (; !o.failed() && !o.done(); t++) {
                 lava(m, out, way, t - from);
                 w.run(o.tick(w));
                 assertTrue(t < 200);
             }
             if (!o.failed()) continue; // off before it came
+            String failed = t + " " + w.x + " " + w.y + " " + w.z;
             Cell aside = Arrival.aside(m, Walk.feet(w));
             if (aside == null) continue;
             StepOut back = new StepOut(aside);
@@ -220,7 +220,7 @@ class ArrivalTest {
                 lava(m, out, way, t - from);
                 assertFalse(back.failed(), "seed " + seed);
                 w.run(back.tick(w));
-                assertFalse(Walk.inTrouble(w), "seed " + seed + " in it at " + t);
+                assertFalse(Walk.inTrouble(w), "seed " + seed + " in it at " + t + " from " + from + " out " + out + " aside " + aside + " at " + w.x + " " + w.y + " " + w.z + " failed at " + failed);
             }
         }
     }

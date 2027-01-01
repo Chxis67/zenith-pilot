@@ -12,7 +12,9 @@ public final class StepOut {
     private int ticks, outside;
     private boolean failed;
     /** Whether it gives up when lava or fire comes to where it goes. */
-    private boolean dry;
+    private final boolean dry;
+    private static final int NEAR = 3;
+    private int began;
 
     public StepOut(Cell goal) { this(goal, false); }
     public StepOut(Cell goal, boolean dry) {
@@ -25,9 +27,12 @@ public final class StepOut {
 
     public Act tick(Game g) {
         if (++ticks > LONGEST) failed = true;
-        boolean wet = dry && Arrival.flows(g, goal);
-        if (ticks == 1 && wet) dry = false; // it knew that
-        else if (wet) failed = true;
+        if (dry) {
+            // From here to the take-off it takes about two seconds, and in the nether lava gets four blocks far in those.
+            int near = Arrival.dry(g, goal);
+            if (ticks == 1) began = near;
+            if (near <= 1 || near < began && near <= NEAR || g.at(Walk.feet(g)) != Kind.PORTAL && Arrival.dry(g, Walk.feet(g)) <= 1) failed = true;
+        }
         Cell feet = Walk.feet(g);
         if (failed) return Act.still(g);
         if (!g.onGround()) return to == null ? Act.still(g) : Walk.to(g, to, from);
@@ -39,9 +44,17 @@ public final class StepOut {
         to = null;
         from = feet;
         if (g.at(feet) != Kind.PORTAL) to = Walk.next(g, feet, goal);
-        else for (Cell c : Walk.exits(g, feet)) if (to == null && (c.equals(goal) || Walk.next(g, c, goal) != null)) to = c;
+        else if (leads(g, feet) != null) to = leads(g, feet);
+        // To the other side of the portal it goes through it.
+        if (to == null && g.at(feet) != Kind.PORTAL) for (Side s : Side.FLAT) if (to == null && g.at(feet.to(s)) == Kind.PORTAL && leads(g, feet.to(s)) != null) to = feet.to(s);
         if (to != null) return Walk.to(g, to, feet);
         failed = true;
         return Act.still(g);
+    }
+
+    /** The way out of the portal there that leads to where it goes, or null. */
+    private Cell leads(Game g, Cell portal) {
+        for (Cell c : Walk.exits(g, portal)) if (c.equals(goal) || Walk.next(g, c, goal) != null) return c;
+        return null;
     }
 }

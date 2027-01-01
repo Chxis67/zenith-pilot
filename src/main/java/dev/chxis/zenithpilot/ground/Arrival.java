@@ -1,5 +1,6 @@
 package dev.chxis.zenithpilot.ground;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;
 
@@ -90,10 +91,10 @@ public final class Arrival {
     public static Cell aside(Blocks b, Cell feet) {
         Cell best = null, second = null;
         int most = -1, more = -1;
-        List<Cell> exits = Walk.exits(b, feet);
+        List<Cell> exits = Walk.exits(b, feet), ways = b.at(feet) == Kind.PORTAL ? exits : new ArrayList<>(Walk.around(b, exits, 1));
+        if (b.at(feet) != Kind.PORTAL && dry(b, feet) < FAR) for (Side s : Side.FLAT) if (b.at(feet.to(s)) == Kind.PORTAL) ways.addAll(Walk.exits(b, feet.to(s)));
         // A portal that went out has nobody standing in it any more, but the ways out are the same. Lava that comes from one side is slower than the way through to the other.
-        for (Cell c : b.at(feet) == Kind.PORTAL ? exits : Walk.around(b, exits, flows(b, feet) ? THROUGH : 1)) {
-            if (b.at(c) == Kind.PORTAL) continue;
+        for (Cell c : ways) {
             int far = dry(b, c);
             if (far > most && !hurts(b, c, 1)) {
                 best = c;
@@ -107,10 +108,10 @@ public final class Arrival {
         return best != null ? best : second;
     }
 
-    private static final int THROUGH = 3, FAR = 4;
+    private static final int FAR = 4;
 
     /** Blocks from there to the nearest lava or fire that is no lower, up to some. */
-    private static int dry(Blocks b, Cell c) {
+    static int dry(Blocks b, Cell c) {
         int near = FAR;
         for (int dx = -FAR; dx <= FAR; dx++) for (int dz = -FAR; dz <= FAR; dz++) for (int up = 0; up <= 2; up++) {
             int far = Math.max(Math.abs(dx), Math.abs(dz));
@@ -121,7 +122,7 @@ public final class Arrival {
 
     private static boolean hot(Kind k) { return k == Kind.LAVA || k == Kind.FIRE; }
 
-    static boolean flows(Blocks b, Cell c) {
+    private static boolean flows(Blocks b, Cell c) {
         for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) for (int up = 0; up <= 2; up++) {
             Kind k = b.at(c.add(dx, up, dz));
             if (k == Kind.LAVA || k == Kind.FIRE) return true;
