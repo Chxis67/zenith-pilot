@@ -700,6 +700,14 @@ public final class GroundWork extends Module implements Sky {
             }
             if (!nook.in(this, Walk.at(this, x(), y(), z()))) {
                 fly.doing(retreat ? "Back into the portal, because monsters are near" : "Back into the portal, a hit pushed it out");
+                // A hit has pushed it off that way, and straight on from there is the frame.
+                if (retreat && toPortal != null && toPortal.state() == Tunnel.State.FAILED && BOT.isOnGround()) {
+                    var in = Nook.in(this, Walk.feet(this), inTheWay(), REACH_BACK);
+                    if (in != null) {
+                        home = in.portal();
+                        toPortal = new Tunnel(in.way(), config.groundPace);
+                    }
+                }
                 input(retreat && toPortal != null && toPortal.state() == Tunnel.State.WORKING ? toPortal.tick(this, silent < ALIVE) : Walk.back(this, home), false);
                 return true;
             }

@@ -329,6 +329,18 @@ class TunnelMobsTest {
         backThrough();
     }
 
+    /** An arrow pushes it a block aside, and from there the frame is in between. On the server it ran against that for six seconds. */
+    @Test void findsTheWayIntoThePortalAgainWhenItIsPushedOffIt() {
+        looksRound(11.5, 7.5, 6.5, 6.3);
+        ground(20);
+        assertTrue(c.doing().contains("Back into the portal"), c.doing());
+        c.at(11.5, FLOOR, 8.6);
+        ground(5);
+        assertTrue(c.doing().contains("Back into the portal"), c.doing());
+        var way = (dev.chxis.zenithpilot.ground.Tunnel) FakeClient.get(c.fly.ground(), "toPortal");
+        assertEquals(dev.chxis.zenithpilot.ground.Tunnel.State.WORKING, way.state(), way.why());
+    }
+
     /** That takes four blocks. */
     @Test void goesBackThroughThePortalWithFewBlocks() {
         c.put(30, "netherrack", 5);
