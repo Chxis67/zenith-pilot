@@ -13,8 +13,10 @@ public interface Pilot {
     void flyAbove(int y);
     /** Someone told it to fly, so it may take off if it stands on the ground. It never does that by itself. */
     default void takeOff() {}
-    /** Someone started the account again, or it came back by itself. It goes on with what it did, in the air or on the ground. */
+    /** Someone started the account again. It goes on with what it did, in the air or on the ground, and gets every try again. */
     default void startAgain() { takeOff(); }
+    /** It came back by itself after it left for a while. Like {@link #startAgain}, but it still knows how often it has left, or it would come back for ever. */
+    default void comeBack() { takeOff(); }
     /** Lands at the next good place and stays there. */
     default Tasks.Answer land() { return new Tasks.Answer(false, "This can't land."); }
     /** Lands and builds a portal. @param through whether it goes to the other side */

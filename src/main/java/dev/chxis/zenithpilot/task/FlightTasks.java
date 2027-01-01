@@ -383,12 +383,15 @@ public final class FlightTasks implements Tasks {
         out();
     }
 
-    @Override public synchronized Answer start() {
+    @Override public synchronized Answer start() { return start(false); }
+
+    private Answer start(boolean byItself) {
         PilotState s = pilot.state();
         if (low() != null) return low();
         loggedOut = false;
         backAt = 0;
-        pilot.startAgain();
+        if (byItself) pilot.comeBack();
+        else pilot.startAgain();
         save();
         if (s != null && s.online()) return yes("It is already online. " + describe() + ".");
         link.logIn();
@@ -416,7 +419,7 @@ public final class FlightTasks implements Tasks {
 
     /** Once a second, on any thread but the bot's. */
     public synchronized void tick() {
-        if (loggedOut && backAt > 0 && System.currentTimeMillis() >= backAt) start();
+        if (loggedOut && backAt > 0 && System.currentTimeMillis() >= backAt) start(true);
         PilotState s = pilot.state();
         if (isIn(s)) {
             current = name(s.dimension());

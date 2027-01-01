@@ -271,6 +271,10 @@ public final class FlyModule extends Module implements Pilot {
         });
     }
 
+    @Override public void comeBack() {
+        onBot(() -> { if (!ground.busy() && !trip.busy()) takeOff(); });
+    }
+
     @Override public PilotState state() {
         var proxy = Proxy.getInstance();
         var s = state;

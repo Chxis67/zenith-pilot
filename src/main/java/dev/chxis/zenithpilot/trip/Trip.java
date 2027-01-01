@@ -97,9 +97,8 @@ public final class Trip {
         public Spot outAt;
         /** How often it left from the flight, where it wanted to then, and how near it had been to that. */
         public int flightOuts;
-        /** Both kinds together, and where the first of them was. */
-        public int allOuts;
-        public Spot allAt;
+        /** Where it has left for a while, both kinds together. */
+        public List<Spot> left = new ArrayList<>();
         public Spot flightTo;
         public double flightLeft;
         /** There is no way up out of this cave. */
@@ -207,7 +206,8 @@ public final class Trip {
 
     /** Someone starts it again after it stopped. They know why it did, so it gets every try again. */
     public void again() {
-        saved.outs = saved.mobs = saved.flightOuts = saved.allOuts = 0;
+        saved.outs = saved.mobs = saved.flightOuts = 0;
+        saved.left.clear();
         saved.recheck = saved.low != null;
         if (saved.stopped == null) return;
         saved.stopped = null;
@@ -249,18 +249,20 @@ public final class Trip {
         if (mob) saved.mobs++;
         saved.outAt = new Spot(x, z);
         boolean back = ++saved.outs <= OUTS & rarely(x, z);
-        if (!back) saved.outs = saved.mobs = 0; // whoever starts it again wants it to try
+        if (!back) {
+            // Whoever starts it again wants it to try.
+            saved.outs = saved.mobs = 0;
+            saved.left.clear();
+        }
         save.run();
         return back;
     }
 
     /** A tunnel and the air in front of it count for themselves, and each could begin anew because of the other. */
     private boolean rarely(double x, double z) {
-        if (saved.allAt == null || saved.allAt.away(x, z) > 2 * APART) {
-            saved.allAt = new Spot(x, z);
-            saved.allOuts = 0;
-        }
-        return ++saved.allOuts <= ALL_OUTS;
+        if (saved.left.stream().filter(s -> s.away(x, z) <= 2 * APART).count() >= ALL_OUTS) return false;
+        saved.left.add(new Spot(x, z));
+        return true;
     }
     private static final int ALL_OUTS = 6;
 
@@ -277,7 +279,10 @@ public final class Trip {
         if (other) saved.flightTo = to;
         saved.flightLeft = other ? left : Math.min(saved.flightLeft, left);
         boolean back = ++saved.flightOuts <= OUTS & rarely(x, z);
-        if (!back) saved.flightOuts = 0;
+        if (!back) {
+            saved.flightOuts = 0;
+            saved.left.clear();
+        }
         save.run();
         return back;
     }

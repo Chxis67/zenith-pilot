@@ -471,8 +471,8 @@ class TripTest {
     @Test void doesNotComeBackForEverFromTwoPlaces() {
         Trip trip = inTheAir();
         int back = 0;
-        for (int i = 0; i < 40; i++) if (trip.leaves(i % 2 * 60, 0, true) && (i % 3 > 0 || trip.leavesFlight(0, 0))) back++; else break;
-        assertEquals(6, trip.saved().allOuts - 1, "came back " + back + " times");
+        while (back < 40 && (back % 3 == 2 ? trip.leavesFlight(0, 0) : trip.leaves(back % 2 * 60, 0, true))) back++;
+        assertEquals(6, back);
         trip.again();
         assertTrue(trip.leaves(0, 0, true));
         for (int i = 0; i < 20; i++) assertTrue(trip.leaves(1000 * i, 0, true), "it gets on");
