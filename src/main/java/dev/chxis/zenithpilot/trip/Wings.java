@@ -44,6 +44,8 @@ public interface Wings {
     default boolean roomy(Cell c) { return true; }
     /** Whether a rocket pushes or may do so soon. Nobody can take over before that is done. */
     boolean pushed();
+    /** Like the first, but it lets its speed go and uses a rocket only when nothing else keeps it off the ground. */
+    default Trip.Work slowly(double x, double z, double near) { return tick(x, z, near); }
     /** Someone else flies or walks from here on. */
     void stop();
     /** It is another connection, or the other side of a portal. What was seen before still counts. */

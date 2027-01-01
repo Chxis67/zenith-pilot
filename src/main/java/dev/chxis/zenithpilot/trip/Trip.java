@@ -669,10 +669,10 @@ public final class Trip {
         saved.trapped = true;
         save.run();
     }
-    /** Whether it stays in the air because of what is on the floor, and how often it has put a block there. */
+    /** Whether it stays in the air because of what is on the floor, and how often it has tried to put a block there. Only when all of them failed it is on to the rest. */
     private boolean perch;
     private int perches;
-    private static final int PERCHES = 2;
+    private static final int PERCHES = 3;
     private int looks;
     /** How many it has begun here. Each may end at something it couldn't see from where it was. */
     private int tunnels;
@@ -804,11 +804,12 @@ public final class Trip {
         }
         if (did(What.PERCH)) {
             if (!failed(work)) return last;
-            perch = false;
+            // It came in fast, or something pushed it. The next time it is slow already.
+            perch = perches < PERCHES;
         }
         if (perch) {
             perches++;
-            return new Do(What.PERCH, null, s.x(), s.z(), "It is too narrow to fly there, so it puts a block under itself");
+            return new Do(What.PERCH, null, s.x(), s.z(), "It is too narrow to fly there, so it puts a block under itself" + (perches > 1 ? ", try " + perches : ""));
         }
         if (did(What.SETTLE)) {
             if (!failed(work)) return last;
@@ -929,7 +930,7 @@ public final class Trip {
             // Looking for a way takes minutes each time.
             saved.failed += PLACES / WAYS;
             if (saved.failed >= PLACES) {
-                if (!settle()) return stop("there is no way out of there in the nether");
+                if (!settle()) return stop(NO_WAY_OUT);
             } else elsewhere(s);
         }
         Spot g = target();
@@ -1207,6 +1208,9 @@ public final class Trip {
         bad = unknown = 0;
         save.run();
     }
+
+    /** It stops in the air with everything it needs, so another try later costs nothing. Somebody who joins there falls. */
+    public static final String NO_WAY_OUT = "there is no way out of there in the nether";
 
     private static Do plain(What what, String text) { return new Do(what, null, 0, 0, text); }
     private static Do finish(String text) { return plain(What.FINISH, text); }

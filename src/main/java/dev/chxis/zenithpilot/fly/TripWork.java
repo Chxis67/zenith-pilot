@@ -544,7 +544,7 @@ final class TripWork {
                 } else if (ground.sky().perched() == Perch.State.FAILED) {
                     fly.info("No block to stand on in the narrow place: {}", ground.sky().noPerch());
                     flown = Work.FAILED;
-                } else wings.tick(next.x(), next.z(), GOAL);
+                } else wings.slowly(next.x(), next.z(), GOAL);
                 yield true;
             }
             case GATE -> {
@@ -603,7 +603,8 @@ final class TripWork {
                     yield leaves();
                 }
                 out = true;
-                fly.out(next.text(), 0);
+                boolean again = nether && air && next.text().equals(Trip.NO_WAY_OUT) && CACHE.getPlayerCache().getThePlayer().getHealth() >= WELL && fly.fewTotems() == null && leavesFlight();
+                fly.out(next.text(), again ? AGAIN_IN : 0);
                 yield true;
             }
         };
@@ -989,6 +990,8 @@ final class TripWork {
         popped |= fly.popped() || totems < totemsThen;
         return Trip.looksOn(!popped && fly.fewTotems() == null, CACHE.getPlayerCache().getThePlayer().getHealth(), config.logOutHealth, Bag.count(Bag::rocket), wear);
     }
+    /** Minutes until it tries again from where it left in the air, as often as the other log-outs of the flight. */
+    private static final int AGAIN_IN = 5, WELL = 14;
     private boolean popped;
     private int totemsThen;
 

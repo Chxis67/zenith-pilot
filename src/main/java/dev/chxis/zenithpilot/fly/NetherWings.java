@@ -108,6 +108,13 @@ final class NetherWings implements Wings {
         return work;
     }
 
+    @Override public Work slowly(double x, double z, double near) {
+        quiet = true;
+        Work work = tick(x, z, near);
+        quiet = false;
+        return work;
+    }
+
     @Override public boolean roomy(Cell c) { return land.roomy(c.x() + 0.5, c.y(), c.z() + 0.5); }
     @Override public void gaps(boolean on) { gaps = on; }
     private boolean gaps;

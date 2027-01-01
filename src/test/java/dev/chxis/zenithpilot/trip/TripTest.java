@@ -451,7 +451,47 @@ class TripTest {
         assertEquals(What.FLY, trip.tick(on(Work.BUSY)).what());
         assertFalse(trip.tooTight(true), "it has tried all of it");
         trip = inTheAir();
+        perches(trip, 2);
         assertEquals(What.SETTLE, trip.tick(up(Work.FAILED)).what());
+    }
+
+    /** Fails that often more, and each time it is another order, or nobody would begin it again. */
+    private static void perches(Trip trip, int more) {
+        Do before = trip.tick(up(Work.BUSY));
+        for (int i = 0; i < more; i++) {
+            Do next = trip.tick(up(Work.FAILED));
+            assertEquals(What.PERCH, next.what(), "try " + (i + 2));
+            assertNotEquals(before, next);
+            assertEquals(next, trip.tick(up(Work.BUSY)));
+            before = next;
+        }
+    }
+
+    /** Carried in fast it doesn't get the first block under itself. The second time it is slow already. */
+    @Test void triesTheBlockInTheAirAgain() {
+        Trip trip = inTheAir();
+        perches(trip, 1);
+        trip.hollow(null);
+        assertEquals(What.WAIT, trip.tick(on(Work.BUSY)).what());
+        var way = new Hollow.Way(List.of(new Cell(0, 70, 0), new Cell(1, 70, 0)), 1, 2);
+        trip.hollow(new Hollow.View(9, -1, true, way, new Cell(0, 70, 0)));
+        assertEquals(What.TUNNEL, trip.tick(on(Work.BUSY)).what());
+    }
+
+    /** Far from the portal there is nowhere to land again. Three tries, then it flies once more, and after that it is over. */
+    @Test void endsWhenNoBlockInTheAirWorks() {
+        Trip trip = inTheAir();
+        trip.saved().beside = null;
+        trip.saved().x = 80_000;
+        trip.saved().entered = new Trip.Spot(-3000, 0);
+        trip.saved().settled = 1;
+        perches(trip, 2);
+        Do d = trip.tick(up(Work.FAILED));
+        assertEquals(What.FLY, d.what());
+        assertFalse(trip.tooTight(true));
+        for (int i = 0; i < 40 && d.what() == What.FLY; i++) d = trip.tick(up(Work.FAILED));
+        assertEquals(What.STOP, d.what());
+        assertEquals(Trip.NO_WAY_OUT, d.text());
     }
 
     /** Neither the next place nor the way back leads to where it was too narrow. */
