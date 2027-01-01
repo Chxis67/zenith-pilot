@@ -198,7 +198,41 @@ class TunnelMobsTest {
         assertEquals(List.of(0), c.outs, c.warning());
     }
 
-    /** In the series it stood closed in like this and didn't know the way back to the portal any more. */
+    /** Beside the portal after the first try has failed, with two of them in the room. For that moment it isn't digging. */
+    private void looksRound() {
+        c.saved().digging = false;
+        c.at(8.5, FLOOR, 7.5);
+        for (int i = 0; i < 2; i++) {
+            c.monster(EntityType.PIGLIN, 5 + i, 11.5, FLOOR, 9.5 + i, false);
+            ((EntityLiving) CACHE.getEntityCache().get(5 + i)).getEquipment().put(EquipmentSlot.MAIN_HAND, new ItemStack(ItemRegistry.REGISTRY.get("crossbow").id(), 1));
+        }
+        c.fly.ground().linger("Looking round first");
+    }
+
+    @Test void closesItselfInWhileItLooksRoundBesideThePortal() {
+        looksRound();
+        ground(30);
+        assertEquals(List.of(), c.outs, c.warning());
+        assertNotNull(nook(), c.doing());
+        assertTrue(c.saved().trapped && c.saved().digging);
+    }
+
+    /** Few plain blocks stay for the way back, and obsidian is for the portals. So it leaves twice for a while, and then it stays out. */
+    @Test void leavesTwiceWithMuchObsidianAndFewBlocks() {
+        c.put(30, "netherrack", 15);
+        c.put(20, "obsidian", 64);
+        for (int i = 0; i < 3; i++) {
+            looksRound();
+            c.outs.clear();
+            c.joinAgain();
+            c.know(true);
+            looksRound();
+            ground(40);
+            assertEquals(List.of(i < 2 ? 5 : 0), c.outs, i + c.warning());
+            assertNull(nook(), c.doing());
+        }
+    }
+
     /** That it closed itself in on the way back counted as not getting back, and the trip was over. */
     @Test void goesOnBackAfterClosingInOnTheWay() {
         digs();
@@ -212,6 +246,18 @@ class TunnelMobsTest {
         assertTrue(c.doing().contains("Going back to the portal"), c.doing());
     }
 
+    /** From where the next tunnel has led it, the first walls are further off, and they counted as rock. */
+    @Test void knowsTheWayBackThroughItsFirstWalls() {
+        digs();
+        shooters(2);
+        ground(30);
+        walled();
+        c.at(END + 1.5, FLOOR, 7.5);
+        c.fly.ground().comeBack(BESIDE);
+        assertNotNull(FakeClient.get(c.fly.ground(), "tunnel"));
+    }
+
+    /** In the series it stood closed in like this and didn't know the way back to the portal any more. */
     @Test void knowsTheWayBackThroughItsOwnWall() {
         c.at(END - 1.5, FLOOR, 7.5);
         for (int x : new int[]{END - 3, END - 1}) c.block(x, FLOOR + 1, 7, "netherrack");

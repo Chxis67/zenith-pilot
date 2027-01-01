@@ -796,10 +796,10 @@ final class TripWork {
         trip.trapped();
     }
 
-    /** On its way out of where it came out, through the rock or behind that. Also right after a login, and when it couldn't take off. */
+    /** On its way out of where it came out, through the rock or behind that. Also right after a login, when it couldn't take off, and while it looks round beside the portal. */
     boolean digs() {
         Trip t = trip;
-        return t != null && (t.saved().leg == Trip.Leg.IN && t.saved().digging || t.saved().leg == Trip.Leg.FLY && t.saved().beside != null);
+        return t != null && (t.saved().leg == Trip.Leg.IN && t.saved().digging || (t.saved().leg == Trip.Leg.IN || t.saved().leg == Trip.Leg.FLY) && t.saved().beside != null);
     }
 
     boolean arrives() {

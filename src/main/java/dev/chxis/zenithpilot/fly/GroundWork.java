@@ -309,7 +309,7 @@ public final class GroundWork extends Module implements Sky {
         Cell feet = Walk.feet(this);
         var way = Hollow.over(this, feet, beside, has(Stuff.FILLER), true);
         // It has closed itself in there. The walls go again on the way, and only those on that side.
-        if (way == null) way = Hollow.out(this, feet, beside, has(Stuff.FILLER));
+        if (way == null) way = Hollow.out(this, feet, beside, has(Stuff.FILLER), shut);
         nook = cell = null;
         walls = null;
         job(What.TUNNEL, feet, "Going back to the portal");
@@ -935,6 +935,8 @@ public final class GroundWork extends Module implements Sky {
     /** In a tunnel, closed in where it stands. There it eats, and the trip looks for another way from there. */
     private boolean burrow, told;
     private int burrows, landing;
+    /** All walls of those. */
+    private final Set<Cell> shut = new java.util.HashSet<>();
     private static final int BURROWS = 4, BURROW_WALLS = 6, PLAIN = 16, LANDING = 20;
 
     private boolean tunnels() { return order.trip && nether() && !inPortal() && (order.what == What.TUNNEL || fly.tripWork().digs()); }
@@ -952,6 +954,8 @@ public final class GroundWork extends Module implements Sky {
         var next = Nook.here(this, feet, there);
         if (next.walls().size() > BURROW_WALLS || blocksLeft() < next.walls().size() || Bag.count(GroundWork::filler) - next.walls().size() < PLAIN || next.blocked(this, there)) return false;
         burrows++;
+        if (burrows == 1) shut.clear();
+        shut.addAll(next.walls());
         if (burrows == 1) fly.say(names(many).substring(0, 1).toUpperCase(java.util.Locale.ROOT) + names(many).substring(1) + (many.size() > 1 ? " are" : " is") + " near, so it closes the tunnel and looks for another way");
         fly.info("Closing the tunnel in against {} monsters with {} blocks", many.size(), next.walls().size());
         nook = next;
