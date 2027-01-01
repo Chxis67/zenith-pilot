@@ -321,6 +321,14 @@ public final class Trip {
         if (s.airborne()) saved.leave = false;
         air = s.airborne() ? air + 1 : 0;
         Do next = low(s, work);
+        // Where it stands counts, not what it remembers. On the way out it still has to get far enough from it.
+        if (saved.leave && s.ready() && !s.inPortal() && !(did(What.STEP_OUT) && !failed(work))) {
+            saved.leave = false;
+            if (did(What.STEP_OUT)) {
+                forget();
+                work = Work.BUSY;
+            }
+        }
         if (next == null && saved.leave) next = leave(s, work);
         if (next == null) {
             if (did(What.STEP_OUT) && work == Work.DONE && saved.leave) {
@@ -683,6 +691,11 @@ public final class Trip {
             return new Do(What.DIG_UP, v.out(), 0, 0, "Digging up out of a cave");
         }
         if (v.soon() && start(s)) return away(s);
+        // It got away from the portal and couldn't fly on there. Back is no single step then, and on may be nearer.
+        if (s.nether() && saved.leg == Leg.IN && !s.inPortal() && gone(s)) {
+            Do on = inTunnel(s);
+            if (on != null) return on;
+        }
         if (!v.soon() && (refused == 0 || s.inPortal()) && ++bad < (v.how() == How.COMPANY ? COMPANY : SURE)) return plain(What.WAIT, "Looking round " + where + ", " + v.why());
         bad = 0;
         if (v.out() == null && opened < (v.soon() ? 1 : TRIES)) {
@@ -852,6 +865,13 @@ public final class Trip {
         if (work == Work.BUSY) return last;
         saved.digging = false;
         save.run();
+        if (work != Work.DONE && !start(s) && !given) {
+            // The flight takes off where it can, and ends by itself where there is no room.
+            saved.tight = saved.trapped = false;
+            given = true;
+            leg(Leg.FLY);
+            return flying(s, Work.BUSY);
+        }
         if (work != Work.DONE) return start(s) ? away(s) : stop("it couldn't dig to where there is room to fly, and couldn't get back to the portal: " + s.why());
         if (saved.hollows < Hollow.BACKS && s.obsidian() >= OBSIDIAN) {
             saved.hollows++;

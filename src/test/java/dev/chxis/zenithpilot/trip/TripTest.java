@@ -489,6 +489,59 @@ class TripTest {
         assertFalse(trip.saved().perched || trip.saved().digging || trip.saved().trapped);
     }
 
+    /** 24 blocks from the portal, after the tunnel and a hop that was too tight again, with monsters in the cave. */
+    private static Seen farOff(Work work, How how) { return new Seen(true, true, false, 23, -8, work, "It couldn't get out of the portal", new Verdict(how, new Cell(24, 65, -8), "monsters are in the cave that it would fly through"), 53, false, null, false); }
+    private static Trip afterTheTunnel() {
+        Trip trip = inTheAir();
+        trip.hollow(new Hollow.View(10, -1, true, new Hollow.Way(List.of(new Cell(0, 70, 0), new Cell(23, 65, -8)), 5, 11), new Cell(0, 70, 0)));
+        assertEquals(What.TUNNEL, trip.tick(on(Work.BUSY)).what());
+        assertEquals(What.FLY, trip.tick(farOff(Work.DONE, How.GOOD)).what());
+        assertEquals(What.FLY, trip.tick(new Seen(true, true, true, 23, -8, Work.BUSY, "", null, 53, false, null, false)).what());
+        assertTrue(trip.tooTight(false));
+        return trip;
+    }
+    private static Do soon(Trip trip, How how) {
+        Do d = null;
+        for (int i = 0; i < 300 && (d == null || d.what() == What.WAIT); i++) d = trip.tick(farOff(Work.BUSY, how));
+        return d;
+    }
+
+    /** It took one step toward the portal, which was 24 blocks away, and logged out for good because that didn't work. */
+    @Test void fromFarOffItDoesNotJustStepBackIntoThePortal() {
+        for (How how : List.of(How.COMPANY, How.BAD)) {
+            Trip trip = afterTheTunnel();
+            var way = new Hollow.Way(List.of(new Cell(23, 65, -8), new Cell(28, 65, -8)), 0, 0);
+            trip.hollow(new Hollow.View(14, -1, true, way, null));
+            for (int i = 0; i < 2; i++) {
+                Do d = i == 0 ? soon(trip, how) : trip.tick(farOff(Work.FAILED, how));
+                assertEquals(What.TUNNEL, d.what(), d.toString());
+            }
+            // That was the third one. Now the way back, on foot and not in one step.
+            Do d = trip.tick(farOff(Work.FAILED, how));
+            assertEquals(new Do(What.RETURN, new Cell(1, 65, 1), 0, 0, "Going back to the portal"), d);
+            assertEquals(What.RETURN, trip.tick(farOff(Work.BUSY, how)).what());
+            assertEquals(What.BACK, trip.tick(on(Work.DONE)).what());
+            trip = afterTheTunnel();
+            trip.hollow(new Hollow.View(14, -1, true, null, null));
+            assertEquals(What.RETURN, soon(trip, how).what());
+            // And when that is no way either, it tries to fly once more before it ends.
+            assertEquals(What.FLY, trip.tick(farOff(Work.FAILED, how)).what());
+            assertFalse(trip.tooTight(false), "it has tried all of it");
+        }
+    }
+
+    /** What counts is where it stands, not what it remembers. */
+    @Test void leavesNoPortalThatItIsNotIn() {
+        for (boolean in : new boolean[] {true, false}) {
+            Trip trip = looking(Leg.FLY);
+            trip.saved().leave = true;
+            trip.saved().x = 100_000;
+            Do d = trip.tick(new Seen(true, true, false, 0, 0, Work.BUSY, "", new Verdict(How.GOOD, new Cell(3, 65, 3), ""), 40, in, null, false));
+            assertEquals(in ? What.STEP_OUT : What.FLY, d.what(), d.toString());
+            assertEquals(in, trip.saved().leave);
+        }
+    }
+
     /** With no way to dig it doesn't walk off the block. It flies once more, and lands beside the portal when it can't get a block. */
     @Test void leavesTheBlockOnlyThroughTheAir() {
         Trip trip = inTheAir();
