@@ -74,6 +74,18 @@ public final class Nook {
         return new Nook(front, walls, top, rock);
     }
 
+    /** Its walls on the side of someone who stands there. */
+    public List<Cell> toward(double x, double z) {
+        return walls.stream().filter(c -> (c.middleX() - front.middleX()) * (x - front.middleX()) + (c.middleZ() - front.middleZ()) * (z - front.middleZ()) > 0).toList();
+    }
+
+    /** The same with these walls before the others. */
+    public Nook first(List<Cell> these) {
+        List<Cell> all = new ArrayList<>(these);
+        for (Cell c : walls) if (!these.contains(c)) all.add(c);
+        return new Nook(front, List.copyOf(all), up, way);
+    }
+
     /** Whether a step goes through one of its walls. */
     public boolean through(Cell from, Cell to) { return Hollow.cells(from, to).stream().anyMatch(walls::contains); }
 

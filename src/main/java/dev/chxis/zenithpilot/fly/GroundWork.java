@@ -978,7 +978,7 @@ public final class GroundWork extends Module implements Sky {
     private final Set<Cell> shut = new java.util.HashSet<>();
     /** How often something had hit it when it began to close itself in. */
     private int hitsThen;
-    private static final int BURROWS = 4, QUICK_WALLS = 2, BURROW_WALLS = 6, TUNNEL_WALLS = 4, PLAIN = 16, LANDING = 20;
+    private static final int BURROWS = 4, QUICK_WALLS = 2, FEW_WALLS = 3, BURROW_WALLS = 6, TUNNEL_WALLS = 4, PLAIN = 16, LANDING = 20;
 
     private boolean tunnels() { return order.trip && nether() && !inPortal() && (order.what == What.TUNNEL || fly.tripWork().digs()); }
 
@@ -994,8 +994,9 @@ public final class GroundWork extends Module implements Sky {
         var there = inTheWay();
         if (retreats(many, feet, there)) return true;
         var next = Nook.here(this, feet, there);
-        // Under fire only what stands within a second, and no second time.
-        if (hit && (next.walls().size() > QUICK_WALLS || burrows > 0)) return false;
+        var first = next.toward(many.getFirst().x(), many.getFirst().z());
+        // Under fire only when the wall toward that one stands within a second, and no second time.
+        if (hit && (first.size() > QUICK_WALLS || next.walls().size() > FEW_WALLS || burrows > 0)) return false;
         if (next.walls().size() > BURROW_WALLS || blocksLeft() < next.walls().size() || Bag.count(GroundWork::filler) - next.walls().size() < PLAIN || next.blocked(this, there)) return false;
         // On its block in the air they would only keep it from digging, and there is nothing to put them against.
         if (fly.tripWork().perched() && next.walls().size() > TUNNEL_WALLS) return false;
@@ -1004,8 +1005,8 @@ public final class GroundWork extends Module implements Sky {
         shut.addAll(next.walls());
         if (burrows == 1) fly.say(near(many) + "so it closes the tunnel and looks for another way");
         fly.info("Closing the tunnel in against {} monsters with {} blocks", many.size(), next.walls().size());
-        nook = next;
-        walls = wall(next);
+        nook = next.first(first);
+        walls = wall(nook);
         cell = null;
         opens = null;
         home = feet;

@@ -178,6 +178,15 @@ class TunnelMobsTest {
         assertEquals(List.of(5), c.outs, c.warning());
     }
 
+    /** On the server the wall behind it came first, and the skeleton went on shooting until the one toward it stood. */
+    @Test void putsTheWallTowardTheArcherFirst() {
+        digs();
+        skeletons(1);
+        c.hit(5, 3);
+        ground(3);
+        assertEquals(END - 1, nook().walls().getFirst().x(), nook().walls().toString());
+    }
+
     /** The second arrow comes before the wall stands. */
     @Test void leavesAtTheSecondArrowWhileItClosesItselfIn() {
         digs();
