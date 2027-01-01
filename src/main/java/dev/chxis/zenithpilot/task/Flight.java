@@ -39,6 +39,8 @@ abstract class Flight implements Course {
     /** Points from here on, at most this many. */
     abstract List<Vec2> ahead(int points);
     abstract void store(SavedTask to);
+    /** Blocks until it is where it was sent, or the box is done. NaN when there is no end. */
+    double left(Vec2 from) { return Double.NaN; }
 
     /** Not while holding our lock, because saving asks for {@link #store} on another thread. */
     @Override public final void save() { save.run(); }

@@ -22,6 +22,7 @@ final class Sim implements Pilot {
     /** Null when it can go through the nether. */
     String refuses;
     String trip;
+    java.util.List<dev.chxis.zenithpilot.core.Item> items = java.util.List.of();
     int tookOff;
     Course course;
     /** Chunks along x for each z, counted from FAR west of zero. */
@@ -68,6 +69,7 @@ final class Sim implements Pilot {
     @Override public void takeOff() { tookOff++; }
     @Override public String refuseTrip(double tx, double tz) { return refuses; }
     @Override public void beginTrip(double tx, double tz) { trip = "to the first portal"; }
+    @Override public java.util.List<dev.chxis.zenithpilot.core.Item> items() { return items; }
     @Override public String trip() { return trip; }
     @Override public boolean inTheNether() { return trip != null && dimension.equals("the_nether"); }
     @Override public void startAgain() { }

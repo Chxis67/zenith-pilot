@@ -100,9 +100,19 @@ A spiral or lanes with a wide gap only see short pieces of a trail that crosses 
 
 Tried on one real map with every second lane hidden: 892 of 942 likely ones came within 100 blocks of a real piece in the hidden lane, and 58 of 83 of the guesses that join two pieces. It says nothing about many trails: of 1,744 pieces in the hidden lanes, 975 were found.
 
-## What a nether trip takes
+## Travel, and what it takes
 
-Mark a place in the overworld on the website and press "Nether trip", or use `.pilot nether <x> <z>`. It lists the rockets, elytras and other things a trip there takes, next to what the account carries. The numbers in `core/NetherTrip.java` come from trips on a local test server that had to make all the land first, so it waits for land about twice as long as it flies. When the map doesn't know the way, it says so.
+Click a place on the website's map. One card asks how to get there (overworld or through the nether) and what to do there (spiral, circle, straight on or lanes), and shows time, distance, rockets and elytras next to what the account has. What is missing is red. Nothing starts before "Start" is pressed. `.pilot goto` says the same in one line, and `.pilot nether <x> <z>` only counts.
+
+- **Overworld** (`core/Way.java`): it glides without rockets and wears the chestplate, so it counts with 25 durability an hour. That is measured: a bad evening on 2b2t cost 70 in a little under three hours, before most of the reasons were mended. Worked out from logs it is probably about 10 now. Without a chestplate it counts with 18 a minute, measured too. The time uses the account's own speed of the last minutes. From the ground it adds a rocket for every 30 blocks up to Y 464. 16 rockets are kept for emergencies, and how many of them a flight really uses was never counted.
+- **Nether** (`core/NetherTrip.java`): what it *needs* comes from trips on a local test server that had to make all the land first, so it is a safety margin. "Usually" is a line through three real trips on 2b2t of 13,100, 22,500 and 55,000 blocks. Further than that is a guess.
+- A spiral or "straight on" has no end, so there is no total for it, only how long the elytras last afterwards.
+
+When the supplies probably won't last for a way, it says so once: in the answer to the order, or in Discord when it only turns out later.
+
+Changing between overworld and nether on the map goes to the bot, or to the matching place (an eighth, or eight times as far), where it is drawn faint.
+
+## A trip through the nether
 
 `.pilot goto <x> <z> nether [spiral/lanes/circle/straight]` is the trip itself. It has only been flown on local test servers so far. It flies toward the mark until there is a good place, builds a portal and goes through, looks round on the other side, and near the mark lands in the nether and builds the second one. When the other side is bad (lava, closed in, a cave, monsters, a fortress) it goes back and tries at least 48 nether blocks further. When it can't fly out of there, because it is shut in or too tight, or not away after 15 seconds, it digs a tunnel of up to 12 blocks to a wide place. Without a safe tunnel it goes back for that, at most twice in a trip. After three bad arrivals it flies on through the overworld, and after two bad exits it logs out and tells. It needs `.pilot ground on`, everything on the list, and at least 30,000 blocks to go (`fly.netherFrom`).
 

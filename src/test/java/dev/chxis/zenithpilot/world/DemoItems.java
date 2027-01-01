@@ -37,6 +37,17 @@ final class DemoItems {
         rare(38, "enchanted_golden_apple", 8, true, 3), rare(39, "golden_apple", 31, false, 0), rocket(40, 55), plain(41, "golden_carrot", 48), plain(42, "ender_pearl", 16), rare(43, "end_crystal", 22, true, 2),
         rare(44, "totem_of_undying", 1, false, 1), rare(45, "totem_of_undying", 1, false, 1));
 
+    /** Enough for a trip through the nether. */
+    static List<Item> kit() {
+        var all = new java.util.ArrayList<Item>();
+        for (int i = 9; i < 14; i++) all.add(enchanted(i, "elytra", null, 3, 432, 432, null, -1, WINGS));
+        for (int i = 14; i < 24; i++) all.add(rocket(i, 64));
+        all.addAll(List.of(plain(24, "obsidian", 64), plain(25, "cobblestone", 64), new Item(26, "flint_and_steel", 1, 64, 64), new Item(27, "netherite_pickaxe", 1, 2000, 2031), new Item(28, "netherite_chestplate", 1, 560, 592),
+            plain(29, "golden_apple", 64), plain(30, "enchanted_golden_apple", 16), plain(31, "golden_carrot", 64)));
+        for (int i = 32; i < 37; i++) all.add(plain(i, "totem_of_undying", 1));
+        return all;
+    }
+
     private static List<Item> inside() {
         var all = new ArrayList<Item>();
         for (int i = 0; i < 14; i++) all.add(rocket(i, 64));

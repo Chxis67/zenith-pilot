@@ -265,6 +265,7 @@ class MapView {
     if (this.box) this.drawBox();
     if (this.pin) drawDot(g, this.place(0), this.pin.x, this.pin.z, 6, '#f43f5e');
     if (here) this.drawAccount(a);
+    else this.drawOtherSide(a);
   }
 
   /** The first time a strip is drawn it goes to the graphics card, which takes a while. So that's one each frame, under all the rest. */
@@ -338,6 +339,15 @@ class MapView {
       if (far < best) [best, from, x, z] = [far, i + 2, p[i] + t * dx, p[i + 1] + t * dz];
     }
     return best < 300 ? [a.x, a.z, x, z, ...p.slice(from)] : p;
+  }
+
+  /** Faint, where it would be on the other side of a portal. */
+  drawOtherSide(a) {
+    const scales = {overworld: 1, the_nether: 8}, by = scales[a?.dimension] / scales[this.dimension];
+    if (!by || a.inQueue || a.x === null) return;
+    this.g.globalAlpha = .55;
+    this.drawAccount({...a, x: a.x * by, z: a.z * by});
+    this.g.globalAlpha = 1;
   }
 
   drawAccount(a) {

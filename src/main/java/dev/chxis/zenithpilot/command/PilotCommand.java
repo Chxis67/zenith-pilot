@@ -9,16 +9,19 @@ import com.zenith.command.api.CommandContext;
 import com.zenith.command.api.CommandUsage;
 import com.zenith.discord.Embed;
 import dev.chxis.zenithpilot.core.Finds;
+import dev.chxis.zenithpilot.core.Item;
 import dev.chxis.zenithpilot.core.Leads;
 import dev.chxis.zenithpilot.core.NetherTrip;
 import dev.chxis.zenithpilot.core.Pilot;
 import dev.chxis.zenithpilot.core.PilotState;
 import dev.chxis.zenithpilot.core.Tasks.After;
 import dev.chxis.zenithpilot.core.Tasks.Answer;
+import dev.chxis.zenithpilot.core.Way;
 import dev.chxis.zenithpilot.core.WorldMap;
 import dev.chxis.zenithpilot.task.Diary;
 import dev.chxis.zenithpilot.task.FlightTasks;
 import dev.chxis.zenithpilot.task.News.Tone;
+import dev.chxis.zenithpilot.task.Takes;
 import dev.chxis.zenithpilot.task.Times;
 
 import java.time.Instant;
@@ -103,12 +106,12 @@ public final class PilotCommand extends Command {
     }
 
     @Override public LiteralArgumentBuilder<CommandContext> register() {
-        var goToZ = place("z", c -> tasks.flyTo(x(c), z(c), After.SPIRAL));
-        var through = answer(literal("nether"), c -> tasks.goThroughNether(x(c), z(c), After.SPIRAL));
+        var goToZ = place("z", c -> goTo(c, After.SPIRAL));
+        var through = answer(literal("nether"), c -> through(c, After.SPIRAL));
         for (After after : After.values()) {
             String name = after.name().toLowerCase(Locale.ROOT);
-            goToZ.then(answer(literal(name), c -> tasks.flyTo(x(c), z(c), after)));
-            through.then(answer(literal(name), c -> tasks.goThroughNether(x(c), z(c), after)));
+            goToZ.then(answer(literal(name), c -> goTo(c, after)));
+            through.then(answer(literal(name), c -> through(c, after)));
         }
         goToZ.then(through);
 
@@ -156,6 +159,21 @@ public final class PilotCommand extends Command {
                 .then(literal("summary").then(answer(argument("hour", integer(0, 23)), c -> diary.every(getInteger(c, "hour"), System.currentTimeMillis())))
                         .then(answer(literal("off"), c -> diary.every(-1, System.currentTimeMillis()))));
     }
+
+    private Answer goTo(com.mojang.brigadier.context.CommandContext<CommandContext> c, After after) {
+        List<Item> items = pilot.items();
+        Way way = Way.from(pilot.state(), items, x(c), z(c), tasks.pace());
+        return with(tasks.flyTo(x(c), z(c), after), way == null ? "" : Takes.line(way, items));
+    }
+
+    private Answer through(com.mojang.brigadier.context.CommandContext<CommandContext> c, After after) {
+        List<Item> items = pilot.items();
+        NetherTrip trip = NetherTrip.from(pilot.state(), items, x(c), z(c));
+        return with(tasks.goThroughNether(x(c), z(c), after), trip == null ? "" : Takes.line(trip, items));
+    }
+
+    /** Adds what it takes when it goes. */
+    private static Answer with(Answer a, String takes) { return a.ok() && !takes.isEmpty() ? new Answer(true, a.text() + "\n\n" + takes) : a; }
 
     private Answer totems(int limit) {
         pilot.totems(limit);
@@ -271,7 +289,7 @@ public final class PilotCommand extends Command {
             title(c, "The account has to be in the overworld or the nether to work this out", Tone.WARNING);
             return;
         }
-        StringBuilder text = new StringBuilder(String.format(Locale.ROOT, "%,.0f blocks. About %s, or %s through the overworld.", trip.blocks(), Times.text(trip.seconds()), Times.text(trip.overworldSeconds())));
+        StringBuilder text = new StringBuilder(String.format(Locale.ROOT, "%,.0f blocks. Usually about %s, or %s through the overworld. To be safe it counts with %s.", trip.blocks(), Times.text(trip.usualSeconds()), Times.text(trip.blocks() / tasks.pace()), Times.text(trip.seconds())));
         if (!trip.worth()) text.append(" That is too short to be worth it.");
         text.append(String.format(Locale.ROOT, "\nIts rockets and elytras are enough for about %,.0f blocks.\n", trip.reach()));
         for (NetherTrip.Need n : trip.needs()) {
@@ -283,7 +301,7 @@ public final class PilotCommand extends Command {
         String why = pilot.refuseTrip(x, z);
         String but = pilot.warnTrip(x, z);
         if (but != null) text.append("\n\n\u26a0 ").append(but);
-        text.append("\n\nThis only counts, and the numbers are from a local test server. ").append(why == null ? String.format(Locale.ROOT, "`.pilot goto %.0f %.0f nether` starts the trip.", x, z) : why);
+        text.append(String.format(Locale.ROOT, "\n\nThis only counts. What it needs is from a local test server, and more than it usually uses. \"Usually\" is from three trips on 2b2t, the longest %,d blocks. ", NetherTrip.LONGEST_TRIED)).append(why == null ? String.format(Locale.ROOT, "`.pilot goto %.0f %.0f nether` starts the trip.", x, z) : why);
         title(c, trip.enough() ? "It has enough for this trip" : "Something is missing for this trip", trip.enough() ? Tone.GOOD : Tone.WARNING).description(text.toString());
     }
 

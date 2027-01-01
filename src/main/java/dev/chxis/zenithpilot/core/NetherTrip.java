@@ -58,6 +58,14 @@ public record NetherTrip(double blocks, double seconds, double overworldSeconds,
     private static final int ELYTRAS = 5;
     /** Landing twice, and something for a way that isn't straight. */
     private static final double LANDINGS = 120, DETOURS = 1.25;
+    /**
+     * What it really took on 2b2t, with both portals: 13,100 blocks in 3.5 minutes with 33 rockets, 22,500 in about 3.5 with 32, and
+     * 55,000 in about 7 with about 90 and 105 durability. Only three trips, and none was longer, so this is for telling and never for what it needs.
+     */
+    private static final double USUAL_START = 120, USUAL_SECONDS = 5.4 / 1000, USUAL_ROCKETS = 1.5 / 1000, USUAL_WEAR = 105 / 55_000.0;
+    private static final int USUAL_TAKE_OFF = 8;
+    /** The longest of them, in blocks. */
+    public static final int LONGEST_TRIED = 55_000;
     /** What a new elytra with Unbreaking III lasts. */
     private static final double ELYTRA = (NEW - WORN) * (1 + UNBREAKING) * POINT;
 
@@ -112,6 +120,12 @@ public record NetherTrip(double blocks, double seconds, double overworldSeconds,
         return of(s.x() * scale, s.z() * scale, x, z, items, totems);
     }
 
+    /** How long it probably takes. {@link #seconds} is for land that nobody has loaded. */
+    public double usualSeconds() { return USUAL_START + blocks * USUAL_SECONDS; }
+    public int usualRockets() { return (int) Math.round(USUAL_TAKE_OFF + blocks * USUAL_ROCKETS); }
+    /** Elytra durability with Unbreaking III. */
+    public double usualWear() { return blocks * USUAL_WEAR; }
+
     /** For telling someone, or null. */
     public String missing() {
         return enough() ? null : needs.stream().filter(n -> !n.enough()).map(n -> n.missing() + " x " + n.name().toLowerCase(Locale.ROOT)).collect(Collectors.joining(", "));
@@ -129,7 +143,7 @@ public record NetherTrip(double blocks, double seconds, double overworldSeconds,
     /** Seconds in the air until it has to be changed. */
     private static double life(Item i) { return i.name().equals("elytra") ? Math.max(0, i.left() - WORN) * (1 + unbreaking(i)) * POINT : 0; }
 
-    private static int unbreaking(Item i) {
+    static int unbreaking(Item i) {
         return i.look().enchantments().stream().filter(e -> e.name().equals("unbreaking")).mapToInt(Item.Enchantment::level).map(l -> Math.clamp(l, 0, UNBREAKING)).findFirst().orElse(0);
     }
 
@@ -146,7 +160,7 @@ public record NetherTrip(double blocks, double seconds, double overworldSeconds,
     }
 
     /** Those with stars are never used. */
-    private static boolean rocket(Item i) { return i.name().equals("firework_rocket") && !i.look().stars(); }
+    static boolean rocket(Item i) { return i.name().equals("firework_rocket") && !i.look().stars(); }
     private static boolean good(Item i) { return i.name().equals("elytra") && i.left() >= SPARE; }
     private static Predicate<Item> named(String name) { return i -> i.name().equals(name); }
     private static Need need(String name, int need, List<Item> items, Predicate<Item> what) { return new Need(name, need, count(items, what), boxed(items, what)); }

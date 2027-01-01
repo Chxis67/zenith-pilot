@@ -8,6 +8,10 @@ How to go back to one of them: [docs/UPDATE-AND-ROLL-BACK.md](docs/UPDATE-AND-RO
 Branches `sky-portal` (joins everything), `monsters`, `climb`. Finds a place, builds a portal in the air or on the ground, flies through
 the nether, comes out near the mark and flies on. It goes on the account when five whole test trips in a row are clean.
 
+- One travel card on the website: overworld or nether, and what to do there. The nether trip starts from it.
+- It shows what the way takes before the start, also for the overworld, and a realistic "usually" time for the nether. `.pilot goto` says it too, and it warns once when it probably won't last.
+- Changing between overworld and nether on the map goes to where the bot is.
+
 ## v0.11 (2027-01-01, jar d562fe7027fe7e41)
 
 - The website draws where trails of old chunks likely run between the lanes. Only a picture, nothing flies by it.

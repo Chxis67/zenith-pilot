@@ -91,6 +91,11 @@ final class PatternFlight extends Flight {
         return (way + Math.max(0, legs.length() - Math.max(0, legs.progress(spot))) + after) / Math.max(1, pace.getAsDouble());
     }
 
+    @Override synchronized double left(Vec2 from) {
+        if (legs.shape() != Legs.Shape.BOX) return arriving ? from.distance(legs.start()) : Double.NaN;
+        return secondsLeft() * Math.max(1, pace.getAsDouble()) + (joining && last == null ? from.distance(spot) : 0);
+    }
+
     @Override public synchronized String describe() {
         String lane = String.format(Locale.ROOT, "lane %,d, gap %d", legs.lane(), legs.gap());
         String text = switch (legs.shape()) {

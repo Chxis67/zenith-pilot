@@ -35,6 +35,8 @@ final class SavedTask {
     boolean leaveZigzags;
 
     boolean paused, loggedOut;
+    /** Someone knows that the supplies probably won't last for this task. */
+    boolean warned;
     /** When it logs in again by itself, or 0. */
     long backAt;
     /** Null when nobody chose one. */

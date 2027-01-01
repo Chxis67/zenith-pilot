@@ -2,6 +2,8 @@ package dev.chxis.zenithpilot.task;
 
 import dev.chxis.stashfinder.core.Vec2;
 import dev.chxis.zenithpilot.core.Finds;
+import dev.chxis.zenithpilot.core.Item;
+import dev.chxis.zenithpilot.core.Tasks;
 import dev.chxis.zenithpilot.core.Tasks.After;
 import dev.chxis.zenithpilot.core.WorldMap;
 import org.junit.jupiter.api.AfterEach;
@@ -12,6 +14,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -294,6 +297,52 @@ class FlightTasksTest {
         assertTrue(news.contains("No more trail to follow"), news + " " + t.describe());
         assertTrue(t.describe().startsWith("Spiral"), t.describe());
         assertTrue(notes.stream().anyMatch(f -> f.title().equals("Trail ended") && Math.abs(f.z() - 900 * 16) < 400), notes.toString());
+    }
+
+    private static List<Item> bag(int left, int rockets) {
+        return List.of(new Item(6, "elytra", 1, left, 432), new Item(7, "netherite_chestplate", 1, 500, 592), new Item(12, "firework_rocket", rockets, 0, 0));
+    }
+
+    @Test void whatItDoesThereIsChosen() throws IOException {
+        FlightTasks t = tasks();
+        assertTrue(t.flyTo(900, 0, new Tasks.There(After.SPIRAL, 31, 0, Float.NaN)).text().contains("a spiral with gap 31"));
+        assertTrue(t.describe().contains("gap 31"), t.describe());
+        assertTrue(t.goThroughNether(50_000, 0, new Tasks.There(After.LANES, 9, 50, 90)).ok());
+        assertTrue(t.describe().contains("gap 9"), t.describe());
+        for (var there : List.of(new Tasks.There(After.SPIRAL, 257, 0, 0), new Tasks.There(After.SPIRAL, -1, 0, 0), new Tasks.There(After.LANES, 9, -5, 0))) {
+            sim.trip = null;
+            assertFalse(t.flyTo(1, 1, there).ok());
+            assertFalse(t.goThroughNether(50_000, 0, there).ok());
+            assertNull(sim.trip);
+        }
+    }
+
+    /** Once: in the answer, or later when it only turns out then. Not again after a restart either. */
+    @Test void saysOnceThatItWontLast() throws IOException {
+        String warning = "It probably won't last that far";
+        sim.items = bag(40, 200);
+        FlightTasks t = tasks();
+        String said = t.flyTo(2_000_000, 0, After.CIRCLE).text();
+        assertTrue(said.contains("probably won't last") && said.contains("more elytra durability"), said);
+        fly(t, 150);
+        assertFalse(news.contains(warning), "it was in the answer");
+
+        sim.items = bag(432, 200);
+        assertFalse(t.flyTo(300_000, 0, After.SPIRAL).text().contains("Careful"));
+        fly(t, 100);
+        assertFalse(news.contains(warning));
+        sim.items = bag(20, 200);
+        fly(t, 50);
+        assertFalse(news.contains(warning), "items may just be on their way");
+        fly(t, 400);
+        assertEquals(1, Collections.frequency(news, warning));
+        t = tasks();
+        fly(t, 200);
+        assertEquals(1, Collections.frequency(news, warning), "after a restart");
+
+        assertFalse(t.spiral(HERE, HERE, 0).text().contains("Careful"), "a spiral has no end, so nothing is too little for it");
+        fly(t, 200);
+        assertEquals(1, Collections.frequency(news, warning));
     }
 
     @Test void throughTheNether() throws IOException {

@@ -8,9 +8,21 @@ public interface Tasks {
     record Answer(boolean ok, String text) {}
     enum After { SPIRAL, LANES, CIRCLE, STRAIGHT }
 
-    Answer flyTo(double x, double z, After after);
+    /**
+     * What it does when it is there.
+     * @param gap    0 lets the pilot choose
+     * @param length of each lane, in chunks. 0 is the usual
+     * @param yaw    of the first lane, or NaN to go on the way it came
+     */
+    record There(After after, int gap, int length, float yaw) {
+        public There(After after) { this(after, 0, 0, Float.NaN); }
+    }
+
+    Answer flyTo(double x, double z, There there);
+    default Answer flyTo(double x, double z, After after) { return flyTo(x, z, new There(after)); }
     /** The same through the nether: it makes a portal, flies there, and makes one back. */
-    default Answer goThroughNether(double x, double z, After after) { return new Answer(false, "This can't fly in the nether."); }
+    default Answer goThroughNether(double x, double z, There there) { return new Answer(false, "This can't fly in the nether."); }
+    default Answer goThroughNether(double x, double z, After after) { return goThroughNether(x, z, new There(after)); }
     /** NaN for x and z means where the account is now. */
     Answer spiral(double x, double z, int gap);
     Answer lanes(double x, double z, int gap, int laneLengthChunks, float yaw);
@@ -31,6 +43,8 @@ public interface Tasks {
     Answer start();
     /** Seconds to search this box with this gap, or empty if it can't be worked out. */
     OptionalLong estimate(double x1, double z1, double x2, double z2, int gap);
+    /** Blocks per second it usually makes in the overworld. */
+    default double pace() { return 30; }
     /** The planned line ahead as x, z pairs, for the map. */
     double[] plan(int points);
 }

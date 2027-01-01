@@ -39,6 +39,7 @@ class PilotCommandTest {
     private FlightTasks tasks;
     private Course course;
     private boolean pictures = true;
+    private List<dev.chxis.zenithpilot.core.Item> items = List.of();
 
     private final Pilot pilot = new Pilot() {
         @Override public void follow(Course c) { course = c; }
@@ -46,6 +47,7 @@ class PilotCommandTest {
         @Override public void pause(boolean paused) { asked.add("pause " + paused); }
         @Override public boolean paused() { return false; }
         @Override public void flyAbove(int y) { asked.add("height " + y); }
+        @Override public List<dev.chxis.zenithpilot.core.Item> items() { return items; }
         @Override public PilotState state() {
             return new PilotState("Some_One", true, false, 0, false, true, false, "overworld", 800, 210, -1600, 0, 31, 18, 20, 6, 390, 640, 1, "Climbing", "");
         }
@@ -151,6 +153,14 @@ class PilotCommandTest {
         does("pilot finds", "Big base", "in the nether");
         assertTrue(run("pilot import").description().startsWith("There is no import-pattern.json"));
         assertTrue(asked.containsAll(List.of("height 240", "out")));
+    }
+
+    @Test void saysWhatItTakes() throws CommandSyntaxException {
+        items = List.of(new dev.chxis.zenithpilot.core.Item(6, "elytra", 1, 432, 432), new dev.chxis.zenithpilot.core.Item(7, "netherite_chestplate", 1, 9, 9), new dev.chxis.zenithpilot.core.Item(12, "firework_rocket", 64, 0, 0));
+        does("pilot goto 108800 -1600", "a spiral", "about 25 of its 103 elytra durability", "After that its elytras last about 3 hours");
+        does("pilot goto 9000000 -1600", "Careful: that probably won't last");
+        assertFalse(run("pilot goto 108800 -1600 nether").description().contains("Usually"), "only when it goes");
+        does("pilot nether 80800 -1600", "Usually about 9 min", "counts with 36 min");
     }
 
     @Test void suggestions() throws CommandSyntaxException {

@@ -48,6 +48,8 @@ final class PointFlight extends Flight {
         return List.of(from, new Vec2(from.x() - Math.sin(r) * 10_000, from.z() + Math.cos(r) * 10_000));
     }
 
+    @Override synchronized double left(Vec2 from) { return arrived ? Double.NaN : from.distance(target); }
+
     @Override synchronized void store(SavedTask to) {
         to.target = target;
         to.circle = circle;

@@ -32,11 +32,9 @@
     <canvas id="map" tabindex="0" aria-label="Map"></canvas>
 
     <div id="map-top">
-      <select id="dimension" aria-label="Dimension">
-        <option value="overworld">Overworld</option>
-        <option value="the_nether">Nether</option>
-        <option value="the_end">End</option>
-      </select>
+      <div id="dimension" role="group" aria-label="Dimension">
+        <button data-dimension="overworld" aria-pressed="true">Overworld</button><button data-dimension="the_nether" aria-pressed="false">Nether</button><button data-dimension="the_end" aria-pressed="false">End</button>
+      </div>
       <button id="layers-button" aria-expanded="false" aria-controls="layers">Layers</button>
       <button id="box-button" aria-pressed="false">Search a box</button>
       <fieldset id="layers" hidden>

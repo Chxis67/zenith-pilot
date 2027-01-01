@@ -4,12 +4,15 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import dev.chxis.zenithpilot.core.Finds;
 import dev.chxis.zenithpilot.core.Leads;
+import dev.chxis.zenithpilot.core.Item;
 import dev.chxis.zenithpilot.core.LikelyTrails;
 import dev.chxis.zenithpilot.core.NetherTrip;
 import dev.chxis.zenithpilot.core.Pilot;
 import dev.chxis.zenithpilot.core.PilotState;
 import dev.chxis.zenithpilot.core.Tasks;
+import dev.chxis.zenithpilot.core.Way;
 import dev.chxis.zenithpilot.task.Diary;
+import dev.chxis.zenithpilot.task.Takes;
 import dev.chxis.zenithpilot.world.SavedWorldMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -228,7 +231,7 @@ public final class WebSite {
             case "/api/route" -> json(exchange, 200, route(query(exchange)));
             case "/api/tiles" -> json(exchange, 200, tiles(query(exchange)));
             case "/api/estimate" -> json(exchange, 200, estimate(query(exchange)));
-            case "/api/nether" -> json(exchange, 200, nether(query(exchange)));
+            case "/api/travel" -> json(exchange, 200, travel(query(exchange)));
             default -> throw new Refused(404, "There is nothing here.");
         }
     }
@@ -306,7 +309,7 @@ public final class WebSite {
 
     private Tasks.Answer act(JsonNode b) {
         return switch (b.path("do").asString("")) {
-            case "fly" -> tasks.flyTo(place(b, "x"), place(b, "z"), after(b));
+            case "fly" -> fly(b);
             case "spiral" -> tasks.spiral(orHere(b, "x"), orHere(b, "z"), gap(b));
             case "lanes" -> tasks.lanes(orHere(b, "x"), orHere(b, "z"), gap(b), (int) number(b, "length", 1, 100_000), (float) number(b, "yaw", -360, 360));
             case "box" -> tasks.box(place(b, "x1"), place(b, "z1"), place(b, "x2"), place(b, "z2"), gap(b));
@@ -320,6 +323,16 @@ public final class WebSite {
             case "logout" -> tasks.logOut();
             case "start" -> tasks.start();
             default -> throw new Refused(400, "That isn't something it can do.");
+        };
+    }
+
+    private Tasks.Answer fly(JsonNode b) {
+        double x = place(b, "x"), z = place(b, "z");
+        var there = new Tasks.There(after(b), b.has("gap") ? gap(b) : 0, b.has("length") ? (int) number(b, "length", 1, 100_000) : 0, b.has("yaw") ? (float) number(b, "yaw", -360, 360) : Float.NaN);
+        return switch (b.path("by").asString("overworld")) {
+            case "overworld" -> tasks.flyTo(x, z, there);
+            case "nether" -> tasks.goThroughNether(x, z, there);
+            default -> throw new Refused(400, "It doesn't know that way.");
         };
     }
 
@@ -476,6 +489,12 @@ public final class WebSite {
         ObjectNode out = named();
         if (seconds.isPresent()) out.put("seconds", seconds.getAsLong());
         else out.putNull("seconds");
+        List<Item> items = pilot.items();
+        Way way = seconds.isPresent() ? Way.of(pilot.state(), items, seconds.getAsLong() * tasks.pace(), tasks.pace()) : null;
+        if (way != null) {
+            out.put("text", Takes.line(way, items));
+            needs(out, way.needs());
+        }
         return out;
     }
 
@@ -489,17 +508,34 @@ public final class WebSite {
         return out;
     }
 
-    /** What a trip through the nether to a place in the overworld takes. */
-    private ObjectNode nether(Map<String, String> q) {
+    /** What going to a place in the overworld takes, both ways, next to what the account has. Nothing flies. */
+    private ObjectNode travel(Map<String, String> q) {
         double x = number(q, "x", -EDGE, EDGE), z = number(q, "z", -EDGE, EDGE);
-        NetherTrip trip = NetherTrip.from(pilot.state(), pilot.items(), x, z);
-        ObjectNode out = named().put("known", trip != null);
-        if (trip == null) return out;
-        out.put("blocks", Math.round(trip.blocks())).put("seconds", Math.round(trip.seconds())).put("overworldSeconds", Math.round(trip.overworldSeconds()))
-            .put("reach", Math.round(trip.reach())).put("worth", trip.worth()).put("enough", trip.enough());
-        var needs = out.putArray("needs");
-        for (NetherTrip.Need n : trip.needs()) needs.addObject().put("name", n.name()).put("need", n.need()).put("have", n.have()).put("boxed", n.boxed()).put("enough", n.enough());
+        PilotState s = pilot.state();
+        List<Item> items = pilot.items();
+        Way way = Way.from(s, items, x, z, tasks.pace());
+        NetherTrip trip = NetherTrip.from(s, items, x, z, pilot.totemsNeeded());
+        ObjectNode out = named();
+        ObjectNode over = out.putObject("overworld").put("known", way != null);
+        if (way != null) {
+            over.put("blocks", Math.round(way.blocks())).put("seconds", Math.round(way.seconds())).put("text", Takes.line(way, items)).put("enough", way.enough());
+            needs(over, way.needs());
+        }
+        ObjectNode nether = out.putObject("nether").put("known", trip != null).put("refused", pilot.refuseTrip(x, z));
+        if (trip != null) {
+            nether.put("blocks", Math.round(trip.blocks())).put("seconds", Math.round(trip.usualSeconds())).put("text", Takes.line(trip, items)).put("enough", trip.enough())
+                .put("tried", NetherTrip.LONGEST_TRIED).put("noBlocks", trip.noBlocks());
+            needs(nether, trip.needs());
+            if (way != null) synchronized (drawing) { // it reads the map from the disk
+                nether.put("careful", pilot.warnTrip(x, z));
+            }
+        }
         return out;
+    }
+
+    private static void needs(ObjectNode out, List<NetherTrip.Need> needs) {
+        var list = out.putArray("needs");
+        for (NetherTrip.Need n : needs) list.addObject().put("name", n.name()).put("need", n.need()).put("have", n.have()).put("boxed", n.boxed()).put("enough", n.enough());
     }
 
     private static String dimension(String name) {

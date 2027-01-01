@@ -2,8 +2,10 @@
 
 const $ = id => document.getElementById(id);
 const digits = new Intl.NumberFormat('en-US');
+/** Big numbers in the server's sentences, written like the others here. */
+const spaced = text => text.replace(/(\d),(?=\d{3})/g, '$1\u00a0');
 const number = n => digits.format(Math.round(n)).replaceAll(',', '\u00a0');
-let bag, map, state = null, gap = 0, ownGap = 20, findsKey = '', card = null, asking = 0, following = true, first = true;
+let bag, map, state = null, gap = 0, ownGap = 20, findsKey = '', card = null, asking = 0, following = true, first = true, followed = null;
 
 // Talking to the plugin
 
@@ -151,8 +153,12 @@ function showState() {
   map.account = s;
   // The queue is another world, so its position means nothing here.
   if (s.x !== null && !s.inQueue && (first || following)) {
-    if (s.dimension !== map.dimension && s.dimension) setDimension(s.dimension);
-    map.goTo(s.x, s.z);
+    // Going through a portal takes the map along. Otherwise it stays in the dimension that was chosen.
+    const moved = s.dimension && s.dimension !== followed, scale = moved ? sameArea(s.dimension) : map.scale;
+    if (moved) setDimension(s.dimension);
+    followed = s.dimension;
+    const at = botIn(map.dimension);
+    if (at) map.goTo(at.x, at.z, scale);
   }
   if (!s.inQueue) first = false;
   map.draw();
@@ -410,90 +416,146 @@ const LIKELY = {
   EITHER: 'Only a guess: a trail of old chunks goes one of two ways here, and both fit about as well.',
 };
 
+/** What was chosen last, so the next place begins with it. */
+const plans = {after: 'SPIRAL', length: 10000, yaw: '180', list: false};
+
+/** The travel menu: how to get there, what to do there, what it takes, and Start. Nothing flies before that is pressed. */
 function place(x, z, find) {
   map.box = null;
   boxing(false);
   map.pin = {x, z};
   map.draw();
-  card = {x, z};
-  const title = find ? find.title : `${number(x)}, ${number(z)}`;
-  const elsewhere = state?.online && state.dimension !== map.dimension;
-  const buttons = [
-    make('button', 'Fly here', {onclick: () => flyCard(x, z)}),
-    make('button', 'Spiral here', {onclick: () => spiralCard(x, z)}),
-    make('button', 'Lanes here', {onclick: () => lanesCard(x, z)})];
-  // It only counts, so it works from another dimension too.
-  const nether = map.dimension === 'overworld' && make('button', 'Nether trip', {onclick: () => netherCard(x, z)});
-  if (elsewhere) for (const b of buttons) b.disabled = true;
+  const mine = card = {x, z}, away = elsewhere(), here = NAMES[state?.dimension] ?? 'other dimension';
   const likely = !find && LIKELY[map.likelyAt(x, z)];
-  show(title, likely && make('p', likely), find && make('p', `${number(find.x)}, ${number(find.y)}, ${number(find.z)}`), find && make('p', find.why),
-    elsewhere && make('p', `The account is in the ${NAMES[state.dimension] ?? 'other dimension'}, so it can\u2019t fly here.`), row(...buttons, ...(nether ? [nether] : [])));
-}
+  let by = 'overworld', answer = null, failed = false;
 
-/** What a trip through the nether takes, and what the account has of it. */
-async function netherCard(x, z) {
-  const title = `Nether trip to ${number(x)}, ${number(z)}`, buttons = row(back(x, z)), mine = card;
-  show(title, make('p', 'Counting\u2026'), buttons);
-  let t;
-  try { t = await ask(`/api/nether?x=${x}&z=${z}`); } catch { t = null; }
-  // Another card may be open by now.
-  if (card !== mine || !buttons.isConnected) return;
-  if (!t?.known) return show(title, make('p', t ? 'The account has to be online, in the overworld or the nether, to work this out.' : 'No contact with the server.'), buttons);
-  const list = make('ul', '', {className: 'needs'});
-  list.append(...t.needs.map(n => {
-    const at = make('li', '', {className: n.enough ? 'good' : 'bad'}), count = make('b', `has ${number(n.have)}, needs ${number(n.need)}`);
-    at.append(make('span', n.name), count);
-    if (!n.enough) at.append(make('small', `${number(n.need - n.have)} missing` + (n.boxed ? `, ${number(n.boxed)} in shulker boxes` : '')));
-    return at;
-  }));
-  show(title, make('p', `${number(t.blocks)} blocks. About ${time(t.seconds)}, or ${time(t.overworldSeconds)} through the overworld.` + (t.worth ? '' : ' That is too short to be worth it.')),
-    make('p', t.enough ? 'It has enough for this trip.' : 'Something is missing for this trip.', {className: t.enough ? 'yes' : 'no'}), list,
-    make('p', `Its rockets and elytras are enough for about ${number(t.reach)} blocks.`),
-    make('p', 'This only counts. It can\u2019t fly through the nether yet, and the numbers are from a simulator.'), buttons);
-}
+  const ways = make('div', '', {className: 'ways'}), takes = make('div', '', {className: 'takes'}), more = make('div', '', {className: 'more'});
+  ways.setAttribute('role', 'group');
+  ways.setAttribute('aria-label', 'How to get there');
+  // The nether is only a way to somewhere else.
+  const names = map.dimension === 'overworld' ? [['overworld', 'Overworld'], ['nether', 'Through the nether']] : [];
+  const buttons = names.map(([name, text]) => {
+    const button = make('button'), time = make('small');
+    button.append(make('b', text), time);
+    button.addEventListener('click', () => {
+      by = name;
+      draw();
+    });
+    ways.append(button);
+    return {name, button, time};
+  });
 
-function away(x, z) {
-  if (!state?.online || state.x === null) return null;
-  const far = Math.hypot(x - state.x, z - state.z);
-  return make('p', `${number(far)} blocks away` + (state.speed > 5 ? `, about ${time(far / state.speed)}` : ''));
-}
-
-const back = (x, z) => make('button', 'Back', {onclick: () => place(x, z)});
-
-function flyCard(x, z) {
-  const after = choice([['CIRCLE', 'Circle there'], ['SPIRAL', 'Start a spiral'], ['LANES', 'Start lanes'], ['STRAIGHT', 'Fly straight on']]);
-  show(`Fly to ${number(x)}, ${number(z)}`, away(x, z), field('When it\u2019s there', after),
-    row(goButton('Fly', () => ({do: 'fly', x, z, after: after.value})), back(x, z)));
-}
-
-function spiralCard(x, z) {
-  show(`Spiral around ${number(x)}, ${number(z)}`, away(x, z), ...gapFields(), row(goButton('Start the spiral', () => ({do: 'spiral', x, z, gap})), back(x, z)));
-}
-
-function lanesCard(x, z) {
-  const length = make('input', '', {type: 'number', min: 100, max: 1600000, value: 10000, inputMode: 'numeric', required: true});
+  const after = choice([['SPIRAL', 'Spiral'], ['CIRCLE', 'Circle and wait'], ['STRAIGHT', 'Fly straight on'], ['LANES', 'Lanes']]);
+  after.value = plans.after;
+  const length = make('input', '', {type: 'number', min: 100, max: 1600000, value: plans.length, inputMode: 'numeric', required: true});
   const way = choice([['180', 'North'], ['-90', 'East'], ['0', 'South'], ['90', 'West']]);
-  show(`Lanes from ${number(x)}, ${number(z)}`, away(x, z), ...gapFields(), field('Length, in blocks', length), field('First lane goes', way),
-    row(goButton('Start the lanes', () => ({do: 'lanes', x, z, gap, length: Math.max(1, Math.round(length.value / 16)), yaw: +way.value})), back(x, z)));
+  way.value = plans.yaw;
+  const gaps = gapFields(), lanes = [field('Length, in blocks', length), field('First lane goes', way)];
+  more.append(...gaps, ...lanes);
+  length.addEventListener('input', () => { if (length.checkValidity()) plans.length = +length.value; });
+  way.addEventListener('change', () => plans.yaw = way.value);
+  after.addEventListener('change', () => {
+    plans.after = after.value;
+    draw();
+  });
+
+  const start = goButton('Start', () => {
+    const body = {do: 'fly', x, z, by, after: after.value};
+    if (after.value === 'SPIRAL' || after.value === 'LANES') body.gap = gap;
+    if (after.value === 'LANES') Object.assign(body, {length: Math.max(1, Math.round(length.value / 16)), yaw: +way.value});
+    return body;
+  });
+
+  function draw() {
+    const t = answer?.[by];
+    for (const one of buttons) {
+      const a = answer?.[one.name];
+      one.button.setAttribute('aria-pressed', one.name === by);
+      one.time.textContent = a?.known ? (one.name === 'nether' ? 'usually ' : '') + 'about ' + time(a.seconds) : answer || failed ? '\u2013' : '\u2026';
+    }
+    const pattern = after.value === 'SPIRAL' || after.value === 'LANES';
+    more.hidden = !pattern;
+    for (const one of lanes) one.hidden = after.value !== 'LANES';
+    // Hidden fields that are wrong would hold Start back.
+    length.disabled = after.value !== 'LANES';
+    start.disabled = by === 'overworld' ? away : !t || Boolean(t.refused);
+    takes.replaceChildren(...(map.dimension === 'overworld' ? supplies(t, by, failed) : []).filter(Boolean));
+  }
+
+  mine.load = async () => {
+    if (map.dimension !== 'overworld') return;
+    let now = null;
+    try { now = await ask(`/api/travel?x=${x}&z=${z}`); } catch { /* said below */ }
+    // Another card may be open by now.
+    if (card !== mine) return;
+    failed = !now;
+    answer = now ?? answer;
+    draw();
+  };
+
+  show(find ? find.title : `${number(x)}, ${number(z)}`, likely && make('p', likely), find && make('p', `${number(find.x)}, ${number(find.y)}, ${number(find.z)}`), find && make('p', find.why),
+    names.length > 0 && ways, away && make('p', `The account is in the ${here}, so it can\u2019t fly here.`), field('When it\u2019s there', after), more, takes, make('div', '', {className: 'start'}));
+  $('card').querySelector('.start').append(start);
+  draw();
+  mine.load();
+}
+
+/** What a way takes, next to what the account has. */
+function supplies(t, by, failed) {
+  if (!t) return [make('p', failed ? 'No contact with the server.' : 'Counting\u2026')];
+  const nether = by === 'nether';
+  const verdict = nether && t.refused && !t.refused.startsWith('Something is missing') ? make('p', spaced(t.refused), {className: 'no'})
+    : t.known && t.needs.length ? make('p', t.enough ? 'It has enough for this.' : nether ? 'Something is missing for this trip.' : 'That probably won\u2019t last.', {className: t.enough ? 'yes' : 'no'}) : null;
+  if (!t.known) return [verdict ?? make('p', 'What it takes can be worked out when the account is in the overworld.')];
+  return [make('p', `${number(t.blocks)} blocks. ${spaced(t.text)}`), verdict, needsList(t.needs), nether && !t.refused && t.careful && make('p', 'Careful: ' + t.careful),
+    nether && t.noBlocks && make('p', 'It has no plain blocks. When the obsidian is gone down there, it can\u2019t build a way back. Bring a stack of cobblestone.'),
+    nether && make('small', `\u201cUsually\u201d is from three real trips, the longest ${number(t.tried)} blocks.`)];
+}
+
+const ALWAYS = ['Rockets', 'Elytra durability', 'Elytras, counted as new ones'];
+/** What is missing and what flying takes. The rest opens with a press. */
+function needsList(needs) {
+  const at = make('div', '', {className: 'takes'}), first = n => !n.enough || ALWAYS.includes(n.name), rest = needs.filter(n => !first(n));
+  if (!needs.length) return null;
+  const list = some => {
+    const ul = make('ul', '', {className: 'needs'});
+    ul.append(...some.map(n => {
+      const li = make('li', '', {className: n.enough ? 'good' : 'bad'});
+      li.append(make('span', n.name), make('b', `has ${number(n.have)}, needs ${number(n.need)}`));
+      if (!n.enough) li.append(make('small', `${number(n.need - n.have)} missing` + (n.boxed ? `, ${number(n.boxed)} in shulker boxes` : '')));
+      return li;
+    }));
+    return ul;
+  };
+  at.append(list(needs.filter(first)));
+  if (rest.length) {
+    const more = make('details', '', {open: plans.list});
+    more.append(make('summary', `${rest.length} more that it has enough of`), list(rest));
+    more.addEventListener('toggle', () => plans.list = more.open);
+    at.append(more);
+  }
+  return at;
 }
 
 function boxCard(b) {
   const box = {x1: Math.round(Math.min(b.x1, b.x2)), z1: Math.round(Math.min(b.z1, b.z2)), x2: Math.round(Math.max(b.x1, b.x2)), z2: Math.round(Math.max(b.z1, b.z2))};
-  const text = make('p', 'Working out the time\u2026');
+  const text = make('p', 'Working out the time\u2026'), takes = make('div', '', {className: 'takes'});
   let mine = 0, timer;
   const estimate = async () => {
     const now = ++mine;
     try {
       const answer = await ask(`/api/estimate?x1=${box.x1}&z1=${box.z1}&x2=${box.x2}&z2=${box.z2}&gap=${gap}`);
-      if (now === mine) text.textContent = answer.seconds == null ? 'The time can\u2019t be worked out.' : `Takes about ${time(answer.seconds)}.`;
+      if (now !== mine) return;
+      text.textContent = answer.seconds == null ? 'The time can\u2019t be worked out.' : `Takes about ${time(answer.seconds)}, without the way there. ${spaced(answer.text ?? '')}`;
+      takes.replaceChildren(...[answer.needs && needsList(answer.needs)].filter(Boolean));
     } catch { text.textContent = 'The time can\u2019t be worked out right now.'; }
   };
-  const elsewhere = state?.online && state.dimension !== map.dimension;
+  const away = elsewhere();
   const go = goButton('Search this box', () => ({do: 'box', ...box, gap}));
-  go.disabled = elsewhere;
+  go.disabled = away;
   show('Search a box', make('p', `${number(box.x2 - box.x1)} by ${number(box.z2 - box.z1)} blocks`), make('p', `From ${number(box.x1)}, ${number(box.z1)} to ${number(box.x2)}, ${number(box.z2)}`),
-    ...gapFields(() => { clearTimeout(timer); timer = setTimeout(estimate, 300); }), text,
-    elsewhere && make('p', `The account is in the ${NAMES[state.dimension] ?? 'other dimension'}, so it can\u2019t fly here.`),
+    ...gapFields(() => { clearTimeout(timer); timer = setTimeout(estimate, 300); }), text, takes,
+    away && make('p', `The account is in the ${NAMES[state.dimension] ?? 'other dimension'}, so it can\u2019t fly here.`),
     row(go, make('button', 'Cancel', {onclick: closeCard})));
   estimate();
 }
@@ -511,9 +573,33 @@ function follow(on) {
   following = on;
   $('follow').setAttribute('aria-pressed', on);
   if (on && state?.x != null) {
+    const scale = sameArea(state.dimension);
     if (state.dimension) setDimension(state.dimension);
-    map.goTo(state.x, state.z);
+    followed = state.dimension;
+    map.goTo(state.x, state.z, scale);
   }
+}
+
+const SCALES = {overworld: 1, the_nether: 8};
+/** Where the bot is in this dimension, or the matching place on the other side of a portal. Null when neither is known. */
+function botIn(dimension) {
+  const s = state;
+  if (!s || s.inQueue || s.x == null || s.z == null) return null;
+  if (s.dimension === dimension) return {x: s.x, z: s.z};
+  const by = SCALES[s.dimension] / SCALES[dimension];
+  return by ? {x: s.x * by, z: s.z * by} : null;
+}
+
+/** Blocks for each pixel that show as much of the world in another dimension. */
+const sameArea = name => map.scale * (SCALES[map.dimension] ?? 1) / (SCALES[name] ?? 1);
+
+/** Chosen by hand: the same area in the other dimension, with the bot in the middle. */
+function pickDimension(name) {
+  const at = botIn(name);
+  // Not so far out or close that the bot is lost in a whole world or in one chunk.
+  const by = SCALES[name] ?? 1, scale = Math.min(40 / by, Math.max(1 / by, sameArea(name)));
+  setDimension(name);
+  if (at) map.goTo(at.x, at.z, scale);
 }
 
 function setDimension(name) {
@@ -522,7 +608,7 @@ function setDimension(name) {
   map.route = [];
   map.likely = [];
   lastLikely = '';
-  $('dimension').value = name;
+  for (const one of document.querySelectorAll('[data-dimension]')) one.setAttribute('aria-pressed', one.dataset.dimension === name);
   loadLeads();
   if (map.box || map.pin) closeCard();
   map.moved();
@@ -547,10 +633,7 @@ function listen() {
   $('zoom-in').addEventListener('click', () => map.zoom(0.5));
   $('zoom-out').addEventListener('click', () => map.zoom(2));
   $('follow').addEventListener('click', () => follow(!following));
-  $('dimension').addEventListener('change', e => {
-    follow(false);
-    setDimension(e.target.value);
-  });
+  for (const one of document.querySelectorAll('[data-dimension]')) one.addEventListener('click', () => pickDimension(one.dataset.dimension));
   $('box-button').addEventListener('click', () => {
     const on = !map.boxing;
     closeCard();
@@ -616,6 +699,7 @@ function tick() {
   if (ticks % 5 === 0) loadPlan();
   if (ticks % 2 === 0) loadItems();
   if (ticks % 5 === 2) loadRoute();
+  if (ticks % 5 === 4) card?.load?.();
   if (ticks % 15 === 0) loadLeads();
   if (ticks % 15 === 1) loadToday();
   if (ticks % 15 === 3) loadLikely();

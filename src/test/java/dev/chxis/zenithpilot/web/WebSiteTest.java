@@ -48,6 +48,7 @@ class WebSiteTest {
     private SavedWorldMap map;
     private WebSite site;
     private String password;
+    private volatile PilotState now;
 
     @BeforeEach void start() throws IOException {
         Files.writeString(folder.resolve("website.json"), "{\"port\": 0, \"accounts\": [{\"name\": \"Second\", \"address\": \"http://192.168.0.2:8643\"}]}");
@@ -139,6 +140,41 @@ class WebSiteTest {
         assertEquals(400, send(post("/api/do", "{\"do\":\"trail\",\"x\":8,\"z\":-24}").header("Cookie", cookie)).statusCode());
         assertEquals(400, send(post("/api/do", "{\"do\":\"trail\",\"x\":8,\"yaw\":1}").header("Cookie", cookie)).statusCode());
         assertFalse(json(send(post("/api/do", "{\"do\":\"trail\"}").header("Cookie", cookie))).path("ok").asBoolean());
+    }
+
+    @Test void travelMenu() throws Exception {
+        String cookie = login();
+        for (String body : List.of("{\"do\":\"fly\",\"x\":1,\"z\":2,\"by\":\"nether\",\"after\":\"SPIRAL\",\"gap\":20}", "{\"do\":\"fly\",\"x\":1,\"z\":2,\"by\":\"overworld\",\"after\":\"LANES\",\"gap\":9,\"length\":50,\"yaw\":90}")) {
+            assertTrue(json(send(post("/api/do", body).header("Cookie", cookie))).path("ok").asBoolean(), body);
+        }
+        assertEquals(List.of("nether 1.0 2.0 SPIRAL 20", "fly 1.0 2.0 LANES 9 50 90.0"), asked);
+        asked.clear();
+        for (String wrong : List.of("\"by\":\"boat\"", "\"by\":\"nether\",\"gap\":-1", "\"gap\":\"9\"", "\"length\":0", "\"yaw\":1000", "\"by\":\"nether\",\"after\":\"FALL\"")) {
+            assertEquals(400, send(post("/api/do", "{\"do\":\"fly\",\"x\":1,\"z\":2," + wrong + "}").header("Cookie", cookie)).statusCode(), wrong);
+        }
+        assertEquals(400, send(to("/api/travel?x=1").header("Cookie", cookie)).statusCode());
+        assertEquals(400, send(to("/api/travel?x=1&z=NaN").header("Cookie", cookie)).statusCode());
+        assertEquals(401, send(to("/api/travel?x=1&z=2")).statusCode());
+
+        // In the queue nobody knows where it is.
+        JsonNode t = json(send(to("/api/travel?x=36100&z=100").header("Cookie", cookie)));
+        assertFalse(t.path("overworld").path("known").asBoolean() || t.path("nether").path("known").asBoolean());
+        assertEquals("This can't fly in the nether.", t.path("nether").path("refused").asString());
+        now = new PilotState("Tester", true, false, 0, false, true, false, "minecraft:overworld", 100, 500, 100, 0, 30, 20, 20, 5, 400, 100, 1, "Testing", null);
+        t = json(send(to("/api/travel?x=36100&z=100").header("Cookie", cookie)));
+        JsonNode over = t.path("overworld"), nether = t.path("nether");
+        assertEquals(36_000, over.path("blocks").asInt());
+        assertEquals(1200, over.path("seconds").asInt());
+        assertFalse(over.path("enough").asBoolean(), "no chestplate, so 360 durability for 58");
+        assertEquals("Elytra durability", over.path("needs").path(1).path("name").asString());
+        assertTrue(nether.path("known").asBoolean());
+        assertEquals(314, nether.path("seconds").asInt());
+        assertTrue(nether.path("text").asString().startsWith("Usually about 5 min"), nether.toString());
+        assertTrue(nether.path("needs").size() > 8);
+        assertTrue(asked.isEmpty(), "it only counts");
+        JsonNode box = json(send(to("/api/estimate?x1=0&z1=0&x2=900&z2=900&gap=9").header("Cookie", cookie)));
+        assertEquals(77, box.path("seconds").asInt());
+        assertEquals(2, box.path("needs").size());
     }
 
     @Test void itemsAreOnlyForLooking() throws Exception {
@@ -259,9 +295,6 @@ class WebSiteTest {
         assertEquals(1, json(send(to("/api/finds").header("Cookie", cookie))).path("finds").size());
         assertEquals(4, json(send(to("/api/plan").header("Cookie", cookie))).path("line").size());
         assertFalse(json(send(to("/api/today").header("Cookie", cookie))).path("known").asBoolean());
-        JsonNode trip = json(send(to("/api/nether?x=80000&z=0").header("Cookie", cookie)));
-        assertFalse(trip.path("known").asBoolean(), "in the queue: " + trip);
-        assertEquals(400, send(to("/api/nether?x=80000").header("Cookie", cookie)).statusCode());
         assertEquals(77, json(send(to("/api/estimate?x1=0&z1=0&x2=9&z2=9&gap=5").header("Cookie", cookie))).path("seconds").asInt());
         assertEquals(200, send(to("/api/route?dimension=overworld&x1=0&z1=0&x2=9&z2=9&step=4").header("Cookie", cookie)).statusCode());
     }
@@ -339,7 +372,8 @@ class WebSiteTest {
         assertThrows(IOException.class, () -> WebSettings.load(folder));
     }
 
-    private static Pilot pilot(PilotState state) {
+    private Pilot pilot(PilotState state) {
+        now = state;
         return new Pilot() {
             @Override public void follow(Course course) { }
             @Override public Course course() { return null; }
@@ -347,7 +381,7 @@ class WebSiteTest {
             @Override public boolean paused() { return false; }
             @Override public void flyAbove(int y) { }
             @Override public List<Item> items() { return List.of(new Item(9, "elytra", 1, 253, 432), new Item(36, "firework_rocket", 64, 0, 0)); }
-            @Override public PilotState state() { return state; }
+            @Override public PilotState state() { return now; }
         };
     }
 
@@ -357,7 +391,8 @@ class WebSiteTest {
                 asked.add(what);
                 return new Answer(true, what);
             }
-            @Override public Answer flyTo(double x, double z, After after) { return ok("fly " + x + " " + z + " " + after); }
+            @Override public Answer flyTo(double x, double z, There t) { return ok("fly " + x + " " + z + " " + t.after() + (t.gap() + t.length() == 0 ? "" : " " + t.gap() + " " + t.length() + " " + t.yaw())); }
+            @Override public Answer goThroughNether(double x, double z, There t) { return ok("nether " + x + " " + z + " " + t.after() + " " + t.gap()); }
             @Override public Answer spiral(double x, double z, int gap) { return ok("spiral " + x + " " + z + " " + gap); }
             @Override public Answer lanes(double x, double z, int gap, int length, float yaw) { return ok("lanes " + x + " " + z + " " + gap + " " + length + " " + yaw); }
             @Override public Answer box(double x1, double z1, double x2, double z2, int gap) { return ok("box " + x1 + " " + z1 + " " + x2 + " " + z2 + " " + gap); }

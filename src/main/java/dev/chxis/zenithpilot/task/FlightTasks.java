@@ -9,6 +9,7 @@ import dev.chxis.zenithpilot.core.Finds.Find;
 import dev.chxis.zenithpilot.core.Pilot;
 import dev.chxis.zenithpilot.core.PilotState;
 import dev.chxis.zenithpilot.core.Tasks;
+import dev.chxis.zenithpilot.core.Way;
 import dev.chxis.zenithpilot.core.WorldMap;
 import dev.chxis.zenithpilot.task.News.Tone;
 
@@ -41,6 +42,8 @@ public final class FlightTasks implements Tasks {
     /** Further away than this from everything known about it, a saved trail is not worth flying back to. */
     private static final double TRAIL_RESUME = 20_000;
     private static final int STATUS_MINUTES = 60;
+    /** The inventory comes a while after joining. */
+    private static final int LOW_SECONDS = 60;
     private static final String IMPORT = "import-pattern.json";
     /** Blocks a saved spot may be from its line. It can lie off it while turning into it. */
     private static final double OFF_LINE = 1000;
@@ -70,6 +73,9 @@ public final class FlightTasks implements Tasks {
     /** The last dimension the account really was in. */
     private String current = "minecraft:overworld";
     private boolean toldWaiting;
+    /** Whether someone knows that it probably won't last, and for how many seconds it has looked like that. */
+    private volatile boolean warned;
+    private int low;
     private final Deque<Integer> sides = new ArrayDeque<>();
 
     /**
@@ -91,6 +97,7 @@ public final class FlightTasks implements Tasks {
         backAt = saved.backAt;
         height = saved.height;
         leaveZigzags = saved.leaveZigzags;
+        warned = saved.warned;
         side = saved.side;
         pace = saved.pace > 0 ? saved.pace : USUAL_PACE;
         statusMinutes = saved.statusMinutes == null ? STATUS_MINUTES : Math.max(0, saved.statusMinutes);
@@ -145,40 +152,41 @@ public final class FlightTasks implements Tasks {
                 + (now == null ? "No task, flying straight on" : now.describe());
     }
 
-    @Override public synchronized Answer goThroughNether(double x, double z, After after) {
-        if (!inWorld(x, z)) return no("That is outside the world.");
+    @Override public synchronized Answer goThroughNether(double x, double z, There there) {
+        Answer wrong = check(false, x, z, there);
+        if (wrong != null) return wrong;
         String why = pilot.refuseTrip(x, z);
         if (why != null) return no(why);
-        Answer way = flyTo(x, z, after);
+        Answer way = flyTo(x, z, there);
         String but = way.ok() ? pilot.warnTrip(x, z) : null;
         if (way.ok()) pilot.beginTrip(x, z);
         return way.ok() ? yes("Through the nether to about " + Flight.text(new Vec2(x, z)) + ". It lands at the next good place by day and makes a portal, and another one near the mark to come out. Then: "
-                + after.name().toLowerCase(Locale.ROOT) + ". End it with: pilot nether stop." + (but == null ? "" : "\n\nCareful: " + but)) : way;
+                + there.after().name().toLowerCase(Locale.ROOT) + ". End it with: pilot nether stop." + (but == null ? "" : "\n\nCareful: " + but)) : way;
     }
 
     /** Nothing else can be flown from in there, and it can't wait in the air. */
     private Answer inside() { return pilot.inTheNether() ? no("It is on a trip and in the nether now. Wait until it is through, or end the trip with: pilot nether stop") : null; }
 
-    @Override public synchronized Answer flyTo(double x, double z, After after) {
-        if (inside() != null) return inside();
-        if (!inWorld(x, z)) return no("That is outside the world.");
+    @Override public synchronized Answer flyTo(double x, double z, There there) {
+        Answer wrong = inside() != null ? inside() : check(false, x, z, there);
+        if (wrong != null) return wrong;
         Vec2 to = new Vec2(x, z), from = place();
         // From nowhere known any direction is fine.
         float yaw = from == null || from.distance(to) < 1 ? heading() : Flight.towards(from, to);
-        int gap = usualGap();
-        fly(switch (after) {
+        int gap = there.gap() == 0 ? usualGap() : there.gap(), length = there.length() == 0 ? LANE : there.length();
+        fly(switch (there.after()) {
             case SPIRAL -> pattern(Legs.spiral(to, straight(yaw), gap), to, true);
-            case LANES -> pattern(Legs.lanes(to, straight(yaw), gap, LANE * 16.0), to, true);
+            case LANES -> pattern(Legs.lanes(to, Float.isFinite(there.yaw()) ? there.yaw() : straight(yaw), gap, length * 16.0), to, true);
             case CIRCLE -> new PointFlight(to, true, false, yaw);
             case STRAIGHT -> new PointFlight(to, false, false, yaw);
         });
-        String then = switch (after) {
+        String then = switch (there.after()) {
             case SPIRAL -> "a spiral with gap " + gap;
             case LANES -> "lanes with gap " + gap;
             case CIRCLE -> "circling there";
             case STRAIGHT -> "straight on";
         };
-        return yes("Flying to " + Flight.text(to) + way(from, to) + ", then " + then + "." + offline());
+        return yes("Flying to " + Flight.text(to) + way(from, to) + ", then " + then + "." + offline() + careful());
     }
 
     private String way(Vec2 from, Vec2 to) {
@@ -192,18 +200,22 @@ public final class FlightTasks implements Tasks {
         int chunks = gap == 0 ? usualGap() : gap;
         Vec2 start = here ? place() : new Vec2(x, z);
         fly(pattern(Legs.spiral(start, straight(heading()), chunks), start, !here));
-        return yes("Spiral " + (here ? "from here" : "around " + Flight.text(start) + way(place(), start)) + ", gap " + chunks + " chunks." + offline());
+        return yes("Spiral " + (here ? "from here" : "around " + Flight.text(start) + way(place(), start)) + ", gap " + chunks + " chunks." + offline() + careful());
     }
 
     @Override public synchronized Answer lanes(double x, double z, int gap, int laneLengthChunks, float yaw) {
         boolean here = Double.isNaN(x) && Double.isNaN(z);
-        Answer wrong = inside() != null ? inside() : check(here, x, z, gap);
+        Answer wrong = inside() != null ? inside() : check(here, x, z, new There(After.LANES, gap, laneLengthChunks, yaw));
         if (wrong != null) return wrong;
-        if (laneLengthChunks < 0 || laneLengthChunks > 100_000) return no("Give a lane length from 1 to 100000 chunks.");
         int chunks = gap == 0 ? usualGap() : gap, length = laneLengthChunks == 0 ? LANE : laneLengthChunks;
         Vec2 start = here ? place() : new Vec2(x, z);
         fly(pattern(Legs.lanes(start, Float.isFinite(yaw) ? yaw : straight(heading()), chunks, length * 16.0), start, !here));
-        return yes(String.format(Locale.ROOT, "Lanes %s, %,d chunks long, gap %d chunks.", here ? "from here" : "from " + Flight.text(start) + way(place(), start), length, chunks) + offline());
+        return yes(String.format(Locale.ROOT, "Lanes %s, %,d chunks long, gap %d chunks.", here ? "from here" : "from " + Flight.text(start) + way(place(), start), length, chunks) + offline() + careful());
+    }
+
+    private Answer check(boolean here, double x, double z, There there) {
+        Answer wrong = check(here, x, z, there.gap());
+        return wrong == null && (there.length() < 0 || there.length() > 100_000) ? no("Give a lane length from 1 to 100000 chunks.") : wrong;
     }
 
     private Answer check(boolean here, double x, double z, int gap) {
@@ -223,7 +235,7 @@ public final class FlightTasks implements Tasks {
         double seconds = (legs.length() + legs.after()) / pace;
         fly(pattern(legs, legs.start(), true));
         return yes(String.format(Locale.ROOT, "Searching %,d x %,d chunks with gap %d. That is about %s of flying, and %s to get there.", box.width(), box.depth(),
-                chunks, Times.text(seconds), from == null ? "some time" : Times.text(from.distance(legs.start()) / pace)) + offline());
+                chunks, Times.text(seconds), from == null ? "some time" : Times.text(from.distance(legs.start()) / pace)) + offline() + careful());
     }
 
     private static Box box(double x1, double z1, double x2, double z2) { return Box.of(chunk(x1), chunk(z1), chunk(x2), chunk(z2)); }
@@ -404,6 +416,36 @@ public final class FlightTasks implements Tasks {
         return OptionalLong.of(Math.round((legs.length() + legs.after()) / pace));
     }
 
+    @Override public double pace() { return pace; }
+
+    /** What the rest of the way takes, or null when there is no end or it can't be told. A trip through the nether counts for itself. */
+    private Way rest() {
+        Flight now = flight;
+        Vec2 from = place();
+        return now == null || from == null || pilot.trip() != null || !current.equals(dimension) ? null : Way.of(pilot.state(), pilot.items(), now.left(from), pace);
+    }
+
+    /** For the answer to an order. Whoever gave it knows it then. */
+    private String careful() {
+        Way way = rest();
+        if (way == null || way.enough()) return "";
+        warned = true;
+        save();
+        return " Careful: that probably won't last. To be safe it should have " + way.missing() + ".";
+    }
+
+    /** Once for each task, when it wasn't in the answer already. */
+    private void warnOnce(PilotState s) {
+        Way way = warned || s.playerInControl() || !s.gliding() ? null : rest();
+        low = way == null || way.enough() ? 0 : low + 1;
+        if (low < LOW_SECONDS) return;
+        low = 0;
+        warned = true;
+        save();
+        news.tell(true, Tone.WARNING, "It probably won't last that far", String.format(Locale.ROOT, "There are %,d blocks to go, about %s. To be safe it should have %s.", Math.round(way.blocks()), Times.text(way.seconds()), way.missing()),
+                dimension, s.x(), s.z());
+    }
+
     @Override public double[] plan(int points) {
         Flight now = flight;
         if (now == null || points <= 0) return new double[0];
@@ -432,6 +474,7 @@ public final class FlightTasks implements Tasks {
         }
         Flight now = flight;
         if (now != null) for (Flight.Event e : now.events()) happened(e);
+        if (isIn(s)) warnOnce(s);
     }
 
     /** A task is for one dimension. In another one, after dying or a portal, it waits. */
@@ -524,7 +567,8 @@ public final class FlightTasks implements Tasks {
         rememberTrail();
         next.onSave(this::save);
         dimension = current;
-        toldWaiting = false;
+        toldWaiting = warned = false;
+        low = 0;
         flight = next;
         paused = false;
         pilot.follow(next);
@@ -552,6 +596,7 @@ public final class FlightTasks implements Tasks {
         s.dimension = dimension;
         s.paused = paused;
         s.loggedOut = loggedOut;
+        s.warned = warned;
         s.backAt = backAt;
         s.height = height;
         s.leaveZigzags = leaveZigzags;

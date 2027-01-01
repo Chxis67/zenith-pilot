@@ -115,7 +115,7 @@ public final class Demo {
         Runnable look = () -> {
             double[] p = at(flown + (System.currentTimeMillis() - begin) / 1000.0 * SPEED);
             boolean queue = mode.equals("queue");
-            state[0] = new PilotState("DemoPilot", now[1] && !queue, queue, queue ? 214 : 0, false, now[1], now[0], "overworld", p[0], 212 + 9 * Math.sin(System.currentTimeMillis() / 4000.0), p[1],
+            state[0] = new PilotState("DemoPilot", now[1] && !queue, queue, queue ? 214 : 0, false, now[1], now[0], mode.equals("nether") ? "the_nether" : "overworld", p[0], 212 + 9 * Math.sin(System.currentTimeMillis() / 4000.0), p[1],
                 (float) p[2], SPEED + Math.sin(System.currentTimeMillis() / 3000.0), 20, 18, 7, 361, 212, 2, queue ? "Waiting in the queue" : now[0] ? "Paused, circling in the air" : "Spiral, lane 25, gap 40",
                 mode.equals("paused") ? "Few rockets left. It lands at 16." : null);
         };
@@ -134,7 +134,16 @@ public final class Demo {
             @Override public void pause(boolean paused) { }
             @Override public boolean paused() { return now[0]; }
             @Override public void flyAbove(int y) { }
-            @Override public List<Item> items() { return DemoItems.ALL; }
+            @Override public List<Item> items() { return mode.equals("kit") ? DemoItems.kit() : DemoItems.ALL; }
+            @Override public String refuseTrip(double x, double z) {
+                PilotState s = state();
+                if (!s.online() || s.inQueue()) return "The account isn't in the world.";
+                if (!s.dimension().endsWith("overworld")) return "A trip has to start in the overworld.";
+                var trip = dev.chxis.zenithpilot.core.NetherTrip.of(s.x(), s.z(), x, z, items());
+                if (trip.blocks() < 30_000) return String.format(java.util.Locale.ROOT, "That is %,.0f blocks away, and below 30,000 the portals take longer than the way.", trip.blocks());
+                return trip.enough() ? null : "Something is missing: " + trip.missing() + ".";
+            }
+            @Override public String warnTrip(double x, double z) { return "The map doesn't know the land there. If it is sea, it will probably come out in a cave under it."; }
             @Override public int heldSlot() { return 37; }
             @Override public PilotState state() {
                 look.run();
@@ -146,7 +155,11 @@ public final class Demo {
                 System.out.println(text);
                 return new Answer(true, text);
             }
-            @Override public Answer flyTo(double x, double z, After after) { return ok("Flying to " + (int) x + ", " + (int) z + ", then " + after.name().toLowerCase() + "."); }
+            @Override public Answer flyTo(double x, double z, There t) { return ok("Flying to " + (int) x + ", " + (int) z + ", then " + t.after().name().toLowerCase() + ", gap " + t.gap() + "."); }
+            @Override public Answer goThroughNether(double x, double z, There t) {
+                String why = pilot.refuseTrip(x, z);
+                return why != null ? new Answer(false, why) : ok("Through the nether to about " + (int) x + ", " + (int) z + ", then " + t.after().name().toLowerCase() + ", gap " + t.gap() + ".");
+            }
             @Override public Answer spiral(double x, double z, int gap) { return ok("Spiral around " + (int) x + ", " + (int) z + " with gap " + gap + "."); }
             @Override public Answer lanes(double x, double z, int gap, int length, float yaw) { return ok("Lanes with gap " + gap + ", " + length + " chunks long, yaw " + yaw + "."); }
             @Override public Answer box(double x1, double z1, double x2, double z2, int gap) { return ok("Searching the box with gap " + gap + "."); }
