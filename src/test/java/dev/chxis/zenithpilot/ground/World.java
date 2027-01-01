@@ -339,7 +339,13 @@ final class World implements Game {
     private int wet(Cell c, Map<Cell, Integer> level) { return real(c) != Kind.WATER ? 0 : base.at(c) == Kind.WATER ? 9 : level.getOrDefault(c, 0); }
 
     private void swim(Act a) {
-        double r = Math.toRadians(a.yaw()), push = a.forward() ? 0.02 : 0;
+        double r = Math.toRadians(a.yaw()), push = !a.forward() ? 0 : a.sneak() && onGround ? 0.006 : 0.02;
+        // What runs in from the side takes it along, harder than it can walk against while sneaking.
+        Cell in = Cell.at(x, y + 0.01, z);
+        if (at(in.up(1)) != Kind.WATER) for (Side s : Side.FLAT) if (at(in.to(s)) == Kind.WATER && at(in.to(s).up(1)) == Kind.WATER) {
+            vx -= s.x * 0.014;
+            vz -= s.z * 0.014;
+        }
         vx -= Math.sin(r) * push;
         vz += Math.cos(r) * push;
         vy += a.jump() ? 0.04 : a.sneak() ? -0.04 : 0;

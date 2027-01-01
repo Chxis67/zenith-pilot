@@ -35,7 +35,7 @@ public final class SeaUp {
     static final int DEEPEST = 32;
     /** Sand and gravel that lies on the floor and comes down first. */
     private static final int LOOSE = 5, PIT = 3, BY_HAND = 2;
-    private static final int BREATH = 300, SPARE = 60, WAITS = 1200, FLOATS = 400, POURS = 200, STUCK = 40, NO_ANSWER = 40, LONGEST_BACK = 3600;
+    private static final int BREATH = 300, SPARE = 60, WAITS = 1200, FLOATS = 400, POURS = 200, STUCK = 40, NO_ANSWER = 40, LOGIN = 60, LONGEST_BACK = 3600;
     /** Blocks in a tick, slower than it really is. */
     private static final double RISES = 0.13, SINKS = 0.1;
     private static final double BESIDE = 0.15;
@@ -258,7 +258,7 @@ public final class SeaUp {
     private Act swim(Game g, Cell feet, Now now) {
         if (column == null) {
             column = feet;
-            since = ticks;
+            since = ticks + LOGIN; // right after a login it can't move yet
             floated = 0;
             if (step == null) below(g, feet);
         }
@@ -269,7 +269,7 @@ public final class SeaUp {
         doing = "Swimming up through the sea";
         if (g.y() > highest + 0.3) {
             highest = g.y();
-            since = ticks;
+            since = Math.max(since, ticks);
         }
         double up = top < 0 ? Double.POSITIVE_INFINITY : top - g.eye(), low = step == null ? Double.POSITIVE_INFINITY : g.y() - step.y();
         boolean blocked = top < 0 || ticks - since > STUCK, late = up / RISES > now.breath - SPARE / 3;
@@ -354,7 +354,8 @@ public final class SeaUp {
         if (++turned > LONGEST_BACK) return failed(g, back + ", and it couldn't get back down");
         if (feet.equals(step) && side != null) {
             Cell in = feet.to(side);
-            Act middle = middle(g, feet);
+            // What runs in pushes it to the wall, harder than it can walk, until the sea is shut out.
+            Act middle = g.at(feet) == Kind.WATER ? null : middle(g, feet);
             if (middle != null) return middle;
             if (!g.at(in.up(1)).full()) return backHand(g, hands.close(g, in.up(1)));
             if (g.at(feet) == Kind.WATER || g.at(in) == Kind.WATER) return Act.still(g); // it runs dry
@@ -365,7 +366,7 @@ public final class SeaUp {
         Cell to = next(g, feet, door);
         if (to != null) return feet.equals(step) && !settled ? Act.still(g) : Walk.to(g, to, feet);
         // After a disconnect it only sees that the steps go on behind there.
-        if (closed.isEmpty()) for (Side s : Side.FLAT) if (g.at(feet.to(s).up(-1)).free() && g.at(feet.to(s)).full()) closed.addAll(List.of(feet.to(s).up(1), feet.to(s)));
+        if (closed.isEmpty()) for (Side s : Side.FLAT) if (g.at(feet.to(s)).full() && (g.at(feet.to(s).up(-1)).free() || g.at(feet.to(s).to(s)).free())) closed.addAll(List.of(feet.to(s).up(1), feet.to(s)));
         for (Cell c : closed) if (g.at(c).full() && feet.distance(c) < 3) {
             Act middle = middle(g, feet);
             return middle != null ? middle : waits(c) ? Act.still(g) : backHand(g, hands.dig(g, c));

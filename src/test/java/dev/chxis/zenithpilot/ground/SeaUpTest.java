@@ -53,7 +53,7 @@ class SeaUpTest {
 
     @Test void upThroughTheSea() {
         Map<String, Integer> why = new TreeMap<>();
-        int up = 0, down = 0, least = 300;
+        int up = 0, down = 0, least = 300, logins = 0;
         long ticks = 0;
         for (int run = 0; run < RUNS; run++) {
             Random r = new Random(run);
@@ -76,6 +76,9 @@ class SeaUpTest {
                 if (cuts && r.nextInt(s.doing().startsWith("Swimming") ? 60 : 600) == 0) {
                     w.cut(false);
                     s = new SeaUp(door, c -> true, 6);
+                    // It can't move right after the login.
+                    for (int i = 0; i < 50; i++) s.tick(w, true, new SeaUp.Now(w.breath, true, true, false, false));
+                    logins++;
                 }
                 String at = "run " + run + ", floor at " + sea.bed + ", tick " + t + " at " + w.x + " " + w.y + " " + w.z + ", " + s.doing();
                 try {
@@ -94,12 +97,12 @@ class SeaUpTest {
                 assertEquals(TOP, w.y, 0.01, at);
             } else {
                 down++;
-                why.merge(s.why(), 1, Integer::sum);
+                why.merge((cuts ? "after a login: " : "") + s.why(), 1, Integer::sum);
                 // The way back into the portal is there.
                 if (!cuts) assertEquals(door, Walk.feet(w), at);
             }
         }
-        System.out.println("sea: " + up + " up, " + down + " back, " + ticks / 20 / Math.max(1, up) + " seconds each, least breath " + least);
+        System.out.println("sea: " + up + " up, " + down + " back, " + ticks / 20 / Math.max(1, up) + " seconds each, least breath " + least + ", logins " + logins);
         why.forEach((k, v) -> System.out.println("sea:    " + v + " x " + k));
         assertTrue(up > RUNS / 3);
     }
