@@ -36,7 +36,7 @@ In the branch `website`, which comes into `main` together with `sky-portal`.
 ## Hunting
 
 - [ ] **A base finder in the nether.** Follow trails there, and check the places where a portal was probably used to skip ahead: more land loaded around one spot, also when the trail goes on. It notes what it finds and goes on.
-- [ ] **Skip what is already searched.** A new spiral, lanes or box leaves out the land it has searched before: it ends a lane early, or begins it later, when all of what is left there is known. Crossing a small known piece is fine when going around it would take longer. A narrow trail through unknown land doesn't count as searched. The time it says before the start counts only what is left, and a switch turns this off to search everything again.
+- [ ] **Skip what is already searched.** A new spiral, lanes or box leaves out the land it has searched before: it ends a lane early, or begins it later, when all of what is left there is known. Crossing a small known piece is fine when going around it would take longer. A narrow trail through unknown land doesn't count as searched. The time it says before the start counts only what is left, and a switch turns this off to search everything again. That matters when it comes back after a long time, because somebody may have built there since. So land that was seen too long ago should count as new again.
 - [ ] **Circle around a find once**, to see all of it, and then go on.
 - [ ] **Say what a find is**: a farm, a ruin, a stash or a big base. Now there are stashes and bases, each normal or big, with the reasons.
 - [ ] **Fewer false finds.** Each find gets a score for how sure it is, and Discord only hears about the surer ones. The rest stays on the website.
