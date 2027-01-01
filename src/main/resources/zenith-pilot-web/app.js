@@ -924,6 +924,7 @@ function listen() {
   $('job-more').addEventListener('toggle', () => localStorage.setItem('job-more', $('job-more').open));
   $('kept').open = localStorage.getItem('kept') === 'true';
   $('kept').addEventListener('toggle', () => localStorage.setItem('kept', $('kept').open));
+  $('days').addEventListener('toggle', loadDays);
   $('trip-stop').addEventListener('click', () => {
     $('trip-sure').hidden = false;
     $('trip-no').focus();
@@ -974,7 +975,10 @@ function tick() {
   if (ticks % 5 === 2) loadRoute();
   if (ticks % 5 === 4) card?.load?.();
   if (ticks % 15 === 0) loadLeads();
-  if (ticks % 15 === 1) loadToday();
+  if (ticks % 15 === 1) {
+    loadToday();
+    loadDays();
+  }
   if (ticks % 15 === 3) loadLikely();
   if (ticks % 5 === 3) loadPortals();
   ticks++;
@@ -996,6 +1000,21 @@ async function loadToday() {
     return at;
   }));
 }
+
+/** Only when they are open, and then once with each look at today. */
+const loadDays = () => quietly(async () => {
+  if (!$('days').open) return;
+  const {days} = await ask('/api/days');
+  $('days-list').hidden = !days.length;
+  const day = (at, more) => new Date(at).toLocaleString('en-GB', {day: 'numeric', month: 'short', ...more});
+  $('days-rows').replaceChildren(...days.map(d => {
+    const row = make('tr');
+    row.append(...[day(d.from, {hour: '2-digit', minute: '2-digit'}), number(d.blocks), number(d.finds), number(d.elytras), number(d.rockets)].map(text => make('td', text)));
+    return row;
+  }));
+  $('days-text').textContent = days.length ? `Elytras are those used up. Nothing is known from before ${day(days.at(-1).from, {year: 'numeric'})}. Days are kept for a year.`
+    : 'None yet. Days are kept from now on, for a year. Today is the first one, and shows up here when it is over.';
+});
 
 let shownScale;
 function showScale() {

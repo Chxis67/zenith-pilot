@@ -144,7 +144,7 @@ Discord pings you once when 2 good elytras (with the one it wears), 32 rockets o
 
 ## The daily summary
 
-Every day at 20:00 Discord gets a message with what the last day gave and cost: blocks flown, stashes and bases, durability, rockets, times it left the server, and how long the good elytras last at that pace. `.pilot today` and "Today" on the website show it so far. `.pilot summary <hour>` changes the hour, `.pilot summary off` turns the message off. The numbers are kept in `diary.json`.
+Every day at 20:00 Discord gets a message with what the last day gave and cost: blocks flown, stashes and bases, durability, rockets, times it left the server, and how long the good elytras last at that pace. `.pilot today` and "Today" on the website show it so far. `.pilot summary <hour>` changes the hour, `.pilot summary off` turns the message off. The numbers are kept in `diary.json`. "Earlier days" under "Today" lists the days before, with blocks, finds, and elytras and rockets used. They are kept for a year in `diary-days.json`, beginning with the day this version is installed. Nothing is known about the days before that.
 
 ## Bringing in a Xaero map
 

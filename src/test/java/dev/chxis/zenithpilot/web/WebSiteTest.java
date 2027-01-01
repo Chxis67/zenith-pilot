@@ -83,7 +83,7 @@ class WebSiteTest {
     private static JsonNode json(HttpResponse<String> answer) { return WebSettings.JSON.readTree(answer.body()); }
 
     @Test void nothingWithoutLogin() throws Exception {
-        for (String path : List.of("/api/state", "/api/items", "/api/plan", "/api/finds", "/api/leads?dimension=overworld", "/api/route", "/api/tiles", "/api/estimate", "/api/nether?x=1&z=1", "/api/today", "/api/portals?dimension=overworld&x1=0&z1=0&x2=1&z2=1&apart=0", "/tile/terrain/overworld/1/0/0.png", "/item-pack/index.json", "/item-pack/b1.png?v=1", "/other")) {
+        for (String path : List.of("/api/state", "/api/items", "/api/plan", "/api/finds", "/api/leads?dimension=overworld", "/api/route", "/api/tiles", "/api/estimate", "/api/nether?x=1&z=1", "/api/today", "/api/days", "/api/portals?dimension=overworld&x1=0&z1=0&x2=1&z2=1&apart=0", "/tile/terrain/overworld/1/0/0.png", "/item-pack/index.json", "/item-pack/b1.png?v=1", "/other")) {
             var answer = send(to(path));
             assertEquals(401, answer.statusCode(), path);
             assertFalse(answer.body().contains("Tester"));
@@ -155,6 +155,15 @@ class WebSiteTest {
         assertEquals(List.of("go on with 1700000000123"), asked);
         for (String bad : List.of("", ",\"at\":\"1\"", ",\"at\":0", ",\"at\":1e300")) assertEquals(400, send(post("/api/do", "{\"do\":\"continue\"" + bad + "}").header("Cookie", cookie)).statusCode(), bad);
         assertEquals(401, send(post("/api/do", "{\"do\":\"continue\",\"at\":5}")).statusCode());
+    }
+
+    @Test void theDaysBeforeToday() throws Exception {
+        String cookie = login();
+        assertEquals("[]", json(send(to("/api/days").header("Cookie", cookie))).path("days").toString());
+        Files.writeString(folder.resolve("diary-days.json"), "[{\"day\":{\"from\":5000,\"seconds\":70,\"blocks\":1999.6,\"elytras\":1,\"rockets\":8},\"finds\":2},{\"day\":{\"from\":9000,\"seconds\":1,\"blocks\":3},\"finds\":0}]");
+        site.count(new dev.chxis.zenithpilot.task.Diary(folder, new dev.chxis.zenithpilot.task.Disk((text, e) -> { }), List::of, java.time.ZoneOffset.UTC, d -> { }));
+        assertEquals("[{\"from\":9000,\"blocks\":3,\"finds\":0,\"elytras\":0,\"rockets\":0},{\"from\":5000,\"blocks\":2000,\"finds\":2,\"elytras\":1,\"rockets\":8}]",
+            json(send(to("/api/days").header("Cookie", cookie))).path("days").toString());
     }
 
     @Test void travelMenu() throws Exception {

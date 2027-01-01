@@ -12,6 +12,10 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
 import java.util.OptionalDouble;
 import java.util.function.Consumer;
 
@@ -22,6 +26,8 @@ public final class Diary {
     /** Faster than this is a teleport, and more wear than this in a second is another elytra. */
     private static final double FASTEST = 120;
     private static final int MOST_WEAR = 20, MOST_ROCKETS = 4;
+    /** Days that are over are kept this long, in days. */
+    private static final int YEAR = 366;
     /** What one new elytra gives before it is changed at 4 %. */
     private static final int ELYTRA = 432, USED_UP = 17;
     /** Less than this says nothing about how long the elytras last. */
@@ -68,18 +74,26 @@ public final class Diary {
         Integer hour;
     }
 
-    private final Path file;
+    /** A day that is over. @param finds stashes and bases in it */
+    public record Past(Day day, int finds) {
+        private boolean valid() { return day != null && day.from > 0 && day.seconds > 0 && Double.isFinite(day.blocks); }
+    }
+
+    private final Path file, pastFile;
     private final Disk disk;
     private final Finds finds;
     private final Consumer<Day> summary;
     private final ZoneId zone;
     private final Saved saved;
+    /** Oldest first. */
+    private List<Past> past;
     private PilotState last;
     private int unsaved;
 
     /** @param summary told once a day, unless it is turned off or nothing was flown */
     public Diary(Path folder, Disk disk, Finds finds, ZoneId zone, Consumer<Day> summary) throws IOException {
         this.file = folder.resolve("diary.json");
+        this.pastFile = folder.resolve("diary-days.json");
         this.disk = disk;
         this.finds = finds;
         this.zone = zone;
@@ -92,6 +106,24 @@ public final class Diary {
         }
         saved = read == null ? new Saved() : read;
         if (saved.hour != null && (saved.hour < OFF || saved.hour > 23)) saved.hour = null;
+        past = readPast();
+    }
+
+    /** What can't be read is put aside, and never keeps the rest from starting. */
+    private List<Past> readPast() {
+        if (Files.notExists(pastFile)) return List.of();
+        try {
+            Past[] read = GSON.fromJson(Files.readString(pastFile), Past[].class);
+            if (read != null) return Arrays.stream(read).filter(p -> p != null && p.valid()).sorted(Comparator.comparingLong(p -> p.day.from)).toList();
+        } catch (JsonParseException | IOException e) {
+            disk.problem("The days before today couldn't be read", e);
+        }
+        try {
+            Files.move(pastFile, pastFile.resolveSibling(pastFile.getFileName() + ".damaged-" + System.currentTimeMillis()));
+        } catch (IOException e) {
+            disk.problem("The file with the days before today couldn't be put aside", e);
+        }
+        return List.of();
     }
 
     /** Once a second while the account is in the world. */
@@ -126,11 +158,23 @@ public final class Diary {
     private void turn(long now) {
         if (saved.day != null && now < saved.until) return;
         Day done = saved.day;
+        // Before the new day is saved, so a crash in between can't lose it.
+        if (done != null && done.seconds > 0) keep(new Past(done, found(done, now)), now);
         saved.day = new Day();
         saved.day.from = now;
         saved.until = next(now);
         save();
         if (done != null && done.seconds > 0 && hour() != OFF) summary.accept(done);
+    }
+
+    private void keep(Past p, long now) {
+        List<Past> all = new ArrayList<>(past);
+        // After such a crash it is in there already.
+        all.removeIf(o -> o.day.from == p.day.from || now - o.day.from > YEAR * 86_400_000L);
+        all.add(p);
+        past = List.copyOf(all);
+        String text = GSON.toJson(past);
+        disk.replace(pastFile, () -> text);
     }
 
     private int hour() { return saved.hour == null ? USUAL_HOUR : saved.hour; }
@@ -143,6 +187,9 @@ public final class Diary {
 
     /** So far, or null before anything was flown. */
     public synchronized Day today() { return saved.day == null ? null : saved.day.copy(); }
+
+    /** The days before today, newest first. Only those that something is known about. */
+    public synchronized List<Past> before() { return past.reversed(); }
 
     /** @param hour of the day, or -1 for no summary */
     public synchronized Answer every(int hour, long now) {

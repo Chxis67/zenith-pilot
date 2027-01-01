@@ -231,6 +231,7 @@ public final class WebSite {
             case "/api/items" -> json(exchange, 200, inventory.list(named(), pilot.items(), pilot.heldSlot()));
             case "/api/plan" -> json(exchange, 200, plan());
             case "/api/today" -> json(exchange, 200, today());
+            case "/api/days" -> json(exchange, 200, days());
             case "/api/finds" -> json(exchange, 200, finds());
             case "/api/leads" -> json(exchange, 200, leads(query(exchange)));
             case "/api/likely" -> json(exchange, 200, likely(query(exchange)));
@@ -636,6 +637,15 @@ public final class WebSite {
         out.put("from", d.from()).put("seconds", d.seconds()).put("blocks", Math.round(d.blocks())).put("wear", d.wear()).put("elytras", d.elytras())
             .put("rockets", d.rockets()).put("left", d.left()).put("finds", diary.found(d, System.currentTimeMillis()));
         Diary.lasts(d, pilot.state()).ifPresent(s -> out.put("lasts", Math.round(s)));
+        return out;
+    }
+
+    /** The days before today, newest first. */
+    private ObjectNode days() {
+        ObjectNode out = named();
+        var list = out.putArray("days");
+        if (diary != null) for (Diary.Past p : diary.before()) list.addObject().put("from", p.day().from()).put("blocks", Math.round(p.day().blocks())).put("finds", p.finds())
+            .put("elytras", p.day().elytras()).put("rockets", p.day().rockets());
         return out;
     }
 

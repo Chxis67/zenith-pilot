@@ -112,6 +112,56 @@ class DiaryTest {
         assertEquals(1, d.found(d.today(), t + 10));
     }
 
+    @Test void daysThatAreOverAreKept() throws IOException {
+        Diary d = diary("UTC");
+        assertTrue(d.before().isEmpty());
+        long t = time("2026-12-30T10:00:00Z");
+        d.tick(at(0, 400, 3, 64, false), t);
+        d.tick(at(30, 400, 3, 62, false), t + 1000);
+        finds.add(new Finds.Find(t + 500, "minecraft:overworld", 0, 0, 0, "Stash", "", false));
+        assertTrue(d.before().isEmpty());
+        // Off for some days, and those don't show up.
+        d.tick(at(30, 400, 3, 62, false), time("2027-01-04T10:00:00Z"));
+        d.tick(at(70, 400, 2, 62, false), time("2027-01-04T10:00:01Z"));
+        d.tick(at(70, 400, 2, 62, false), time("2027-01-04T20:00:00Z"));
+        disk.awaitDone();
+        List<Diary.Past> days = diary("UTC").before();
+        assertEquals(List.of(time("2027-01-04T10:00:00Z"), t), days.stream().map(p -> p.day().from()).toList());
+        assertEquals(List.of(0, 1), days.stream().map(Diary.Past::finds).toList());
+        assertEquals(40, days.get(0).day().blocks(), 1e-6);
+        assertEquals(1, days.get(0).day().elytras());
+        assertEquals(2, days.get(1).day().rockets());
+        // Kept for about a year.
+        d.tick(at(70, 400, 2, 62, false), time("2028-01-02T20:00:00Z"));
+        assertEquals(2, d.before().size());
+        assertEquals(time("2027-01-04T20:00:00Z"), d.before().get(0).day().from());
+    }
+
+    @Test void aCrashWhileTheDayChangesCountsItOnce() throws IOException {
+        Diary d = diary("UTC");
+        d.tick(at(0, 400, 3, 64, false), time("2026-12-30T10:00:00Z"));
+        d.save();
+        disk.awaitDone();
+        String before = Files.readString(folder.resolve("diary.json"));
+        d.tick(at(0, 400, 3, 64, false), time("2026-12-30T20:00:00Z"));
+        disk.awaitDone();
+        Files.writeString(folder.resolve("diary.json"), before);
+        Diary again = diary("UTC");
+        again.tick(at(0, 400, 3, 64, false), time("2026-12-30T20:00:05Z"));
+        assertEquals(1, again.before().size());
+    }
+
+    @Test void brokenDaysArePutAside() throws IOException {
+        Path file = folder.resolve("diary-days.json");
+        Files.writeString(file, "[null,{\"finds\":2},{\"day\":{\"from\":5,\"seconds\":7,\"blocks\":9},\"finds\":1}]");
+        assertEquals(1, diary("UTC").before().size());
+        Files.writeString(file, "[{\"day\":");
+        List<String> problems = new ArrayList<>();
+        assertTrue(new Diary(folder, new Disk((text, e) -> problems.add(text)), () -> finds, ZoneId.of("UTC"), told::add).before().isEmpty());
+        assertEquals(1, problems.size());
+        try (var all = Files.list(folder)) { assertTrue(all.anyMatch(f -> f.getFileName().toString().startsWith("diary-days.json.damaged-"))); }
+    }
+
     @Test void aBrokenFileBeginsAgain() throws IOException {
         Files.writeString(folder.resolve("diary.json"), "{\"day\":");
         assertNull(diary("UTC").today());
