@@ -45,7 +45,7 @@ public final class Foot {
         // In every tick, because a step can wait for the server for seconds. After a totem it is weak anyway and heals, but not while something goes on hitting it.
         if (n.known && !n.body.inLava() && !n.falling && !n.harmed && n.body.hurting()) {
             if (n.shaken && n.sinceHurt < n.sinceTotem - TOTEM_NEWS) return new Next(What.LEAVE, "something still hit it after a totem", 0, true, Care.Do.NOTHING, false);
-            if (!n.shaken && n.body.health() <= n.outAt) return weak(n);
+            if (!n.shaken && n.body.health() + n.body.extra() <= n.outAt) return weak(n);
         }
         // The fire of the last login doesn't wait for the world either.
         boolean soon = n.known && (n.harmed && n.body.health() <= n.outAt || Care.saves(n.body, n.carried));

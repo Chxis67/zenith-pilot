@@ -116,11 +116,11 @@ final class Care {
         // An effect lasts over a logout, and here is something against it. After a hard hit it is better to be gone.
         boolean apples = now.bag().enchanted() + now.bag().apples() > 0;
         if (apples && (seeps() ? health > LAST_MEAL : goesOn() && health > LAST && ticks - saves[saved % SAVES] > SAVES_WITHIN)) return null;
-        String left = "Only " + (int) Math.ceil(body.health()) + " health left";
+        String left = "Only " + (int) Math.ceil(health) + " health left";
         // In lava and on fire that is the very last thing to do: whoever joins again is still in it.
         if (now.inLava() || body.burning()) return health <= LAST && body.fireproof() == 0 ? left + (now.inLava() ? ", and it is in lava" : ", and it is burning") : null;
         // The fire is out, so it is over. And the news that a totem went off may come right after that of the health it left us with.
-        return ticks - burntAt <= STILL_HURT || ticks - inHandAt <= NEWS_APART || ticks - poppedAt < LEAVE_ANYWAY || body.health() > LOW ? null : left + ", and no totem";
+        return ticks - burntAt <= STILL_HURT || ticks - inHandAt <= NEWS_APART || ticks - poppedAt < LEAVE_ANYWAY || health > LOW ? null : left + ", and no totem";
     }
 
     /** Something just hit us, and it wasn't fire. Then it gets away before it stops to eat. */

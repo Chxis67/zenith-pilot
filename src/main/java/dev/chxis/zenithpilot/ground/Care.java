@@ -53,7 +53,7 @@ public final class Care {
         if (b.inLava && !b.fireproof) return c.enchanted > 0 ? Do.ENCHANTED : c.firePotions > 0 ? Do.FIRE_POTION : b.extra <= 0 && c.apples > 0 ? Do.APPLE : Do.OUT;
         // A meal takes longer than the next hits.
         boolean fresh = sinceApple < APPLE_WAIT;
-        if (b.health <= outAt && b.hurting && !b.falling) {
+        if (b.health + b.extra <= outAt && b.hurting && !b.falling) {
             if (!harmed) return Do.OUT;
             if (b.burns()) return burning(b, c, sinceApple);
             if (!fresh && c.enchanted + c.apples > 0) return c.enchanted > 0 ? Do.ENCHANTED : Do.APPLE;

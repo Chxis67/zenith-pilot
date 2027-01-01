@@ -192,8 +192,8 @@ public final class GroundWork extends Module implements Sky {
     private static final int DASH = 60;
     private Swim swim = new Swim();
     /** Zenith keeps how long an effect lasted when it came, not how much is left. */
-    private PotionEffect fire;
-    private long fireEnds;
+    private PotionEffect fire, gold;
+    private long fireEnds, goldEnds;
     private Work work = Work.BUSY;
     private String why = "";
     /** The last input the server got has a movement key down, and then nobody can click in the inventory. */
@@ -532,6 +532,17 @@ public final class GroundWork extends Module implements Sky {
         burns.tick(BOT.isTouchingLava(), at(Walk.at(this, x(), y(), z())) == Kind.FIRE, body().burning());
         health();
         fireTicks();
+        goldTicks();
+    }
+
+    /** Ticks for which its golden hearts last. */
+    private int goldTicks() {
+        var now = CACHE.getPlayerCache().getThePlayer().getPotionEffectMap().get(Effect.ABSORPTION);
+        if (now != gold) {
+            gold = now;
+            goldEnds = now == null ? 0 : System.currentTimeMillis() + now.getDuration() * 50L;
+        }
+        return now == null ? 0 : (int) Math.clamp((goldEnds - System.currentTimeMillis()) / 50, 0, Integer.MAX_VALUE);
     }
 
     /** Ticks of fire resistance left. */
@@ -1522,8 +1533,24 @@ public final class GroundWork extends Module implements Sky {
         boolean totem = Bag.totem(Bag.item(Bag.OFFHAND));
         if ((!totem || body.health() < FULL) && ++waitFull < FULL_WAIT) return still("Getting healthy before it goes through");
         // On the way out of the nether there is nothing better than going on.
-        return (!totem || body.health() < FIT) && !nether() && finished(Work.NEVER, totem ? "It isn't healthy enough to go through" : "It needs a totem in the other hand to go through");
+        if ((!totem || body.health() < FIT) && !nether()) return finished(Work.NEVER, totem ? "It isn't healthy enough to go through" : "It needs a totem in the other hand to go through");
+        return golden(body);
     }
+
+    /** Extra hearts for what is on the other side, as the very last thing, because they last two minutes. Going in comes first when something is at it. */
+    private boolean golden(Care.Body body) {
+        if (Eat.carried().enchanted() <= GOLD_KEPT || body.extra() >= GOLD && goldTicks() > GOLD_LASTS || sinceApple < GOLD_NEWS || eat.failed() > 1) return false;
+        if (fly.hits().any() || hitter() != null || !sky.quiet()) return false;
+        if (!meal(Care.Do.ENCHANTED) && !eat.rests()) return false;
+        fly.doing("Eating an enchanted apple before it goes through");
+        return true;
+    }
+    /** Enchanted apples that are left for emergencies. */
+    private static final int GOLD_KEPT = 8;
+    /** With so much extra health for so many ticks it doesn't need another one. */
+    private static final int GOLD = 8, GOLD_LASTS = 400;
+    /** Ticks after an apple in which the server tells what it did. */
+    private static final int GOLD_NEWS = 100;
 
     /** It stays where it is, and is still looked after. */
     private boolean finished(Work how, String text) {
@@ -1748,8 +1775,8 @@ public final class GroundWork extends Module implements Sky {
             else other = Math.min(other, d);
         }
         var body = body();
-        // What one with a bow does heals again while it works.
-        if (able && archers == 1 && bow && body.health() + body.extra() >= WELL) archer = Double.POSITIVE_INFINITY;
+        // What one with a bow does heals again while it works, and golden hearts take it first.
+        if ((able && archers == 1 && bow || body.extra() > 0) && body.health() + body.extra() >= WELL) archer = Double.POSITIVE_INFINITY;
         // Nothing gets up to a platform in the air, also in the dark. In a cave it is always dark, and beside a portal it is gone before that matters.
         boolean sky = World.getCurrentDimension().name().contains("overworld") && !shaft() && (config.skyByDay || !this.sky.hangs(order.frame))
             && blocks.top((int) Math.floor(x()), (int) Math.floor(z())) <= y() + ROOF && !(order.trip && lit());

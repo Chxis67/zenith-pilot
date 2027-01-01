@@ -27,6 +27,9 @@ final class Eat {
     /** Meals in a row that didn't work. */
     int failed() { return failed; }
 
+    /** The short time after a meal in which it can't start the next. */
+    boolean rests() { return rest > 0; }
+
     void reset() {
         what = Care.Do.NOTHING;
         rest = failed = 0;

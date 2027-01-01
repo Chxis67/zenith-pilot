@@ -60,7 +60,7 @@ class CareTest {
                 case FIRE_POTION -> assertTrue(c.firePotions() > 0);
                 default -> { }
             }
-            if (b.health() <= 8 && b.hurting() && !b.inLava() && !b.falling()) assertEquals(!b.burning() || b.fireproof(), what == Do.OUT);
+            if (b.health() + b.extra() <= 8 && b.hurting() && !b.inLava() && !b.falling()) assertEquals(!b.burning() || b.fireproof(), what == Do.OUT);
         }
     }
 
