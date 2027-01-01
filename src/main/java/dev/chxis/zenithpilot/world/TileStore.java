@@ -118,6 +118,12 @@ final class TileStore {
         return ages;
     }
 
+    /** When each of the 32 by 32 chunks of a tile on level 1 was seen first, or null when none was. 0 is never. */
+    int[] times(Key key) {
+        Tile tile = look(key);
+        return tile == null ? null : tile.times;
+    }
+
     synchronized void flush() { journal.flush(); }
 
     private static Age age(byte sign) {

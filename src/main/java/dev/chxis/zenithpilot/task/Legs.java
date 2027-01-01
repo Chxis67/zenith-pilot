@@ -38,6 +38,13 @@ final class Legs {
     private double length, depth;
     /** Box from Chxis Tools: how much closer to the far edge its last lane is than here. */
     private double shifted;
+    /** Leaves out what is already searched, as {@link Skip} plans it. Off for everything from before there was that. */
+    private boolean skip;
+    /** Lanes go the other way round since some were left out. */
+    private boolean turned;
+    /** Only with skip: lanes or sides begun, and blocks flown before this leg. */
+    private long count;
+    private double sum;
 
     private Legs() { }
 
@@ -119,7 +126,7 @@ final class Legs {
 
     /** Where the current leg goes. */
     private void aim() {
-        int way = (int) (leg % 4);
+        int way = way();
         toA = a;
         toS = s;
         if (shape == Shape.SPIRAL) {
@@ -137,11 +144,25 @@ final class Legs {
             // The last lane goes no further out than it has to.
             if (shape == Shape.BOX) toS = Math.min(toS, Math.max(depth - gap * 8.0 + shifted, s + laneGap * 8.0));
         }
+        // It may begin right at its end.
+        if (skip && shape != Shape.SPIRAL && way % 2 == 0) trim(toA);
     }
+
+    private int way() { return (int) ((leg + (turned ? 2 : 0)) % 4); }
 
     /** Goes to the next leg. False, and nothing changes, when the box is done. */
     boolean next() {
         if (last()) return false;
+        if (skip) {
+            if (shape == Shape.SPIRAL || leg % 2 == 1) count++;
+            sum += length();
+        }
+        step();
+        return true;
+    }
+
+    /** To the next one in the order without anything left out. */
+    void step() {
         if (shape == Shape.SPIRAL) {
             int way = (int) (leg % 4);
             out[way] = Math.abs(way % 2 == 0 ? toA : toS);
@@ -151,14 +172,89 @@ final class Legs {
         s = toS;
         leg++;
         aim();
-        return true;
     }
 
     /** Whether nothing of the box is left after this leg. */
-    private boolean last() { return shape == Shape.BOX && leg % 2 == 0 && s + laneGap * 8.0 >= depth - 0.5; }
+    boolean last() { return shape == Shape.BOX && leg % 2 == 0 && s + laneGap * 8.0 >= depth - 0.5; }
 
     /** Goes on with lanes beside the box. */
     void leaveBox() { if (shape == Shape.BOX) shape = Shape.LANES; }
+
+    /** The box is done, and the next lane is the first one beside it. */
+    void passBox() {
+        if (!skip) {
+            leaveBox();
+            next();
+            return;
+        }
+        Legs l = copy();
+        while (!l.last()) l.step();
+        over(l.leg + 2, turnedFor(l.leg + 2, -direction()));
+    }
+
+    // Leaving out what is already searched
+
+    boolean skips() { return skip; }
+
+    /** @param flown blocks until now. What was left out already stays left out when it's turned off */
+    void skip(boolean on, double flown) {
+        if (on == skip) return;
+        if (on) {
+            count = lane();
+            sum = flown;
+        }
+        skip = on;
+        if (!on && shape != Shape.SPIRAL && leg % 2 == 0) aim();
+    }
+
+    /** Which way a lane goes: 1 from where the first one begins, -1 back to there. */
+    int direction() { return way() == 0 ? 1 : -1; }
+    boolean turned() { return turned; }
+    /** Whether lanes have to be turned for this one to go that way. */
+    static boolean turnedFor(long lane, int direction) { return direction > 0 != (lane % 4 == 0); }
+
+    /** Begins a box with a later lane. */
+    void begin(long lane, int direction, double from) {
+        while (leg < lane) step();
+        turned = turnedFor(lane, direction);
+        a = from;
+        count = 1;
+        sum = 0;
+        aim();
+    }
+
+    /** This lane ends there, and always a little after its start. */
+    void trim(double to) { toA = direction() > 0 ? Math.max(a + 1, to) : Math.min(a - 1, to); }
+
+    /** From the end of this lane straight to another one further on, beside the box when it has no more. */
+    void over(long lane, boolean turned) {
+        double from = s, at = toA;
+        sum += length();
+        while (leg < lane - 1) {
+            if (last()) leaveBox();
+            step();
+        }
+        this.turned = turned;
+        a = toA = at;
+        s = from;
+    }
+
+    /** A spiral goes on with another side further on. */
+    void jump(long side, double flown) {
+        sum += flown;
+        count++;
+        while (leg < side) step();
+    }
+
+    /** Blocks along the lanes, and across them from the first one's side. */
+    double along(double progress) { return a + direction() * progress; }
+    double beside() { return s; }
+    double near() { return near; }
+    double far() { return far; }
+    int laneGap() { return laneGap; }
+    double boxLength() { return length; }
+    double boxDepth() { return depth; }
+    Vec2 place(double along, double across) { return at(along, across); }
 
     /** The line being flown keeps its place. What comes after it gets the new gap. */
     void setGap(int chunks, double progress) {
@@ -178,7 +274,7 @@ final class Legs {
     int gap() { return gap; }
     long leg() { return leg; }
     /** Counted from 1. A spiral's legs are all lanes. */
-    long lane() { return shape == Shape.SPIRAL ? leg + 1 : leg / 2 + 1; }
+    long lane() { return skip ? count : shape == Shape.SPIRAL ? leg + 1 : leg / 2 + 1; }
     double length() { return Math.abs(toA - a) + Math.abs(toS - s); }
 
     Vec2 start() { return at(a, s); }
@@ -278,17 +374,23 @@ final class Legs {
     }
 
     /** How far from the middle a spiral has searched, on the side where that is least. */
-    private double reach() {
+    double reach() {
         int side = (int) ((leg + 3) % 4);
         double least = Double.MAX_VALUE;
         for (int i = 0; i < 4; i++) least = Math.min(least, out[i] + (i == side ? -seen[i] : seen[i]) * 8.0);
         return least;
     }
 
-    /** The next of 1000, 2000, 5000, 10,000 and so on that a spiral will have searched to every side, and the blocks to fly for that after this leg. */
-    double[] further() {
+    /** The next round number of blocks that a spiral will have searched to every side. */
+    double goal() {
         double goal = 1000, now = reach();
         for (int i = 0; goal <= now; i++) goal *= i % 3 == 1 ? 2.5 : 2;
+        return goal;
+    }
+
+    /** The next of 1000, 2000, 5000, 10,000 and so on that a spiral will have searched to every side, and the blocks to fly for that after this leg. */
+    double[] further() {
+        double goal = goal();
         Legs l = copy();
         double sum = 0;
         for (int i = 0; i < 100_000; i++) {
@@ -301,6 +403,7 @@ final class Legs {
 
     /** Blocks flown before this leg, or NaN when the gap has changed underway or it began as a box, because then that isn't kept. */
     double flown() {
+        if (skip) return sum;
         if (besideBox()) return Double.NaN;
         Legs l = new Legs(shape, x, z, yaw, right, gap);
         l.far = far;
@@ -324,6 +427,7 @@ final class Legs {
     /** About how many blocks of it are flown, also when the gap has changed. Lanes beside a box that is done only count from there on. */
     double flownAbout(double progress) {
         double now = length() - left(progress), lane = far - near;
+        if (skip) return sum + now;
         if (besideBox()) return s <= depth ? 0 : (Math.floor((s - depth) / (laneGap * 16.0)) + (turning() ? 1 : 0)) * lane + now;
         double before = flown();
         return Double.isNaN(before) ? chunks(progress) * 16 / gap : before + now;
@@ -333,12 +437,16 @@ final class Legs {
     boolean covers(double progress, Legs o, double its) {
         if (shape != o.shape || x != o.x || z != o.z || yaw != o.yaw || right != o.right || gap != o.gap) return false;
         if (near != o.near || far != o.far || length != o.length || depth != o.depth || shifted != o.shifted) return false;
+        if (skip != o.skip) return false;
+        // Where a lane ends depends on what was known then.
+        if (skip) return leg != o.leg ? leg > o.leg && sum >= o.sum : a == o.a && s == o.s && toS == o.toS && turned == o.turned && Arrays.equals(out, o.out) && Arrays.equals(seen, o.seen) && progress >= its;
         if (leg != o.leg) return leg > o.leg && !Double.isNaN(flown()) && !Double.isNaN(o.flown());
         return a == o.a && s == o.s && toA == o.toA && toS == o.toS && laneGap == o.laneGap && Arrays.equals(out, o.out) && Arrays.equals(seen, o.seen) && progress >= its;
     }
 
     /** Chunks that are searched. */
     double chunks(double progress) {
+        if (skip) return flownAbout(progress) / 16 * gap;
         double sum = 0;
         for (double[] p : searched(progress)) sum += Math.hypot(p[2] - p[0], p[3] - p[1]) * Math.hypot(p[4] - p[2], p[5] - p[3]);
         return sum / 256;
@@ -353,7 +461,7 @@ final class Legs {
     /** What is searched so far, each as four corners: everything up to the line being flown, and that line up to here. */
     List<double[]> searched(double progress) {
         List<double[]> l = new ArrayList<>();
-        int way = (int) (leg % 4);
+        int way = way();
         double part = clamp(progress / length()), nowA = a + (toA - a) * part, nowS = s + (toS - s) * part;
         if (shape == Shape.SPIRAL) {
             // The line being flown lies on the side that the leg before this one reached, so that side is only searched up to it.
@@ -370,6 +478,8 @@ final class Legs {
         double end = shape == Shape.BOX ? Math.min(depth, before + lane) : before + lane;
         add(l, from, box ? 0 : -seen[0] * 8.0, to, before);
         if (way % 2 == 1) add(l, from, before, to, end);
+        // What is left out at its ends is known already.
+        else if (skip) add(l, way == 0 ? from : nowA, before, way == 0 ? nowA : to, end);
         // The same part of the lane as in share, so the two always fit together.
         else if (part > 0) add(l, way == 0 ? from : to - part * (to - from), before, way == 0 ? from + part * (to - from) : to, end);
         return l;
@@ -392,13 +502,14 @@ final class Legs {
         l.out = out.clone();
         l.seen = seen.clone();
         l.near = near; l.far = far; l.laneGap = laneGap; l.length = length; l.depth = depth; l.shifted = shifted;
+        l.skip = skip; l.turned = turned; l.count = count; l.sum = sum;
         return l;
     }
 
     /** Whether this came whole from a file. */
     boolean valid() {
         return shape != null && gap > 0 && laneGap > 0 && leg >= 0 && out != null && out.length == 4 && seen != null && seen.length == 4
-                && Double.isFinite(x + z + yaw + a + s + toA + toS + near + far + depth + shifted) && length() > 0
+                && Double.isFinite(x + z + yaw + a + s + toA + toS + near + far + depth + shifted + sum) && count >= 0 && length() > 0
                 && (shape != Shape.BOX || depth > 0 && length > 0);
     }
 }

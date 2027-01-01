@@ -26,8 +26,12 @@ public record Job(Kind kind, boolean arriving, double[] back, Lines lines, Trail
      * @param after   the box before these lanes is done
      * @param times   how long its parts take
      * @param box     null when there is no end
+     * @param skips   it leaves out what is already searched. Then all of this only counts what is left
+     * @param over    what it is on the way back to is the next piece of a spiral, and not where it stopped
      */
-    public record Lines(int gap, long lane, long done, double length, double across, double x, double z, boolean after, Times times, Box box) { }
+    public record Lines(int gap, long lane, long done, double length, double across, double x, double z, boolean after, Times times, Box box, boolean skips, boolean over) {
+        public Lines(int gap, long lane, long done, double length, double across, double x, double z, boolean after, Times times, Box box) { this(gap, lane, done, length, across, x, z, after, times, box, false, false); }
+    }
 
     /**
      * Seconds at the usual pace. NaN is not known or doesn't fit this kind.

@@ -14,8 +14,10 @@ public interface Tasks {
      * @param gap    0 lets the pilot choose
      * @param length of each lane, in chunks. 0 is the usual
      * @param yaw    of the first lane, or NaN to go on the way it came
+     * @param all    whether spirals and lanes also search land that is searched already, or null for the usual
      */
-    record There(After after, int gap, int length, float yaw) {
+    record There(After after, int gap, int length, float yaw, Boolean all) {
+        public There(After after, int gap, int length, float yaw) { this(after, gap, length, yaw, null); }
         public There(After after) { this(after, 0, 0, Float.NaN); }
     }
 
@@ -35,6 +37,28 @@ public interface Tasks {
     Answer spiral(double x, double z, int gap);
     Answer lanes(double x, double z, int gap, int laneLengthChunks, float yaw);
     Answer box(double x1, double z1, double x2, double z2, int gap);
+
+    // Leaving out land that is already searched. All of it, or null for the usual
+
+    default Answer spiral(double x, double z, int gap, Boolean all) { return spiral(x, z, gap); }
+    default Answer lanes(double x, double z, int gap, int laneLengthChunks, float yaw, Boolean all) { return lanes(x, z, gap, laneLengthChunks, yaw); }
+    default Answer box(double x1, double z1, double x2, double z2, int gap, Boolean all) { return box(x1, z1, x2, z2, gap); }
+    /**
+     * @param seconds to search it
+     * @param left    the share of it that is left out, from 0 to 1
+     * @param reading the map isn't read yet, so it can be less
+     */
+    record Estimate(OptionalLong seconds, double left, boolean reading) { }
+    default Estimate estimate(double x1, double z1, double x2, double z2, int gap, Boolean all) { return new Estimate(estimate(x1, z1, x2, z2, gap), 0, false); }
+    /** Whether new spirals, lanes and boxes leave it out. */
+    default boolean skips() { return true; }
+    default Answer skip(boolean on) { return new Answer(false, "This can't be changed here."); }
+    /** Whether the one it flies now does, from here on. */
+    default Answer skipNow(boolean on) { return new Answer(false, "This can't be changed here."); }
+    /** How many months land counts as searched, or 0 for always. */
+    default int searchedFor() { return 12; }
+    default Answer searchedFor(int months) { return new Answer(false, "This can't be changed here."); }
+
     /**
      * A spiral, lanes or a box that something else replaced. It never goes on by itself.
      * @param at      when it was replaced, as milliseconds. No two have the same, so it also names one
