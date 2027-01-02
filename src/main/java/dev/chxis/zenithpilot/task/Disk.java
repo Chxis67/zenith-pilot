@@ -41,7 +41,10 @@ public final class Disk {
 
     /** Puts a file that can't be read aside, so nothing in it is lost. @param copy the file itself stays too */
     void aside(Path file, boolean copy, String why, Exception e) {
-        Path to = file.resolveSibling(file.getFileName() + ".damaged-" + System.currentTimeMillis());
+        String name = file.getFileName() + ".damaged-" + System.currentTimeMillis();
+        Path to = file.resolveSibling(name);
+        // Two in the same millisecond would get the same name.
+        for (int i = 2; Files.exists(to) && i < 1000; i++) to = file.resolveSibling(name + "-" + i);
         try {
             if (copy) Files.copy(file, to);
             else Files.move(file, to);

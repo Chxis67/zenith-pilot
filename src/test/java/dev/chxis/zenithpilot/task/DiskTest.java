@@ -91,4 +91,18 @@ class DiskTest {
         disk.awaitDone();
         assertEquals(List.of("a1", "b1", "a2", "b2"), order);
     }
+
+    /** They come faster than the clock changes. */
+    @Test void everyDamagedFileIsKept() throws IOException {
+        Path file = folder.resolve("a.json");
+        for (int i = 0; i < 50; i++) {
+            Files.writeString(file, "" + i);
+            disk.aside(file, false, "Damaged", null);
+        }
+        try (var files = Files.list(folder)) {
+            assertEquals(50, files.count());
+        }
+        assertEquals(50, problems.size());
+        assertTrue(problems.stream().noneMatch(p -> p.contains("couldn't")), problems.toString());
+    }
 }
