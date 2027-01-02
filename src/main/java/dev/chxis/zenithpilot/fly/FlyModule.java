@@ -28,6 +28,7 @@ import dev.chxis.stashfinder.guard.GuardLogic;
 import dev.chxis.zenithpilot.Config;
 import dev.chxis.zenithpilot.core.Course;
 import dev.chxis.zenithpilot.core.Item;
+import dev.chxis.zenithpilot.core.Moment;
 import dev.chxis.zenithpilot.core.Pilot;
 import dev.chxis.zenithpilot.core.PilotState;
 import dev.chxis.zenithpilot.core.Tasks.Answer;
@@ -135,6 +136,7 @@ public final class FlyModule extends Module implements Pilot {
     private final Trail trail = new Trail();
     private final Arrivals arrivals = new Arrivals();
     private final Recorder recorder;
+    private final Witness witness;
     private final GroundWork ground;
     private final NetherWings wings;
     private final TripWork trip;
@@ -174,6 +176,8 @@ public final class FlyModule extends Module implements Pilot {
     /** Whether it was in the air when the land was last there, on this connection. */
     private boolean inAir;
     private float heading;
+    /** How far it still has to turn for its course, only for the recordings. */
+    private float turns;
     /** Taken away for a moment, so that Zenith doesn't move the account. */
     private Chunk hidden;
     private boolean letGo;
@@ -184,6 +188,7 @@ public final class FlyModule extends Module implements Pilot {
     public FlyModule(Config.Fly config, Path records) {
         this.config = config;
         recorder = new Recorder(records);
+        witness = new Witness(config, records.resolveSibling("bad-moments"));
         ground = new GroundWork(this, config, records.resolveSibling("ground.json"));
         wings = new NetherWings(this);
         trip = new TripWork(this, ground, wings, config, records.resolveSibling("trip.json"), new Disk(this::error));
@@ -229,6 +234,14 @@ public final class FlyModule extends Module implements Pilot {
         });
         return new Answer(true, on ? "It saves the elytra with the chestplate again, as soon as that is safe."
             : "It wears the elytra all the time now, which costs about 18 durability a minute, so a new one with Unbreaking III lasts about 23 minutes.");
+    }
+
+    @Override public List<Moment> moments() { return witness.all(); }
+    @Override public boolean recordsMoments() { return config.recordBadMoments; }
+    @Override public Answer recordMoments(boolean on) {
+        config.recordBadMoments = on;
+        saveConfigAsync();
+        return new Answer(true, on ? "It records bad moments from now on." : "It doesn't record bad moments any more. Those that are there stay.");
     }
 
     @Override public boolean airPortals() { return config.skyPortal; }
@@ -354,10 +367,13 @@ public final class FlyModule extends Module implements Pilot {
             of(PlayerConnectedEvent.class, LAST, e -> awaitHandOver()),
             of(TotemPopEvent.class, e -> {
                 if (e.entityId() != CACHE.getPlayerCache().getEntityId()) return;
+                witness.happened(Moment.Kind.TOTEM, "A totem went off");
                 if (inNether()) netherPop = true;
                 else totemUsed = true;
             }),
             of(ClientConnectEvent.class, e -> connected()),
+            // Before the bot is stopped and everything is forgotten because of that.
+            of(ClientDisconnectEvent.class, FIRST, e -> witness.left(e.reason(), e.manualDisconnect())),
             of(ClientDisconnectEvent.class, e -> gone())
         );
     }
@@ -441,6 +457,7 @@ public final class FlyModule extends Module implements Pilot {
 
     void doing(String text) { doing = text; }
     void say(String text) { tell(text); }
+    Witness witness() { return witness; }
 
     /** One tick in the air the way the landing wants it, with the elytra on. */
     void glide(Lander.Look look) {
@@ -624,6 +641,7 @@ public final class FlyModule extends Module implements Pilot {
         ordered = launching = false;
         steady.handOver(BOT.getYaw(), BOT.getPitch());
         stop();
+        witness.stop();
     }
 
     /** The bot starts from a standstill, but the player who left was moving. */
@@ -1274,6 +1292,7 @@ public final class FlyModule extends Module implements Pilot {
         else {
             turn = wrap(wanted(heading) - heading);
         }
+        turns = turn;
         heading = wrap(heading + (float) Math.max(-limit, Math.min(limit, turn)));
     }
 
@@ -1443,6 +1462,7 @@ public final class FlyModule extends Module implements Pilot {
 
     private void leave(String why, String next, Runnable how) {
         if (!out.isEmpty()) return;
+        witness.happened(Moment.Kind.LOGGED_OUT, "Logged out: " + why);
         out = why;
         ordered = launching = false;
         tell("Logged out: " + why + ". " + next);
@@ -1595,6 +1615,7 @@ public final class FlyModule extends Module implements Pilot {
             items = Bag.all();
             heldSlot = Bag.held();
         }
+        if (!player) witness.tick(state, doing, trip.part(), flying && course != null && !ground.busy() && !trip.deep() ? turns : null, ground.comesDown() || trip.comesDown(), missingTicks, steady, movedBack, ground.knowsHealth());
         if (config.logFlight && !player && flying && ticks % 20 == 0) info("fly y={} v={} vy={} pitch={} yaw={} dur={} elytras={} rockets={} food={} hp={} plate={} rounds={} missed={} pulls={} bursts={} waited={} ahead={} x={} z={} ping={} | {}",
                 Math.round(BOT.getY()), Math.round(blocksPerSecond * 10) / 10.0, Math.round(BOT.getVelocity().getY() * 100) / 100.0, Math.round(BOT.getPitch()), Math.round(BOT.getYaw()),
                 state.elytraDurability(), state.goodElytras(), state.rockets(), state.food(), state.health(), steady.plate(), steady.rounds(), steady.missed(), watch.pulls(), watch.bursts(), waited, ahead(SEE_AHEAD), Math.round(BOT.getX()), Math.round(BOT.getZ()), Glider.pings(), doing);

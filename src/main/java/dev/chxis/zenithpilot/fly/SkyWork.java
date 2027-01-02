@@ -4,6 +4,7 @@ import com.zenith.cache.data.entity.Entity;
 import com.zenith.feature.player.World;
 import com.zenith.mc.biome.BiomeRegistry;
 import dev.chxis.zenithpilot.Config;
+import dev.chxis.zenithpilot.core.Moment;
 import dev.chxis.zenithpilot.ground.Act;
 import dev.chxis.zenithpilot.ground.Cell;
 import dev.chxis.zenithpilot.ground.Frame;
@@ -186,6 +187,7 @@ final class SkyWork {
         if (down.state() != SkyDown.State.FAILED) return look;
         places = SkyDown.PLACES;
         refuses = down.refuses();
+        fly.witness().happened(Moment.Kind.FAILED, "It can't build the portal in the air, because " + down.why());
         fly.say("It can't build the portal in the air, because " + down.why() + ". It builds " + (refuses ? "on the ground for the rest of the trip, and tries again on the next one. To never try it, turn it off after this on the website or with: pilot airplace off" : "this one on the ground."));
         return null;
     }

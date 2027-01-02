@@ -16,8 +16,8 @@ public final class Tape {
     /** Health lost within so many ticks that is more than a little. 2 is one heart. */
     static final float MUCH = 4;
     static final int WITHIN = 100;
-    /** Ticks it has to have glided for a while, and then not any more. A glide that the server ends is mostly back within one or two. */
-    static final int GLIDED = 20, GONE = 5;
+    /** Ticks it has to have glided for a while, and then not any more. With the chestplate on the server ends it all the time, and then it is mostly back within a few. */
+    static final int GLIDED = 20, GONE = 10;
     /** What isn't worse than that is still about the same for so long after a recording. */
     static final long SAME_MS = 30_000;
     /** Ticks in which the health comes after the server said that something hurt it. */

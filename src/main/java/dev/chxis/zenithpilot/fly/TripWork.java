@@ -6,6 +6,7 @@ import com.zenith.Proxy;
 import com.zenith.feature.player.World;
 import dev.chxis.zenithpilot.Config;
 import dev.chxis.zenithpilot.core.EnderChests;
+import dev.chxis.zenithpilot.core.Moment;
 import dev.chxis.zenithpilot.core.NetherTrip;
 import dev.chxis.zenithpilot.core.Tasks;
 import dev.chxis.zenithpilot.core.Tasks.Answer;
@@ -539,6 +540,7 @@ final class TripWork {
         boolean fled = trip.saved().fled;
         back |= fled;
         String why = now != null && flies(now) ? now.what() == What.FLY ? wings.why() : "no good place was found" : now == null || now.what() != What.ONWARD ? ground.why() : fly.refused() != null ? fly.refused() : "it always landed again";
+        if (now != null && flies(now) && (work == Work.FAILED || work == Work.NEVER)) fly.witness().happened(Moment.Kind.FAILED, (now.what() == What.FLY ? "The flight through the nether ended: " : "It didn't land in the nether: ") + why);
         Cell feet = Walk.at(ground, BOT.getX(), BOT.getY(), BOT.getZ());
         Do next = trip.tick(new Trip.Seen(nether, ground.ready(), air, BOT.getX(), BOT.getZ(), work, why, air ? null : look(nether), obsidian(),
             ground.at(feet) == Kind.PORTAL, nether ? low(air) : null, (fled || trip.circles()) && Frame.burning(ground, feet, REACH_BACK) != null));
@@ -794,6 +796,11 @@ final class TripWork {
         }
     }
 
+    /** Whether it ends the flight on purpose. Only for the recordings. */
+    boolean comesDown() {
+        Do d = now;
+        return d != null && (flies(d) ? d.what() != What.FLY : d.what() != What.ONWARD && d.what() != What.PORTAL && d.what() != What.WAIT && d.what() != What.FINISH);
+    }
     private static boolean flies(Do d) { return d.what() == What.FLY || d.what() == What.LAND || d.what() == What.SETTLE || d.what() == What.PERCH || d.what() == What.GATE; }
     private Perch.State gateState() { return atGate ? ground.sky().perched() : Perch.State.FLYING; }
     /** Whether it is on its way down there, and how long it has tried. */

@@ -71,5 +71,7 @@ public class Config {
         public boolean logFlight = false;
         /** Writes the last seconds before each move back to a file, without coordinates. */
         public boolean recordMoveBacks = false;
+        /** Keeps the last 45 seconds in memory, and writes them to a file when something bad happens. Without coordinates and names of players. */
+        public boolean recordBadMoments = true;
     }
 }

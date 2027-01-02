@@ -59,6 +59,12 @@ public interface Pilot {
     default boolean airPortals() { return true; }
     /** Refused while it is on a trip, lands or builds: it may stand on such a portal, and has to know that. */
     default Tasks.Answer airPortals(boolean on) { return new Tasks.Answer(false, "This can't be changed here."); }
+    /** The bad moments that were recorded, the newest first. */
+    default List<Moment> moments() { return List.of(); }
+    /** Whether it records them. */
+    default boolean recordsMoments() { return false; }
+    /** Changes nothing about the flight. */
+    default Tasks.Answer recordMoments(boolean on) { return new Tasks.Answer(false, "This can't be changed here."); }
     /** Logs out for a while when a stranger is closer than this many blocks. 0 turns it off. */
     default void strangers(int blocks) {}
     /** What the account has with it. Only for looking. */
