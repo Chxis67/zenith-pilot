@@ -1583,6 +1583,8 @@ public final class FlyModule extends Module implements Pilot {
         var me = p.getThePlayer();
         int flown = Proxy.getInstance().hasActivePlayer() ? (Bag.elytra(Bag.worn()) ? Bag.CHEST : -1) : steady.flownWith();
         boolean player = Proxy.getInstance().hasActivePlayer();
+        // Somebody looks after it. It doesn't take off or leave because of that once they are gone.
+        if (player) ground.playedOn();
         state = new PilotState("", true, false, 0, player, Steady.gliding(), paused, "minecraft:" + World.getCurrentDimension().name(), p.getX(), p.getY(), p.getZ(), p.getYaw(),
                 blocksPerSecond, me.getHealth(), me.getFood(), goodElytras(), flown < 0 ? 0 : Bag.left(Bag.item(flown)), Bag.count(Bag::rocket), Bag.count(Bag::totem), "", "");
         if (++looks % 20 == 1) {

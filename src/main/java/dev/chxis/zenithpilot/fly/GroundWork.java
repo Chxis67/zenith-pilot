@@ -276,6 +276,10 @@ public final class GroundWork extends Module implements Sky {
         order = next;
         save();
     }
+    void playedOn() {
+        var o = order;
+        if (o != null && o.low != null) cancel();
+    }
     /** On its way down because of that, or looking for a place. */
     boolean landsLow() {
         var o = order;

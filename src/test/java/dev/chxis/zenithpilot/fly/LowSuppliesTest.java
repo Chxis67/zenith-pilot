@@ -229,6 +229,48 @@ class LowSuppliesTest {
         assertEquals(List.of(0), c.outs.stream().distinct().toList(), c.doing() + c.warning());
     }
 
+    @SuppressWarnings("unchecked")
+    private static void someonePlays(boolean on) throws ReflectiveOperationException {
+        var f = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+        f.setAccessible(true);
+        var player = (com.zenith.network.server.ServerSession) ((sun.misc.Unsafe) f.get(null)).allocateInstance(com.zenith.network.server.ServerSession.class);
+        player.setLoggedIn(true);
+        ((java.util.concurrent.atomic.AtomicReference<Object>) FakeClient.get(com.zenith.Proxy.getInstance(), "currentPlayer")).set(on ? player : null);
+    }
+
+    /** It is theirs then, in the air and after they logged in to put something in the bag. */
+    @Test void leavesItToWhoeverPlays() throws Exception {
+        try {
+            rockets(5);
+            flies(90);
+            someonePlays(true);
+            flies(300);
+            assertFalse(lands(), c.doing());
+            someonePlays(false);
+            flies(300);
+            assertTrue(descends(), c.doing());
+            someonePlays(true);
+            c.call("look");
+            assertFalse(c.fly.ground().busy());
+            someonePlays(false);
+            flies(300);
+            down();
+            c.tick(100);
+            assertEquals(List.of(0), c.outs);
+            c.fly.startAgain();
+            someonePlays(true);
+            c.call("look");
+            rockets(64);
+            someonePlays(false);
+            c.joinAgain();
+            c.tick(200);
+            assertEquals(List.of(0), c.outs);
+            assertTrue(c.doing().startsWith("On the ground. It takes off when you start"), c.doing());
+        } finally {
+            someonePlays(false);
+        }
+    }
+
     /** Somebody who wants it to fly on is right, until there was enough in between. */
     @Test void fliesOnWhenItIsTold() {
         rockets(5);
