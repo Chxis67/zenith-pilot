@@ -30,7 +30,7 @@ In the branch `website`, which comes into `main` together with `sky-portal`.
 - [x] **Save the spiral.** A trip replaces the task that was flown before. It should be kept, with a command and a button to go on with it.
 - [x] **Get obsidian from ender chests.** When a trip is started with too little obsidian, it lands in the overworld, puts down an ender chest it carries, mines it for 8 obsidian, and does that again until it has enough. The list of what a trip needs should count the ender chests too. Nothing there yet.
 - [x] **Look further out, never fly back to the start.** When there is no good place for the second portal near the mark, it tries places further away and flies the rest. When none works, it logs out. Now it can fly all the way back.
-- [ ] **Up from under the sea.** When the portal comes out in a cave below the sea, first dig up, swim to the top and take off. Written on `climb`, but off, and not tested enough.
+- [ ] **Up from under the sea.** When the portal comes out in a cave below the sea, first dig up, swim to the top and take off. Written on `under-sea`, but off. To add: eat an enchanted golden apple before it goes into the water. With the extra hearts it may take some damage from drowning, and it has more health against tridents.
 - [x] **Remember nether land on disk**, use it for better ways, and show it on the website. Now it forgets what it saw when a new trip begins or the program stops.
 
 ## Hunting
