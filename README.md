@@ -196,7 +196,7 @@ When there is no good place for the second portal near the mark, or three exits 
 - It doesn't know which server the land is from. For another server, delete the folder first. Wrong land costs detours, and nothing else.
 - The layer "Remembered land" on the website shows it on the map of the nether, off at first. It shows all that is kept, also what is too old to count.
 
-`MEASURED`
+Measured with `MemorySim` in the tests, in land from the game's own generator and on a made-up server. 186 trips were flown a second time, with that land and without: 163 seconds instead of 209, 3,500 blocks instead of 4,300, 35 rockets instead of 45, and 179 arrived instead of 170. In another 330 trips lava and walls had been put where the first trip went, and it gained about as much. Nobody died. In all 516 it lost health in 34 trips instead of 60, and touched lava in 2 instead of 8. Single trips were worse: about one in six took longer. Where the server refuses many moves, it lost about as much health as without. The search works more, 2.7 to 4.5 seconds in a whole trip instead of less than one, and up to 0.44 seconds at once instead of 0.25, on its own thread. It has never been tried on a real server.
 
 `.pilot pause` holds a trip until the first portal: it circles, or stands beside the portal. After that it can't wait, and says so. `.pilot nether stop` ends a trip. In the air in the nether it logs out instead, and `.pilot start` goes on with it. The trip is in `plugins/config/zenith-pilot/trip.json`; after every login the world decides where it goes on. The steps are in `trip/Trip.java`, without any Zenith code, and `fly/TripWork.java` carries them out.
 
