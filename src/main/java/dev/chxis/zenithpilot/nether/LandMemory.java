@@ -382,7 +382,7 @@ public final class LandMemory {
                     if (is) run++;
                     else if (run > 0) {
                         if (n == most * 3) return null;
-                        if (n == rows.length) rows = Arrays.copyOf(rows, n * 2);
+                        if (n + 3 > rows.length) rows = Arrays.copyOf(rows, n * 2);
                         rows[n++] = sx * side + x - run;
                         rows[n++] = sz * side + z;
                         rows[n++] = run;

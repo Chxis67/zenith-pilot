@@ -176,6 +176,11 @@ class LandMemoryTest {
         assertEquals(1, near.chunks());
         assertEquals(List.of("-1,-1,1", "0,0,2", "3,0,1"), lines(near));
         assertEquals(List.of("-1,-1,1", "0,0,2"), lines(memory.rows(-500, -500, 500, 500, 32, 100)));
+        var all = new Land();
+        all.memory(memory);
+        for (int z = 0; z < 100; z++) for (int x = z & 1; x < 100; x += 2) all.came(1000 + x, z, OPEN);
+        memory.save();
+        assertEquals(5000 * 3, memory.rows(16_000, 0, 17_600, 1600, 0, 6000).rows().length);
         // Too many for the answer, so whole squares.
         assertEquals(32, memory.rows(-500, -500, 500, 500, 0, 1).chunks());
         assertEquals(List.of("-1,-1,1", "0,0,1"), lines(memory.rows(-500, -500, 500, 500, 0, 1)));

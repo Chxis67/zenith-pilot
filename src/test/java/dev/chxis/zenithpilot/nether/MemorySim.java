@@ -104,6 +104,7 @@ public final class MemorySim {
                         double[] x = numbers(one), y = numbers(two);
                         synchronized (all) {
                             all.add(new double[][]{x, y});
+                            if (Boolean.getBoolean("rows")) System.out.printf("ROW %s %d %s %s%n", file.getFileName(), seed, java.util.Arrays.toString(x), java.util.Arrays.toString(y));
                             pages[0] = Math.max(pages[0], search.most);
                             pages[1] = Math.max(pages[1], with.most);
                             if (x[0] != y[0] || x[6] != y[6] || x[7] != y[7]) System.out.printf("   . %s seed %d: without %s, lava %d, damage %.0f, %d s | with %s, lava %d, damage %.0f, %d s%n", file.getFileName(), seed,

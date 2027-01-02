@@ -76,9 +76,13 @@ final class RouteSearch {
     private byte[] seen = new byte[256];
     /** Whether it looks at land from earlier trips, and whether there was any. */
     private boolean before, metBefore;
-    /** What is left to the goal counts so many times as much from where nobody has seen the land, see {@link #GUESS}. */
+    /**
+     * With land from earlier trips there are known cells far ahead beside unseen ones much nearer. Land nobody has seen looks as if it went
+     * straight to the goal, and then every way left the known land for it, which made the trips a quarter longer. So what is left from there
+     * counts this many times as much, about what a way through the nether really costs. Without such land it is 1 and changes nothing.
+     */
+    private static final double GUESS = 3;
     private double guess;
-    static final double GUESS = Double.parseDouble(System.getProperty("guess", "2.4"));
     private Land land;
     /** The corner of the square, in cells. */
     private int left, top;
@@ -103,7 +107,7 @@ final class RouteSearch {
         metBefore = false;
         guess = 1;
         Route found = look(w);
-        if (metBefore && GUESS > 1) {
+        if (metBefore) {
             guess = GUESS;
             found = look(w);
         }
@@ -132,7 +136,9 @@ final class RouteSearch {
         boolean arrives = false, cut = false;
         double[] rest = null;
         double best = -1;
-        while (queued > 0 && (guess > 1 || !before || !metBefore || GUESS == 1)) {
+        while (queued > 0) {
+            // It begins again with the other guess.
+            if (metBefore && before && guess == 1) break;
             long next = pop();
             int u = (int) next;
             int cy = u % LAYERS, cx = cellX(u), cz = cellZ(u);
