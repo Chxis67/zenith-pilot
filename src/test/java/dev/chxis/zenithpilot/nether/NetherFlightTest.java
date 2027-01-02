@@ -14,25 +14,7 @@ import java.util.Random;
 import static org.junit.jupiter.api.Assertions.*;
 
 class NetherFlightTest {
-    /** Up and down, pillars from the ground to the roof, lava lakes and vines. Hard to fly through, and always the same. */
-    static Terrain caves(long seed) {
-        Random r = new Random(seed);
-        List<List<double[]>> pillars = new ArrayList<>();
-        for (int z = 0; z < 1280; z++) pillars.add(new ArrayList<>());
-        for (int i = 0; i < 90; i++) {
-            double[] p = {r.nextInt(256), 40 + r.nextInt(1200), 3 + r.nextInt(12)};
-            for (int z = (int) Math.max(0, p[1] - p[2]); z < p[1] + p[2] && z < 1280; z++) pillars.get(z).add(p);
-        }
-        double a = r.nextDouble() * 6, b = r.nextDouble() * 6;
-        return Terrain.made(16, 80, (x, y, z) -> {
-            if (y < 5 || y > 122) return Terrain.SOLID;
-            double floor = 34 + 14 * Math.sin(x / 23.0 + a) * Math.cos(z / 31.0), roof = 92 + 16 * Math.sin(z / 27.0 + b) * Math.cos(x / 19.0);
-            if (y < floor || y > roof) return Terrain.SOLID;
-            for (double[] p : pillars.get(z)) if (Math.hypot(x - p[0], z - p[1]) < p[2] + 2 * Math.sin(y / 9.0)) return Terrain.SOLID;
-            if (y < 31) return Terrain.LAVA;
-            return y > roof - 12 && (x * 31 + z * 17) % 97 == 0 ? Terrain.SOFT : Terrain.AIR;
-        });
-    }
+    static Terrain caves(long seed) { return Terrain.caves(seed); }
 
     private static FakeGame fly(Terrain land, String faults, long seed) {
         var g = new FakeGame(land, NetherSim.faults(faults), seed, new RouteSearch(), 128.5, 66, 24.5, 128, 1230, 30);
