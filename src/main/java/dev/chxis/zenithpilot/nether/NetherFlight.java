@@ -361,6 +361,7 @@ public final class NetherFlight {
         }
         ticks++;
         sinceAsked++;
+        land.heads(now.x, now.z, goalX, goalZ);
         steer.lookedAt = steer.yaw;
         if (now.onGround) floor = new double[]{now.x, now.y, now.z};
         glide.set(now.x, now.y, now.z, now.vx, now.vy, now.vz);

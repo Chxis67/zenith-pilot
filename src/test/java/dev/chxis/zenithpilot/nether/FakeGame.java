@@ -238,7 +238,8 @@ final class FakeGame {
                 searchMicros.add((int) (found.nanos() / 1000));
                 // The flight leaves time between long searches. Told what a slow core takes, each seed gives the same flight every time.
                 found = new RouteSearch.Route(found.points(), found.arrives(), found.cut(), found.rest(), found.closed(), found.looked(), found.looked() * 1000L);
-                at = t + 1 + random.nextInt(FakeGame.this.faults.routeTicks);
+                // A long one takes longer than that too, about 50 ms for so many cells.
+                at = t + 1 + random.nextInt(FakeGame.this.faults.routeTicks) + found.looked() / 50_000;
                 searches++;
             }
             @Override public RouteSearch.Route take() {
