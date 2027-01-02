@@ -1492,9 +1492,9 @@ public final class GroundWork extends Module implements Sky {
     private double tooNear(Entity e) {
         if (e.getEntityType() == EntityType.PUFFERFISH) return PRICKS;
         if (!SWIM.contains(e.getEntityType()) || !swims() && e.getY() < y() - PRICKS) return 0;
-        // One without a trident has to come close, and it is slower than the way up.
+        // One without a trident has to come close, and that takes it longer than the way up.
         var hand = ((EntityLiving) e).getEquipment().get(EquipmentSlot.MAIN_HAND);
-        return swims() && e.getEntityType() == EntityType.DROWNED && (hand == null || hand.getId() != ItemRegistry.TRIDENT.id()) ? SWIMMERS / 2 : SWIMMERS;
+        return e.getEntityType() == EntityType.DROWNED && (hand == null || hand.getId() != ItemRegistry.TRIDENT.id()) ? SWIMMERS / 2 : SWIMMERS;
     }
 
     private boolean digging() {
