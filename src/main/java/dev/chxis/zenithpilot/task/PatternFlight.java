@@ -51,7 +51,7 @@ final class PatternFlight extends Flight {
     PatternFlight(Legs legs, Vec2 spot, boolean arriving, DoubleSupplier pace) {
         this.legs = legs;
         this.spot = spot;
-        this.arriving = joining = fresh = arriving;
+        this.arriving = joining = arriving;
         this.pace = pace;
     }
 
@@ -61,7 +61,7 @@ final class PatternFlight extends Flight {
         if (joining) {
             Vec2 target = joinAt();
             if (pos.distance(target) > near()) return towards(pos, target);
-            joining = false;
+            joining = fresh = false;
             catchingUp = true;
         }
         double progress = legs.progress(pos);
@@ -97,6 +97,7 @@ final class PatternFlight extends Flight {
             }
             spot = pos;
             progress = legs.progress(pos);
+            if (legs.skips()) workOut();
         }
         return towards(pos, legs.point(progress + Math.max(40, radius() + drift())));
     }
@@ -136,11 +137,11 @@ final class PatternFlight extends Flight {
             progress = legs.progress(spot);
             all |= route == null || route.leg() != l.leg();
             // Close to where a box begins that stays as it is.
-            begins = fresh && all && l.shape() == Legs.Shape.BOX && (!arriving || last == null || last.distance(spot) > BEGINS);
+            begins = fresh && joining && all && l.shape() == Legs.Shape.BOX && (!arriving || last == null || last.distance(spot) > BEGINS);
         }
         Skip skip = new Skip(land);
         if (begins) {
-            Legs first = arriving ? skip.start(l.all(), l.start(), l.gap()) : skip.begun(l);
+            Legs first = arriving ? skip.start(l.all(), l.origin(), l.gap()) : skip.begun(l);
             if (first == null) return finish();
             l = first;
             progress = 0;
@@ -149,7 +150,9 @@ final class PatternFlight extends Flight {
         Skip.Plan now = all ? next.plan() : skip.plan(l, progress);
         synchronized (this) {
             if (!legs.skips() || done || legs.gap() != l.gap()) return 0;
-            if (begins && joining) {
+            if (begins) {
+                // It's there already, and this leg comes with the next look.
+                if (!joining) return 0;
                 legs = l;
                 spot = l.start();
                 fresh = skip.unread() > 0;
@@ -159,9 +162,13 @@ final class PatternFlight extends Flight {
             if (next != null) route = next;
             if (now != null && !now.jumps() && legs.shape() != Legs.Shape.SPIRAL) legs.trim(legs.direction() * Math.max(legs.direction() * now.end(), legs.direction() * legs.along(legs.progress(spot) + radius())));
             afterLeg = -1;
+            workOut();
             return skip.unread();
         }
     }
+
+    /** Where a box begins was worked out before all of the map was read, so that is done again on the way there. */
+    synchronized void reading() { fresh = arriving; }
 
     /** Nothing of the box is left. */
     private synchronized int finish() {

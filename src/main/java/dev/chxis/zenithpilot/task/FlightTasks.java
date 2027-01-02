@@ -306,6 +306,7 @@ public final class FlightTasks implements Tasks {
         }
         double seconds = blocks / pace;
         PatternFlight next = pattern(legs, legs.start(), true, all);
+        if (looked != null && looked.unread > 0) next.reading();
         next.look(land(), true);
         fly(next);
         return yes(String.format(Locale.ROOT, "Searching %,d x %,d chunks with gap %d. That is about %s of flying, and %s to get there.", box.width(), box.depth(),

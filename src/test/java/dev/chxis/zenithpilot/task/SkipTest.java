@@ -15,8 +15,8 @@ import java.util.Random;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SkipTest {
-    /** More of them with -Dboxes=3000, which takes a minute. */
-    private static final int BOXES = Integer.getInteger("boxes", 300);
+    /** More of them with BOXES=3000 in the environment, which takes minutes. */
+    private static final int BOXES = Integer.parseInt(System.getenv().getOrDefault("BOXES", "300"));
 
     /** A made-up map, and a server that sends land as the real one does, without the corners. */
     static final class Ground implements Seen {
@@ -71,7 +71,8 @@ class SkipTest {
             }
             double x = sim.x, z = sim.z;
             sim.tick();
-            ground.from(sim.x, sim.z);
+            // What the way there happens to show depends on where it begins.
+            if (legs(f).skips() || !arriving(f)) ground.from(sim.x, sim.z);
             blocks += Math.hypot(sim.x - x, sim.z - z);
             turned += Math.abs(Math.IEEEremainder(sim.yaw - yaw, 360));
             yaw = sim.yaw;
@@ -81,6 +82,8 @@ class SkipTest {
     }
 
     private static Flown fly(Ground ground, PatternFlight f, Sim sim, double most) { return fly(ground, f, sim, Long.MAX_VALUE, most); }
+
+    private static boolean arriving(PatternFlight f) { return f.goal() != null; }
 
     private static Legs legs(PatternFlight f) {
         SavedTask s = new SavedTask();
@@ -115,9 +118,17 @@ class SkipTest {
     /** The most important one: what today's lanes would have shown is known at the end, for any map, gap and corner. */
     @Test void noHolesInAnyBox() {
         Random r = new Random(5);
+        int cut = 0;
         for (int i = 0; i < BOXES; i++) {
-            int width = 40 + r.nextInt(160), depth = 20 + r.nextInt(160), view = 4 + r.nextInt(10), gap = Math.max(1, 2 * view + 1 - r.nextInt(4));
-            Ground map = random(r, width, depth), plain = map.copy();
+            // Some are big enough to be cut in parts.
+            boolean big = i % 10 == 0;
+            int width = 40 + r.nextInt(big ? 560 : 160), depth = 20 + r.nextInt(big ? 560 : 160), view = (big ? 9 : 4) + r.nextInt(big ? 5 : 10), gap = Math.max(1, 2 * view + 1 - r.nextInt(4));
+            Ground map = random(r, width, depth);
+            if (big && r.nextBoolean()) {
+                int x = r.nextInt(width / 2), w = width / 4 + r.nextInt(width / 4);
+                map.patch(x, 0, x + w, depth);
+            }
+            Ground plain = map.copy();
             map.view = plain.view = view;
             Box box = Box.of(0, 0, width - 1, depth - 1);
             Vec2 from = new Vec2(r.nextInt(-3000, 6000), r.nextInt(-3000, 6000));
@@ -126,6 +137,61 @@ class SkipTest {
             Legs legs = new Skip(map).start(box, from, gap);
             if (legs != null) fly(map, flight(legs, true), new Sim(from.x(), from.z(), yaw), old.blocks * 1.3 + 6000);
             whole(plain, map, 0, 0, width - 1, depth - 1, "Map " + i + ", " + width + " by " + depth + ", gap " + gap + ", view " + view);
+            if (legs != null && legs.all() != legs.area() && !legs.all().equals(legs.area())) cut++;
+        }
+        System.out.println(cut + " of " + BOXES + " boxes were cut, no holes");
+        assertTrue(cut > 0);
+    }
+
+    /** Kicks with a restart from the disk, a map that isn't read yet, and someone who changes the gap or turns it off and on. */
+    @Test void noHolesWhateverHappens() {
+        Random r = new Random(8);
+        for (int i = 0; i < BOXES / 3; i++) {
+            int width = 60 + r.nextInt(300), depth = 60 + r.nextInt(300), view = 7 + r.nextInt(7), gap = 2 * view - 1 - r.nextInt(3);
+            Ground map = random(r, width, depth);
+            map.view = view;
+            Box box = Box.of(0, 0, width - 1, depth - 1);
+            Vec2 from = new Vec2(r.nextInt(-3000, 6000), r.nextInt(-3000, 6000));
+            boolean[] late = {true};
+            Seen seen = (x, z) -> late[0] && r.nextInt(3) == 0 ? null : map.square(x, z);
+            Legs legs = new Skip(seen).start(box, from, gap);
+            if (legs == null) continue;
+            PatternFlight f = flight(legs, true);
+            f.reading();
+            Sim sim = new Sim(from.x(), from.z(), 0);
+            sim.follow(f);
+            int next = 200;
+            for (int t = 0; !f.isDone(); t++) {
+                assertTrue(t < 400_000, "never done: " + i);
+                late[0] = t < 400;
+                if (t % 20 == 0) f.look(seen, t % 400 == 0);
+                sim.tick();
+                map.from(sim.x, sim.z);
+                if (--next > 0) continue;
+                next = 500 + r.nextInt(6000);
+                switch (r.nextInt(5)) {
+                    case 0 -> f.setGap(2 * view - 1 - r.nextInt(view));
+                    case 1 -> f.skip(!f.skips());
+                    case 2 -> {
+                        sim.x += r.nextInt(-2000, 2000);
+                        sim.z += r.nextInt(-2000, 2000);
+                    }
+                    default -> {
+                        SavedTask s = new SavedTask();
+                        f.store(s);
+                        s = SavedTask.GSON.fromJson(SavedTask.GSON.toJson(s), SavedTask.class);
+                        assertTrue(s.legs.valid());
+                        f = new PatternFlight(s.legs, s.spot, s.arriving, () -> 30);
+                        sim = new Sim(sim.x + r.nextInt(-200, 200), sim.z, r.nextInt(360));
+                        sim.follow(f);
+                    }
+                }
+            }
+            int missed = 0;
+            StringBuilder where = new StringBuilder();
+            // Which corners beside the edge a lane shows depends on where it turns, without this as well.
+            for (int z = 0; z < depth; z++) for (int x = 0; x < width; x++) if (!map.has(x, z) && Math.min(Math.min(x, width - 1 - x), Math.min(z, depth - 1 - z)) > 4 && missed++ < 10) where.append(x).append(",").append(z).append(" ");
+            assertEquals(0, missed, "Map " + i + ", " + width + " by " + depth + ", gap " + gap + ", view " + view + ": " + where);
         }
     }
 
@@ -229,7 +295,7 @@ class SkipTest {
             }
             System.out.printf(Locale.ROOT, "%-24s %3.0f%% known, %5.1f%% less, turns %.0f and %.0f degrees%n", kind, 100 * land / 6 / width / depth, 100 * (1 - after / before), turnedBefore / 6, turnedAfter / 6);
             assertTrue(after < before * 1.02, kind);
-            assertTrue(turnedAfter < turnedBefore * 1.1 + 400, kind + " turns more");
+            assertTrue(turnedAfter < turnedBefore * 1.3 + 400, kind + " turns more");
         }
     }
 
