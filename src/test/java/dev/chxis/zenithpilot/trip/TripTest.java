@@ -1262,6 +1262,29 @@ assertEquals(What.ONWARD, d.what());
         assertEquals(100, all);
     }
 
+    /** All the land around the mark was bad then. It doesn't look for a place to land there, also not when it is started in the air with as little. */
+    @Test void landsAwayFromTheMarkWhenItWasBadThere() {
+        Trip t = looking(Leg.LAST);
+        double x = t.exit().x() / 8, z = t.exit().z() / 8;
+        assertEquals(new Trip.Spot(x, z), t.onward(x + 200, z));
+        t.saved().settled = 3;
+        t.saved().outside.add(new Trip.Spot(x + 200, z));
+        t.saved().low = "it found no place for the second portal, near the mark or further out";
+        assertEquals(new Trip.Spot(x + 400, z), t.onward(x + 200, z));
+        t.saved().stopped = "it found no place to land in time";
+        t.again();
+        Do d = t.tick(new Seen(true, true, true, x + 200, z, Work.BUSY, "", null, 40, false, "only 3 rockets left", false));
+        assertEquals(What.SETTLE, d.what(), d.text());
+        assertEquals(new Trip.Spot(x + 400, z), t.onward(x + 200, z));
+        // With enough it begins near the mark again.
+        t.saved().stopped = "it found no place to land in time";
+        t.again();
+        d = t.tick(new Seen(true, true, true, x + 200, z, Work.BUSY, "", null, 40, false, null, false));
+        assertEquals(0, t.saved().settled, d.text());
+        assertEquals(List.of(), t.saved().outside);
+        assertNotEquals(What.SETTLE, d.what());
+    }
+
     /** Back from a bad exit without blocks for another portal, far from the first one. It lands and logs out, and not inside the portal. */
     @Test void landsWithoutBlocksFarFromTheStart() {
         Trip t = looking(Leg.OUT);

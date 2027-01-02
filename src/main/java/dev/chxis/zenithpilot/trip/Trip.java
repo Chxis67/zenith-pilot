@@ -131,6 +131,8 @@ public final class Trip {
         /** Those it has flown to, and the clock when that began. None of them comes twice, also after a login. */
         public List<Spot> outside = new ArrayList<>();
         public long outsideSince;
+        /** Someone started it after that ended. It begins near the mark again, once it has enough to do more than land. */
+        public boolean anew;
         /** It came back from a bad exit with too few blocks for another portal, so it lands and logs out. */
         public boolean lacks;
         /** Where it shouldn't build again, for each side in its own blocks. */
@@ -241,13 +243,27 @@ public final class Trip {
         saved.home = spent = false;
         if (saved.settled == OUTSIDE) {
             saved.outsideSince = saved.clock;
-            if (noPlace() || saved.outside.size() >= OUT_PLACES) {
-                saved.outside.clear();
-                saved.settled = 0;
-                saved.goal = saved.instead = null;
-            } else saved.failed = PLACES - 1;
+            saved.anew |= noPlace() || saved.outside.size() >= OUT_PLACES;
+            if (!saved.anew) saved.failed = PLACES - 1;
+            else if (saved.low == null) anew();
         }
         save.run();
+    }
+
+    private void anew() {
+        saved.anew = false;
+        saved.outside.clear();
+        saved.settled = saved.failed = 0;
+        saved.goal = saved.instead = null;
+    }
+
+    /**
+     * Where it moves on to when there is no place to land where it is, in nether blocks: toward the mark. When it has looked
+     * further out already, all the land around the mark was bad, so away from there.
+     */
+    public Spot onward(double x, double z) {
+        Spot to = around();
+        return saved.settled != OUTSIDE || to.away(x, z) < 1 ? to : new Spot(2 * x - to.x, 2 * z - to.z);
     }
 
     /** It goes on by itself after a while. Unlike somebody who starts it again that doesn't forget how often it has left, or it would never end. */
@@ -500,6 +516,7 @@ public final class Trip {
         }
         if (over) {
             saved.low = null;
+            if (saved.anew) anew();
             saved.recheck = false;
             last = null;
             save.run();

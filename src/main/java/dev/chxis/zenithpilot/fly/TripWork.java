@@ -1208,7 +1208,8 @@ final class TripWork {
         double toX = to.x(), toZ = to.z();
         if (settles) {
             // With nothing here it moves on, toward where it was going.
-            double gx = trip.exit().x() / Trip.SCALE - toX, gz = trip.exit().z() / Trip.SCALE - toZ, far = Math.max(1, Math.hypot(gx, gz));
+            var onward = trip.onward(toX, toZ);
+            double gx = onward.x() - toX, gz = onward.z() - toZ, far = Math.max(1, Math.hypot(gx, gz));
             if (places.isEmpty() && sites.rounds() >= 2) {
                 moved++;
                 sites.restart();
