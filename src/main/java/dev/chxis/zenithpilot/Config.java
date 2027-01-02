@@ -7,6 +7,8 @@ public class Config {
     public static class Finds {
         /** Flies once around each stash and base that is reported, and then goes on where it was. */
         public boolean circle = true;
+        /** Discord hears about finds with this score or more, from 1 to 100. The rest is only on the website and in finds.txt. 0 sends all. */
+        public int discordFrom = 40;
     }
 
     public static class Fly {

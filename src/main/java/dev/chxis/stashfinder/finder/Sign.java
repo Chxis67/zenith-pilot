@@ -84,6 +84,13 @@ enum Sign {
         return points;
     }
 
+    /** The part of those points from blocks that never generate. Farmland does, in villages. */
+    static int surePoints(int[] amounts, Group group) {
+        int points = 0;
+        for (Sign s : ALL) if (s.group == group && s.natural == 0 && s != FARMLAND) points += s.weight * amounts[s.ordinal()];
+        return points;
+    }
+
     private static String colours(String block) { return coloursExcept(block); }
 
     private static String coloursExcept(String block, String... not) {

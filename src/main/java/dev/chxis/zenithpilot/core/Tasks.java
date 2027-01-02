@@ -99,9 +99,12 @@ public interface Tasks {
     /** Whether to leave trails that go back and forth when a better one is known. */
     Answer zigzags(boolean leave);
     Answer gap(int chunks);
-    /** Whether it flies once around each stash and base that it finds. */
+    /** Whether it flies once around each find. */
     default boolean circlesFinds() { return false; }
     default Answer circleFinds(boolean on) { return new Answer(false, "This can't fly around what it finds."); }
+    /** Discord hears about finds with this score or more. 0 is for all. */
+    default int discordFrom() { return 0; }
+    default Answer discordFrom(int score) { return new Answer(false, "This can't choose what Discord hears about."); }
     /** What it does on such a round, or null when it is on none. */
     default String round() { return null; }
     Answer height(int y);

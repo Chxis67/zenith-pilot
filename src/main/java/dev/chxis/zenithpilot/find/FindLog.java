@@ -58,7 +58,7 @@ public final class FindLog implements Finds {
     Find note(Find f, String more) {
         int at = index(finds, f);
         if (at < 0) return null;
-        Find old = finds.get(at), now = new Find(old.time(), old.dimension(), old.x(), old.y(), old.z(), old.title(), old.why() + ". " + more, old.big());
+        Find old = finds.get(at), now = new Find(old.time(), old.dimension(), old.x(), old.y(), old.z(), old.title(), old.why() + ". " + more, old.big(), old.score());
         finds.set(at, now);
         disk.append(list, GSON.toJson(now) + "\n");
         disk.append(readable, "The " + old.title().toLowerCase(java.util.Locale.ROOT) + " at X " + old.x() + ", Y " + old.y() + ", Z " + old.z() + " in " + old.dimension() + ":\n  " + more + "\n\n");
@@ -71,13 +71,13 @@ public final class FindLog implements Finds {
         disk.append(list, GSON.toJson(f) + "\n");
     }
 
-    /** @return the find as it is listed, or null when it is too unsure for the list */
+    /** @return the find as it is listed */
     Find add(StashHit hit) {
         disk.append(readable, ChunkFinder.text(hit, ZoneId.systemDefault()));
-        if (hit.unsure()) return null;
-        String title = (hit.big() ? "Big " : "") + (hit.kind() == StashHit.Kind.BASE ? "base" : "stash");
-        Find f = new Find(hit.time().toEpochMilli(), hit.dimension(), hit.x(), hit.y(), hit.z(), Character.toUpperCase(title.charAt(0)) + title.substring(1),
-                ChunkFinder.counts(hit) + ". " + String.join(". ", hit.reasons()), hit.big());
+        boolean big = hit.big() && !hit.unsure();
+        String title = (big ? "Big " : "") + hit.kind().label;
+        Find f = new Find(hit.time().toEpochMilli(), hit.dimension(), hit.x(), hit.y(), hit.z(), hit.unsure() ? MAYBE : Character.toUpperCase(title.charAt(0)) + title.substring(1),
+                ChunkFinder.counts(hit) + ". " + String.join(". ", hit.reasons()), big, hit.score());
         add(f);
         return f;
     }

@@ -11,9 +11,10 @@ import java.util.stream.Collectors;
  *
  * @param sure      false when only a few containers don't fit the structure, so it is probably natural
  * @param structure recognised structures, or null
+ * @param nearly    some of the blocks of a structure are there, but too few to treat it as one
  * @param evidence  the containers that point to players, or all of them
  */
-record Verdict(boolean log, boolean sure, String structure, List<String> reasons, List<Container> evidence) {
+record Verdict(boolean log, boolean sure, String structure, boolean nearly, List<String> reasons, List<Container> evidence) {
     /** Containers beyond what a structure explains, before it may be a sign of players. Only reaching a limit is a sure sign. */
     private static final int EXTRA = 6;
 
@@ -43,7 +44,7 @@ record Verdict(boolean log, boolean sure, String structure, List<String> reasons
         }
         if (found.isEmpty()) {
             reasons.add(nearMiss != null ? nearMiss : "No natural structure recognised here");
-            return new Verdict(true, true, null, reasons, all);
+            return new Verdict(true, true, null, nearMiss != null, reasons, all);
         }
 
         String label = found.stream().map(s -> s.label).collect(Collectors.joining(" and "));
@@ -106,11 +107,11 @@ record Verdict(boolean log, boolean sure, String structure, List<String> reasons
 
         if (signs.isEmpty()) {
             reasons.add("The blocks look like " + name + ", and the containers fit what generates there");
-            return new Verdict(false, true, label, reasons, all);
+            return new Verdict(false, true, label, false, reasons, all);
         }
         reasons.add("The blocks look like " + name + (sure ? ", but there are signs of players" : ", and only a few containers don't fit"));
         reasons.addAll(signs);
-        return new Verdict(true, sure, label, reasons, evidence.isEmpty() ? all : evidence);
+        return new Verdict(true, sure, label, false, reasons, evidence.isEmpty() ? all : evidence);
     }
 
     /** @return whether these alone reach their limit */

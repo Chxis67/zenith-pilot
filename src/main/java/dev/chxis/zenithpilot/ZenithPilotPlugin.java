@@ -83,7 +83,7 @@ public class ZenithPilotPlugin implements ZenithProxyPlugin {
         if (parts == null) return;
 
         parts.tasks().shortestTrip(() -> config.fly.netherFrom);
-        parts.rounds(config.finds, () -> saveConfigAsync());
+        parts.finds(config.finds, () -> saveConfigAsync());
         pilot.onDanger(parts.tasks()::logOut);
         pilot.onStranger(parts.tasks()::logOutFor);
         pilot.ground().onObsidian(parts.tasks()::goThroughNether);

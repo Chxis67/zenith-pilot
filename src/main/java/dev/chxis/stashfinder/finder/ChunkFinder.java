@@ -160,12 +160,15 @@ public final class ChunkFinder {
     public void report(long now, boolean flush) {
         if (stashes == null) return;
         for (StashTracker.Find f : stashes.poll(now, flush, this::skip)) {
-            found.accept(new StashHit(StashHit.Kind.STASH, f.big(), !f.verdict().sure(), Instant.now(), server, dimension, f.x(), f.y(), f.z(),
-                    f.counts(), f.verdict().reasons(), f.verdict().structure()));
+            Rating r = Rating.of(f, bases.near(f.place()), BASE_LIMITS);
+            found.accept(new StashHit(r.kind(), f.big(), !f.verdict().sure(), r.score(), Instant.now(), server, dimension, f.x(), f.y(), f.z(),
+                    f.counts(), r.with(f.verdict().reasons()), f.verdict().structure()));
         }
         // After the stashes, so a base there isn't reported as well.
         for (BaseTracker.Find f : bases.poll(now, flush)) {
-            found.accept(new StashHit(StashHit.Kind.BASE, f.big(), Instant.now(), server, dimension, f.x(), f.y(), f.z(), f.counts(), f.reasons(), null));
+            String structure = stashes.structure(f.place());
+            Rating r = Rating.of(f, stashes.near(f.place()), structure, stashes.sawAround(f.place()), BASE_LIMITS);
+            found.accept(new StashHit(r.kind(), f.big(), false, r.score(), Instant.now(), server, dimension, f.x(), f.y(), f.z(), f.counts(), r.with(f.reasons()), structure));
         }
     }
 
@@ -193,9 +196,9 @@ public final class ChunkFinder {
     public static String text(StashHit hit, ZoneId zone) {
         return TIME.format(hit.time().atZone(zone)) + "  " + hit.dimension() + "  X " + hit.x() + ", Y " + hit.y() + ", Z " + hit.z() + "\n"
                 + (hit.otherSide() == null ? "" : "  " + hit.otherSide() + "\n")
-                + "  " + (hit.kind() == StashHit.Kind.BASE ? "Base" : "Stash") + (hit.unsure() ? " (maybe, probably natural)" : hit.big() ? " (big)" : "") + "\n"
+                + "  " + Character.toUpperCase(hit.kind().label.charAt(0)) + hit.kind().label.substring(1) + (hit.unsure() ? " (maybe, probably natural)" : hit.big() ? " (big)" : "") + "\n"
                 + "  Found: " + counts(hit) + "\n"
                 + "  Why:\n" + hit.reasons().stream().map(r -> "    - " + r + "\n").collect(Collectors.joining())
-                + (hit.kind() == StashHit.Kind.BASE ? "" : "  Possible structure: " + (hit.structure() == null ? "none" : hit.structure()) + "\n") + "\n";
+                + "  Possible structure: " + (hit.structure() == null ? "none" : hit.structure()) + "\n\n";
     }
 }

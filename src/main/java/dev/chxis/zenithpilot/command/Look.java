@@ -55,7 +55,7 @@ final class Look {
     static Embed day(Embed e, Diary.Day d, int finds, PilotState s) {
         e.addField("Flown", String.format(Locale.ROOT, "%,.0f blocks", d.blocks()), true)
                 .addField("In the world", Times.text(d.seconds()), true)
-                .addField("Stashes and bases", finds, true)
+                .addField("Finds", finds, true)
                 .addField("Durability lost", d.wear() + (d.elytras() > 0 ? ", " + d.elytras() + (d.elytras() == 1 ? " elytra" : " elytras") + " used up" : ""), true)
                 .addField("Rockets used", d.rockets(), true)
                 .addField("Left the server", d.left() + (d.left() == 1 ? " time" : " times"), true)

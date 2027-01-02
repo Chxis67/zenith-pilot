@@ -20,6 +20,9 @@ the nether, comes out near the mark and flies on. It goes on the account when fi
 - Changing between overworld and nether on the map goes to where the bot is.
 - Saving the elytra with the chestplate and building portals in the air can be turned off, on the website and with `.pilot swap off` and `.pilot airplace off`. What a way takes counts with that.
 - Splits of older trails aren't forgotten any more. `.pilot splits` and "Saved splits" on the website list them all, with how far away they are and when they were seen, and `.pilot splits follow <number>` or "Follow it" goes to one. One that was followed disappears. A trail that is left for something else is in the same list. By itself it only goes to an old one within 20,000 blocks, when its own trail has ended.
+- It says what a find is: a stash, a base, a farm or a ruin, or "Unknown build" when that isn't clear. Each one big or not, as before.
+- Each find has a score from 1 to 100 for how sure it is, with its points in the notes. Discord only hears about those from 40 on, which every big one gets. `.pilot finds discord <score>` or the website changes that. Everything is still on the website.
+- What is probably natural is on the website too, as "Maybe a stash". Before this it was only in `finds.txt`.
 - It flies once around each stash and base that it reports, adds what it saw to the notes, and goes on at the same spot. `.pilot circle off` or the website turns it off.
 - "Earlier days" under "Today" on the website: blocks, finds, and elytras and rockets used on each day. Days are kept from this version on, for a year.
 - A nether trip without a place for the second portal near the mark looks further out instead of flying back to the start, and flies the rest. When nothing works it lands in the nether, logs out and says where it stands.

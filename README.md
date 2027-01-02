@@ -11,7 +11,7 @@ The account can be kicked, die and lose everything it carries, and a server may 
 - **Flies** in a spiral, in lanes, over an area between two corners, to a place, or straight on.
 - **Saves the elytra:** it keeps the chestplate on and wears the elytra only for the moments when the glide is started again.
 - **Follows trails** of old chunks, also over crossings and gaps.
-- **Looks for stashes and bases** in the chunks it passes, and sends them to Discord. It flies once around each one and then goes on where it was.
+- **Looks for stashes, bases, farms and ruins** in the chunks it passes, says how sure it is, and sends the surer ones to Discord. It flies once around each one and then goes on where it was.
 - **Draws a map** on a website of its own, behind a password, where you can also give it tasks.
 - **Logs out** when its health is low, a totem was used, it sinks too low or the elytras run out, and if you want also when a stranger comes close.
 
@@ -74,9 +74,41 @@ Ways at splits that it didn't take stay in a list of all trails (`splits.json`),
 
 When a trail ends it takes the nearest saved one, and rather one that leads away from the middle of the world. A trail that goes back and forth is usually someone searching. The bot says so, and follows it anyway. `.pilot zigzags leave` makes it take a better saved trail instead, if there is one within 25,000 blocks.
 
+## What a find is, and how sure
+
+A find is called one of these, and big when it has three times the amount that it is noted for:
+
+| | When |
+|---|---|
+| Stash | Mostly storage |
+| Base | Storage, and also valuable or player-built blocks |
+| Farm | Mostly pistons, observers, slime or farmland |
+| Ruin | Blocks of a home, such as an enchanting table, but no chest, barrel, shulker box or ender chest in it or around it |
+| Unknown build | Someone built something, but it isn't clear what |
+| Maybe a stash | It looks like a structure that Minecraft generates, with a few containers too many |
+
+The score goes from 1 to 100, and the notes list its points. They are fixed, and nothing is learned from earlier finds:
+
+| Storage | | Other blocks | |
+|---|---|---|---|
+| Enough storage | 50 | Enough blocks of players | 30 |
+| Shulker boxes | +20 | Enough of them never generate | +20 |
+| Two or more double chests | +10 | Two sorts of them, or three | +10, +20 |
+| Twice the limit, or three times | +10, +30 | Twice the limit, or three times | +10, +30 |
+| Other blocks of players around it | +10 | Storage around it | +10 |
+| Blocks of a natural structure | -20, or -10 when players left something for certain | The same | -20 or -10 |
+| Only some blocks of a structure | -10 | | |
+
+"Maybe a stash" always has 20. Discord hears about finds from 40 on, and a big one always gets at least that. What stays away from it at first: small
+fields, a little concrete, glass, wool or hoppers and nothing else, and single chests in a village or the like that are only more than it usually has. Every find is still in `finds.txt`,
+on the website and in `.pilot finds`. `.pilot finds discord <score>` or the website changes the limit (`finds.discordFrom` in the config file). With 60
+it leaves out a single beacon or enchanting table, and small stashes without shulker boxes or double chests. Finds from before there were scores have none.
+
+It can be wrong: two large structures of the same kind close together can look like a big stash. The notes say then what structure it looks like.
+
 ## Once around a find
 
-When a stash or a base is reported, it flies back to it and once around, 80 to 160 blocks from the middle, which depends on how far the server lets it see. Then it goes on at the same spot of its spiral, lanes, box, trail or line, so no lane has a hole. That takes about one to two and a half minutes. What it saw within 200 blocks is added to the notes of the find, and comes on Discord without a ping.
+When something is found that isn't probably natural, it flies back to it and once around, 80 to 160 blocks from the middle, which depends on how far the server lets it see. Then it goes on at the same spot of its spiral, lanes, box, trail or line, so no lane has a hole. That takes about one to two and a half minutes. What it saw within 200 blocks is added to the notes of the find, and comes on Discord without a ping when Discord heard about the find.
 
 Each place gets one round, also after a restart (`rounds.json`): finds closer than 320 blocks to one that had its round belong to that one. There are at most six rounds in an hour. It doesn't go for one on a nether trip or in the nether, when someone plays on the account, when it sees a player who isn't a friend, or when two or fewer good elytras or 32 or fewer rockets are left. If a stranger comes or the supplies run low on the way, it goes back at once. After a kick it goes on with the round. `.pilot circle off` or "Fly once around each find" on the website turns it off (`finds.circle` in the config file).
 
@@ -169,7 +201,7 @@ Discord pings you once when 2 good elytras (with the one it wears), 32 rockets o
 
 ## The daily summary
 
-Every day at 20:00 Discord gets a message with what the last day gave and cost: blocks flown, stashes and bases, durability, rockets, times it left the server, and how long the good elytras last at that pace. `.pilot today` and "Today" on the website show it so far. `.pilot summary <hour>` changes the hour, `.pilot summary off` turns the message off. The numbers are kept in `diary.json`. "Earlier days" under "Today" lists the days before, with blocks, finds, and elytras and rockets used. They are kept for a year in `diary-days.json`, beginning with the day this version is installed. Nothing is known about the days before that.
+Every day at 20:00 Discord gets a message with what the last day gave and cost: blocks flown, finds, durability, rockets, times it left the server, and how long the good elytras last at that pace. `.pilot today` and "Today" on the website show it so far. `.pilot summary <hour>` changes the hour, `.pilot summary off` turns the message off. The numbers are kept in `diary.json`. "Earlier days" under "Today" lists the days before, with blocks, finds, and elytras and rockets used. They are kept for a year in `diary-days.json`, beginning with the day this version is installed. Nothing is known about the days before that.
 
 ## Bringing in a Xaero map
 
@@ -191,7 +223,7 @@ Map Link fetches them from the website's server: `GET /xaero/new?since=<the X-Ne
 
 ## The code
 
-Packages `dev.chxis.stashfinder.*` are copies from Chxis Tools, a mod of mine that isn't public, without any game code. They are changed there first and then copied here. Only `finder/ChunkFinder.java` and `flight/PatternFile.java` were made for this plugin.
+Packages `dev.chxis.stashfinder.*` are copies from Chxis Tools, a mod of mine that isn't public, without any game code. They are changed there first and then copied here. Only `finder/ChunkFinder.java`, `finder/Rating.java` and `flight/PatternFile.java` were made for this plugin. What `Rating` needs from the other files in `finder/` and from `core/StashHit.java` was added here first, so a new copy has to keep it.
 
 ## License
 

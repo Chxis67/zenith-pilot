@@ -153,6 +153,7 @@ function showState() {
   if (!on) $('power-sure').hidden = true;
   if (document.activeElement !== $('nether-from') && $('nether-from').dataset.now !== String(s.netherFrom)) $('nether-from').value = $('nether-from').dataset.now = s.netherFrom;
   if (document.activeElement !== $('searched-for') && $('searched-for').dataset.now !== String(s.searchedFor)) $('searched-for').value = $('searched-for').dataset.now = s.searchedFor;
+  if (document.activeElement !== $('discord-from') && $('discord-from').dataset.now !== String(s.discordFrom)) $('discord-from').value = $('discord-from').dataset.now = s.discordFrom;
   s['skip-now'] = Boolean(s.job?.skips);
   $('job-skip').hidden = Boolean(s.trip) || !['SPIRAL', 'LANES', 'BOX'].includes(s.job?.kind);
   for (const one of document.querySelectorAll('[data-switch]')) if (!one.dataset.sent) {
@@ -454,7 +455,7 @@ const loadFinds = key => quietly(async () => {
   $('find-count').textContent = answer.finds.length || '';
   const none = document.createElement('li');
   none.className = 'none';
-  none.textContent = 'Nothing yet. Stashes and bases show up here.';
+  none.textContent = 'Nothing yet. Stashes, bases and the like show up here.';
   $('finds').replaceChildren(...(answer.finds.length ? answer.finds.slice(-200).reverse().map(findRow) : [none]));
 });
 
@@ -590,7 +591,7 @@ function findRow(f) {
   const title = document.createElement('b'), where = document.createElement('span'), when = document.createElement('span');
   title.textContent = f.title;
   where.textContent = `${NAMES[f.dimension] ?? ''} ${number(f.x)}, ${number(f.z)}`;
-  when.textContent = new Date(f.time).toLocaleString('en-GB', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'});
+  when.textContent = new Date(f.time).toLocaleString('en-GB', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'}) + (f.score ? `, score ${f.score}` : '');
   button.className = f.big ? 'big' : '';
   button.append(title, where, when);
   button.addEventListener('click', () => {
@@ -1024,6 +1025,10 @@ function listen() {
     e.preventDefault();
     order({do: 'searched-for', months: +$('searched-for').value});
   });
+  $('discord-form').addEventListener('submit', e => {
+    e.preventDefault();
+    order({do: 'discord-from', score: +$('discord-from').value});
+  });
   for (const one of document.querySelectorAll('[data-switch]')) one.addEventListener('change', async () => {
     one.dataset.sent = '1'; // what the site asked before this doesn't change it back
     if (!await order({do: one.dataset.switch, on: one.checked})) one.checked = !one.checked;
@@ -1064,7 +1069,7 @@ async function loadToday() {
   if (!t.known) return;
   const from = new Date(t.from);
   $('today-text').textContent = `Since ${from.toLocaleDateString([], {weekday: 'long'})} ${from.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})}, ${time(t.seconds)} in the world.`;
-  const lines = [['Flown', `${number(t.blocks)} blocks`], ['Stashes and bases', number(t.finds)], ['Durability lost', number(t.wear) + (t.elytras ? `, ${t.elytras} used up` : '')], ['Rockets used', number(t.rockets)], ['Left the server', `${number(t.left)} ${t.left === 1 ? 'time' : 'times'}`]];
+  const lines = [['Flown', `${number(t.blocks)} blocks`], ['Finds', number(t.finds)], ['Durability lost', number(t.wear) + (t.elytras ? `, ${t.elytras} used up` : '')], ['Rockets used', number(t.rockets)], ['Left the server', `${number(t.left)} ${t.left === 1 ? 'time' : 'times'}`]];
   if (t.lasts != null) lines.push(['Elytras last about', `${time(t.lasts)} more`]);
   $('today-list').replaceChildren(...lines.map(([name, value]) => {
     const at = make('li', '');

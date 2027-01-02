@@ -38,6 +38,7 @@ class StashFinderTest {
     private final List<Throwable> problems = new java.util.concurrent.CopyOnWriteArrayList<>();
     private final Disk disk = new Disk((text, e) -> problems.add(e));
     private final List<Find> found = new ArrayList<>();
+    private final List<Find> natural = new ArrayList<>();
     private final List<String> skipped = new ArrayList<>();
     private FindLog log;
 
@@ -50,7 +51,7 @@ class StashFinderTest {
     private StashFinder finder() throws IOException {
         disk.awaitDone();
         log = new FindLog(folder, disk);
-        return new StashFinder(folder, BY_STATE.length, i -> BY_STATE[i], log, found::add, skipped::add, disk);
+        return new StashFinder(folder, BY_STATE.length, i -> BY_STATE[i], log, (f, look) -> (look ? found : natural).add(f), skipped::add, disk);
     }
 
     private static final class Chunk {
@@ -101,6 +102,8 @@ class StashFinderTest {
         assertTrue(find.x() >= -80 && find.x() < -64 && find.z() >= 112 && find.z() < 128 && find.y() == 40, find.toString());
         assertTrue(find.why().startsWith("chests: 100"), find.why());
         assertTrue(Files.readString(folder.resolve("finds.txt")).contains("Stash (big)"));
+        assertEquals(80, find.score());
+        assertTrue(find.why().endsWith("Called a stash, because it is mostly storage. Score 80 of 100 (enough storage 50, three times the limit 30)"), find.why());
 
         f = finder();
         assertEquals(List.of(find), log.all());
@@ -129,6 +132,7 @@ class StashFinderTest {
         assertEquals(1, log.all().size());
         assertEquals(find.why() + ". Flown around once. Seen within 200 blocks: chests: 120, beacons: 1", log.all().getFirst().why());
         assertEquals(find.time(), log.all().getFirst().time());
+        assertEquals(80, log.all().getFirst().score());
         f = finder();
         new Chunk(4, 2).box(20, 40, BlockRegistry.CHEST, chest(ChestType.SINGLE), BlockEntityType.CHEST).send(f);
         f.wentAround(log.all().getFirst(), false, (now, text) -> told.add(text));
@@ -173,6 +177,7 @@ class StashFinderTest {
         disk.awaitDone();
         assertEquals(1, found.size());
         assertTrue(found.getFirst().why().contains("12 double chests"), found.getFirst().why());
+        assertTrue(natural.isEmpty());
     }
 
     @Test void basesAreFoundInAnyPalette() throws IOException {
@@ -187,8 +192,47 @@ class StashFinderTest {
         f.flush();
         disk.awaitDone();
         assertEquals(1, found.size());
-        assertTrue(found.getFirst().title().endsWith("ase"), found.toString());
+        assertTrue(found.getFirst().title().equals("Unknown build"), found.toString());
         assertTrue(found.getFirst().why().contains("beacons: 1"), found.getFirst().why());
+    }
+
+    @Test void whatIsProbablyNaturalIsOnlyListed() throws IOException {
+        StashFinder f = finder();
+        mineshaft(ChestType.SINGLE).send(f);
+        f.flush();
+        disk.awaitDone();
+        // 24 chests are enough for a limit by themselves, so this one counts.
+        assertEquals("Stash 30", found.getFirst().title() + " " + found.getFirst().score());
+        assertFalse(found.getFirst().isSure(new dev.chxis.zenithpilot.Config().finds.discordFrom));
+
+        found.clear();
+        // A few more than a village has.
+        Chunk c = new Chunk(90, 90).block(1, 60, BlockRegistry.BELL).block(40, 61, BlockRegistry.DIRT_PATH).block(200, 62, BlockRegistry.FARMLAND)
+                .block(5, 63, BlockRegistry.WHITE_BED).box(25, 64, BlockRegistry.CHEST, chest(ChestType.SINGLE), BlockEntityType.CHEST);
+        c.send(f);
+        f.flush();
+        disk.awaitDone();
+        assertTrue(found.isEmpty(), found.toString());
+        assertEquals(1, natural.size());
+        assertEquals("Maybe a stash 20 false", natural.getFirst().title() + " " + natural.getFirst().score() + " " + natural.getFirst().big());
+        // Also after a restart, and it isn't listed twice.
+        f = finder();
+        assertEquals(natural.getFirst(), log.all().getLast());
+        c.send(f);
+        f.flush();
+        disk.awaitDone();
+        assertEquals(2, log.all().size());
+    }
+
+    @Test void findsFromBeforeScoresStillLoad() throws IOException {
+        Files.writeString(folder.resolve("finds.jsonl"), """
+                {"time":5,"dimension":"minecraft:overworld","x":1,"y":2,"z":3,"title":"Big base","why":"beacons: 9","big":true}
+                {"time":6,"dimension":"minecraft:overworld","x":1,"y":2,"z":3,"title":"Trail ended","why":"","big":false}
+                """);
+        finder();
+        assertEquals(List.of(new Find(5, "minecraft:overworld", 1, 2, 3, "Big base", "beacons: 9", true), new Find(6, "minecraft:overworld", 1, 2, 3, "Trail ended", "", false)), log.all());
+        // They were all told before.
+        assertTrue(log.all().getFirst().isSure(100));
     }
 
     @Test void aLineCutShortIsLeftOut() throws IOException {

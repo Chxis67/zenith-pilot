@@ -11,8 +11,8 @@ final class BaseTracker extends PlaceTracker<BaseTracker.Spot[], BaseTracker.Fin
     /** Where a block of some sign is. */
     record Spot(int x, int y, int z) { }
 
-    /** A place to log. Position is that of a real sign block. */
-    record Find(int x, int y, int z, Map<String, Integer> counts, List<String> reasons, boolean big) { }
+    /** A place to log. Position is that of a real sign block. @param amounts blocks per {@link Sign}, by ordinal */
+    record Find(int x, int y, int z, Map<String, Integer> counts, List<String> reasons, boolean big, int[] amounts, Set<Long> place) { }
 
     private final StashTracker stashes;
     private Map<Group, Integer> limits;
@@ -75,7 +75,7 @@ final class BaseTracker extends PlaceTracker<BaseTracker.Spot[], BaseTracker.Fin
         }
         if (more) reasons.add("This is more of a place that was already logged");
         Spot middle = middle(place, counted(amounts, groups.getFirst()).getFirst());
-        return new Find(middle.x, middle.y, middle.z, counts, reasons, share(amounts) >= bigFactor);
+        return new Find(middle.x, middle.y, middle.z, counts, reasons, share(amounts) >= bigFactor, amounts, Set.copyOf(place));
     }
 
     /** The signs in a group that there are more of than nature explains, most telling first. */

@@ -30,6 +30,7 @@ import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
 
 /**
@@ -79,6 +80,8 @@ public final class FlightTasks implements Tasks {
     private final Rounds rounds;
     private volatile BooleanSupplier circles = () -> false;
     private volatile Consumer<Boolean> setCircles = on -> { };
+    private volatile IntSupplier discordFrom = () -> 0;
+    private volatile IntConsumer setDiscordFrom = score -> { };
     private volatile BiConsumer<Find, Boolean> wentAround = (find, whole) -> { };
     /** Seconds that the supplies have been low. */
     private int lowFor;
@@ -165,7 +168,7 @@ public final class FlightTasks implements Tasks {
     }
 
     /**
-     * Flies once around each stash and base.
+     * Flies once around each find.
      * @param on    the switch, and set changes it
      * @param after gets the find, and whether it was all the way around
      */
@@ -175,14 +178,28 @@ public final class FlightTasks implements Tasks {
         wentAround = after;
     }
 
-    /** A stash or a base. On any thread. */
+    /** Something to look at from all sides. On any thread. */
     public void found(Find f) { if (circles.getAsBoolean()) rounds.found(f); }
 
     @Override public boolean circlesFinds() { return circles.getAsBoolean(); }
 
     @Override public Answer circleFinds(boolean on) {
         setCircles.accept(on);
-        return yes(on ? "It flies once around each stash and base that it finds, and then goes on where it was." : "It flies on past what it finds.");
+        return yes(on ? "It flies once around each find, and then goes on where it was. Not around what is probably natural." : "It flies on past what it finds.");
+    }
+
+    /** @param from the lowest score that Discord hears about, and set changes it */
+    public void discordFrom(IntSupplier from, IntConsumer set) {
+        discordFrom = from;
+        setDiscordFrom = set;
+    }
+
+    @Override public int discordFrom() { return discordFrom.getAsInt(); }
+
+    @Override public Answer discordFrom(int score) {
+        if (score < 0 || score > 100) return no("Give a score from 0 to 100.");
+        setDiscordFrom.accept(score);
+        return yes(score == 0 ? "Discord hears about every find." : "Discord hears about finds with a score of " + score + " or more. The rest is only in the list of finds.");
     }
 
     @Override public String round() {

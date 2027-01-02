@@ -47,9 +47,9 @@ public final class PilotParts {
         news = new DiscordNews(pilot, map, log::warn);
         finds = new FindLog(folder, disk);
         tasks = new FlightTasks(folder, pilot, map, new ZenithLink(), news, finds::add, finds.all(), disk);
-        finder = new StashFinder(folder, BLOCK_DATA.blockStateRegistrySize(), BLOCK_DATA::getBlockDataFromBlockStateId, finds, f -> {
-            news.find(f);
-            tasks.found(f);
+        finder = new StashFinder(folder, BLOCK_DATA.blockStateRegistrySize(), BLOCK_DATA::getBlockDataFromBlockStateId, finds, (f, look) -> {
+            if (f.isSure(tasks.discordFrom())) news.find(f);
+            if (look) tasks.found(f);
         }, log::info, disk);
         diary = new Diary(folder, disk, finds, ZoneId.systemDefault(), d -> news.day(d, finds(d)));
         portals = new Portals(folder, disk, log::warn);
@@ -58,11 +58,17 @@ public final class PilotParts {
     }
 
     /** @param save keeps the settings on disk */
-    public void rounds(Config.Finds config, Runnable save) {
+    public void finds(Config.Finds config, Runnable save) {
+        tasks.discordFrom(() -> config.discordFrom, score -> {
+            config.discordFrom = score;
+            save.run();
+        });
         tasks.rounds(() -> config.circle, on -> {
             config.circle = on;
             save.run();
-        }, (f, whole) -> finder.wentAround(f, whole, news::wentAround));
+        }, (f, whole) -> finder.wentAround(f, whole, (now, seen) -> {
+            if (now.isSure(tasks.discordFrom())) news.wentAround(now, seen);
+        }));
     }
 
     private int finds(Diary.Day d) { return diary.found(d, System.currentTimeMillis()); }

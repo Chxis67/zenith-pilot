@@ -11,8 +11,11 @@ final class StashTracker extends PlaceTracker<List<Container>, StashTracker.Find
     /** Structure blocks this many chunks from a place's storage count as being there. */
     private static final int MARKER_RADIUS = 2;
 
-    /** A place to log. Position is that of a real container. */
-    record Find(int x, int y, int z, Map<String, Integer> counts, Verdict verdict, boolean big) { }
+    /**
+     * A place to log. Position is that of a real container.
+     * @param share how many times the limit it is, with only the storage that points to players
+     */
+    record Find(int x, int y, int z, Map<String, Integer> counts, Verdict verdict, double share, boolean big, Set<Long> place) { }
 
     private final Map<Long, Map<String, Heights>> markers = bounded();
     private Limits limits;
@@ -79,20 +82,9 @@ final class StashTracker extends PlaceTracker<List<Container>, StashTracker.Find
 
     @Override Find judge(Set<Long> place, boolean more) {
         List<Container> all = new ArrayList<>();
-        Set<Long> around = new HashSet<>();
-        for (long k : place) {
-            all.addAll(chunks.get(k).data());
-            for (int dx = -MARKER_RADIUS; dx <= MARKER_RADIUS; dx++) for (int dz = -MARKER_RADIUS; dz <= MARKER_RADIUS; dz++) {
-                around.add(Chunks.key(Chunks.x(k) + dx, Chunks.z(k) + dz));
-            }
-        }
-        Map<String, Heights> seen = new HashMap<>();
-        int spawnerChunks = 0;
-        for (long k : around) {
-            Map<String, Heights> m = markers.getOrDefault(k, Map.of());
-            m.forEach((block, h) -> seen.merge(block, h, Heights::merge));
-            if (m.containsKey("spawner")) spawnerChunks++;
-        }
+        for (long k : place) all.addAll(chunks.get(k).data());
+        int spawnerChunks = (int) around(place).stream().filter(k -> markers.getOrDefault(k, Map.of()).containsKey("spawner")).count();
+        Map<String, Heights> seen = markersAround(place);
         Verdict verdict = Verdict.of(all, seen, spawnerChunks, limits);
         Map<String, Integer> counts = new LinkedHashMap<>();
         for (Storage type : Storage.values()) {
@@ -100,7 +92,8 @@ final class StashTracker extends PlaceTracker<List<Container>, StashTracker.Find
             if (n > 0) counts.put(type.label, n);
         }
         Container middle = middle(verdict.evidence());
-        Find find = new Find(middle.x(), middle.y(), middle.z(), counts, verdict, isBig(verdict));
+        double share = share(amounts(verdict.evidence()));
+        Find find = new Find(middle.x(), middle.y(), middle.z(), counts, verdict, share, share >= bigFactor, Set.copyOf(place));
         if (!verdict.log()) {
             if (!more) skipped.accept(find);
             return null;
@@ -119,10 +112,25 @@ final class StashTracker extends PlaceTracker<List<Container>, StashTracker.Find
         return find;
     }
 
-    /** In a structure only the storage that points to players counts, or none when that isn't known one by one. */
-    private boolean isBig(Verdict v) {
-        return share(amounts(v.evidence())) >= bigFactor;
+    private static Set<Long> around(Set<Long> place) {
+        Set<Long> around = new HashSet<>();
+        for (long k : place) for (int dx = -MARKER_RADIUS; dx <= MARKER_RADIUS; dx++) for (int dz = -MARKER_RADIUS; dz <= MARKER_RADIUS; dz++) {
+            around.add(Chunks.key(Chunks.x(k) + dx, Chunks.z(k) + dz));
+        }
+        return around;
     }
+
+    private Map<String, Heights> markersAround(Set<Long> place) {
+        Map<String, Heights> seen = new HashMap<>();
+        for (long k : around(place)) markers.getOrDefault(k, Map.of()).forEach((block, h) -> seen.merge(block, h, Heights::merge));
+        return seen;
+    }
+
+    /** The structures in and around a place in words, or null. */
+    String structure(Set<Long> place) { return Structure.names(markersAround(place)); }
+
+    /** Whether every chunk around a place was received, so nothing next to it was missed. */
+    boolean sawAround(Set<Long> place) { return markers.keySet().containsAll(around(place)); }
 
     /** The container closest to the average position. */
     private static Container middle(List<Container> list) {
