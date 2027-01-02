@@ -12,7 +12,7 @@ It builds a portal, flies through the nether, builds another one and goes on in 
 - [ ] **Tight caves.** Get out of, and through, places that are almost too narrow to fly. Begun: it can dig its way out and remembers bad places during a trip.
 - [ ] **Monsters at the portal.** Arrive among piglins, get safe, and get away. Begun on `piglins`: it fights, closes itself in, or leaves for a while.
 - [ ] **Always one portal to spare.** Never use the obsidian for the way out on something else. Begun: a trip only starts with obsidian for three portals, and only builds the first one with enough for two.
-- [ ] **Up from under the sea.** When the portal comes out in a cave below the sea, dig and swim up. Written on `climb`, but off, and not shown on a server yet.
+- [ ] **Up from under the sea.** When the portal comes out in a cave below the sea, dig and swim up. Written (`fly.seaUp`), but off, and only flown on a local test server.
 - [ ] **Five whole trips in a row** on a local server without a fault.
 - [ ] **The first trip on 2b2t**, while the owner watches.
 
