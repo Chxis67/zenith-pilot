@@ -219,6 +219,15 @@ public final class Demo {
             }
             @Override public int heldSlot() { return 37; }
             private volatile boolean swap = true, airplace = true;
+            private volatile boolean records = true;
+            @Override public List<dev.chxis.zenithpilot.core.Moment> moments() {
+                return List.of(new dev.chxis.zenithpilot.core.Moment(System.currentTimeMillis() - 5_000_000, dev.chxis.zenithpilot.core.Moment.Kind.LOGGED_OUT, "Logged out: a player was 41 blocks away", "Climbing, at Y 204", "b.gz"),
+                    new dev.chxis.zenithpilot.core.Moment(System.currentTimeMillis() - 90_000_000, dev.chxis.zenithpilot.core.Moment.Kind.DISCONNECTED, "Lost the connection: Timed out", "", "a.gz"));
+            }
+            @Override public boolean recordsMoments() { return records; }
+            @Override public Tasks.Answer recordMoments(boolean on) { records = on;
+                return new Tasks.Answer(true, on ? "It records bad moments from now on." : "It doesn't record bad moments any more. Those that are there stay.");
+            }
             @Override public boolean savesElytra() { return swap; }
             @Override public Tasks.Answer saveElytra(boolean on) {
                 swap = on;

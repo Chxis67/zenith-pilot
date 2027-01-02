@@ -17,6 +17,7 @@ public final class Plain {
     /** @param players names of everyone who is there, and of the account */
     public static String text(String s, Set<String> players) {
         if (s == null || s.isEmpty()) return "";
+        s = s.replaceAll("\u00a7.", ""); // colours
         s = NAME.matcher(s).replaceAll(m -> players.contains(m.group()) ? "a player" : m.group());
         s = ID.matcher(s).replaceAll("a player");
         s = ADDRESS.matcher(s).replaceAll("an address");

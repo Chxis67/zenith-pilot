@@ -5,6 +5,7 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.zenith.command.api.CommandContext;
 import com.zenith.command.api.CommandSource;
 import com.zenith.discord.Embed;
+import dev.chxis.zenithpilot.core.Moment;
 import dev.chxis.zenithpilot.core.Course;
 import dev.chxis.zenithpilot.core.Finds;
 import dev.chxis.zenithpilot.core.Leads;
@@ -38,7 +39,8 @@ class PilotCommandTest {
     private final CommandDispatcher<CommandContext> dispatcher = new CommandDispatcher<>();
     private FlightTasks tasks;
     private Course course;
-    private boolean pictures = true, saves = true;
+    private boolean pictures = true, saves = true, records = true;
+    private List<Moment> moments = List.of();
     private List<dev.chxis.zenithpilot.core.Item> items = List.of();
 
     private final Pilot pilot = new Pilot() {
@@ -51,6 +53,9 @@ class PilotCommandTest {
         @Override public boolean savesElytra() { return saves; }
         @Override public Tasks.Answer saveElytra(boolean on) { return new Tasks.Answer(true, "saves " + (saves = on)); }
         @Override public Tasks.Answer airPortals(boolean on) { return new Tasks.Answer(false, "air " + on); }
+        @Override public List<Moment> moments() { return moments; }
+        @Override public boolean recordsMoments() { return records; }
+        @Override public Tasks.Answer recordMoments(boolean on) { return new Tasks.Answer(true, "records " + (records = on)); }
         @Override public PilotState state() {
             return new PilotState("Some_One", true, false, 0, false, true, false, "overworld", 800, 210, -1600, 0, 31, 18, 20, 6, 390, 640, 1, "Climbing", "");
         }
@@ -221,6 +226,19 @@ class PilotCommandTest {
         does("pilot splits follow 1", "Flying to split 1 at X 8000, Z -160 (7,343 blocks");
         does("pilot splits", "**1.**", "It is on the way there", "**2.** A trail it left here, going southeast");
         does("pilot splits follow 1", "on the way to that one already");
+    }
+
+    @Test void listsTheBadMoments() throws CommandSyntaxException {
+        does("pilot moments", "None is recorded.");
+        does("pilot moments off", "records false");
+        does("pilot moments", "Recording is turned off.");
+        does("pilot moments on", "records true");
+        var all = new java.util.ArrayList<Moment>();
+        for (int i = 0; i < 200; i++) all.add(new Moment(1_800_000_000_000L - i * 60_000L, Moment.Kind.DISCONNECTED, "Lost the connection: number " + i + " *_" + "x".repeat(250), "Climbing", i + ".gz"));
+        moments = all;
+        does("pilot moments", "number 0 \\*\\_x", "At that time: Climbing.", "number 9 ", "The last 10 of 200.");
+        assertFalse(run("pilot moments").description().contains("number 10 "));
+        assertTrue(run("pilot moments").description().length() < 4096);
     }
 
     @Test void saysWhatItTakes() throws CommandSyntaxException {
