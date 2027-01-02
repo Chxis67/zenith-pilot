@@ -45,6 +45,9 @@ final class Legs {
     /** Only with skip: lanes or sides begun, and blocks flown before this leg. */
     private long count;
     private double sum;
+    /** Only with skip, for a box: blocks after this leg and lanes after this one, as they were when someone looked at the map. -1 before that. */
+    private double rest = -1;
+    private long more;
     /** Flown as always, because leaving something out doesn't make it shorter. */
     private boolean plain;
     /** A box that is searched in parts: all of it, the parts that come later and those that are done. West, north, east and south in chunks. */
@@ -190,11 +193,14 @@ final class Legs {
         if (!skip || last()) {
             leaveBox();
             next();
+            sum = 0;
             return;
         }
         Legs l = copy();
         while (!l.last()) l.step();
         over(l.leg + 2, turnedFor(l.leg + 2, -direction()));
+        // As without this, what comes beside it counts from there on.
+        sum = 0;
     }
 
     /** The first lane beside a box that was searched in parts, or null for any other. */
@@ -207,7 +213,6 @@ final class Legs {
         l.step();
         l.skip = skip;
         l.count = count + 1;
-        l.sum = sum + length();
         return l;
     }
 
@@ -232,6 +237,13 @@ final class Legs {
     boolean turned() { return turned; }
     /** Whether lanes have to be turned for this one to go that way. */
     static boolean turnedFor(long lane, int direction) { return direction > 0 != (lane % 4 == 0); }
+
+    double rest() { return rest; }
+    long more() { return more; }
+    void rest(double blocks, long lanes) {
+        rest = blocks;
+        more = lanes;
+    }
 
     boolean plain() { return plain; }
     void plain(boolean on) { plain = on; }
@@ -279,6 +291,8 @@ final class Legs {
         if (count > 0) l.done.add(numbers(area()));
         l.count = count + 1;
         l.sum = sum;
+        l.rest = rest;
+        l.more = more;
         return l;
     }
 
@@ -575,7 +589,7 @@ final class Legs {
         l.out = out.clone();
         l.seen = seen.clone();
         l.near = near; l.far = far; l.laneGap = laneGap; l.length = length; l.depth = depth; l.shifted = shifted;
-        l.skip = skip; l.turned = turned; l.count = count; l.sum = sum;
+        l.skip = skip; l.turned = turned; l.count = count; l.sum = sum; l.rest = rest; l.more = more;
         l.plain = plain; l.whole = whole; l.later = later; l.done = done;
         return l;
     }
@@ -585,7 +599,7 @@ final class Legs {
     /** Whether this came whole from a file. */
     boolean valid() {
         return shape != null && gap > 0 && laneGap > 0 && leg >= 0 && out != null && out.length == 4 && seen != null && seen.length == 4
-                && Double.isFinite(x + z + yaw + a + s + toA + toS + near + far + depth + shifted + sum) && count >= 0 && length() > 0
+                && Double.isFinite(x + z + yaw + a + s + toA + toS + near + far + depth + shifted + sum + rest) && count >= 0 && length() > 0
                 && (whole == null || whole.length == 4 && valid(later) && valid(done))
                 && (shape != Shape.BOX || depth > 0 && length > 0);
     }

@@ -299,6 +299,22 @@ class SkipTest {
         }
     }
 
+    @Test void timing() {
+        for (int side : new int[]{1000, 2000, 4000}) {
+            Ground map = new Ground();
+            Random r = new Random(4);
+            for (int i = 0; i < 4; i++) { int x = r.nextInt(side), z = r.nextInt(side); map.patch(x, z, x + side / 4, z + side / 3); }
+            for (int i = 0; i < 10; i++) map.trail(r.nextInt(side), r.nextInt(side), r.nextDouble() * 6, side, 12);
+            for (int k = 0; k < 2; k++) {
+                long t = System.nanoTime();
+                Legs l = new Skip(map).start(Box.of(0, 0, side - 1, side * 3 / 4), new Vec2(0, 0), 25);
+                long m = System.nanoTime();
+                new Skip(map).route(l, 0);
+                System.out.println("OUT " + side + " start " + (m - t) / 1_000_000 + " ms, route " + (System.nanoTime() - m) / 1_000_000 + " ms, parts " + !l.all().equals(l.area()));
+            }
+        }
+    }
+
     private enum Shape {
         BOX(() -> Legs.box(Box.of(0, 0, 300, 200), new Vec2(0, 0), 25)), LANES(() -> Legs.lanes(new Vec2(0, 0), 30, 25, 5000)), SPIRAL(() -> Legs.spiral(new Vec2(0, 0), 0, 25));
         final java.util.function.Supplier<Legs> make;

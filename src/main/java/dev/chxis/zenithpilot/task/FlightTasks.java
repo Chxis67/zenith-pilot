@@ -125,7 +125,7 @@ public final class FlightTasks implements Tasks {
         side = saved.side;
         pace = saved.pace > 0 ? saved.pace : USUAL_PACE;
         statusMinutes = saved.statusMinutes == null ? STATUS_MINUTES : Math.max(0, saved.statusMinutes);
-        searchAll = saved.searchAll;
+        searchAll = saved.searchAll != null && saved.searchAll;
         searchedMonths = saved.searchedMonths == null ? MONTHS : Math.clamp(saved.searchedMonths, 0, MOST_MONTHS);
         lastTrail = saved.memory;
         trailDimension = saved.trailDimension;
@@ -870,8 +870,8 @@ public final class FlightTasks implements Tasks {
         s.side = side;
         s.pace = pace;
         s.statusMinutes = statusMinutes;
-        s.searchAll = searchAll;
-        s.searchedMonths = searchedMonths;
+        s.searchAll = searchAll ? true : null;
+        s.searchedMonths = searchedMonths == MONTHS ? null : searchedMonths;
         return SavedTask.GSON.toJson(s);
     }
 

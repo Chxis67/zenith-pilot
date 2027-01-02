@@ -317,9 +317,9 @@ public final class WebSite {
     private Tasks.Answer act(JsonNode b) {
         return switch (b.path("do").asString("")) {
             case "fly" -> fly(b);
-            case "spiral" -> tasks.spiral(orHere(b, "x"), orHere(b, "z"), gap(b));
-            case "lanes" -> tasks.lanes(orHere(b, "x"), orHere(b, "z"), gap(b), (int) number(b, "length", 1, 100_000), (float) number(b, "yaw", -360, 360));
-            case "box" -> tasks.box(place(b, "x1"), place(b, "z1"), place(b, "x2"), place(b, "z2"), gap(b));
+            case "spiral" -> tasks.spiral(orHere(b, "x"), orHere(b, "z"), gap(b), all(b));
+            case "lanes" -> tasks.lanes(orHere(b, "x"), orHere(b, "z"), gap(b), (int) number(b, "length", 1, 100_000), (float) number(b, "yaw", -360, 360), all(b));
+            case "box" -> tasks.box(place(b, "x1"), place(b, "z1"), place(b, "x2"), place(b, "z2"), gap(b), all(b));
             case "trail" -> b.has("x") || b.has("z") ? tasks.trail(place(b, "x"), place(b, "z"), (float) number(b, "yaw", -360, 360)) : tasks.trail();
             case "gap" -> tasks.gap(gap(b));
             case "continue" -> tasks.goOnWith((long) number(b, "at", 1, 1L << 53));
@@ -328,6 +328,9 @@ public final class WebSite {
             case "stop-trip" -> pilot.stopTrip();
             case "swap" -> pilot.saveElytra(on(b));
             case "airplace" -> pilot.airPortals(on(b));
+            case "skip" -> tasks.skip(on(b));
+            case "skip-now" -> tasks.skipNow(on(b));
+            case "searched-for" -> tasks.searchedFor((int) number(b, "months", 0, 120));
             case "nether-from" -> tasks.netherFrom((int) number(b, "blocks", 0, EDGE * 2));
             case "height" -> tasks.height((int) number(b, "y", -64, 1000));
             case "pause" -> tasks.pause();
@@ -340,7 +343,7 @@ public final class WebSite {
 
     private Tasks.Answer fly(JsonNode b) {
         double x = place(b, "x"), z = place(b, "z");
-        var there = new Tasks.There(after(b), b.has("gap") ? gap(b) : 0, b.has("length") ? (int) number(b, "length", 1, 100_000) : 0, b.has("yaw") ? (float) number(b, "yaw", -360, 360) : Float.NaN);
+        var there = new Tasks.There(after(b), b.has("gap") ? gap(b) : 0, b.has("length") ? (int) number(b, "length", 1, 100_000) : 0, b.has("yaw") ? (float) number(b, "yaw", -360, 360) : Float.NaN, all(b));
         return switch (b.path("by").asString("overworld")) {
             // The card said which way, so that it can't become another one between that and Start.
             case "auto" -> tasks.travel(x, z, there, switch (b.path("expect").asString("")) {
@@ -365,6 +368,13 @@ public final class WebSite {
     private static boolean on(JsonNode b) {
         if (!b.path("on").isBoolean()) throw new Refused(400, "It has to be on or off.");
         return b.path("on").asBoolean();
+    }
+
+    /** Whether to search what is searched already, or null for the usual. */
+    private static Boolean all(JsonNode b) {
+        if (!b.has("all")) return null;
+        if (!b.path("all").isBoolean()) throw new Refused(400, "All has to be true or false.");
+        return b.path("all").asBoolean();
     }
 
     /** 0 lets the pilot choose. */
@@ -418,7 +428,7 @@ public final class WebSite {
         job(out, s);
         kept(out);
         out.put("trip", pilot.trip()).put("tripInNether", pilot.inTheNether()).put("swap", pilot.savesElytra()).put("airplace", pilot.airPortals());
-        out.put("netherFrom", tasks.netherFrom());
+        out.put("netherFrom", tasks.netherFrom()).put("skips", tasks.skips()).put("searchedFor", tasks.searchedFor());
         out.put("mapMegabytes", map.megabytes()).put("mapFull", map.isFull());
         List<Finds.Find> all = finds.all();
         out.put("finds", all.size()).put("lastFind", all.isEmpty() ? 0 : all.getLast().time());
@@ -437,7 +447,7 @@ public final class WebSite {
         if (job.back() != null) pair(out.putObject("back"), job.back());
         Job.Lines l = job.lines();
         if (l != null) {
-            out.put("gap", l.gap()).put("lane", l.lane()).put("done", l.done()).put("besideBox", l.after());
+            out.put("gap", l.gap()).put("lane", l.lane()).put("done", l.done()).put("besideBox", l.after()).put("skips", l.skips()).put("over", l.over());
             put(out, "length", l.length());
             put(out, "across", l.across());
             boolean here = s.online() && !s.inQueue() && where != null && where.equals(SavedWorldMap.dimension(s.dimension()));
@@ -615,9 +625,11 @@ public final class WebSite {
     }
 
     private ObjectNode estimate(Map<String, String> q) {
-        OptionalLong seconds = tasks.estimate(number(q, "x1", -EDGE, EDGE), number(q, "z1", -EDGE, EDGE), number(q, "x2", -EDGE, EDGE), number(q, "z2", -EDGE, EDGE),
-            (int) number(q, "gap", 0, 1000));
-        ObjectNode out = named();
+        var is = tasks.estimate(number(q, "x1", -EDGE, EDGE), number(q, "z1", -EDGE, EDGE), number(q, "x2", -EDGE, EDGE), number(q, "z2", -EDGE, EDGE),
+            (int) number(q, "gap", 0, 1000), q.containsKey("all") ? q.get("all").equals("true") : null);
+        OptionalLong seconds = is.seconds();
+        ObjectNode out = named().put("reading", is.reading());
+        put(out, "left", is.left());
         if (seconds.isPresent()) out.put("seconds", seconds.getAsLong());
         else out.putNull("seconds");
         List<Item> items = pilot.items();

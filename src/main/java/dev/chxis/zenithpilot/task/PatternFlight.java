@@ -224,9 +224,11 @@ final class PatternFlight extends Flight {
         if (legs.skips()) {
             flown = legs.flown();
             boolean fits = route != null && route.leg() == legs.leg();
-            // Until it has looked at a new leg again, what came after the one before it is close enough.
-            after = fits ? route.after() : route == null ? legs.after() : Math.max(0, after - legs.length());
-            lanes = fits ? legs.lane() + route.lanes() : route == null ? 0 : lanes;
+            // Until it has looked at a new leg, what came after the one before it is close enough.
+            if (fits) legs.rest(legs.shape() == Legs.Shape.BOX ? route.after() : 0, route.lanes());
+            else if (afterLeg >= 0 && legs.rest() >= 0) legs.rest(Math.max(0, legs.rest() - legs.length()), Math.max(0, legs.more() - (legs.turning() ? 0 : 1)));
+            after = legs.shape() != Legs.Shape.BOX ? Double.POSITIVE_INFINITY : legs.rest() < 0 ? legs.after() : legs.rest();
+            lanes = legs.lane() + legs.more();
             further = fits ? route.goal() : new double[]{Double.NaN, Double.NaN};
             afterLeg = legs.leg();
             return;
@@ -246,7 +248,7 @@ final class PatternFlight extends Flight {
             boolean fits = route != null && route.leg() == legs.leg();
             double left = plan != null && plan.jumps() ? Math.max(0, plan.end() - Math.max(0, progress)) : legs.left(progress);
             double[] round = fits ? route.round() : new double[]{no, no};
-            return new Job.Times(on ? left / speed : no, legs.turning(), spiral ? no : legs.laneAndTurn() / speed, no, on ? (left + round[0]) / speed : no, round[1] / speed,
+            return new Job.Times(on ? left / speed : no, legs.turning(), spiral ? no : legs.laneAndTurn() / speed, fits && spiral && route.saved() < 0.001 ? legs.round() / speed : no, on ? (left + round[0]) / speed : no, round[1] / speed,
                     further[0], on ? (left + further[1]) / speed : no, arriving ? 0 : flown + legs.length() - legs.left(progress), arriving ? 0 : legs.chunks(progress), speed * 3600 * legs.gap() / 16);
         }
         return new Job.Times(on ? legs.left(progress) / speed : no, legs.turning(), spiral ? no : legs.laneAndTurn() / speed, spiral ? legs.round() / speed : no,
@@ -280,7 +282,7 @@ final class PatternFlight extends Flight {
     /** How much of it is done. When land is left out, that is how much of the way, and NaN before someone looked. */
     private double share(double progress) {
         if (!legs.skips()) return legs.share(progress);
-        if (route == null) return Double.NaN;
+        if (legs.rest() < 0) return Double.NaN;
         workOut();
         double now = arriving ? 0 : legs.flownAbout(progress);
         return now == 0 ? 0 : Math.clamp(now / (now + legs.left(progress) + after), 0, 1);
