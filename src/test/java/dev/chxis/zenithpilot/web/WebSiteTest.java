@@ -83,7 +83,7 @@ class WebSiteTest {
     private static JsonNode json(HttpResponse<String> answer) { return WebSettings.JSON.readTree(answer.body()); }
 
     @Test void nothingWithoutLogin() throws Exception {
-        for (String path : List.of("/api/state", "/api/items", "/api/plan", "/api/finds", "/api/leads?dimension=overworld", "/api/route", "/api/tiles", "/api/estimate", "/api/nether?x=1&z=1", "/api/today", "/api/days", "/api/splits", "/api/portals?dimension=overworld&x1=0&z1=0&x2=1&z2=1&apart=0", "/tile/terrain/overworld/1/0/0.png", "/item-pack/index.json", "/item-pack/b1.png?v=1", "/other")) {
+        for (String path : List.of("/api/state", "/api/items", "/api/plan", "/api/finds", "/api/leads?dimension=overworld", "/api/route", "/api/tiles", "/api/estimate", "/api/nether?x=1&z=1", "/api/today", "/api/days", "/api/splits", "/api/portals?dimension=overworld&x1=0&z1=0&x2=1&z2=1&apart=0", "/api/trails?dimension=overworld&x1=0&z1=0&x2=1&z2=1&step=1", "/tile/terrain/overworld/1/0/0.png", "/item-pack/index.json", "/item-pack/b1.png?v=1", "/other")) {
             var answer = send(to(path));
             assertEquals(401, answer.statusCode(), path);
             assertFalse(answer.body().contains("Tester"));
@@ -366,6 +366,16 @@ class WebSiteTest {
             assertEquals(400, send(to(bad).header("Cookie", cookie)).statusCode(), bad);
         }
         assertEquals(401, send(to(at)).statusCode());
+    }
+
+    @Test void allTrails() throws Exception {
+        String cookie = login(), at = "/api/trails?dimension=overworld&x1=-100&z1=-100&x2=100&z2=100&step=1";
+        JsonNode none = json(send(to(at).header("Cookie", cookie)));
+        assertEquals("overworld", none.path("dimension").asString());
+        assertEquals("[][]", none.path("lines").toString() + none.path("marks"));
+        for (String bad : List.of("/api/trails", at.replace("overworld", "../x"), at.replace("step=1", "step=NaN"), at.replace("x1=-100", "x1=a"))) {
+            assertEquals(400, send(to(bad).header("Cookie", cookie)).statusCode(), bad);
+        }
     }
 
     @Test void itemPicturesNeedALoginAndARealName() throws Exception {

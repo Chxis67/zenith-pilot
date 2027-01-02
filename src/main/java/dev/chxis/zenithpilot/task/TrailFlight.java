@@ -33,7 +33,7 @@ final class TrailFlight extends Flight {
     }
 
     /** Points of the remembered path are 64 blocks apart. */
-    private static final double GAP_IN_PATH = 400;
+    static final double GAP_IN_PATH = 400;
 
     private final Ages ages;
     private final Loaded loaded;
@@ -177,7 +177,7 @@ final class TrailFlight extends Flight {
     }
 
     /** Where it went from one trail to another there is no trail in between. */
-    private static List<double[]> pieces(List<Vec2> path) {
+    static List<double[]> pieces(List<Vec2> path) {
         List<double[]> all = new ArrayList<>();
         for (int from = 0, to = 1; to <= path.size(); to++) {
             if (to < path.size() && path.get(to).distance(path.get(to - 1)) < GAP_IN_PATH) continue;
