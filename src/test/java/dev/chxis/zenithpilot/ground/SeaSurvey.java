@@ -58,7 +58,7 @@ class SeaSurvey {
                 try {
                     for (; t < 30_000 && s.state() == SeaUp.State.WORKING; t++) {
                         long from = System.nanoTime();
-                        var act = s.tick(w, true, new SeaUp.Now(w.breath, true, true, false, false));
+                        var act = s.tick(w, true, new SeaUp.Now(w.breath, true, true, false, false, SeaUp.Hearts.NONE));
                         slowest = Math.max(slowest, (System.nanoTime() - from) / 1_000_000);
                         w.run(act);
                     }

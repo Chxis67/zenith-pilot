@@ -34,7 +34,7 @@ the nether, comes out near the mark and flies on. It goes on the account when fi
 - What is saved of a task is always from one moment. Before this, Zenith stopping in the middle of an order could, very rarely, leave a mix of the old and the new one, such as a place in the wrong dimension, or a paused task that flew on.
 - When the disk hangs, at most 5,000 pieces of work wait for it, and of whole files such as the task only the newest. Finds and notes beyond that are lost, and the log says so once. Before this it could fill the memory.
 - For us: the build uses fixed versions, and the same code always gives the same jar: [how to build it](README.md#build-it).
-- Out of a cave under the sea it can dig up to the water, swim to the top and take off there, instead of going back through the portal (`fly.seaUp` in the config file). Off at first, because it has only been flown on a local test server.
+- Out of a cave under the sea it can dig up to the water, swim to the top and take off there, instead of going back through the portal (`fly.seaUp` in the config file). Off at first, because it has only been flown on a local test server. Right before it opens the way into the water it eats an enchanted golden apple, if it has more than 8. With the extra hearts it goes on past a drowned, but not past a guardian, and may take a little damage from drowning.
 - For us: `tools/compare-versions.sh` flies two versions through the same made-up worlds before an update and says whether the new one got worse: [how to use it](docs/COMPARE-VERSIONS.md).
 
 ## v0.11 (2027-01-01, jar d562fe7027fe7e41)

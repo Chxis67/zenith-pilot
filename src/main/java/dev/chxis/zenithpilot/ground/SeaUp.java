@@ -23,7 +23,10 @@ public final class SeaUp {
      * @param foe    something that swims and hurts is near
      * @param flees  it was hurt badly in the water, so all that counts is the nearest air
      */
-    public record Now(int breath, boolean day, boolean well, boolean foe, boolean flees) { }
+    public record Now(int breath, boolean day, boolean well, boolean foe, boolean flees, Hearts hearts) { }
+
+    /** The extra hearts of an enchanted apple. While it HAS them it goes on past a drowned, and a little further than its breath lasts. CAN is before it has eaten one. */
+    public enum Hearts { NONE, CAN, HAS }
 
     /**
      * The hole beside the last step, and the top of the water above it.
@@ -40,6 +43,8 @@ public final class SeaUp {
     private static final double RISES = 0.13, SINKS = 0.1;
     private static final double BESIDE = 0.15;
     private static final int STEPS = 8000, SHORT_OF_BREATH = 120;
+    /** Ticks for a drowned to go away before an apple is used. And without breath, which costs a heart each second. */
+    private static final int PATIENT = 400, HOLDS_OUT = 80;
 
     private final Cell door;
     private final Predicate<Cell> room;
@@ -62,7 +67,7 @@ public final class SeaUp {
     private String back;
     private State state = State.WORKING;
     private String why = "", doing = "";
-    private boolean dark;
+    private boolean dark, opens;
 
     /**
      * @param door where it came from, beside the portal
@@ -81,6 +86,8 @@ public final class SeaUp {
     public String doing() { return doing; }
     /** It is closed in below the sea and only needs daylight. There is no better place for waiting. */
     public boolean dark() { return dark; }
+    /** Everything is ready, and next it opens the floor of the sea. The last moment for eating. */
+    public boolean opens() { return opens; }
     /** Ticks since it began, or since the last login. */
     public int ticks() { return ticks; }
     public boolean calm() { return stairs == null || stairs.calm(); }
@@ -208,6 +215,8 @@ public final class SeaUp {
     }
 
     private Act open(Game g, Cell feet, Now now) {
+        boolean opened = opens;
+        opens = false;
         if (side == null) {
             Hole h = hole(g, feet, room);
             if (h == null) return giveUp(g, "the floor of the sea isn't what it was");
@@ -226,7 +235,8 @@ public final class SeaUp {
             }
             dark = !now.day;
             if (dark) return Act.still(g);
-            if (!now.well || now.foe || now.breath < BREATH) {
+            boolean foe = now.foe && !(now.hearts != Hearts.NONE && waited > PATIENT);
+            if (!now.well || foe || now.breath < BREATH) {
                 if (++waited > WAITS) return giveUp(g, now.foe ? "something dangerous swims there" : "it didn't get healthy enough for the way up");
                 return Act.still(g);
             }
@@ -240,14 +250,18 @@ public final class SeaUp {
             return hand(g, hands.dig(g, in.up(up)), "it couldn't dig the hole");
         }
         if (shut && waits(in.up(2))) return Act.still(g);
-        if (shut) return hand(g, hands.dig(g, in.up(2)), "it couldn't open the floor of the sea");
+        if (shut) {
+            opens = true;
+            if (!opened) return Act.still(g);
+            return hand(g, hands.dig(g, in.up(2)), "it couldn't open the floor of the sea");
+        }
         int top = surface(g, in.x(), in.y(), in.z());
         if (top < 0) return ++poured > POURS ? giveUp(g, "the sea didn't come in as it should") : Act.still(g);
         // What lay on the floor may still come down, and it would be in there with it.
         if (++rests < FALLS) return Act.still(g);
         // For the surface. While it swims nothing can be moved in the bag.
         if (!g.hold(Stuff.FILLER)) return Act.still(g);
-        if (now.foe) return giveUp(g, "something dangerous swims there");
+        if (now.foe && now.hearts != Hearts.HAS) return giveUp(g, "something dangerous swims there");
         // With its own head in the water there is no air to wait for, so it goes while it has enough for the way up.
         boolean under = g.at(Cell.at(g.x(), g.eye(), g.z())) == Kind.WATER && (top - g.eye()) / RISES < now.breath - SPARE;
         if (now.breath < BREATH && !under || !now.well) return ++waited > WAITS ? giveUp(g, "it couldn't get its breath and its health back") : Act.still(g);
@@ -303,13 +317,14 @@ public final class SeaUp {
             since = Math.max(since, ticks);
         }
         double up = top < 0 ? Double.POSITIVE_INFINITY : top - g.eye(), low = step == null ? Double.POSITIVE_INFINITY : g.y() - step.y();
-        boolean blocked = top < 0 || ticks - since > STUCK, late = up / RISES > now.breath - SPARE / 3;
+        boolean blocked = top < 0 || ticks - since > STUCK, strong = now.hearts == Hearts.HAS, foe = now.foe && !strong;
+        boolean late = up / RISES > now.breath - SPARE / 3 + (strong ? HOLDS_OUT : 0);
         // It knows no way down, and the way up is closed.
         if (step == null && ticks - since > FLOATS) return failed(g, "it can't get up through the water");
         // Whatever is nearer has air.
         if (now.flees) return up / RISES <= low / SINKS ? toward(g, column, true) : sink(g, feet, now);
-        if ((blocked || late || now.foe) && low / SINKS < (blocked ? now.breath : up / RISES)) {
-            back = now.foe ? "something dangerous swims there" : blocked ? "something was in the way in the water" : "it was too deep for its breath";
+        if ((blocked || late || foe) && low / SINKS < (blocked ? now.breath : up / RISES)) {
+            back = foe ? "something dangerous swims there" : blocked ? "something was in the way in the water" : "it was too deep for its breath";
             return sink(g, feet, now);
         }
         return toward(g, column, true);

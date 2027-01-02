@@ -1448,9 +1448,15 @@ public final class GroundWork extends Module implements Sky {
             if (!pickaxe()) return finished(Work.FAILED, "The pickaxe has too little left for digging up");
             sea = new SeaUp(order.at, fly::runway, config.groundPace);
         }
+        // Once, closed in right below the water. After that the hands are needed for digging.
+        if (!sea.opens()) fed = false;
+        else if (!fed) {
+            if (!worse() && golden(body(), "Eating an enchanted apple before it goes into the sea")) return true;
+            fed = true;
+        }
         // What it waits for down there, because it can't be seen from outside.
         if (sea.ticks() % 100 == 0) fly.info("{}: block click {} of {} answered, breath {}, light {}, health known {}, foe {}, on the ground {}", sea.doing().isEmpty() ? "Under the sea" : sea.doing(), answered, sequence(), breath(), lightForSea(), healthKnown, swimmers(), onGround());
-        input(sea.tick(this, silent < ALIVE, new SeaUp.Now(breath(), lightForSea(), healthKnown && body().health() >= MENDED, swimmers(), flees || healthKnown && body().health() < FLEES)), false);
+        input(sea.tick(this, silent < ALIVE, new SeaUp.Now(breath(), lightForSea(), healthKnown && body().health() >= MENDED, swimmers(), flees || healthKnown && body().health() < FLEES, hearts())), false);
         fly.doing(sea.doing());
         if (sea.dark()) return leave("it got dark above the sea, and it is closed in below that", Danger.untilDay(Math.abs(timeOfDay()), thunder()));
         return switch (sea.state()) {
@@ -1483,9 +1489,21 @@ public final class GroundWork extends Module implements Sky {
         return left == null ? BREATH : left;
     }
 
+    private boolean fed;
+    private SeaUp.Hearts hearts() {
+        if (!healthKnown || worse()) return SeaUp.Hearts.NONE;
+        return body().extra() >= GOLD / 2 ? SeaUp.Hearts.HAS : !swims() && Eat.carried().enchanted() > GOLD_KEPT ? SeaUp.Hearts.CAN : SeaUp.Hearts.NONE;
+    }
+    /** Guardians hit from far away, and the elder ones make digging very slow. Extra hearts aren't enough there. */
+    private boolean worse() {
+        return fatigued() || CACHE.getEntityCache().getEntities().values().stream().anyMatch(e -> e.getEntityType() != EntityType.DROWNED && SWIM.contains(e.getEntityType())
+            && Math.hypot(Math.hypot(e.getX() - x(), e.getZ() - z()), e.getY() - y()) < tooNear(e));
+    }
+    /** What an elder guardian does. */
+    private static boolean fatigued() { return CACHE.getPlayerCache().getThePlayer().getPotionEffectMap().containsKey(Effect.MINING_FATIGUE); }
+
     private boolean swimmers() {
-        // What an elder guardian does.
-        return CACHE.getPlayerCache().getThePlayer().getPotionEffectMap().containsKey(Effect.MINING_FATIGUE)
+        return fatigued()
             || CACHE.getEntityCache().getEntities().values().stream().anyMatch(e -> Math.hypot(Math.hypot(e.getX() - x(), e.getZ() - z()), e.getY() - y()) < tooNear(e));
     }
     /** What swims in a cave below the closed step doesn't get into the sea. */
@@ -1833,15 +1851,15 @@ public final class GroundWork extends Module implements Sky {
         if ((!totem || body.health() < FULL) && ++waitFull < FULL_WAIT) return still("Getting healthy before it goes through");
         // On the way out of the nether there is nothing better than going on.
         if ((!totem || body.health() < FIT) && !nether()) return finished(Work.NEVER, totem ? "It isn't healthy enough to go through" : "It needs a totem in the other hand to go through");
-        return golden(body);
+        return golden(body, "Eating an enchanted apple before it goes through");
     }
 
     /** Extra hearts for what is on the other side, as the very last thing, because they last two minutes. Going in comes first when something is at it. */
-    private boolean golden(Care.Body body) {
+    private boolean golden(Care.Body body, String doing) {
         if (Eat.carried().enchanted() <= GOLD_KEPT || body.extra() >= GOLD && goldTicks() > GOLD_LASTS || sinceApple < GOLD_NEWS || eat.failed() > 1) return false;
         if (fly.hits().any() || hitter() != null || !sky.quiet()) return false;
         if (!meal(Care.Do.ENCHANTED) && !eat.rests()) return false;
-        fly.doing("Eating an enchanted apple before it goes through");
+        fly.doing(doing);
         return true;
     }
     /** Enchanted apples that are left for emergencies. */

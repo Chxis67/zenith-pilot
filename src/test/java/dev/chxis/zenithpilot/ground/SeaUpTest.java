@@ -3,6 +3,7 @@ package dev.chxis.zenithpilot.ground;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.TreeMap;
@@ -79,7 +80,7 @@ class SeaUpTest {
                     w.cut(false);
                     s = new SeaUp(door, c -> true, 6);
                     // It can't move right after the login.
-                    for (int i = 0; i < 50; i++) s.tick(w, true, new SeaUp.Now(w.breath, true, true, false, false));
+                    for (int i = 0; i < 50; i++) s.tick(w, true, new SeaUp.Now(w.breath, true, true, false, false, SeaUp.Hearts.NONE));
                     logins++;
                 }
                 // It logs out until it is day, closed in on all sides and above.
@@ -94,7 +95,7 @@ class SeaUpTest {
                 }
                 String at = "run " + run + ", floor at " + sea.bed + ", tick " + t + " at " + w.x + " " + w.y + " " + w.z + ", " + s.doing();
                 try {
-                    w.run(s.tick(w, true, new SeaUp.Now(w.breath, !dark, true, foe && t > 200 && w.y > sea.bed - 2, false)));
+                    w.run(s.tick(w, true, new SeaUp.Now(w.breath, !dark, true, foe && t > 200 && w.y > sea.bed - 2, false, SeaUp.Hearts.NONE)));
                 } catch (RuntimeException e) {
                     throw new AssertionError(at + around(w), e);
                 }
@@ -127,7 +128,7 @@ class SeaUpTest {
         w.stand(0.5, 30, 0.5);
         for (int i = 0; i < 10; i++) w.run(Act.look(0, 0));
         SeaUp s = new SeaUp(new Cell(0, 30, 0), c -> true, 6);
-        for (int t = 0; t < 6000 && !(s.doing().startsWith("Swimming") && w.y > 50); t++) w.run(s.tick(w, true, new SeaUp.Now(w.breath, true, true, false, false)));
+        for (int t = 0; t < 6000 && !(s.doing().startsWith("Swimming") && w.y > 50); t++) w.run(s.tick(w, true, new SeaUp.Now(w.breath, true, true, false, false, SeaUp.Hearts.NONE)));
         assertTrue(s.doing().startsWith("Swimming"), s.doing() + around(w));
         return s;
     }
@@ -143,7 +144,7 @@ class SeaUpTest {
     }
 
     private static void goOn(World w, SeaUp s) {
-        for (int t = 0; t < 6000 && s.state() == SeaUp.State.WORKING; t++) w.run(s.tick(w, true, new SeaUp.Now(w.breath, true, true, false, false)));
+        for (int t = 0; t < 6000 && s.state() == SeaUp.State.WORKING; t++) w.run(s.tick(w, true, new SeaUp.Now(w.breath, true, true, false, false, SeaUp.Hearts.NONE)));
     }
 
     /** Kelp looks like water, and the server doesn't take a block there. A boat can be seen. Then it is the next side. */
@@ -174,12 +175,47 @@ class SeaUpTest {
         }
     }
 
+    /** A drowned that never goes away. With the hearts of an apple it goes past, and without them it doesn't. */
+    @Test void swimsPastADrownedWithExtraHearts() {
+        for (SeaUp.Hearts eaten : List.of(SeaUp.Hearts.HAS, SeaUp.Hearts.NONE)) {
+            World w = new World(flat(), new Random(1));
+            SeaUp s = swimming(w);
+            boolean turned = false;
+            for (int t = 0; t < 1000 && s.state() == SeaUp.State.WORKING; t++) {
+                w.run(s.tick(w, true, new SeaUp.Now(w.breath, true, true, true, false, eaten)));
+                turned |= s.doing().startsWith("Below");
+            }
+            assertEquals(eaten == SeaUp.Hearts.HAS, s.state() == SeaUp.State.DONE, eaten + " " + s.why() + around(w));
+            assertEquals(eaten != SeaUp.Hearts.HAS, turned, eaten + " " + s.doing());
+        }
+    }
+
+    /** The apple is eaten while the sea is still shut out, and then it goes past a drowned that stays. */
+    @Test void eatsBeforeItOpensTheSea() {
+        World w = new World(flat(), new Random(1));
+        w.falls = w.sea = true;
+        w.bag.put(Stuff.FILLER, 10);
+        w.stand(0.5, 30, 0.5);
+        for (int i = 0; i < 10; i++) w.run(Act.look(0, 0));
+        SeaUp s = new SeaUp(new Cell(0, 30, 0), c -> true, 6);
+        boolean ate = false;
+        for (int t = 0; t < 30_000 && s.state() == SeaUp.State.WORKING; t++) {
+            if (s.opens() && !ate) {
+                ate = true;
+                assertFalse(SeaUp.swims(w, Cell.at(w.x, w.y, w.z)), "already in the water");
+            }
+            w.run(s.tick(w, true, new SeaUp.Now(w.breath, true, true, true, false, ate ? SeaUp.Hearts.HAS : SeaUp.Hearts.CAN)));
+        }
+        assertTrue(ate);
+        assertEquals(SeaUp.State.DONE, s.state(), s.why() + around(w));
+    }
+
     /** Something swims there while it is in the water, and is gone later. It waits in the closed step instead of going all the way back. */
     @Test void triesAgainWhenItIsGone() {
         World w = new World(flat(), new Random(1));
         SeaUp s = swimming(w);
         for (int t = 0; t < 8000 && s.state() == SeaUp.State.WORKING; t++) {
-            w.run(s.tick(w, true, new SeaUp.Now(w.breath, true, true, t > 20 && t < 1500, false)));
+            w.run(s.tick(w, true, new SeaUp.Now(w.breath, true, true, t > 20 && t < 1500, false, SeaUp.Hearts.NONE)));
             if (t > 200 && t < 1400) assertTrue(w.at(Cell.at(w.x, w.eye(), w.z)) != Kind.WATER, s.doing() + around(w));
         }
         assertEquals(SeaUp.State.DONE, s.state(), s.why() + around(w));
@@ -207,7 +243,7 @@ class SeaUpTest {
             SeaUp s = new SeaUp(door, c -> true, 6);
             boolean moved = false;
             for (int t = 0; t < 5000 && s.state() == SeaUp.State.WORKING; t++) {
-                w.run(s.tick(w, true, new SeaUp.Now(w.breath, true, true, true, false)));
+                w.run(s.tick(w, true, new SeaUp.Now(w.breath, true, true, true, false, SeaUp.Hearts.NONE)));
                 if (moved || w.x > -2) continue;
                 moved = true;
                 w.stand(x, 30, 0.5);
@@ -234,7 +270,7 @@ class SeaUpTest {
         w.bag.put(Stuff.FILLER, 10);
         w.stand(0.5, 43, 0.5);
         SeaUp s = new SeaUp(new Cell(0, 30, 0), c -> true, 6);
-        for (int t = 0; t < 2000 && s.state() == SeaUp.State.WORKING; t++) w.run(s.tick(w, true, new SeaUp.Now(w.breath, true, true, false, false)));
+        for (int t = 0; t < 2000 && s.state() == SeaUp.State.WORKING; t++) w.run(s.tick(w, true, new SeaUp.Now(w.breath, true, true, false, false, SeaUp.Hearts.NONE)));
         assertEquals(SeaUp.State.DONE, s.state(), s.doing() + ": " + s.why() + ", at " + w.x + " " + w.y + " " + w.z + around(w));
     }
 
@@ -252,7 +288,7 @@ class SeaUpTest {
             Cell door = new Cell(0, sea.cave, 0);
             SeaUp s = new SeaUp(door, c -> true, 6);
             double hurtAt = sea.bed + r.nextDouble(TOP - 1 - sea.bed);
-            for (int t = 0; t < 30_000 && s.state() == SeaUp.State.WORKING && !(s.doing().startsWith("Swimming") && w.y > hurtAt); t++) w.run(s.tick(w, true, new SeaUp.Now(w.breath, true, true, false, false)));
+            for (int t = 0; t < 30_000 && s.state() == SeaUp.State.WORKING && !(s.doing().startsWith("Swimming") && w.y > hurtAt); t++) w.run(s.tick(w, true, new SeaUp.Now(w.breath, true, true, false, false, SeaUp.Hearts.NONE)));
             if (!s.doing().startsWith("Swimming")) continue;
             if (run % 2 == 0) {
                 w.cut(false);
@@ -261,7 +297,7 @@ class SeaUpTest {
             double from = w.y;
             int t = 0;
             while (w.at(Cell.at(w.x, w.eye(), w.z)) == Kind.WATER && t++ < 400) try {
-                w.run(s.tick(w, true, new SeaUp.Now(w.breath, true, false, true, true)));
+                w.run(s.tick(w, true, new SeaUp.Now(w.breath, true, false, true, true, SeaUp.Hearts.NONE)));
             } catch (RuntimeException e) {
                 throw new AssertionError("run " + run + ", floor at " + sea.bed + ", from " + from + " to " + w.x + " " + w.y + " " + w.z + " in " + t + ", " + s.doing() + around(w), e);
             }
