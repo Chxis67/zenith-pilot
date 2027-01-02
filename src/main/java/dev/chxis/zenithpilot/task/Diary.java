@@ -200,8 +200,8 @@ public final class Diary {
         return new Answer(true, hour == OFF ? "No more daily summary." : String.format("A summary every day at %02d:00.", hour));
     }
 
-    /** Stashes and bases since the day began. */
-    public int found(Day d, long until) { return (int) finds.all().stream().filter(f -> f.time() >= d.from && f.time() < until && !f.title().toLowerCase().contains("trail")).count(); }
+    /** Finds since the day began, without trail notes and what is probably natural. */
+    public int found(Day d, long until) { return (int) finds.all().stream().filter(f -> f.time() >= d.from && f.time() < until && !f.title().toLowerCase().contains("trail") && !f.title().equals(Finds.MAYBE)).count(); }
 
     /** How long the good elytras last if they go on wearing out like this, in seconds. Empty when that can't be told yet. */
     public static OptionalDouble lasts(Day d, PilotState s) {

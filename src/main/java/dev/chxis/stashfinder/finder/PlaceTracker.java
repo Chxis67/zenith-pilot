@@ -155,6 +155,13 @@ abstract class PlaceTracker<D, F> {
         return sum;
     }
 
+    /** What is in and around these chunks. */
+    final int[] near(Set<Long> place) {
+        Set<Long> near = new HashSet<>();
+        for (long k : place) near.addAll(stored(k));
+        return sum(near);
+    }
+
     /** All connected chunks within reach. */
     private Set<Long> placeAround(long start) {
         Set<Long> place = new HashSet<>(Set.of(start));

@@ -115,6 +115,18 @@ enum Structure {
         return found;
     }
 
+    /** Whether enough of its blocks are there. */
+    private boolean isIn(Map<String, Heights> seen) {
+        String[] match = match(seen);
+        return match[0] != null && Arrays.stream(match).filter(Objects::nonNull).count() >= needed;
+    }
+
+    /** The structures among these blocks in words, or null. */
+    static String names(Map<String, Heights> seen) {
+        List<String> names = Arrays.stream(values()).filter(s -> s.isIn(seen)).map(s -> s.label).toList();
+        return names.isEmpty() ? null : String.join(" and ", names);
+    }
+
     /** Heights where its natural containers can be. */
     Heights span(Map<String, Heights> seen) {
         Heights span = null;

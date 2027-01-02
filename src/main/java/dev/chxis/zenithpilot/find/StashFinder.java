@@ -44,9 +44,9 @@ public final class StashFinder {
 
     /**
      * @param states how many block states there are
-     * @param found  hears about every find on the list
+     * @param found  hears about every find, and whether it is worth a closer look. Otherwise it is probably natural
      */
-    public StashFinder(Path folder, int states, IntFunction<Block> blocks, FindLog log, Consumer<Find> found, Consumer<String> skipped, Disk disk) {
+    public StashFinder(Path folder, int states, IntFunction<Block> blocks, FindLog log, BiConsumer<Find, Boolean> found, Consumer<String> skipped, Disk disk) {
         this.blocks = blocks;
         this.disk = disk;
         this.log = log;
@@ -66,10 +66,7 @@ public final class StashFinder {
         finder = new ChunkFinder(states, i -> {
             Block b = blocks.apply(i);
             return b == null ? null : b.name();
-        }, memory, hit -> {
-            Find f = log.add(hit);
-            if (f != null) found.accept(f);
-        }, skipped);
+        }, memory, hit -> found.accept(log.add(hit), !hit.unsure()), skipped);
     }
 
     /** Call on the bot's thread, because later block changes are written into the same sections. */

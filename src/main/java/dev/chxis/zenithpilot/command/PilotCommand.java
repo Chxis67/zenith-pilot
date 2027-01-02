@@ -111,6 +111,7 @@ public final class PilotCommand extends Command {
                         "map [blocks across]",
                         "map <x> <z> [blocks across]",
                         "finds [count]",
+                        "finds discord <score 0-100, 0 is all>",
                         "suggest",
                         "updates <minutes, 0 is off>",
                         "today",
@@ -185,7 +186,8 @@ public final class PilotCommand extends Command {
                         .then(number("x").then(number("z").executes(c -> { map(c.getSource(), x(c), z(c), ACROSS); })
                                 .then(argument("across", across()).executes(c -> { map(c.getSource(), x(c), z(c), getInteger(c, "across")); })))))
                 .then(literal("finds").executes(c -> { finds(c.getSource(), 10); })
-                        .then(argument("count", integer(1, 50)).executes(c -> { finds(c.getSource(), getInteger(c, "count")); })))
+                        .then(argument("count", integer(1, 50)).executes(c -> { finds(c.getSource(), getInteger(c, "count")); }))
+                        .then(literal("discord").then(answer(argument("score", integer(0, 100)), c -> tasks.discordFrom(getInteger(c, "score"))))))
                 .then(literal("suggest").executes(c -> { suggest(c.getSource()); }))
                 .then(literal("updates").then(answer(argument("minutes", integer()), c -> tasks.statusEvery(getInteger(c, "minutes")))))
                 .then(literal("today").executes(c -> { today(c.getSource()); }))
@@ -381,7 +383,7 @@ public final class PilotCommand extends Command {
         StringBuilder text = new StringBuilder(all.isEmpty() ? "Nothing yet." : "");
         for (int i = all.size() - 1; i >= Math.max(0, all.size() - count); i--) {
             Finds.Find f = all.get(i);
-            String line = "**" + f.title() + "**, " + TIME.format(Instant.ofEpochMilli(f.time()).atZone(ZoneId.systemDefault())) + "\n"
+            String line = "**" + f.title() + "**, " + (f.score() == 0 ? "" : "score " + f.score() + ", ") + TIME.format(Instant.ofEpochMilli(f.time()).atZone(ZoneId.systemDefault())) + "\n"
                     + Look.place(f.dimension(), f.x(), f.y(), f.z()).replace("\n", ", ") + "\n";
             if (text.length() + line.length() > 3900) break;
             text.append(line);

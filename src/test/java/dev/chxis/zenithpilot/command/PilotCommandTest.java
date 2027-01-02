@@ -76,6 +76,8 @@ class PilotCommandTest {
         @Override public int hidden() { return 0; }
     };
 
+    private int from = 40;
+
     @BeforeEach void register() throws IOException {
         Link link = new Link() {
             @Override public void logOut() { asked.add("out"); }
@@ -83,7 +85,7 @@ class PilotCommandTest {
             @Override public boolean chunkLoaded(int x, int z) { return true; }
         };
         tasks = new FlightTasks(folder, pilot, map, link, (ping, tone, title, text, d, x, z) -> { }, f -> { }, disk);
-        Finds finds = () -> List.of(new Finds.Find(0, "minecraft:overworld", 1, 2, 3, "Stash", "", false), new Finds.Find(9, "minecraft:the_nether", 4, 5, 6, "Big base", "", true));
+        Finds finds = () -> List.of(new Finds.Find(0, "minecraft:overworld", 1, 2, 3, "Stash", "", false, 55), new Finds.Find(9, "minecraft:the_nether", 4, 5, 6, "Big base", "", true));
         diary = new Diary(folder, disk, finds, java.time.ZoneOffset.UTC, d -> { });
         dispatcher.register(new PilotCommand(tasks, finds, leads, pilot, map, diary).register());
     }
@@ -180,7 +182,7 @@ class PilotCommandTest {
         does("pilot portal through", "can't land");
         does("pilot ground off", "doesn't land");
         does("pilot circle off", "flies on past");
-        does("pilot circle on", "once around each stash and base");
+        does("pilot circle on", "once around each find");
         does("pilot swap off", "saves false");
         does("pilot swap on", "saves true");
         does("pilot airplace off", "air false");
@@ -189,7 +191,12 @@ class PilotCommandTest {
         does("pilot updates 0", "No more");
         does("pilot logout", "stays out");
         does("pilot start", "online");
-        does("pilot finds", "Big base", "in the nether");
+        does("pilot finds", "Big base**, 1 Jan", "in the nether", "Stash**, score 55, 1 Jan");
+        tasks.discordFrom(() -> from, score -> from = score);
+        does("pilot finds discord 60", "a score of 60 or more");
+        assertEquals(60, tasks.discordFrom());
+        does("pilot finds discord 0", "every find");
+        assertThrows(CommandSyntaxException.class, () -> run("pilot finds discord 101"));
         assertTrue(run("pilot import").description().startsWith("There is no import-pattern.json"));
         assertTrue(asked.containsAll(List.of("height 240", "out")));
     }
