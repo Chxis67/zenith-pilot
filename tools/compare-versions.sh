@@ -36,7 +36,7 @@ unpack() (
 
 build() {
     echo "Building the $1 version: $2"
-    (cd "$work/$1" && bash gradlew -I "$here/tools/classpath.init.gradle.kts" classpathForMeasuring --no-daemon --priority=low -Dorg.gradle.jvmargs=-Xmx768m --console=plain > build.txt 2>&1) && return
+    (cd "$work/$1" && bash gradlew -I "$here/tools/classpath.init.gradle.kts" classpathForMeasuring --no-daemon --max-workers=4 --priority=low -Dorg.gradle.jvmargs=-Xmx768m --console=plain > build.txt 2>&1) && return
     tail -30 "$work/$1/build.txt" >&2
     return 1
 }

@@ -57,6 +57,7 @@ The jar ends up in `build/libs`. It compiles with Java 25 for Java 21; Gradle is
 - [All commands](docs/COMMANDS.md)
 - [How it is set up on a server](docs/HOW-IT-IS-SET-UP.md)
 - [Update it, or go back to an older version](docs/UPDATE-AND-ROLL-BACK.md)
+- [Compare two versions before an update](docs/COMPARE-VERSIONS.md)
 - [Our nether flying against Baritone](docs/BARITONE-COMPARISON.md), on a local server
 - [Old working notes about being moved back by the server](NOTES-PULLBACK.md)
 

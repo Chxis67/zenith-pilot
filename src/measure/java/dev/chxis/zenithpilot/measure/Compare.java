@@ -70,6 +70,8 @@ public final class Compare {
             : !better.isEmpty() ? "the new version is clearly better in " + of(better, compared) + ", and worse in none"
             : unsure.isEmpty() ? "the new version is the same as the old one in all " + compared + " things" : "the new version is clearly neither better nor worse in any of " + compared + " things";
         System.out.println("RESULT: " + result + (unsure.isEmpty() ? "." : ". Not sure about " + unsure.size() + "."));
+        List<String> missing = now.cant.isEmpty() ? old.cant : now.cant;
+        if (!missing.isEmpty()) System.out.println("Not measured: " + String.join(", ", missing) + ".");
         return !worse.isEmpty() ? 1 : lost ? 2 : 0;
     }
 
