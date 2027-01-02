@@ -31,7 +31,7 @@ Coordinates are blocks, gaps and lengths are chunks. `.p` is short for `.pilot`.
 | `.pilot continue [number] nether` | The same, but it goes there through the nether. Without a number also when it is already on the way back |
 | `.pilot height <y>` | How high it flies |
 | `.pilot strangers <blocks/off>` | Logs out for a while when someone comes that close |
-| `.pilot circle <on/off>` | Flies once around each stash and base that it reports, and then goes on where it was. On at first |
+| `.pilot circle <on/off>` | Flies once around each find that isn't probably natural, and then goes on where it was. On at first |
 | `.pilot swap <on/off>` | Saves the elytra with the chestplate, on at first. Off, the elytra wears about 18 durability a minute |
 | `.pilot airplace <on/off>` | Builds portals in the air, on at first. Off, it builds them on the ground, where monsters can reach it. Not during a trip or a landing |
 | `.pilot pause` and `.pilot resume` | Stops, and goes on with the same task |
@@ -39,7 +39,8 @@ Coordinates are blocks, gaps and lengths are chunks. `.p` is short for `.pilot`.
 | `.pilot start` | Joins again and goes on |
 | `.pilot import` | Takes over a pattern saved by Chxis Tools, a mod that isn't public |
 | `.pilot map [blocks across]` or `.pilot map <x> <z> [blocks across]` | A picture of the map |
-| `.pilot finds [count]` | The newest stashes and bases |
+| `.pilot finds [count]` | The newest finds, with their scores |
+| `.pilot finds discord <score>` | Discord hears about finds with this score or more, 0 to 100. 40 at first, 0 is for all. The rest is only in the list of finds and on the website |
 | `.pilot suggest` | Good places to search |
 | `.pilot nether <x> <z>` | What a trip through the nether would take. It only counts |
 | `.pilot updates <minutes, 0 is off>` | How often it writes in Discord |

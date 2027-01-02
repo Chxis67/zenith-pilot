@@ -74,7 +74,7 @@ public final class Diary {
         Integer hour;
     }
 
-    /** A day that is over. @param finds stashes and bases in it */
+    /** A day that is over. @param finds how many, see found */
     public record Past(Day day, int finds) {
         private boolean valid() { return day != null && day.from > 0 && day.seconds > 0 && Double.isFinite(day.blocks); }
     }
