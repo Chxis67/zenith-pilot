@@ -192,7 +192,7 @@ final class RouteSearch {
             }
         }
         double[][] points = end < 0 ? new double[0][] : trace(end);
-        for (int u = end; arrives && from[u] >= 0; u = back(u)) arrives = seen[u / PAGE] == CAME;
+        for (int u = end; arrives && from[u] >= 0; u = back(u)) arrives = seen[u / PAGE] != BEFORE;
         // Far away it costs time and can still change.
         boolean closed = !arrives && Math.hypot(w.starts[0][0] - w.goalX, w.starts[0][2] - w.goalZ) < CLOSED_NEAR && closed(w);
         land = null;

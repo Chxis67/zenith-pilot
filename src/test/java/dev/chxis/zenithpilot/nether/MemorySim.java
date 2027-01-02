@@ -33,7 +33,6 @@ public final class MemorySim {
         for (int circled = 0; g.t < 20 * 3600 && circled <= FakeGame.CIRCLES; ) {
             if (memory != null && g.t % SAVES == SAVES - 1) memory.save();
             if (memory != null && g.t % LOADS == 1) memory.load();
-            if (g.t % 400 == 0 && Boolean.getBoolean("trace")) System.out.printf("   %s t %d at %.0f %.0f %.0f left %.0f way %d, %s%n", memory != null && memory.used() ? "with" : "without", g.t, g.x, g.y, g.z, g.flight.left(g.x, g.z), g.flight.way().length, g.flight.doing());
             if (g.t % 20 == 0) path.add(new double[]{g.x, g.y, g.z});
             if (!g.tick()) break;
             if (g.flight.arrived()) circled++;

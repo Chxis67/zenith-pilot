@@ -188,6 +188,16 @@ One rule comes before all of that, whatever it is doing on the ground or on a tr
 
 When there is no good place for the second portal near the mark, or three exits there were bad, it doesn't fly back to the start. It looks further and further out, 1,200 to 4,800 overworld blocks from the mark, and flies the rest through the overworld. Land that the map knows goes before unknown land, known sea is left out, and it only goes as far as its rockets and elytras last. That ends after eight places, which are at least 800 overworld blocks apart and are kept in the trip's file, after three more bad exits, or after 45 minutes. Then it lands in the nether, logs out and says how far from the mark it stands and what to do. After a bad exit it logs out where it came out instead, beside the portal in the overworld. When you start it, it begins anew near the mark. It only turns back to the first portal when it is less than 300 nether blocks from it. (`further` and `begun` in `trip/Trip.java`. Flown twice on a local test server with lava all round the mark, once with a kick in the middle. It came through about 3,500 blocks off. With too few rockets left to look on it landed and logged out.)
 
+**Land from earlier trips** (`nether/LandMemory.java`). On each trip it writes down the nether it sees, in the same rough form that the search for ways uses: for each cell of 4 blocks whether it is free and whether there is lava. With `fly.netherMemory` in the config file, off at first, the search also looks at that, up to 1,024 blocks ahead, so it knows dead ends before it gets there. It only helps where it has been before.
+
+- It is only used to choose the way. Land the server hasn't sent in this trip stays unknown for everything else: it waits for it, stands still in front of it and keeps its distance as it always did, and it never says "there is no way" or "I get there" because of it. What the server sends replaces it at once, and when something is in the way then, it looks for another way.
+- Land it saw more than `fly.netherMemoryDays` days ago (30) doesn't count.
+- It is in `plugins/config/zenith-pilot/nether-land`, a file for each 512 by 512 blocks. That takes about 35 bytes for each chunk, so some hundred kB for a long trip. `fly.netherMemoryMegabytes` is the limit (100), and the files that weren't written for the longest time go first. 0 writes nothing. A damaged file is put aside as `.bad`. A crash loses the last minute at most.
+- It doesn't know which server the land is from. For another server, delete the folder first. Wrong land costs detours, and nothing else.
+- The layer "Remembered land" on the website shows it on the map of the nether, off at first. It shows all that is kept, also what is too old to count.
+
+`MEASURED`
+
 `.pilot pause` holds a trip until the first portal: it circles, or stands beside the portal. After that it can't wait, and says so. `.pilot nether stop` ends a trip. In the air in the nether it logs out instead, and `.pilot start` goes on with it. The trip is in `plugins/config/zenith-pilot/trip.json`; after every login the world decides where it goes on. The steps are in `trip/Trip.java`, without any Zenith code, and `fly/TripWork.java` carries them out.
 
 ## When the chestplate stops working
