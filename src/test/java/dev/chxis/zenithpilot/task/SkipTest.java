@@ -20,7 +20,7 @@ class SkipTest {
 
     /** A made-up map, and a server that sends land as the real one does, without the corners. */
     static final class Ground implements Seen {
-        final Map<Long, int[]> squares = new HashMap<>();
+        final Map<Long, int[]> squares = new java.util.concurrent.ConcurrentHashMap<>();
         /** Chunks to each side that the bot sees. */
         int view = 13;
         private int lastX = Integer.MIN_VALUE, lastZ;
@@ -145,19 +145,29 @@ class SkipTest {
 
     /** Kicks with a restart from the disk, a map that isn't read yet, and someone who changes the gap or turns it off and on. */
     @Test void noHolesWhateverHappens() {
+        int[] now = upset(true, 1), always = upset(false, 1);
+        System.out.println("With kicks, boxes missed " + now[0] + " chunks inside and " + now[1] + " beside the edge, and flown as always " + always[0] + " and " + always[1]);
+        int[] wide = upset(true, -1), wideAlways = upset(false, -1);
+        System.out.println("With a wider gap, boxes missed " + wide[0] + " inside and " + wide[1] + " beside the edge, and flown as always " + wideAlways[0] + " and " + wideAlways[1]);
+        assertEquals(0, now[0]);
+    }
+
+    /** @return chunks that were missed inside the boxes, and within 4 of their edge */
+    private static int[] upset(boolean skips, int less) {
         Random r = new Random(8);
+        int inside = 0, edge = 0;
         for (int i = 0; i < BOXES / 3; i++) {
-            int width = 60 + r.nextInt(300), depth = 60 + r.nextInt(300), view = 7 + r.nextInt(7), gap = 2 * view - 1 - r.nextInt(3);
+            int width = 60 + r.nextInt(300), depth = 60 + r.nextInt(300), view = 7 + r.nextInt(7), gap = 2 * view - less - r.nextInt(3);
             Ground map = random(r, width, depth);
             map.view = view;
             Box box = Box.of(0, 0, width - 1, depth - 1);
             Vec2 from = new Vec2(r.nextInt(-3000, 6000), r.nextInt(-3000, 6000));
             boolean[] late = {true};
             Seen seen = (x, z) -> late[0] && r.nextInt(3) == 0 ? null : map.square(x, z);
-            Legs legs = new Skip(seen).start(box, from, gap);
+            Legs legs = skips ? new Skip(seen).start(box, from, gap) : Legs.box(box, from, gap);
             if (legs == null) continue;
             PatternFlight f = flight(legs, true);
-            f.reading();
+            if (skips) f.reading();
             Sim sim = new Sim(from.x(), from.z(), 0);
             sim.follow(f);
             int next = 200;
@@ -170,8 +180,10 @@ class SkipTest {
                 if (--next > 0) continue;
                 next = 500 + r.nextInt(6000);
                 switch (r.nextInt(5)) {
-                    case 0 -> f.setGap(2 * view - 1 - r.nextInt(view));
-                    case 1 -> f.skip(!f.skips());
+                    case 0 -> f.setGap(2 * view - less - r.nextInt(view));
+                    case 1 -> {
+                        if (skips) f.skip(!f.skips());
+                    }
                     case 2 -> {
                         sim.x += r.nextInt(-2000, 2000);
                         sim.z += r.nextInt(-2000, 2000);
@@ -187,12 +199,12 @@ class SkipTest {
                     }
                 }
             }
-            int missed = 0;
-            StringBuilder where = new StringBuilder();
-            // Which corners beside the edge a lane shows depends on where it turns, without this as well.
-            for (int z = 0; z < depth; z++) for (int x = 0; x < width; x++) if (!map.has(x, z) && Math.min(Math.min(x, width - 1 - x), Math.min(z, depth - 1 - z)) > 4 && missed++ < 10) where.append(x).append(",").append(z).append(" ");
-            assertEquals(0, missed, "Map " + i + ", " + width + " by " + depth + ", gap " + gap + ", view " + view + ": " + where);
+            for (int z = 0; z < depth; z++) for (int x = 0; x < width; x++) if (!map.has(x, z)) {
+                if (Math.min(Math.min(x, width - 1 - x), Math.min(z, depth - 1 - z)) > 4) inside++;
+                else edge++;
+            }
         }
+        return new int[]{inside, edge};
     }
 
     @Test void noHolesInSpiralsAndLanes() {
@@ -296,22 +308,6 @@ class SkipTest {
             System.out.printf(Locale.ROOT, "%-24s %3.0f%% known, %5.1f%% less, turns %.0f and %.0f degrees%n", kind, 100 * land / 6 / width / depth, 100 * (1 - after / before), turnedBefore / 6, turnedAfter / 6);
             assertTrue(after < before * 1.02, kind);
             assertTrue(turnedAfter < turnedBefore * 1.3 + 400, kind + " turns more");
-        }
-    }
-
-    @Test void timing() {
-        for (int side : new int[]{1000, 2000, 4000}) {
-            Ground map = new Ground();
-            Random r = new Random(4);
-            for (int i = 0; i < 4; i++) { int x = r.nextInt(side), z = r.nextInt(side); map.patch(x, z, x + side / 4, z + side / 3); }
-            for (int i = 0; i < 10; i++) map.trail(r.nextInt(side), r.nextInt(side), r.nextDouble() * 6, side, 12);
-            for (int k = 0; k < 2; k++) {
-                long t = System.nanoTime();
-                Legs l = new Skip(map).start(Box.of(0, 0, side - 1, side * 3 / 4), new Vec2(0, 0), 25);
-                long m = System.nanoTime();
-                new Skip(map).route(l, 0);
-                System.out.println("OUT " + side + " start " + (m - t) / 1_000_000 + " ms, route " + (System.nanoTime() - m) / 1_000_000 + " ms, parts " + !l.all().equals(l.area()));
-            }
         }
     }
 

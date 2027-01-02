@@ -19,6 +19,20 @@ public final class DemoJobs {
     private final FlightTasks tasks;
     private final String kind;
     private long ticked = -1;
+    /** What it has seen, and did before. */
+    private final SkipTest.Ground ground = new SkipTest.Ground();
+
+    /** An earlier flight, straight from one place to the other. */
+    private void before(double x1, double z1, double x2, double z2) {
+        int steps = (int) (Math.hypot(x2 - x1, z2 - z1) / 16);
+        for (int i = 0; i <= steps; i++) was(x1 + (x2 - x1) * i / steps, z1 + (z2 - z1) * i / steps);
+    }
+
+    private void was(double x, double z) {
+        flown.add(new double[]{x, z});
+        int cx = (int) Math.floor(x / 16), cz = (int) Math.floor(z / 16);
+        ground.patch(cx - 8, cz - 8, cx + 8, cz + 8);
+    }
 
     public DemoJobs(Path folder, String kind, WorldMap ages) throws Exception {
         this.kind = kind;
@@ -31,7 +45,12 @@ public final class DemoJobs {
         };
         Path own = Files.createDirectories(folder.resolve("job"));
         Files.deleteIfExists(own.resolve("task.json"));
-        tasks = new FlightTasks(own, sim, ages, link, (ping, tone, title, text, dim, x, z) -> System.out.println(title + ": " + text), f -> { }, new Disk((text, e) -> System.out.println(text)));
+        WorldMap known = new WorldMap() {
+            @Override public Age age(String dimension, int x, int z) { return ages.age(dimension, x, z); }
+            @Override public byte[] picture(String dimension, int x, int z, int blocks, int pixels) { return null; }
+            @Override public Seen seen(String dimension, int months) { return ground; }
+        };
+        tasks = new FlightTasks(own, sim, known, link, (ping, tone, title, text, dim, x, z) -> System.out.println(title + ": " + text), f -> { }, new Disk((text, e) -> System.out.println(text)));
         tasks.begin();
         switch (kind) {
             case "box", "paused", "out" -> {
@@ -39,6 +58,14 @@ public final class DemoJobs {
                 fly(500);
                 if (kind.equals("paused")) tasks.pause();
                 if (kind.equals("out")) tasks.logOutFor(30);
+            }
+            // Half of the box is known, and two trails cross the rest.
+            case "skip", "skip-off" -> {
+                for (int x = 0; x <= 2200; x += 250) before(x, -300, x, 2700);
+                before(1800, -900, 5600, 1900);
+                before(3000, 3300, 5200, -700);
+                tasks.box(0, 0, 4800, 2400, 15, kind.equals("skip-off"));
+                fly(200);
             }
             case "box-start" -> {
                 tasks.box(6000, 3000, 9200, 5000, 15);
@@ -94,7 +121,7 @@ public final class DemoJobs {
         for (int i = 0; i < seconds; i++) {
             sim.fly(20);
             tasks.tick();
-            flown.add(new double[]{sim.x, sim.z});
+            was(sim.x, sim.z);
         }
     }
 
