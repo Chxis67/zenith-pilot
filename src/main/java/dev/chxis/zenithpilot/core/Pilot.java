@@ -59,6 +59,10 @@ public interface Pilot {
     default boolean airPortals() { return true; }
     /** Refused while it is on a trip, lands or builds: it may stand on such a portal, and has to know that. */
     default Tasks.Answer airPortals(boolean on) { return new Tasks.Answer(false, "This can't be changed here."); }
+    /** Whether it also chooses its way through the nether by the land it saw on earlier trips. */
+    default boolean remembersNether() { return false; }
+    /** Refused during a trip: a way it is on may lead through such land. */
+    default Tasks.Answer rememberNether(boolean on) { return new Tasks.Answer(false, "This can't be changed here."); }
     /** The bad moments that were recorded, the newest first. */
     default List<Moment> moments() { return List.of(); }
     /** Whether it records them. */

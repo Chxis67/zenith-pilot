@@ -245,6 +245,23 @@ public final class FlyModule extends Module implements Pilot {
         return new Answer(true, on ? "It records bad moments from now on." : "It doesn't record bad moments any more. Those that are there stay.");
     }
 
+    @Override public boolean remembersNether() { return config.netherMemory; }
+    @Override public Answer rememberNether(boolean on) {
+        String busy = "It is on a trip, and the way it is on was chosen with the old setting. Try again after it.";
+        if (on != config.netherMemory && trip.busy()) return new Answer(false, busy);
+        onBot(() -> {
+            if (on == config.netherMemory) return;
+            if (trip.busy()) { // it may have begun in between
+                tell("Remembered nether land is still turned " + (on ? "off. " : "on. ") + busy);
+                return;
+            }
+            config.netherMemory = on;
+            saveConfigAsync();
+        });
+        return new Answer(true, on ? "From the next trip on it also chooses its way by nether land from earlier trips."
+            : "It chooses its way only by what it sees on the trip itself. It still writes down what it sees.");
+    }
+
     @Override public boolean airPortals() { return config.skyPortal; }
 
     /** Never in the middle of something: whether it stands on a platform in the air, and has to open the elytra when it falls off, is only looked at with this on. */

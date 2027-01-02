@@ -339,6 +339,7 @@ public final class WebSite {
             case "circle" -> tasks.circleFinds(on(b));
             case "discord-from" -> tasks.discordFrom((int) number(b, "score", 0, 100));
             case "airplace" -> pilot.airPortals(on(b));
+            case "remember" -> pilot.rememberNether(on(b));
             case "moments" -> pilot.recordMoments(on(b));
             case "skip" -> tasks.skip(on(b));
             case "skip-now" -> tasks.skipNow(on(b));
@@ -439,7 +440,7 @@ public final class WebSite {
         }
         job(out, s);
         kept(out);
-        out.put("trip", pilot.trip()).put("tripInNether", pilot.inTheNether()).put("swap", pilot.savesElytra()).put("airplace", pilot.airPortals());
+        out.put("trip", pilot.trip()).put("tripInNether", pilot.inTheNether()).put("swap", pilot.savesElytra()).put("airplace", pilot.airPortals()).put("remember", pilot.remembersNether());
         var bad = pilot.moments();
         out.put("moments", pilot.recordsMoments()).put("badMoments", bad.size());
         if (!bad.isEmpty()) out.putObject("lastBad").put("time", bad.getFirst().time()).put("text", bad.getFirst().words());

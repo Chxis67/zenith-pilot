@@ -167,6 +167,19 @@ class SwitchTest {
         assertFalse(c.fly.airPortals());
     }
 
+    @Test void rememberedLandDoesNotChangeDuringATrip() {
+        assertFalse(c.fly.remembersNether(), "off at first");
+        assertTrue(c.fly.rememberNether(true).ok());
+        assertTrue(c.fly.remembersNether());
+        c.fly.beginTrip(40_000, 0);
+        c.settle();
+        assertFalse(c.fly.rememberNether(false).ok());
+        assertTrue(c.fly.remembersNether());
+        c.fly.takeOff();
+        assertTrue(c.fly.rememberNether(false).ok());
+        assertFalse(c.fly.remembersNether());
+    }
+
     @Test void portalsDoNotChangeWhileItStandsOnItsOrder() {
         assertTrue(c.fly.land().ok());
         assertTrue(c.fly.airPortals(false).text().contains("standing where it landed"));

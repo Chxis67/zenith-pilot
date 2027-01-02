@@ -53,6 +53,7 @@ class PilotCommandTest {
         @Override public boolean savesElytra() { return saves; }
         @Override public Tasks.Answer saveElytra(boolean on) { return new Tasks.Answer(true, "saves " + (saves = on)); }
         @Override public Tasks.Answer airPortals(boolean on) { return new Tasks.Answer(false, "air " + on); }
+        @Override public Tasks.Answer rememberNether(boolean on) { return new Tasks.Answer(false, "remember " + on); }
         @Override public List<Moment> moments() { return moments; }
         @Override public boolean recordsMoments() { return records; }
         @Override public Tasks.Answer recordMoments(boolean on) { return new Tasks.Answer(true, "records " + (records = on)); }
@@ -192,6 +193,8 @@ class PilotCommandTest {
         does("pilot swap on", "saves true");
         does("pilot airplace off", "air false");
         does("pilot airplace on", "air true");
+        does("pilot remember on", "remember true");
+        does("pilot remember off", "remember false");
         does("pilot updates 30", "every 30 min");
         does("pilot updates 0", "No more");
         does("pilot logout", "stays out");

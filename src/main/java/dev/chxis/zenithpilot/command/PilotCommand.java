@@ -103,6 +103,7 @@ public final class PilotCommand extends Command {
                         "circle <on/off>",
                         "swap <on/off>",
                         "airplace <on/off>",
+                        "remember <on/off>",
                         "moments",
                         "moments <on/off>",
                         "pause",
@@ -178,6 +179,7 @@ public final class PilotCommand extends Command {
                 .then(literal("circle").then(answer(literal("on"), c -> tasks.circleFinds(true))).then(answer(literal("off"), c -> tasks.circleFinds(false))))
                 .then(literal("swap").then(answer(literal("on"), c -> pilot.saveElytra(true))).then(answer(literal("off"), c -> pilot.saveElytra(false))))
                 .then(literal("airplace").then(answer(literal("on"), c -> pilot.airPortals(true))).then(answer(literal("off"), c -> pilot.airPortals(false))))
+                .then(literal("remember").then(answer(literal("on"), c -> pilot.rememberNether(true))).then(answer(literal("off"), c -> pilot.rememberNether(false))))
                 .then(literal("moments").executes(c -> { moments(c.getSource()); })
                         .then(answer(literal("on"), c -> pilot.recordMoments(true))).then(answer(literal("off"), c -> pilot.recordMoments(false))))
                 .then(answer(literal("pause"), c -> tasks.pause()))

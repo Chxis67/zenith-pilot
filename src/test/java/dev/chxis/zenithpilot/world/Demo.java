@@ -251,6 +251,13 @@ public final class Demo {
                 return new Tasks.Answer(true, on ? "It saves the elytra with the chestplate again, as soon as that is safe."
                     : "It wears the elytra all the time now, which costs about 18 durability a minute, so a new one with Unbreaking III lasts about 23 minutes.");
             }
+            private volatile boolean remember;
+            @Override public boolean remembersNether() { return remember; }
+            @Override public Tasks.Answer rememberNether(boolean on) {
+                remember = on;
+                return new Tasks.Answer(true, on ? "From the next trip on it also chooses its way by nether land from earlier trips."
+                    : "It chooses its way only by what it sees on the trip itself. It still writes down what it sees.");
+            }
             @Override public boolean airPortals() { return airplace; }
             @Override public Tasks.Answer airPortals(boolean on) {
                 if (trip[0] != null) return new Tasks.Answer(false, "It is on a trip, and builds all portals of a trip the same way. Try again after it. If the server takes no blocks in the air, it builds on the ground by itself.");
