@@ -110,6 +110,19 @@ class LandMemoryTest {
         assertNotNull(memory.cells(200, 0));
     }
 
+    /** When it forgot one side on the way to the other, the search sent the bot back and forth between two dead ends. */
+    @Test void keepsWhatItOnceNeededWhileItIsNear() {
+        for (int x = -3; x <= 3; x++) write(x * 32, 0, 40);
+        var memory = memory();
+        memory.heads(1000, 0, 1000, 30_000);
+        memory.load();
+        assertNotNull(memory.cells(64, 0));
+        memory.heads(-500, 0, -500, 30_000);
+        memory.load();
+        assertNotNull(memory.cells(-32, 0));
+        assertNotNull(memory.cells(64, 0));
+    }
+
     @Test void putsDamagedFilesAsideAndGoesOn() throws IOException {
         for (int kind = 0; kind < 4; kind++) {
             write(0, 0, 40);

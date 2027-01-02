@@ -50,7 +50,12 @@ public final class LandMemory {
     /** Seconds from one time of writing to the next. That much is lost in a crash. */
     private static final int SAVE_EVERY = 60;
     /** Blocks along the way that are in memory, and to each side of it. */
-    private static final int AHEAD = 1024, ASIDE = 256, STEP = 128;
+    private static final int AHEAD = 1024, ASIDE = 384, STEP = 128;
+    /**
+     * So far from the bot a square stays when it was needed once. Without that the search forgot that one side leads nowhere as soon as the
+     * bot went to the other side, and the same there, so it flew back and forth between two places for ever.
+     */
+    private static final int KEPT = 2048;
     /** Space that is always left on the disk for others, and the most squares kept in memory when they can't be written. */
     private static final long SPARE = 1L << 30;
     private static final int STUCK_MOST = 64;
@@ -164,7 +169,7 @@ public final class LandMemory {
             }
         }
         for (long k : wanted) square((int) (k >> 32), (int) k);
-        squares.values().removeIf(s -> !s.changed && !wanted.contains(key(s.x, s.z)));
+        squares.values().removeIf(s -> !s.changed && !wanted.contains(key(s.x, s.z)) && (w == null || Math.hypot((s.x + 0.5) * SIDE * 16 - w.x, (s.z + 0.5) * SIDE * 16 - w.z) > KEPT));
     }
 
     private static int square(double at) { return Math.floorDiv((int) Math.floor(at), SIDE * 16); }
