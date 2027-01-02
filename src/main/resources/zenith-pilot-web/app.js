@@ -779,7 +779,7 @@ function boxCard(b) {
       if (now !== mine) return;
       const left = Math.round(answer.left * 100), known = answer.left > 0.999 ? 'All of it is already searched, so there is nothing to fly.' : left > 0 ? `Searched land is left out, ${left} % of the way.` : '';
       text.textContent = answer.seconds == null ? 'The time can\u2019t be worked out.' : answer.left > 0.999 ? known : `Takes ${about(answer.seconds)}, without the way there. ${known} ${answer.reading ? 'It is still reading the map, so that can become less.' : ''} ${spaced(answer.text ?? '')}`.replace(/ +/g, ' ');
-      takes.replaceChildren(...[answer.needs && needsList(answer.needs)].filter(Boolean));
+      takes.replaceChildren(...[answer.left <= 0.999 && answer.needs && needsList(answer.needs)].filter(Boolean));
     } catch { text.textContent = 'The time can\u2019t be worked out right now.'; }
   };
   const away = elsewhere();

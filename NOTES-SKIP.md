@@ -1,4 +1,10 @@
 # Notes: leave out what is already searched (branch skip-searched)
 
-Plan: lanes keep their order. A lane is flown from the first to the last place where land beside it isn't known, turns stay square, lanes with
-nothing left are passed. A spiral goes straight to the next piece when that is clearly shorter. `world/SeenIndex` knows what was seen, `task/Skip` plans.
+Done: the planner (`task/Skip`), what was seen (`world/SeenIndex`), the flight (`Legs`, `PatternFlight`), orders and answers (`FlightTasks`),
+commands, website, docs and tests (`SkipTest`, `SkipTasksTest`, `SavedWorldMapTest`). `BOXES=3000` in the environment tries more maps.
+The demo `job-skip` shows a box that is half known.
+
+Not done:
+- Telling the bot's own land from land that came from Xaero. The map would need a mark for each chunk, and what is there already has none.
+- Counting from when land was seen last. That takes a second time for each chunk in the tile files.
+- Not flown on a real server.

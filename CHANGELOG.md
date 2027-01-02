@@ -13,6 +13,7 @@ the nether, comes out near the mark and flies on. It goes on the account when fi
 - The goal is on the map, with a line to it and what is left. A running nether trip can be ended from the website.
 - "Current job" on the website: what the bot works on, how far that is, and the same on the map.
 - A spiral, lanes or an unfinished box that something else replaces is kept with its spot. `.pilot saved` and the website list the last five, and `.pilot continue` or "Go on with it" goes on with one. It never goes back by itself. `.pilot continue [number] nether` goes there through the nether.
+- New spirals, lanes and boxes leave out land that is already searched, as far as that makes the way shorter. It can be turned off for each one, for all new ones and for the one it flies now, and land stops counting as searched 12 months after it was seen first. What was started or kept before this version stays as it was.
 - Every colour on the map can be changed, under "Layers".
 - Nether portals are on the map, as purple chunks. The bot notes those it sees, and the ones XaeroPlus knows can be added.
 - Changing between overworld and nether on the map goes to where the bot is.
