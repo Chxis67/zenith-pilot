@@ -93,6 +93,8 @@ public interface Tasks {
     default List<Split> splits() { return List.of(); }
     /** Flies to one of them and follows it. @param number its name */
     default Answer followSplit(int number) { return new Answer(false, "This can't follow a saved split."); }
+    /** The lines of all trails it has followed, the oldest first. Never waits. */
+    default List<Followed> followed() { return List.of(); }
     Answer trail();
     /** Flies to a trail and follows it from there. @param yaw the direction it goes on in */
     Answer trail(double x, double z, float yaw);

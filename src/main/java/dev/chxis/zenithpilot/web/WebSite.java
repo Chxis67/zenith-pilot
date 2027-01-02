@@ -4,6 +4,7 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import dev.chxis.zenithpilot.core.Choice;
 import dev.chxis.zenithpilot.core.Finds;
+import dev.chxis.zenithpilot.core.Followed;
 import dev.chxis.zenithpilot.core.Leads;
 import dev.chxis.zenithpilot.core.Item;
 import dev.chxis.zenithpilot.core.Job;
@@ -237,6 +238,7 @@ public final class WebSite {
             case "/api/leads" -> json(exchange, 200, leads(query(exchange)));
             case "/api/likely" -> json(exchange, 200, likely(query(exchange)));
             case "/api/portals" -> json(exchange, 200, portals(query(exchange)));
+            case "/api/trails" -> json(exchange, 200, trails(query(exchange)));
             case "/api/route" -> json(exchange, 200, route(query(exchange)));
             case "/api/tiles" -> json(exchange, 200, tiles(query(exchange)));
             case "/api/estimate" -> json(exchange, 200, estimate(query(exchange)));
@@ -521,7 +523,7 @@ public final class WebSite {
     }
 
     /** JSON has no word for NaN. */
-    private static void put(ObjectNode out, String name, double value) {
+    static void put(ObjectNode out, String name, double value) {
         if (Double.isFinite(value)) out.put(name, Math.round(value * 100) / 100.0);
         else out.putNull(name);
     }
@@ -620,6 +622,19 @@ public final class WebSite {
                 number(q, "x2", -EDGE * 2, EDGE * 2), number(q, "z2", -EDGE * 2, EDGE * 2), number(q, "apart", 0, EDGE), PORTALS)) {
             list.add(p.x()).add(p.z()).add(p.seen());
         }
+        return out;
+    }
+
+    /** The trails it followed in a box, and what is still open there. */
+    private ObjectNode trails(Map<String, String> q) {
+        String dimension = dimension(q.getOrDefault("dimension", ""));
+        var box = new TrailLayer.Box(number(q, "x1", -EDGE * 2, EDGE * 2), number(q, "z1", -EDGE * 2, EDGE * 2), number(q, "x2", -EDGE * 2, EDGE * 2), number(q, "z2", -EDGE * 2, EDGE * 2));
+        double step = number(q, "step", 0, EDGE);
+        var layer = new TrailLayer(dimension, box, step);
+        ObjectNode out = named().put("dimension", dimension);
+        List<Followed> all = tasks.followed();
+        layer.lines(out.putArray("lines"), all);
+        layer.marks(out.putArray("marks"), all, tasks.splits(), portals);
         return out;
     }
 

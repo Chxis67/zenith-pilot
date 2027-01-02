@@ -105,20 +105,13 @@ final class Splits {
 
     /** Older versions put each trail in a file of its own, and nothing read those. The files stay. */
     private boolean old(Path folder, List<Find> notes) {
-        List<Path> files;
-        try (Stream<Path> in = Files.list(folder)) {
-            files = in.filter(f -> time(f) > readUntil).sorted(Comparator.comparingLong(Splits::time)).toList();
-        } catch (IOException | RuntimeException e) {
-            return false;
-        }
+        List<Path> files = files(folder, readUntil);
         for (Path one : files) {
             readUntil = time(one);
             try {
                 TrailBrain.Memory m = SavedTask.GSON.fromJson(Files.readString(one), TrailBrain.Memory.class);
                 if (!TrailFlight.valid(m)) throw new JsonParseException("Something in it is missing");
-                // They don't say where they belong, but the notes of their splits do. Without any it can only be the overworld, where trails are followed.
-                String dimension = Stream.concat(Stream.of(m.lastTrail()), m.branches().stream().map(TrailBrain.Branch::at))
-                        .map(at -> note(notes, null, at)).filter(n -> n != null).map(Find::dimension).findFirst().orElse("minecraft:overworld");
+                String dimension = dimension(m, notes);
                 for (TrailBrain.Branch b : sure(m)) add(false, dimension, b, seen(notes, dimension, b.at()), false);
                 if (m.followed() > 0) add(true, dimension, new TrailBrain.Branch(m.lastTrail(), m.heading()), readUntil, false);
             } catch (IOException | RuntimeException e) {
@@ -128,17 +121,34 @@ final class Splits {
         return !files.isEmpty();
     }
 
+    /** Trails that were put aside after this time, the oldest first. */
+    static List<Path> files(Path folder, long after) {
+        try (Stream<Path> in = Files.list(folder)) {
+            return in.filter(f -> time(f) > after).sorted(Comparator.comparingLong(Splits::time)).toList();
+        } catch (IOException | RuntimeException e) {
+            return List.of();
+        }
+    }
+
+    /** They don't say where they belong, but the notes of their splits do. Without any it can only be the overworld, where trails are followed. */
+    static String dimension(TrailBrain.Memory m, List<Find> notes) {
+        return Stream.concat(Stream.of(m.lastTrail()), m.branches().stream().map(TrailBrain.Branch::at))
+                .map(at -> note(notes, null, at)).filter(n -> n != null).map(Find::dimension).findFirst().orElse("minecraft:overworld");
+    }
+
     /** From a name like trail-1700000000000.json, or 0. */
-    private static long time(Path file) {
+    static long time(Path file) {
         String name = file.getFileName().toString();
         return name.matches("trail-\\d{1,18}\\.json") ? Long.parseLong(name.substring(6, name.length() - 5)) : 0;
     }
 
-    private static Find note(List<Find> notes, String dimension, Vec2 at) {
+    private static Find note(List<Find> notes, String dimension, Vec2 at) { return note(notes, dimension, at, "Side trail", "Left a zigzag"); }
+
+    /** The newest one with one of these titles that is right there, or null. */
+    static Find note(List<Find> notes, String dimension, Vec2 at, String... titles) {
         for (int i = notes.size() - 1; i >= 0; i--) {
             Find f = notes.get(i);
-            boolean split = f.title().equals("Side trail") || f.title().equals("Left a zigzag");
-            if (split && f.dimension() != null && (dimension == null || dimension.equals(f.dimension())) && Math.hypot(f.x() - at.x(), f.z() - at.z()) < NOTE) return f;
+            if (List.of(titles).contains(f.title()) && f.dimension() != null && (dimension == null || dimension.equals(f.dimension())) && Math.hypot(f.x() - at.x(), f.z() - at.z()) < NOTE) return f;
         }
         return null;
     }

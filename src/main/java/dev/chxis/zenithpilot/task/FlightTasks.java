@@ -7,6 +7,7 @@ import dev.chxis.stashfinder.flight.PatternFile;
 import dev.chxis.stashfinder.follow.TrailBrain;
 import dev.chxis.zenithpilot.core.Choice;
 import dev.chxis.zenithpilot.core.Finds.Find;
+import dev.chxis.zenithpilot.core.Followed;
 import dev.chxis.zenithpilot.core.Item;
 import dev.chxis.zenithpilot.core.Job;
 import dev.chxis.zenithpilot.core.NetherTrip;
@@ -71,6 +72,7 @@ public final class FlightTasks implements Tasks {
     private final Disk disk;
     private final KeptPatterns kept;
     private final Splits splits;
+    private final FollowedTrails trails;
     /** About the pattern that the last new task replaced, for its answer. */
     private String replaced = "";
 
@@ -160,6 +162,7 @@ public final class FlightTasks implements Tasks {
         if (flight != null) flight.onSave(this::save);
         kept = new KeptPatterns(folder.resolve("kept-patterns.json"), disk, now());
         splits = new Splits(folder, disk, noted, lastTrail, trailDimension, flight instanceof TrailFlight);
+        trails = new FollowedTrails(folder, disk, noted, lastTrail, trailDimension, flight instanceof TrailFlight);
         rounds = new Rounds(folder, disk);
         if (saved.round != null && saved.round.valid() && dimension != null) {
             round = new Round(saved.round, flight);
@@ -550,6 +553,8 @@ public final class FlightTasks implements Tasks {
         trailDimension = current;
         int going = goOn ? splits.going() : 0;
         fly(trail(memory, heading()));
+        if (goOn) trails.goOn();
+        else trails.other(null);
         if (splits.get(going) != null) splits.goTo(splits.get(going));
         else if (goOn) splits.backTo(current, memory);
         return yes((goOn ? "Going on with the trail from " + Flight.text(memory.lastTrail()) + "." : "Following the trail it is flying along.") + replaced);
@@ -560,17 +565,18 @@ public final class FlightTasks implements Tasks {
         if (!inWorld(x, z)) return no("That is outside the world.");
         if (!Float.isFinite(yaw)) return no("Give the direction it goes on in.");
         Vec2 to = new Vec2(x, z), from = place();
-        toTrail(to, yaw, false);
+        toTrail(to, yaw, Followed.Begin.FOUND, false);
         return yes("Flying to the trail at " + Flight.text(to) + way(from, to) + ", then following it." + replaced + offline());
     }
 
     /** The splits of older trails aren't handed on, or it would fly back to them from any distance when this one ends. */
-    private void toTrail(Vec2 to, float yaw, boolean byItself) {
+    private void toTrail(Vec2 to, float yaw, Followed.Begin how, boolean byItself) {
         rememberTrail();
         putAsideTrail();
         lastTrail = new TrailBrain.Memory(to, yaw, 0, List.of(), List.of(), lastTrail != null && current.equals(trailDimension) ? lastTrail.stops() : null);
         trailDimension = current;
         fly(trail(lastTrail, yaw), null, byItself);
+        trails.other(new FollowedTrails.Next(how, to));
     }
 
     /** All that was known about it. Its splits are kept in their own list too. */
@@ -580,6 +586,7 @@ public final class FlightTasks implements Tasks {
         long now = System.currentTimeMillis();
         disk.replace(folder.resolve("trail-" + now + ".json"), () -> old);
         splits.wrote(now);
+        trails.wrote(now);
     }
 
     @Override public List<Split> splits() {
@@ -606,9 +613,11 @@ public final class FlightTasks implements Tasks {
     }
 
     private void toSplit(Splits.One one, boolean byItself) {
-        toTrail(one.at(), one.yaw(), byItself);
+        toTrail(one.at(), one.yaw(), one.left() ? Followed.Begin.WENT_ON : Followed.Begin.SPLIT, byItself);
         splits.goTo(one);
     }
+
+    @Override public List<Followed> followed() { return trails.all(); }
 
     private void lookAtSplits(PilotState s) {
         if (flight instanceof TrailFlight t) splits.update(t.now(), dimension, isIn(s) && current.equals(dimension) ? new Vec2(s.x(), s.z()) : null, s == null ? 0 : s.yaw(), System.currentTimeMillis());
@@ -848,7 +857,11 @@ public final class FlightTasks implements Tasks {
             }
         }
         Flight now = flight;
-        if (now != null) for (Flight.Event e : now.events()) happened(e);
+        if (now != null) {
+            List<Flight.Event> events = now.events();
+            if (now instanceof TrailFlight t) trails.walk(t.now(), dimension, System.currentTimeMillis());
+            for (Flight.Event e : events) happened(e);
+        }
         if (flight instanceof PatternFlight p && p.skips() && current.equals(dimension)) p.look(land(), looks++ % LOOK == 0);
         lookAtSplits(s);
         flyAround(s);
@@ -884,6 +897,7 @@ public final class FlightTasks implements Tasks {
 
     private void happened(Flight.Event e) {
         String at = Flight.text(e.at()), followed = String.format(Locale.ROOT, " %,d blocks followed.", Math.round(e.followed()));
+        trails.happened(e, dimension, System.currentTimeMillis());
         switch (e.kind()) {
             case ARRIVED -> tell(false, Tone.GOOD, "Arrived", "At " + at + ". " + describe() + ".", e);
             case BOX_DONE -> {
@@ -963,7 +977,9 @@ public final class FlightTasks implements Tasks {
                 + (gone == null ? "" : " The oldest one had to make room for it: " + text(gone) + ", at " + Flight.text(gone.spot()) + ".");
         next.onSave(this::save);
         leaveRound();
-        splits.leave(flight instanceof TrailFlight t ? t.now() : null, dimension, System.currentTimeMillis());
+        TrailFlight.Now trail = flight instanceof TrailFlight t ? t.now() : null;
+        splits.leave(trail, dimension, System.currentTimeMillis());
+        trails.leave(trail, dimension, System.currentTimeMillis());
         dimension = current;
         toldWaiting = warned = false;
         low = 0;

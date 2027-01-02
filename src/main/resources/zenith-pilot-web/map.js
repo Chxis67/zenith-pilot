@@ -12,8 +12,9 @@ class MapView {
   /** Device pixels around the picture of the lines and dots, so there is something to move into view. */
   static MARGIN = 256;
   static NONE = [];
+  static NO_TRAILS = {lines: [], marks: []};
   /** The usual ones. Those of chunks have to be the same as in SavedWorldMap.ageColor, which draws them into the tiles. */
-  static COLORS = {fresh: '#4f8cff', old: '#e5343f', ancient: '#4fb04a', portals: '#e01bff', likely: '#ff6b74', route: '#ffffff', plan: '#fda4af', job: '#fb923c', goal: '#22d3ee', finds: '#facc15', leads: '#c084fc', bot: '#f43f5e'};
+  static COLORS = {fresh: '#4f8cff', old: '#e5343f', ancient: '#4fb04a', portals: '#e01bff', likely: '#ff6b74', trails: '#bef264', route: '#ffffff', plan: '#fda4af', job: '#fb923c', goal: '#22d3ee', finds: '#facc15', leads: '#c084fc', bot: '#f43f5e'};
 
   constructor(canvas, events) {
     this.canvas = canvas;
@@ -23,12 +24,13 @@ class MapView {
     this.z = 0;
     this.scale = 4; // blocks per CSS pixel
     this.dimension = 'overworld';
-    this.layers = {terrain: true, fresh: false, old: true, ancient: true, portals: true, likely: true, route: true, plan: true, job: true, goal: true, finds: true, leads: true};
+    this.layers = {terrain: true, fresh: false, old: true, ancient: true, portals: true, likely: true, trails: true, route: true, plan: true, job: true, goal: true, finds: true, leads: true};
     this.account = null;
     this.colors = {...MapView.COLORS};
     this.tint = '';
     this.portals = []; // chunk x, chunk z and the second it was seen, one after the other
     this.likely = [];
+    this.trails = MapView.NO_TRAILS;
     this.route = [];
     this.plan = [];
     this.finds = [];
@@ -309,13 +311,14 @@ class MapView {
     if (!this.width || !this.height) return;
     const plan = this.layers.plan && this.planDimension === this.dimension;
     const leads = this.shownLeads(), job = this.layers.job && this.planDimension === this.dimension ? this.job : null;
-    const about = [job, this.dimension, this.layers.portals && this.portals, this.layers.likely && this.likely, this.layers.route && this.route, plan && this.plan, plan && a?.x, plan && a?.z, this.layers.finds && this.finds, leads, this.colors];
+    const about = [job, this.dimension, this.layers.portals && this.portals, this.layers.likely && this.likely, this.layers.trails && this.trails, this.layers.route && this.route, plan && this.plan, plan && a?.x, plan && a?.z, this.layers.finds && this.finds, leads, this.colors];
     const isNew = about.some((one, i) => one !== this.about[i]);
     const marks = () => ({
       colors: this.colors,
       job,
       portals: this.layers.portals ? this.portals : [],
       likely: this.layers.likely ? this.likely : [],
+      trails: this.layers.trails ? this.trails : MapView.NO_TRAILS,
       route: this.layers.route ? this.route : [],
       plan: !plan ? [] : a ? this.ahead(a) : this.plan,
       finds: this.layers.finds ? this.finds.filter(f => f.dimension === this.dimension).map(f => ({x: f.x, z: f.z, big: f.big})) : [],
@@ -578,7 +581,7 @@ class MapView {
   }
 
   pick(px, py) {
-    let find = null, lead = null, best = 16;
+    let find = null, lead = null, mark = null, best = 16;
     if (this.layers.finds) for (const f of this.finds) {
       if (f.dimension !== this.dimension) continue;
       const far = Math.hypot(this.toX(f.x) - px, this.toY(f.z) - py);
@@ -588,6 +591,11 @@ class MapView {
       const far = Math.hypot(this.toX(l.x) - px, this.toY(l.z) - py);
       if (far < best) [find, lead, best] = [null, l, far];
     }
+    if (this.layers.trails) for (const m of this.trails.marks) {
+      const far = Math.hypot(this.toX(m.x) - px, this.toY(m.z) - py);
+      if (far < best) [find, lead, mark, best] = [null, null, m, far];
+    }
+    if (mark) return this.events.pickedTrail?.(mark);
     if (lead) return this.events.pickedLead?.(lead);
     // From far away beside it can be thousands of blocks, so the place is the portal itself.
     const at = find ?? this.portalAt(this.blockX(px), this.blockZ(py)) ?? {x: Math.round(this.blockX(px)), z: Math.round(this.blockZ(py))};

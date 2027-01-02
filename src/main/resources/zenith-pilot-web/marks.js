@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * The nether portals, the likely trails, the route, the plan, the finds and where to search. A long plan has thousands of dashes, which can take longer than a frame,
+ * The nether portals, the likely and the followed trails, the route, the plan, the finds and where to search. A long plan has thousands of dashes, which can take longer than a frame,
  * so this runs as a worker and the map only shows the picture it makes.
  */
 function drawMarks(g, view, marks) {
@@ -12,6 +12,7 @@ function drawMarks(g, view, marks) {
   const c = marks.colors;
   if (marks.job) drawJob(g, view, marks.job, c.job);
   for (const line of marks.route) drawLine(g, view, line, c.route, 2);
+  drawTrails(g, view, marks.trails, c.trails, c.portals);
   drawLine(g, view, marks.plan, c.plan, 2.5, [8, 7]);
   for (const l of marks.leads) drawLead(g, view, l, c.leads);
   for (const f of marks.finds) drawDot(g, view, f.x, f.z, f.big ? 7 : 4.5, c.finds);
@@ -109,6 +110,74 @@ function drawLikely(g, view, likely, color) {
   g.setLineDash([2, 5]);
   g.stroke(maybe);
   g.restore();
+}
+
+/** Every trail it followed, with arrows the way it flew. What is still open is big and full, and what is done is small and empty. */
+function drawTrails(g, view, trails, color, portals) {
+  for (const line of trails.lines) drawLine(g, view, line, color, 2.5);
+  const arrows = new Path2D(), apart = 110;
+  for (const line of trails.lines) for (const {points, start} of partsInView(view, line)) {
+    // Counted from where the line begins, so they stay where they are when the map moves.
+    let next = apart / 2 - start % apart;
+    if (next < 0) next += apart;
+    for (let i = 2; i < points.length; i += 2) {
+      const x = points[i - 2], y = points[i - 1], dx = points[i] - x, dy = points[i + 1] - y, length = Math.hypot(dx, dy);
+      for (; next < length; next += apart) pointer(arrows, x + dx * next / length, y + dy * next / length, dx / length, dy / length, 6);
+      next -= length;
+    }
+  }
+  outlined(g, arrows, color, color, 1);
+  // The important ones are first, and have to be on top.
+  for (const m of [...trails.marks].reverse()) drawTrailMark(g, view, m, m.kind === 'PORTAL' ? portals : color);
+}
+
+/** A triangle that points along x and y. */
+function pointer(path, px, py, x, y, r) {
+  path.moveTo(px + x * r, py + y * r);
+  path.lineTo(px - x * r - y * r, py - y * r + x * r);
+  path.lineTo(px - x * r + y * r, py - y * r - x * r);
+  path.closePath();
+}
+
+function outlined(g, path, color, fill, width) {
+  g.lineWidth = width + 3;
+  g.strokeStyle = 'rgba(0,0,0,.7)';
+  g.stroke(path);
+  g.lineWidth = width;
+  g.strokeStyle = color;
+  if (fill) {
+    g.fillStyle = fill;
+    g.fill(path);
+  }
+  g.stroke(path);
+}
+
+function drawTrailMark(g, view, m, color) {
+  const px = markX(view, m.x), py = markY(view, m.z), edge = view.margin / view.ratio + 40, shape = new Path2D();
+  if (px < -edge || py < -edge || px > view.width + edge || py > view.height + edge) return;
+  const yaw = (m.yaw ?? 0) * Math.PI / 180, x = -Math.sin(yaw), y = Math.cos(yaw), dark = '#16181f'; // yaw 0 is south, which is down
+  switch (m.kind) {
+    case 'SPLIT': case 'LEFT':
+      shape.moveTo(px + x * 8, py + y * 8);
+      shape.lineTo(px + x * 24, py + y * 24);
+      outlined(g, shape, color, null, 3);
+      return drawDot(g, view, m.x, m.z, 8, color);
+    case 'END': case 'NOTHING':
+      for (const side of [-1, 1]) {
+        shape.moveTo(px - 5, py - 5 * side);
+        shape.lineTo(px + 5, py + 5 * side);
+      }
+      return outlined(g, shape, color, null, 2.5);
+    case 'FOUND':
+      pointer(shape, px, py, x, y, 7);
+      return outlined(g, shape, color, dark, 2);
+    case 'PORTAL':
+      shape.rect(px - 5, py - 5, 10, 10);
+      return outlined(g, shape, '#fff', color, 1.5);
+    default:
+      shape.arc(px, py, 5, 0, 7);
+      outlined(g, shape, color, dark, 2);
+  }
 }
 
 /** What it works on now: the searched part is filled, a box has its outline, and a trail is a wide line with its saved splits. */
