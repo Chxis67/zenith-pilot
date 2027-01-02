@@ -117,6 +117,8 @@ dd.low { color: var(--rose-soft); }
 .set { display: grid; grid-template-columns: 1fr 92px auto; gap: 8px; align-items: center; margin-top: 10px; }
 .check { display: flex; align-items: center; gap: 10px; }
 .set .check { grid-column: 1 / -1; }
+.set small { grid-column: 1 / -1; font-size: 12px; color: var(--dim); }
+#job-skip:not([hidden]) { padding: 0 12px 9px; font-size: 14px; }
 .switch { margin-top: 12px; } .switch small { display: block; margin-left: 28px; font-size: 12px; color: var(--dim); }
 #card .check { justify-content: flex-start; }
 #card p.yes { color: var(--green); }

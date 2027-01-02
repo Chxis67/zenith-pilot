@@ -74,12 +74,15 @@ public final class PilotCommand extends Command {
                         "status",
                         "goto <x> <z> [spiral/lanes/circle/straight]",
                         "goto <x> <z> <nether/overworld> [spiral/lanes/circle/straight]",
-                        "spiral [gap]",
-                        "spiral <x> <z> [gap]",
-                        "lanes [gap] or lanes here <gap> <length> [north/east/south/west]",
-                        "lanes <x> <z> [gap] [length] [north/east/south/west]",
-                        "box <x1> <z1> <x2> <z2> [gap]",
-                        "estimate <x1> <z1> <x2> <z2> [gap]",
+                        "spiral [gap] [all/skip]",
+                        "spiral <x> <z> [gap] [all/skip]",
+                        "lanes [gap] or lanes here <gap> <length> [north/east/south/west] [all/skip]",
+                        "lanes <x> <z> [gap] [length] [north/east/south/west] [all/skip]",
+                        "box <x1> <z1> <x2> <z2> [gap] [all/skip]",
+                        "estimate <x1> <z1> <x2> <z2> [gap] [all/skip]",
+                        "skip <on/off>",
+                        "skip now <on/off>",
+                        "skip months <number, 0 is always>",
                         "nether <x> <z>",
                         "nether stop",
                         "nether from <blocks>",
@@ -121,6 +124,12 @@ public final class PilotCommand extends Command {
         var through = answer(literal("nether"), c -> through(c, After.SPIRAL));
         for (After after : After.values()) {
             String name = after.name().toLowerCase(Locale.ROOT);
+            if (after == After.SPIRAL || after == After.LANES) {
+                goToZ.then(search(literal(name), (c, all) -> travel(c, after, all)));
+                over.then(search(literal(name), (c, all) -> goTo(c, after, all)));
+                through.then(search(literal(name), (c, all) -> through(c, after, all)));
+                continue;
+            }
             goToZ.then(answer(literal(name), c -> travel(c, after)));
             over.then(answer(literal(name), c -> goTo(c, after)));
             through.then(answer(literal(name), c -> through(c, after)));
@@ -131,16 +140,19 @@ public final class PilotCommand extends Command {
                 .executes(c -> { status(c.getSource()); })
                 .then(literal("status").executes(c -> { status(c.getSource()); }))
                 .then(literal("goto").then(number("x").then(goToZ)))
-                .then(answer(literal("spiral"), c -> tasks.spiral(Double.NaN, Double.NaN, 0))
-                        .then(gap(c -> tasks.spiral(Double.NaN, Double.NaN, getInteger(c, "gap"))))
-                        .then(number("x").then(place("z", c -> tasks.spiral(x(c), z(c), 0))
-                                .then(gap(c -> tasks.spiral(x(c), z(c), getInteger(c, "gap")))))))
-                .then(answer(literal("lanes"), c -> tasks.lanes(Double.NaN, Double.NaN, 0, 0, Float.NaN))
-                        .then(gap(c -> tasks.lanes(Double.NaN, Double.NaN, getInteger(c, "gap"), 0, Float.NaN)))
+                .then(search(literal("spiral"), (c, all) -> tasks.spiral(Double.NaN, Double.NaN, 0, all))
+                        .then(search(gap(), (c, all) -> tasks.spiral(Double.NaN, Double.NaN, getInteger(c, "gap"), all)))
+                        .then(number("x").then(search(number("z"), (c, all) -> tasks.spiral(x(c), z(c), 0, all))
+                                .then(search(gap(), (c, all) -> tasks.spiral(x(c), z(c), getInteger(c, "gap"), all))))))
+                .then(search(literal("lanes"), (c, all) -> tasks.lanes(Double.NaN, Double.NaN, 0, 0, Float.NaN, all))
+                        .then(search(gap(), (c, all) -> tasks.lanes(Double.NaN, Double.NaN, getInteger(c, "gap"), 0, Float.NaN, all)))
                         .then(literal("here").then(lanes(false)))
-                        .then(number("x").then(place("z", c -> tasks.lanes(x(c), z(c), 0, 0, Float.NaN)).then(lanes(true)))))
-                .then(literal("box").then(corners(c -> box(c, 0), c -> box(c, getInteger(c, "gap")))))
-                .then(literal("estimate").then(corners(c -> estimate(c, 0), c -> estimate(c, getInteger(c, "gap")))))
+                        .then(number("x").then(search(number("z"), (c, all) -> tasks.lanes(x(c), z(c), 0, 0, Float.NaN, all)).then(lanes(true)))))
+                .then(literal("box").then(corners((c, all) -> box(c, 0, all), (c, all) -> box(c, getInteger(c, "gap"), all))))
+                .then(literal("estimate").then(corners((c, all) -> estimate(c, 0, all), (c, all) -> estimate(c, getInteger(c, "gap"), all))))
+                .then(literal("skip").then(answer(literal("on"), c -> tasks.skip(true))).then(answer(literal("off"), c -> tasks.skip(false)))
+                        .then(literal("now").then(answer(literal("on"), c -> tasks.skipNow(true))).then(answer(literal("off"), c -> tasks.skipNow(false))))
+                        .then(literal("months").then(answer(argument("months", integer(0, 120)), c -> tasks.searchedFor(getInteger(c, "months"))))))
                 .then(literal("nether").then(number("x").then(number("z").executes(c -> { nether(c.getSource(), x(c), z(c)); })))
                         .then(answer(literal("stop"), c -> pilot.stopTrip()))
                         .then(literal("from").then(answer(argument("blocks", integer(0)), c -> tasks.netherFrom(getInteger(c, "blocks"))))))
@@ -182,25 +194,30 @@ public final class PilotCommand extends Command {
     }
 
     /** It chooses the way itself. */
-    private Answer travel(com.mojang.brigadier.context.CommandContext<CommandContext> c, After after) {
+    private Answer travel(com.mojang.brigadier.context.CommandContext<CommandContext> c, After after) { return travel(c, after, null); }
+    private Answer goTo(com.mojang.brigadier.context.CommandContext<CommandContext> c, After after) { return goTo(c, after, null); }
+    private Answer through(com.mojang.brigadier.context.CommandContext<CommandContext> c, After after) { return through(c, after, null); }
+    private static There there(After after, Boolean all) { return new There(after, 0, 0, Float.NaN, all); }
+
+    private Answer travel(com.mojang.brigadier.context.CommandContext<CommandContext> c, After after, Boolean all) {
         List<Item> items = pilot.items();
         PilotState s = pilot.state();
         boolean nether = tasks.choose(x(c), z(c)).nether();
         NetherTrip trip = nether ? NetherTrip.from(s, items, x(c), z(c)) : null;
         Way way = nether ? null : Way.from(s, items, x(c), z(c), tasks.pace(), pilot.savesElytra());
-        return with(tasks.travel(x(c), z(c), new There(after), nether), trip != null ? Takes.line(trip, items, pilot.savesElytra()) : way != null ? Takes.line(way, items, pilot.savesElytra()) : "");
+        return with(tasks.travel(x(c), z(c), there(after, all), nether), trip != null ? Takes.line(trip, items, pilot.savesElytra()) : way != null ? Takes.line(way, items, pilot.savesElytra()) : "");
     }
 
-    private Answer goTo(com.mojang.brigadier.context.CommandContext<CommandContext> c, After after) {
+    private Answer goTo(com.mojang.brigadier.context.CommandContext<CommandContext> c, After after, Boolean all) {
         List<Item> items = pilot.items();
         Way way = Way.from(pilot.state(), items, x(c), z(c), tasks.pace(), pilot.savesElytra());
-        return with(tasks.flyTo(x(c), z(c), after), way == null ? "" : Takes.line(way, items, pilot.savesElytra()));
+        return with(tasks.flyTo(x(c), z(c), there(after, all)), way == null ? "" : Takes.line(way, items, pilot.savesElytra()));
     }
 
-    private Answer through(com.mojang.brigadier.context.CommandContext<CommandContext> c, After after) {
+    private Answer through(com.mojang.brigadier.context.CommandContext<CommandContext> c, After after, Boolean all) {
         List<Item> items = pilot.items();
         NetherTrip trip = NetherTrip.from(pilot.state(), items, x(c), z(c));
-        return with(tasks.goThroughNether(x(c), z(c), after), trip == null ? "" : Takes.line(trip, items, pilot.savesElytra()));
+        return with(tasks.goThroughNether(x(c), z(c), there(after, all)), trip == null ? "" : Takes.line(trip, items, pilot.savesElytra()));
     }
 
     /** Adds what it takes when it goes. */
@@ -274,6 +291,17 @@ public final class PilotCommand extends Command {
         return node;
     }
 
+    /** All is null when nothing was said about land that is already searched. */
+    private interface Search { Answer with(com.mojang.brigadier.context.CommandContext<CommandContext> c, Boolean all); }
+
+    /** The same with one more word at the end: all also searches what is searched already, and skip leaves it out. */
+    private <B extends ArgumentBuilder<CommandContext, ?>> B search(B node, Search ask) {
+        answer(node, c -> ask.with(c, null));
+        node.then(answer(literal("all"), c -> ask.with(c, true)));
+        node.then(answer(literal("skip"), c -> ask.with(c, false)));
+        return node;
+    }
+
     private void say(CommandContext c, Answer a) {
         title(c, a.ok() ? "OK" : "That didn't work", a.ok() ? Tone.GOOD : Tone.PROBLEM).description(a.text());
     }
@@ -289,6 +317,8 @@ public final class PilotCommand extends Command {
 
     private com.zenith.command.brigadier.ZRequiredArgumentBuilder<CommandContext, Integer> gap(Ask ask) { return answer(argument("gap", integer(1, 256)), ask); }
 
+    private static com.zenith.command.brigadier.ZRequiredArgumentBuilder<CommandContext, Integer> gap() { return argument("gap", integer(1, 256)); }
+
     private static ArgumentType<Integer> across() { return integer(128, 100_000); }
 
     private static double x(com.mojang.brigadier.context.CommandContext<CommandContext> c) { return getDouble(c, "x"); }
@@ -296,27 +326,28 @@ public final class PilotCommand extends Command {
 
     /** Gap, length and direction. */
     private ArgumentBuilder<CommandContext, ?> lanes(boolean at) {
-        var length = answer(argument("length", integer(1, 100_000)), c -> lanes(c, at, getInteger(c, "length"), Float.NaN));
-        DIRECTIONS.forEach((name, yaw) -> length.then(answer(literal(name), c -> lanes(c, at, getInteger(c, "length"), yaw))));
-        return gap(c -> lanes(c, at, 0, Float.NaN)).then(length);
+        var length = search(argument("length", integer(1, 100_000)), (c, all) -> lanes(c, at, getInteger(c, "length"), Float.NaN, all));
+        DIRECTIONS.forEach((name, yaw) -> length.then(search(literal(name), (c, all) -> lanes(c, at, getInteger(c, "length"), yaw, all))));
+        return search(gap(), (c, all) -> lanes(c, at, 0, Float.NaN, all)).then(length);
     }
 
-    private Answer lanes(com.mojang.brigadier.context.CommandContext<CommandContext> c, boolean at, int length, float yaw) {
-        return tasks.lanes(at ? x(c) : Double.NaN, at ? z(c) : Double.NaN, getInteger(c, "gap"), length, yaw);
+    private Answer lanes(com.mojang.brigadier.context.CommandContext<CommandContext> c, boolean at, int length, float yaw, Boolean all) {
+        return tasks.lanes(at ? x(c) : Double.NaN, at ? z(c) : Double.NaN, getInteger(c, "gap"), length, yaw, all);
     }
 
-    private ArgumentBuilder<CommandContext, ?> corners(Ask plain, Ask withGap) {
-        return number("x1").then(number("z1").then(number("x2").then(place("z2", plain).then(gap(withGap)))));
+    private ArgumentBuilder<CommandContext, ?> corners(Search plain, Search withGap) {
+        return number("x1").then(number("z1").then(number("x2").then(search(number("z2"), plain).then(search(gap(), withGap)))));
     }
 
-    private Answer box(com.mojang.brigadier.context.CommandContext<CommandContext> c, int gap) {
-        return tasks.box(getDouble(c, "x1"), getDouble(c, "z1"), getDouble(c, "x2"), getDouble(c, "z2"), gap);
+    private Answer box(com.mojang.brigadier.context.CommandContext<CommandContext> c, int gap, Boolean all) {
+        return tasks.box(getDouble(c, "x1"), getDouble(c, "z1"), getDouble(c, "x2"), getDouble(c, "z2"), gap, all);
     }
 
-    private Answer estimate(com.mojang.brigadier.context.CommandContext<CommandContext> c, int gap) {
-        var seconds = tasks.estimate(getDouble(c, "x1"), getDouble(c, "z1"), getDouble(c, "x2"), getDouble(c, "z2"), gap);
-        return seconds.isEmpty() ? new Answer(false, "That can't be worked out. Is it inside the world?")
-                : new Answer(true, "About " + Times.text(seconds.getAsLong()) + " of flying, without the way there.");
+    private Answer estimate(com.mojang.brigadier.context.CommandContext<CommandContext> c, int gap, Boolean all) {
+        var is = tasks.estimate(getDouble(c, "x1"), getDouble(c, "z1"), getDouble(c, "x2"), getDouble(c, "z2"), gap, all);
+        return is.seconds().isEmpty() ? new Answer(false, "That can't be worked out. Is it inside the world?")
+                : new Answer(true, is.left() > 0.999 ? "All of it is already searched." : "About " + Times.text(is.seconds().getAsLong()) + " of flying, without the way there."
+                        + (is.left() < 0.01 ? "" : String.format(Locale.ROOT, " Land that is already searched is left out, %.0f%% of the way.", is.left() * 100)) + (is.reading() ? " It is still reading the map, so that can become less." : ""));
     }
 
     private void status(CommandContext c) {

@@ -44,6 +44,34 @@ public class SavedWorldMapTest {
         }
     }
 
+    private static int[] wait(dev.chxis.zenithpilot.core.WorldMap.Seen seen, int x, int z) throws InterruptedException {
+        for (int i = 0; i < 500; i++) {
+            int[] rows = seen.square(x, z);
+            if (rows != null) return rows;
+            Thread.sleep(10);
+        }
+        throw new AssertionError("never read");
+    }
+
+    /** Land that was seen first too long ago doesn't count as searched, until it arrives again. */
+    @Test void landCountsAsSearchedForAWhile() throws InterruptedException {
+        long now = System.currentTimeMillis(), month = 2_629_746_000L;
+        SavedWorldMap map = map(state(true, false));
+        map.arrived(new SavedWorldMap.Look("overworld", -1, 2, new byte[64], Age.NEW, now - month));
+        map.arrived(new SavedWorldMap.Look("overworld", -2, 2, new byte[64], Age.NEW, now - 13 * month));
+        map.close();
+        map = map(state(true, false));
+        assertNull(map.seen("overworld", 12).square(-1, 0), "not read yet");
+        assertEquals(1 << 31, wait(map.seen("overworld", 12), -1, 0)[2]);
+        assertEquals(3 << 30, wait(map.seen("overworld", 0), -1, 0)[2]);
+        assertEquals(0, wait(map.seen("the_nether", 0), -1, 0)[2]);
+        assertEquals(1 << 31, wait(map.seen("overworld", 12), -1, 0)[2]);
+        map.arrived(new SavedWorldMap.Look("overworld", -2, 2, new byte[64], Age.NEW, now));
+        for (int i = 0; i < 500 && map.seen("overworld", 12).square(-1, 0)[2] != 3 << 30; i++) Thread.sleep(10);
+        assertEquals(3 << 30, map.seen("overworld", 12).square(-1, 0)[2], "it has just seen that again");
+        map.close();
+    }
+
     @Test void howMuchOfAWayWasSeen() {
         SavedWorldMap map = map(state(true, false));
         for (int x = -10; x < 10; x++) map.arrived(new SavedWorldMap.Look("the_nether", x, 0, new byte[64], Age.NEW, NOW));

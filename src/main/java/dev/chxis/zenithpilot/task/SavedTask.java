@@ -55,6 +55,10 @@ final class SavedTask {
     double pace;
     /** Null is the usual. 0 is off. */
     Integer statusMinutes;
+    /** New patterns also search what is searched already. Null is no. */
+    Boolean searchAll;
+    /** How long land counts as searched. Null is the usual, 0 is always. */
+    Integer searchedMonths;
 
     /** An unreadable file is moved aside, not deleted. */
     static SavedTask load(Path file) throws IOException {

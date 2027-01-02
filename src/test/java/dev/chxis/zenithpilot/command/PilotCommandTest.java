@@ -111,6 +111,31 @@ class PilotCommandTest {
         for (String w : words) assertTrue(text.contains(w), command + ": " + text);
     }
 
+    @Test void searchedLandCanBeLeftOutOrNot() throws CommandSyntaxException {
+        for (String command : List.of("spiral", "spiral 14", "spiral 1000 200", "spiral 1000 200 9", "lanes", "lanes 9", "lanes here 9 400 west", "lanes here 9 400", "lanes 100 200", "lanes 100 200 9", "lanes 100 200 9 400 east",
+            "box 0 0 3200 1600", "box 0 0 3200 1600 20", "goto 1000 -2000 spiral", "goto 1000 -2000 lanes", "goto 1000 -2000 overworld spiral")) {
+            run("pilot " + command + " all");
+            assertFalse(tasks.job().lines().skips(), command + " all");
+            run("pilot " + command + " skip");
+            assertTrue(tasks.job().lines().skips(), command + " skip");
+            run("pilot " + command);
+            assertTrue(tasks.job().lines().skips(), command);
+        }
+        does("pilot estimate 0 0 3200 1600 20 all", "About ");
+        does("pilot estimate 0 0 3200 1600 skip", "About ");
+        does("pilot skip now off", "searches all of its land");
+        assertFalse(tasks.job().lines().skips());
+        does("pilot skip now on", "leaves out land");
+        does("pilot skip off", "search all of their land");
+        run("pilot spiral");
+        assertFalse(tasks.job().lines().skips());
+        run("pilot spiral skip");
+        assertTrue(tasks.job().lines().skips());
+        does("pilot skip on", "leave out land");
+        does("pilot skip months 24", "for 24 months");
+        does("pilot skip months 0", "for always");
+    }
+
     @Test void everythingCanBeTyped() throws CommandSyntaxException {
         does("pilot goto 1000 -2000", "X 1000, Z -2000", "a spiral");
         does("pilot goto 1000 -2000 lanes", "lanes with gap");

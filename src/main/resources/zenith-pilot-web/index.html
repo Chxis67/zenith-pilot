@@ -83,6 +83,7 @@
         <span id="job-facts" class="facts"></span>
       </button>
       <details id="job-more"><summary>More about the job</summary><div id="job-rest" class="facts"></div></details>
+      <label id="job-skip" class="check" hidden><input type="checkbox" data-switch="skip-now" disabled> Leave out searched land</label>
     </div>
     <details id="kept" hidden>
       <summary id="kept-title"></summary>
@@ -130,6 +131,8 @@
         <div class="switch"><label class="check"><input type="checkbox" data-switch="circle" aria-describedby="circle-text" disabled> Fly once around each find</label><small id="circle-text">Stashes and bases. Then it goes on where it was.</small></div>
         <div class="switch"><label class="check"><input type="checkbox" data-switch="swap" aria-describedby="swap-text" disabled> Save the elytra with the chestplate</label><small id="swap-text">Off, the elytra wears about 18 durability a minute.</small></div>
         <div class="switch"><label class="check"><input type="checkbox" data-switch="airplace" aria-describedby="airplace-text" disabled> Build portals in the air</label><small id="airplace-text">Off, it builds them on the ground, where monsters can reach it.</small></div>
+        <div class="switch"><label class="check"><input type="checkbox" data-switch="skip" aria-describedby="skip-text" disabled> Leave out land that is already searched</label><small id="skip-text">What new spirals, lanes and boxes start with. What it flies now stays as it is.</small></div>
+        <form id="searched-form" class="set"><label for="searched-for">Land counts as searched for, in months</label><input id="searched-for" type="number" inputmode="numeric" min="0" max="120" step="1" required aria-describedby="searched-text"><button type="submit">Set</button><small id="searched-text">Counted from when it was seen first. 0 is for always.</small></form>
       </section>
       <section>
         <h2>Where to search</h2>

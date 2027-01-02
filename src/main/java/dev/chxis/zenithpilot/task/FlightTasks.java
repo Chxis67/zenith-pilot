@@ -29,6 +29,7 @@ import java.util.OptionalLong;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.IntSupplier;
 
 /**
@@ -53,6 +54,10 @@ public final class FlightTasks implements Tasks {
     /** The inventory comes a while after joining. */
     private static final int LOW_SECONDS = 60, EMPTY_BAG = 20;
     private static final String IMPORT = "import-pattern.json";
+    /** How long land counts as searched, and what it can be set to. */
+    private static final int MONTHS = 12, MOST_MONTHS = 120;
+    /** Seconds between two looks at all that is left, and milliseconds that an answer waits for the map. */
+    private static final int LOOK = 20, READING = 3000;
     /** Blocks a saved spot may be from its line. It can lie off it while turning into it. */
     private static final double OFF_LINE = 1000;
 
@@ -90,6 +95,10 @@ public final class FlightTasks implements Tasks {
     /** Leave trails that go back and forth when a better one is known. */
     private volatile boolean leaveZigzags;
     private volatile int side, statusMinutes;
+    /** New patterns also search what is searched already. */
+    private volatile boolean searchAll;
+    private volatile int searchedMonths;
+    private int looks;
     private volatile double pace;
 
     /** The last dimension the account really was in. */
@@ -133,6 +142,8 @@ public final class FlightTasks implements Tasks {
         side = saved.side;
         pace = saved.pace > 0 ? saved.pace : USUAL_PACE;
         statusMinutes = saved.statusMinutes == null ? STATUS_MINUTES : Math.max(0, saved.statusMinutes);
+        searchAll = saved.searchAll != null && saved.searchAll;
+        searchedMonths = saved.searchedMonths == null ? MONTHS : Math.clamp(saved.searchedMonths, 0, MOST_MONTHS);
         lastTrail = saved.memory;
         trailDimension = saved.trailDimension;
         dimension = saved.dimension;
@@ -261,7 +272,12 @@ public final class FlightTasks implements Tasks {
                 + (now == null ? "No task, flying straight on" : now.describe());
     }
 
-    @Override public synchronized Answer goThroughNether(double x, double z, There there) {
+    @Override public Answer goThroughNether(double x, double z, There there) {
+        ready(x, z, there);
+        return goThroughNetherNow(x, z, there);
+    }
+
+    private synchronized Answer goThroughNetherNow(double x, double z, There there) {
         Answer wrong = check(false, x, z, there);
         if (wrong != null) return wrong;
         String why = pilot.refuseTrip(x, z);
@@ -295,7 +311,12 @@ public final class FlightTasks implements Tasks {
         return way == null ? Choice.NONE : Choice.of(way, NetherTrip.from(s, items, x, z, pilot.totemsNeeded(), pilot.minesEnderChests()), pilot.refuseTrip(x, z), netherFrom(), Times::text);
     }
 
-    @Override public synchronized Answer travel(double x, double z, There there, boolean nether) {
+    @Override public Answer travel(double x, double z, There there, boolean nether) {
+        ready(x, z, there);
+        return travelNow(x, z, there, nether);
+    }
+
+    private synchronized Answer travelNow(double x, double z, There there, boolean nether) {
         Choice now = choose(x, z);
         if (now.nether() != nether) return no("Nothing has started, because the best way has just changed. " + now.why());
         Answer a = nether ? goThroughNether(x, z, there) : flyTo(x, z, there);
@@ -305,7 +326,12 @@ public final class FlightTasks implements Tasks {
     /** Nothing else can be flown from in there, and it can't wait in the air. */
     private Answer inside() { return pilot.inTheNether() ? no("It is on a trip and in the nether now. Wait until it is through, or end the trip with: pilot nether stop") : null; }
 
-    @Override public synchronized Answer flyTo(double x, double z, There there) {
+    @Override public Answer flyTo(double x, double z, There there) {
+        ready(x, z, there);
+        return flyToNow(x, z, there);
+    }
+
+    private synchronized Answer flyToNow(double x, double z, There there) {
         Answer wrong = inside() != null ? inside() : check(false, x, z, there);
         if (wrong != null) return wrong;
         Vec2 to = new Vec2(x, z), from = place();
@@ -313,8 +339,8 @@ public final class FlightTasks implements Tasks {
         float yaw = from == null || from.distance(to) < 1 ? heading() : Flight.towards(from, to);
         int gap = there.gap() == 0 ? usualGap() : there.gap(), length = there.length() == 0 ? LANE : there.length();
         fly(switch (there.after()) {
-            case SPIRAL -> pattern(Legs.spiral(to, straight(yaw), gap), to, true);
-            case LANES -> pattern(Legs.lanes(to, Float.isFinite(there.yaw()) ? there.yaw() : straight(yaw), gap, length * 16.0), to, true);
+            case SPIRAL -> pattern(Legs.spiral(to, straight(yaw), gap), to, true, there.all());
+            case LANES -> pattern(Legs.lanes(to, Float.isFinite(there.yaw()) ? there.yaw() : straight(yaw), gap, length * 16.0), to, true, there.all());
             case CIRCLE -> new PointFlight(to, true, false, yaw);
             case STRAIGHT -> new PointFlight(to, false, false, yaw);
         });
@@ -324,7 +350,7 @@ public final class FlightTasks implements Tasks {
             case CIRCLE -> "circling there";
             case STRAIGHT -> "straight on";
         };
-        return yes("Flying to " + Flight.text(to) + way(from, to) + ", then " + then + "." + replaced + offline() + careful());
+        return yes("Flying to " + Flight.text(to) + way(from, to) + ", then " + then + "." + leftOut() + replaced + offline() + careful());
     }
 
     /** How long one lane takes, for the answer. */
@@ -334,24 +360,38 @@ public final class FlightTasks implements Tasks {
         return from == null ? "" : String.format(Locale.ROOT, " (%,d blocks, about %s)", Math.round(from.distance(to)), Times.text(from.distance(to) / pace));
     }
 
-    @Override public synchronized Answer spiral(double x, double z, int gap) {
+    @Override public Answer spiral(double x, double z, int gap) { return spiral(x, z, gap, null); }
+
+    @Override public Answer spiral(double x, double z, int gap, Boolean all) {
+        ready(x, z, new There(After.SPIRAL, gap, 0, Float.NaN, all));
+        return spiralNow(x, z, gap, all);
+    }
+
+    private synchronized Answer spiralNow(double x, double z, int gap, Boolean all) {
         boolean here = Double.isNaN(x) && Double.isNaN(z);
         Answer wrong = inside() != null ? inside() : check(here, x, z, gap);
         if (wrong != null) return wrong;
         int chunks = gap == 0 ? usualGap() : gap;
         Vec2 start = here ? place() : new Vec2(x, z);
-        fly(pattern(Legs.spiral(start, straight(heading()), chunks), start, !here));
-        return yes("Spiral " + (here ? "from here" : "around " + Flight.text(start) + way(place(), start)) + ", gap " + chunks + " chunks." + replaced + offline() + careful());
+        fly(pattern(Legs.spiral(start, straight(heading()), chunks), start, !here, all));
+        return yes("Spiral " + (here ? "from here" : "around " + Flight.text(start) + way(place(), start)) + ", gap " + chunks + " chunks." + leftOut() + replaced + offline() + careful());
     }
 
-    @Override public synchronized Answer lanes(double x, double z, int gap, int laneLengthChunks, float yaw) {
+    @Override public Answer lanes(double x, double z, int gap, int laneLengthChunks, float yaw) { return lanes(x, z, gap, laneLengthChunks, yaw, null); }
+
+    @Override public Answer lanes(double x, double z, int gap, int laneLengthChunks, float yaw, Boolean all) {
+        ready(x, z, new There(After.LANES, gap, laneLengthChunks, yaw, all));
+        return lanesNow(x, z, gap, laneLengthChunks, yaw, all);
+    }
+
+    private synchronized Answer lanesNow(double x, double z, int gap, int laneLengthChunks, float yaw, Boolean all) {
         boolean here = Double.isNaN(x) && Double.isNaN(z);
         Answer wrong = inside() != null ? inside() : check(here, x, z, new There(After.LANES, gap, laneLengthChunks, yaw));
         if (wrong != null) return wrong;
         int chunks = gap == 0 ? usualGap() : gap, length = laneLengthChunks == 0 ? LANE : laneLengthChunks;
         Vec2 start = here ? place() : new Vec2(x, z);
-        fly(pattern(Legs.lanes(start, Float.isFinite(yaw) ? yaw : straight(heading()), chunks, length * 16.0), start, !here));
-        return yes(String.format(Locale.ROOT, "Lanes %s, %,d chunks long, gap %d chunks.", here ? "from here" : "from " + Flight.text(start) + way(place(), start), length, chunks) + replaced + offline() + careful());
+        fly(pattern(Legs.lanes(start, Float.isFinite(yaw) ? yaw : straight(heading()), chunks, length * 16.0), start, !here, all));
+        return yes(String.format(Locale.ROOT, "Lanes %s, %,d chunks long, gap %d chunks.", here ? "from here" : "from " + Flight.text(start) + way(place(), start), length, chunks) + leftOut() + replaced + offline() + careful());
     }
 
     private Answer check(boolean here, double x, double z, There there) {
@@ -365,7 +405,9 @@ public final class FlightTasks implements Tasks {
         return inWorld(x, z) ? null : no("That is outside the world.");
     }
 
-    @Override public synchronized Answer box(double x1, double z1, double x2, double z2, int gap) {
+    @Override public Answer box(double x1, double z1, double x2, double z2, int gap) { return box(x1, z1, x2, z2, gap, null); }
+
+    @Override public Answer box(double x1, double z1, double x2, double z2, int gap, Boolean all) {
         if (inside() != null) return inside();
         if (!inWorld(x1, z1) || !inWorld(x2, z2)) return no("That is outside the world.");
         if (gap < 0 || gap > MAX_GAP) return no("Give a gap from 1 to " + MAX_GAP + " chunks.");
@@ -373,10 +415,107 @@ public final class FlightTasks implements Tasks {
         Box box = box(x1, z1, x2, z2);
         Vec2 from = place();
         Legs legs = Legs.box(box, from == null ? new Vec2(x1, z1) : from, chunks);
-        double seconds = (legs.length() + legs.after()) / pace;
-        fly(pattern(legs, legs.start(), true));
-        return yes(String.format(Locale.ROOT, "Searching %,d x %,d chunks with gap %d. That is about %s of flying, and %s to get there.", box.width(), box.depth(),
-                chunks, Times.text(seconds), from == null ? "some time" : Times.text(from.distance(legs.start()) / pace)) + replaced + offline() + careful());
+        double whole = legs.length() + legs.after(), blocks = whole;
+        Looked looked = null;
+        if (skips(all)) {
+            looked = look(s -> s.start(box, from == null ? new Vec2(x1, z1) : from, chunks));
+            if (looked.legs == null) return no("All of this box is already searched, so there is nothing to fly. To search it again, choose to search all of it, or add this word: all");
+            legs = looked.legs;
+            blocks = looked.blocks();
+        }
+        double seconds = blocks / pace;
+        PatternFlight next = pattern(legs, legs.start(), true, all);
+        if (looked != null && looked.unread > 0) next.reading();
+        next.look(land(), true);
+        return begin(next, String.format(Locale.ROOT, "Searching %,d x %,d chunks with gap %d. That is about %s of flying, and %s to get there.", box.width(), box.depth(),
+                chunks, Times.text(seconds), from == null ? "some time" : Times.text(from.distance(legs.start()) / pace)) + (looked == null ? "" : leftOut(1 - blocks / whole, looked.unread, " of the way")));
+    }
+
+    private synchronized Answer begin(Flight next, String text) {
+        if (inside() != null) return inside();
+        fly(next);
+        return yes(text + replaced + offline() + careful());
+    }
+
+    /**
+     * Waits until the map is read where a spiral or lanes would begin. Without the lock, because logging out needs that too, and
+     * can't wait when something is wrong.
+     */
+    private void ready(double x, double z, There there) {
+        if (Thread.holdsLock(this) || there.after() != After.SPIRAL && there.after() != After.LANES || !skips(there.all())) return;
+        Vec2 from = place(), to = Double.isNaN(x) ? from : new Vec2(x, z);
+        if (to == null || check(false, to.x(), to.z(), there) != null) return;
+        float yaw = Double.isNaN(x) || from == null || from.distance(to) < 1 ? heading() : Flight.towards(from, to);
+        int gap = there.gap() == 0 ? usualGap() : there.gap(), length = there.length() == 0 ? LANE : there.length();
+        Legs legs = there.after() == After.SPIRAL ? Legs.spiral(to, straight(yaw), gap) : Legs.lanes(to, Float.isFinite(there.yaw()) ? there.yaw() : straight(yaw), gap, length * 16.0);
+        legs.skip(true, 0);
+        look(any -> legs);
+    }
+
+    private boolean skips(Boolean all) { return !(all == null ? searchAll : all); }
+    private WorldMap.Seen land() { return map.seen(current, searchedMonths); }
+
+    /** @param legs as it is best begun, or null when nothing is left */
+    private record Looked(Legs legs, Skip.Route route, int unread) {
+        double blocks() { return legs == null ? 0 : legs.start().distance(route.corners().getFirst()) + route.after(); }
+    }
+
+    /** Waits a moment for the map, but never with the lock. */
+    private Looked look(Function<Skip, Legs> what) {
+        long until = Thread.holdsLock(this) ? 0 : System.currentTimeMillis() + READING;
+        while (true) {
+            Skip skip = new Skip(land());
+            Legs legs = what.apply(skip);
+            Skip.Route route = legs == null ? null : new Skip(land()).route(legs, 0);
+            if (skip.unread() == 0 && (route == null || route.unread() == 0) || System.currentTimeMillis() >= until) return new Looked(legs, route, skip.unread() + (route == null ? 0 : route.unread()));
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                until = 0;
+            }
+        }
+    }
+
+    /** For the answer about a pattern that has just begun, and has no end. */
+    private String leftOut() {
+        if (!(flight instanceof PatternFlight p) || !p.skips()) return "";
+        SavedTask s = new SavedTask();
+        p.store(s);
+        Looked l = look(any -> s.legs);
+        p.look(land(), true);
+        return leftOut(l.route.saved(), l.unread, " of the first " + l.route.looked() + (s.legs.shape() == Legs.Shape.SPIRAL ? " sides" : " lanes"));
+    }
+
+    private static String leftOut(double share, int unread, String of) {
+        return (share < 0.01 ? " It leaves out land that is already searched, and there is hardly any here that makes the way shorter." : String.format(Locale.ROOT, " It leaves out land that is already searched, about %.0f%%%s.", share * 100, of))
+                + (unread > 0 ? " It is still reading the map, so that can become more." : "");
+    }
+
+    @Override public boolean skips() { return !searchAll; }
+
+    @Override public Answer skip(boolean on) {
+        searchAll = !on;
+        save();
+        return yes(on ? "New spirals, lanes and boxes leave out land that is already searched. What it flies now stays as it is." : "New spirals, lanes and boxes search all of their land. What it flies now stays as it is.");
+    }
+
+    @Override public synchronized Answer skipNow(boolean on) {
+        if (!(flight instanceof PatternFlight p)) return no("It isn't flying a spiral, lanes or a box now.");
+        if (p.skips() == on) return yes(on ? "It leaves out searched land already." : "It searches all of its land already.");
+        p.skip(on);
+        if (on && current.equals(dimension)) p.look(land(), true);
+        save();
+        return yes(on ? "From here on it leaves out land that is already searched." : "From here on it searches all of its land. What it has left out until now stays left out. For that, start it again.");
+    }
+
+    @Override public int searchedFor() { return searchedMonths; }
+
+    @Override public Answer searchedFor(int months) {
+        if (months < 0 || months > MOST_MONTHS) return no("Give 0 to " + MOST_MONTHS + " months. 0 is for always.");
+        searchedMonths = months;
+        save();
+        return yes(months == 0 ? "Land counts as searched for always." : "Land counts as searched for " + months + (months == 1 ? " month" : " months") + " after it was seen first.");
     }
 
     private static Box box(double x1, double z1, double x2, double z2) { return Box.of(chunk(x1), chunk(z1), chunk(x2), chunk(z2)); }
@@ -496,7 +635,7 @@ public final class FlightTasks implements Tasks {
         }
         boolean wasPaused = paused;
         Vec2 here = place();
-        Flight next = pattern(legs, p.spot(), false);
+        Flight next = pattern(legs, p.spot(), false, true);
         fly(next);
         since = 0; // it began there, and the file doesn't say when
         save();
@@ -598,6 +737,16 @@ public final class FlightTasks implements Tasks {
         return OptionalLong.of(Math.round((legs.length() + legs.after()) / pace));
     }
 
+    @Override public Estimate estimate(double x1, double z1, double x2, double z2, int gap, Boolean all) {
+        OptionalLong whole = estimate(x1, z1, x2, z2, gap);
+        if (whole.isEmpty() || !skips(all)) return new Estimate(whole, 0, false);
+        int chunks = gap == 0 ? usualGap() : gap;
+        Vec2 from = new Vec2(x1, z1);
+        Legs legs = Legs.box(box(x1, z1, x2, z2), from, chunks);
+        Looked l = look(s -> s.start(box(x1, z1, x2, z2), from, chunks));
+        return new Estimate(OptionalLong.of(Math.round(l.blocks() / pace)), Math.max(0, 1 - l.blocks() / (legs.length() + legs.after())), l.unread > 0);
+    }
+
     @Override public double pace() { return pace; }
 
     /** What the rest of the way takes, or null when there is no end or it can't be told. A trip through the nether counts for itself. */
@@ -683,6 +832,7 @@ public final class FlightTasks implements Tasks {
         }
         Flight now = flight;
         if (now != null) for (Flight.Event e : now.events()) happened(e);
+        if (flight instanceof PatternFlight p && p.skips() && current.equals(dimension)) p.look(land(), looks++ % LOOK == 0);
         lookAtSplits(s);
         flyAround(s);
         if (isIn(s)) warnOnce(s);
@@ -746,7 +896,7 @@ public final class FlightTasks implements Tasks {
                     went = "Going on with split " + near.number() + ", which it saved before" + way(from, near.at()) + ".";
                 } else if (from != null) {
                     int gap = usualGap();
-                    fly(pattern(Legs.spiral(from, straight(heading()), gap), from, false));
+                    fly(pattern(Legs.spiral(from, straight(heading()), gap), from, false, null));
                     went = "Going on with a spiral, gap " + gap + ".";
                 }
                 // A finished one has nothing to go on with, so the next is a new trail.
@@ -773,7 +923,11 @@ public final class FlightTasks implements Tasks {
 
     private void tell(boolean ping, Tone tone, String title, String text, Flight.Event e) { news.tell(ping, tone, title, text, dimension, e.at().x(), e.at().z()); }
 
-    private Flight pattern(Legs legs, Vec2 spot, boolean arriving) { return new PatternFlight(legs, spot, arriving, () -> pace); }
+    /** @param all whether it also searches what is searched already, or null for the usual */
+    private PatternFlight pattern(Legs legs, Vec2 spot, boolean arriving, Boolean all) {
+        legs.skip(skips(all), 0);
+        return new PatternFlight(legs, spot, arriving, () -> pace);
+    }
 
     private Flight trail(TrailBrain.Memory memory, float yaw) {
         String where = trailDimension == null ? current : trailDimension;
@@ -864,6 +1018,7 @@ public final class FlightTasks implements Tasks {
         Vec2 from = place(), to = one.spot();
         if (!one.dimension().equals(current)) return otherDimension(one.dimension());
         PatternFlight next = flight(one);
+        next.look(land(), true);
         // The way back, and for a box also what is left of it.
         double rest = next.left(to), blocks = from == null ? Double.NaN : from.distance(to) + (Double.isNaN(rest) ? 0 : rest);
         Way way = Way.of(pilot.state(), pilot.items(), blocks, pace, pilot.savesElytra());
@@ -905,6 +1060,8 @@ public final class FlightTasks implements Tasks {
         s.side = side;
         s.pace = pace;
         s.statusMinutes = statusMinutes;
+        s.searchAll = searchAll ? true : null;
+        s.searchedMonths = searchedMonths == MONTHS ? null : searchedMonths;
         return SavedTask.GSON.toJson(s);
     }
 

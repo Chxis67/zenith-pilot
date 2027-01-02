@@ -16,6 +16,10 @@ Coordinates are blocks, gaps and lengths are chunks. `.p` is short for `.pilot`.
 | `.pilot lanes <x> <z> [gap] [length] [north/east/south/west]` | Lanes from another place |
 | `.pilot box <x1> <z1> <x2> <z2> [gap]` | Searches the area between two corners |
 | `.pilot estimate <x1> <z1> <x2> <z2> [gap]` | How long that would take |
+| any spiral, lanes, box or estimate, and then `all` | Also searches land that is already searched, for example `.pilot box 0 0 5000 5000 25 all`. `skip` leaves it out |
+| `.pilot skip <on/off>` | If new spirals, lanes and boxes leave out land that is already searched. On at first |
+| `.pilot skip now <on/off>` | The same for the one it flies now |
+| `.pilot skip months <number>` | How long land counts as searched after it was seen first. 12 at first, 0 is for always |
 | `.pilot trail` | Follows the trail it is on |
 | `.pilot trail <x> <z> <yaw>` | Goes to a trail and follows it that way |
 | `.pilot splits` | The ways at splits that it didn't take, and trails it left, closest first, with their numbers. Also those of older trails |

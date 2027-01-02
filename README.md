@@ -126,6 +126,17 @@ Changing between overworld and nether on the map goes to the bot, or to the matc
 
 **Kept to go on with** (`task/KeptPatterns.java`): when anything else replaces a spiral, lanes or a box that isn't done, the old one is kept exactly as it was, with the spot where it stopped. The last five are listed under the current job and with `.pilot saved`, newest first. "Go on with it" or `.pilot continue [number]` flies back there and goes on. If that replaces a pattern, that one is kept instead, so the two swap. It never goes back by itself. What had flown for less than a minute, and a box that is done, aren't kept. Lanes that went on beside a box that is done count from there on. It only works in the dimension the pattern is in. It flies there over land, and says when the nether would be quicker: `.pilot continue [number] nether` goes that way, and without a number it also takes the nether when it is already flying back over land. Nothing takes the nether by itself. They are in `kept-patterns.json` beside `task.json`. Older versions leave that file alone, and one that can't be read is put aside.
 
+**Land that is already searched** (`task/Skip.java`, `world/SeenIndex.java`) is left out of new spirals, lanes and boxes:
+
+- A lane is flown from the first to the last place where a chunk that it is there for isn't known yet, and straight on over known land in between. Then it turns to the next lane that has something left. Lanes with nothing left are passed.
+- A box is cut in parts when wide known land lies across it and that saves at least 5,000 blocks and 5%. A spiral goes straight to its next piece when that is more than 1,000 blocks shorter.
+- When none of this makes the way shorter, it flies as it always did. So narrow trails that cross a box save nothing. They count only for the chunks they really cover.
+- It looks at the map again while it flies. What it hasn't read from the disk yet counts as not searched.
+- "Leave out what is already searched" is on the cards for a box and for a place, and under the current job for what it flies now. In the controls it is for all new ones. The commands take `all` and `skip`.
+- Land counts as searched for 12 months, which can be changed, and 0 is for always. The map only knows when a chunk was seen **first**. So land that was seen again later stops counting too early, never too late.
+- The map doesn't know which land came from Xaero's map and which the bot saw itself, so both count. Turn it off where that matters.
+- A gap wider than what the bot sees leaves strips between the lanes that never become known, so less is left out there.
+
 **Nether portals** are on the map too: each chunk that holds one is filled in purple, in the overworld, the nether and the End, each with its own. From far away a chunk is drawn bigger than it is, and where there are very many only some are shown. Click on or beside one and the travel card also says when it was first seen. The bot notes them in every chunk it gets, at any height, and its own as soon as they are lit. One goes from the map when the bot sees the whole chunk again without it. They are in `plugins/config/zenith-pilot/portals.txt`, a line for each.
 
 The place it was sent to is a target on the map with a line to it, blocks and time left, in both dimensions and also while it waits there. In the middle of a spiral there is none. While a trip through the nether runs, the controls have "End the nether trip", which is the same as `.pilot nether stop`.

@@ -59,6 +59,7 @@ public final class SavedWorldMap implements WorldMap, Closeable {
     private final ScheduledExecutorService writer = Executors.newSingleThreadScheduledExecutor(r -> daemon(r, "ZenithPilot map writer"));
     private final AtomicBoolean saving = new AtomicBoolean();
     private final AgeIndex ages;
+    private final SeenIndex seen;
     private final AtomicInteger coming = new AtomicInteger();
     /** Only used on the map's thread. */
     private final Deque<Look> held = new ArrayDeque<>();
@@ -78,6 +79,7 @@ public final class SavedWorldMap implements WorldMap, Closeable {
         this.finds = finds;
         tiles = new TileStore(folder, (long) mostMegabytes << 20, TILES);
         ages = new AgeIndex(key -> run(() -> readAges(key)));
+        seen = new SeenIndex(tiles);
     }
 
     /** Also keeps the chunks for the owner's own Xaero map. */
@@ -102,6 +104,7 @@ public final class SavedWorldMap implements WorldMap, Closeable {
     }
 
     @Override public void close() {
+        seen.stop();
         for (var one : List.of(thread, writer)) {
             one.shutdown();
             try {
@@ -187,6 +190,7 @@ public final class SavedWorldMap implements WorldMap, Closeable {
     private void keep(Look look) {
         Age age = tiles.put(look.dimension(), look.x(), look.z(), look.colors(), look.age(), look.time());
         ages.put(look.dimension(), look.x(), look.z(), age, tiles);
+        seen.put(look.dimension(), look.x(), look.z());
         SurfaceLog also = surfaces;
         if (also != null) also.add(look.dimension(), look.x(), look.z(), look.surface(), age, look.time());
         Portals gates = portals;
@@ -201,6 +205,7 @@ public final class SavedWorldMap implements WorldMap, Closeable {
     private void second() {
         tiles.flush();
         ages.clean();
+        seen.clean();
         if (!isPlaying()) return;
         while (!held.isEmpty()) keep(held.removeFirst());
         PilotState now = state.get();
@@ -247,6 +252,12 @@ public final class SavedWorldMap implements WorldMap, Closeable {
     @Override public Age age(String dimension, int chunkX, int chunkZ) {
         String own = dimension(dimension);
         return own == null ? Age.UNKNOWN : ages.get(own, chunkX, chunkZ);
+    }
+
+    /** Also land that was brought in from a Xaero map, because nothing on the map tells the two apart. */
+    @Override public Seen seen(String dimension, int months) {
+        String own = dimension(dimension);
+        return own == null ? WorldMap.super.seen(dimension, months) : seen.of(own, months);
     }
 
     /** How the ground looks, 256 points to a side. On level 1 a point is 2 blocks, and each level doubles that. Null when nothing was seen. */
