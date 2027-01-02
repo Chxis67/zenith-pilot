@@ -70,7 +70,7 @@ public final class WayOut {
         return null;
     }
 
-    private static boolean pool(Kind k) { return k == Kind.LAVA || k == Kind.WATER; }
+    static boolean pool(Kind k) { return k == Kind.LAVA || k == Kind.WATER; }
 
     private static boolean flows(Blocks b, Cell c) {
         for (Side s : Side.values()) if (s != Side.DOWN && (b.at(c.to(s)) == Kind.LAVA || b.at(c.to(s)) == Kind.FIRE || b.at(c.to(s)) == Kind.WATER)) return true;
@@ -129,7 +129,7 @@ public final class WayOut {
         return Act.still(g);
     }
 
-    private Act dig(Game g, Cell c) {
+    Act dig(Game g, Cell c) {
         Blocks b = through(g);
         Reach.Spot spot = b.at(c).full() ? Reach.any(b, g.x(), g.eye(), g.z(), c) : middle(g, b, c);
         if (spot == null) return end(g, State.FAILED, "it can't see what to dig");
@@ -141,7 +141,7 @@ public final class WayOut {
     }
 
     /** The portal is thin, and it stands in it. It hides nothing, and lava and water are clicked through. */
-    private static Blocks through(Blocks b) {
+    static Blocks through(Blocks b) {
         return new Blocks() {
             @Override public Kind at(int x, int y, int z) { return b.at(x, y, z) == Kind.PORTAL || pool(b.at(x, y, z)) ? Kind.AIR : b.at(x, y, z); }
             @Override public int top(int x, int z) { return b.top(x, z); }

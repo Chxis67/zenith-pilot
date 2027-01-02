@@ -35,6 +35,9 @@ public final class Danger {
 
     private Danger() { }
 
+    /** Minutes to stay away for when it is dark. */
+    public static int untilDay(long time, boolean thunder) { return thunder ? 10 : (int) ((MORNING - time % DAY + DAY) % DAY / TICKS_PER_MINUTE) + 2; }
+
     /** @param ticks it has been working in one place, or -1 when it only stands there */
     public static Out check(Seen s, int ticks) { return check(s, ticks, Stay.NEW); }
 
@@ -44,7 +47,7 @@ public final class Danger {
         if (s.archer < ARCHER && stay == Stay.NEW) return new Out("a skeleton or another archer came close", MOB, true);
         if (s.other < switch (stay) { case NEW -> OTHER; case BACK -> OTHER_BACK; case PORTAL -> s.hurt ? OTHER_BACK : 0; case LAST -> 0; }) return new Out("a monster came close", MOB, true);
         if (s.silent > FROZEN) return new Out("the server didn't answer for a minute", FROZEN_MINUTES, false);
-        if (s.sky && Site.dusk(s.time, s.thunder)) return new Out("it got dark", s.thunder ? 10 : (int) ((MORNING - s.time % DAY + DAY) % DAY / TICKS_PER_MINUTE) + 2, false);
+        if (s.sky && Site.dusk(s.time, s.thunder)) return new Out("it got dark", untilDay(s.time, s.thunder), false);
         if (ticks > LONGEST) return new Out("the work took more than ten minutes", 0, false);
         return null;
     }

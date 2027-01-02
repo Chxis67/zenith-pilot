@@ -71,6 +71,8 @@ tasks {
         systemProperty("many", findProperty("many") ?: "1")
         // -Parrivals=<folder>: portals saved from a server
         findProperty("arrivals")?.let { systemProperty("arrivals", it) }
+        // -Pseas=<folder>: caves below real seas
+        findProperty("seas")?.let { systemProperty("seas", it) }
     }
     shadowJar {
         /**

@@ -30,6 +30,8 @@ final class World implements Game {
     /** Where someone stands. */
     java.util.function.Predicate<Cell> taken = c -> false;
     @Override public boolean taken(Cell c) { return taken.test(c); }
+    /** The server doesn't take a block there, and nobody can see why. */
+    java.util.function.Predicate<Cell> kelp = c -> false;
     /** Pitch below which an enderman is, for a while. */
     float eyes = -99;
     @Override public boolean stares(float yaw, float pitch) { return tick < 250 && pitch < eyes; }
@@ -37,7 +39,7 @@ final class World implements Game {
     int quick, inAir;
     boolean noAir;
     /** Others change blocks here too, so a click may meet something else than what it was meant for. */
-    boolean disturbed;
+    boolean disturbed, skips;
     private int silence;
     double x, y, z, vx, vy, vz, fell, worstFall;
     float yaw, pitch;
@@ -222,7 +224,7 @@ final class World implements Game {
         boolean fits = hit != null && hit.on().equals(spot.on()) && hit.side() == spot.side();
         if (disturbed && put != null && (real(put) != Kind.AIR && real(put) != Kind.PLANT || Reach.overlaps(put, px, py, pz))) fits = false;
         // On an empty place it ends up in that place itself. So does what was meant to go beside a block that never came.
-        boolean air = put != null && real(spot.on()).free();
+        boolean air = put != null && (real(spot.on()).free() || sea && real(spot.on()) == Kind.WATER);
         if (air && !put.equals(spot.on()) && refused == 0 && !disturbed) throw new Wrong("clicked on nothing: " + spot);
         if (air) {
             double[] to = {spot.x() - px, spot.y() - ey, spot.z() - pz};
@@ -237,7 +239,7 @@ final class World implements Game {
             put = spot.on();
             fits = true;
         }
-        if (put != null && taken.test(put) || noChests && with == Stuff.CHEST) refuses = true;
+        if (put != null && (taken.test(put) || kelp.test(put)) || noChests && with == Stuff.CHEST) refuses = true;
         if (!fits && refused == 0 && !disturbed) throw new Wrong("clicked " + spot + " but looks at " + hit);
         if (Reach.distance(spot, px, ey, pz) > 4.5) throw new Wrong("too far: " + spot);
         if (refuses) refused++;
@@ -265,7 +267,7 @@ final class World implements Game {
         dug++;
         for (Side s : Side.values()) {
             Kind k = real(c.to(s));
-            if (s != Side.DOWN && (k == Kind.LAVA || k == Kind.WATER)) throw new Wrong("lets in " + k + " at " + c);
+            if (s != Side.DOWN && (k == Kind.LAVA || k == Kind.WATER && !sea)) throw new Wrong("lets in " + k + " at " + c);
         }
         if (DigUp.loose(real(c.up(1)))) fallsAt.put(c.up(1), tick + 2);
     }
@@ -277,7 +279,7 @@ final class World implements Game {
             Cell from = e.getKey(), to = from;
             Kind k = real(from);
             if (!DigUp.loose(k)) continue;
-            while (real(to.up(-1)).free()) to = to.up(-1);
+            while (real(to.up(-1)).free() || sea && real(to.up(-1)) == Kind.WATER) to = to.up(-1);
             if (to.equals(from)) continue;
             set(from, Kind.AIR);
             if (DigUp.loose(real(from.up(1)))) fallsAt.put(from.up(1), tick + 2);
@@ -289,7 +291,7 @@ final class World implements Game {
         for (var e : new HashMap<>(landing).entrySet()) {
             if (landsAt.get(e.getKey()) > tick) continue;
             Cell c = e.getKey();
-            while (!real(c).free()) c = c.up(1);
+            while (!real(c).free() && real(c) != Kind.WATER) c = c.up(1);
             if (Reach.overlaps(c, x, y, z)) throw new Wrong("something falls on it at " + c);
             set(c, e.getValue());
             landing.remove(e.getKey());
@@ -339,6 +341,8 @@ final class World implements Game {
         yaw += (float) Math.IEEEremainder(act.yaw() - yaw, 360); // so it can be more than a full turn
         pitch = act.pitch();
         sneak = act.sneak();
+        jump = act.jump();
+        unheard &= jump;
         move(act);
         while (silence == 0 && !toServer.isEmpty() && toServerAt.peek() <= tick) {
             toServerAt.remove();
@@ -346,10 +350,79 @@ final class World implements Game {
         }
         if (falls) falling();
         picksUp();
+        if (sea && tick % 5 == 0) flows();
+        if (sea) {
+            breath = Math.min(300, breath + (at(Cell.at(x, eye(), z)) == Kind.WATER ? -1 : 4));
+            least = Math.min(least, breath);
+            if (breath < 0) throw new Wrong("drowns at " + x + " " + y + " " + z);
+        }
         while (!toClient.isEmpty() && toClientAt.peek() <= tick) {
             toClientAt.remove();
             toClient.remove().run();
         }
+    }
+
+    /** Whether water may come in, and then it flows and can be swum in. */
+    boolean sea;
+    int breath = 300, least = 300;
+    /** After a login the server doesn't hear of a key that was pressed before it and still is. */
+    private boolean jump, unheard;
+    private final java.util.Set<Cell> flowing = new java.util.HashSet<>();
+
+    /** Down from any water, and to the sides where it can't go down, seven blocks far. */
+    private void flows() {
+        Map<Cell, Integer> level = new HashMap<>();
+        for (boolean more = true; more; ) {
+            more = false;
+            for (Cell c : real.keySet()) {
+                Kind k = real(c);
+                if (k != Kind.AIR && !flowing.contains(c) || k.full()) continue;
+                int best = wet(c.up(1), level) > 0 ? 8 : 0;
+                for (Side s : Side.FLAT) if (real(c.to(s).up(-1)).full() || !flowing.contains(c.to(s)) && base.at(c.to(s)) == Kind.WATER) best = Math.max(best, wet(c.to(s), level) - 1);
+                if (best > level.getOrDefault(c, 0)) {
+                    level.put(c, best);
+                    more = true;
+                }
+            }
+        }
+        for (Cell c : java.util.List.copyOf(real.keySet())) {
+            boolean now = level.getOrDefault(c, 0) > 0;
+            if (now && flowing.add(c)) set(c, Kind.WATER);
+            if (!now && flowing.remove(c) && real(c) == Kind.WATER) set(c, Kind.AIR);
+        }
+    }
+    private int wet(Cell c, Map<Cell, Integer> level) { return real(c) != Kind.WATER ? 0 : base.at(c) == Kind.WATER ? 9 : level.getOrDefault(c, 0); }
+
+    private void swim(Act a) {
+        double r = Math.toRadians(a.yaw()), push = !a.forward() ? 0 : a.sneak() && onGround ? 0.006 : 0.02;
+        // What runs in from the side takes it along, harder than it can walk against while sneaking.
+        Cell in = Cell.at(x, y + 0.01, z);
+        if (at(in.up(1)) != Kind.WATER) for (Side s : Side.FLAT) if (at(in.to(s)) == Kind.WATER && at(in.to(s).up(1)) == Kind.WATER) {
+            vx -= s.x * 0.014;
+            vz -= s.z * 0.014;
+        }
+        vx -= Math.sin(r) * push;
+        vz += Math.cos(r) * push;
+        boolean up = a.jump() && !unheard;
+        vy += up ? 0.04 : a.sneak() ? -0.04 : 0;
+        boolean hits = false;
+        onGround = false;
+        for (int i = 0; i < 8; i++) {
+            if (free(x, y + vy / 8, z)) y += vy / 8;
+            else {
+                onGround = vy < 0;
+                if (onGround) y = Math.floor(y + 1e-6);
+                vy = 0;
+            }
+            if (free(x + vx / 8, y, z)) x += vx / 8; else { vx = 0; hits = true; }
+            if (free(x, y, z + vz / 8)) z += vz / 8; else { vz = 0; hits = true; }
+        }
+        vx *= 0.8;
+        vz *= 0.8;
+        vy = vy * 0.8 - 0.005;
+        fell = 0;
+        // Out over an edge.
+        if (hits && free(x - Math.sin(r) * 0.1, y + vy + 0.6, z + Math.cos(r) * 0.1)) vy = 0.3;
     }
 
     /** Whether digging lets things fall and flow. */
@@ -366,6 +439,11 @@ final class World implements Game {
         if ((at(c) == Kind.PLANT || at(c) == Kind.SCRAP) && Math.abs(off) > 1) throw new Wrong("looks over " + c + " by " + off);
         if (!c.equals(digging)) digTicks = 0;
         digging = c;
+        // The server hears of the start, too, and answers that.
+        if (digTicks == 0 && at(c) != Kind.AIR) {
+            int start = ++sequence;
+            send(() -> reply(start));
+        }
         boolean chest = at(c) == Kind.PART;
         if (chest && (!chests.contains(c) || foreign.contains(c))) throw new Wrong("digs something that isn't its own at " + c);
         if (chest && hand != Stuff.PLAIN_PICKAXE) throw new Wrong("mines an ender chest with " + hand);
@@ -375,6 +453,8 @@ final class World implements Game {
         if (at(c) == Kind.OBSIDIAN) for (int[] o : Frame.OBSIDIAN) if (frame != null && frame.cell(o).equals(c)) throw new Wrong("breaks the frame");
         int n = ++sequence;
         guess(c, Kind.AIR, n);
+        // A number that the server never hears of.
+        if (skips && random.nextInt(8) == 0) sequence++;
         digTicks = 0;
         send(() -> {
             if (random.nextDouble() < refuse) refused++;
@@ -417,6 +497,10 @@ final class World implements Game {
 
     /** Close to the game's own movement, in small steps so that nothing is passed through. */
     private void move(Act a) {
+        if (sea && (at(Cell.at(x, y + 0.01, z)) == Kind.WATER || at(Cell.at(x, y + 0.4, z)) == Kind.WATER)) {
+            swim(a);
+            return;
+        }
         if (a.jump() && onGround) vy = 0.42;
         boolean ice = onGround && at(Cell.at(x, y - 0.5, z)) == Kind.ICE;
         double push = (ice ? 0.023 : onGround ? 0.1 : 0.02) * 0.98 * (a.forward() ? a.sneak() ? 0.3 : 1 : 0), r = Math.toRadians(a.yaw());
@@ -478,6 +562,7 @@ final class World implements Game {
         seen.clear();
         seen.putAll(real);
         sequence = answered = 0;
+        unheard = jump;
         refused = 0;
         hand = null;
         silence = 0;
