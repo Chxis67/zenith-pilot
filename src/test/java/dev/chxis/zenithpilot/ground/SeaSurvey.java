@@ -53,15 +53,21 @@ class SeaSurvey {
                 Cell door = Walk.feet(w);
                 SeaUp s = new SeaUp(door, c -> true, 6);
                 int t = 0;
+                long slowest = 0;
                 String how;
                 try {
-                    for (; t < 30_000 && s.state() == SeaUp.State.WORKING; t++) w.run(s.tick(w, true, new SeaUp.Now(w.breath, true, true, false, false)));
+                    for (; t < 30_000 && s.state() == SeaUp.State.WORKING; t++) {
+                        long from = System.nanoTime();
+                        var act = s.tick(w, true, new SeaUp.Now(w.breath, true, true, false, false));
+                        slowest = Math.max(slowest, (System.nanoTime() - from) / 1_000_000);
+                        w.run(act);
+                    }
                     how = s.state() + " " + s.why();
                 } catch (RuntimeException e) {
                     how = "wrong: " + e.getMessage().replaceAll("-?[0-9.]+", "#");
                 }
                 ends.merge(how, 1, Integer::sum);
-                System.out.println("survey " + file.getFileName() + " from " + land.x + " " + land.y + " " + land.z + ": " + how + " after " + t + " ticks at Y " + Math.round(w.y) + ", least breath " + w.least);
+                System.out.println("survey " + file.getFileName() + " from " + land.x + " " + land.y + " " + land.z + ": " + how + " after " + t + " ticks at Y " + Math.round(w.y) + ", least breath " + w.least + ", slowest tick " + slowest + " ms");
             }
         }
         ends.forEach((k, v) -> System.out.println("survey: " + v + " x " + k));
