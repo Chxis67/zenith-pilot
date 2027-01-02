@@ -13,6 +13,8 @@ public interface Pilot {
     void flyAbove(int y);
     /** Someone told it to fly, so it may take off if it stands on the ground. It never does that by itself. */
     default void takeOff() {}
+    /** The task went over to something else by itself. Nobody gave an order, so it still lands when it runs low. */
+    default void nextByItself() { takeOff(); }
     /** Someone started the account again. It goes on with what it did, in the air or on the ground, and gets every try again. */
     default void startAgain() { takeOff(); }
     /** It came back by itself after it left for a while. Like {@link #startAgain}, but it still knows how often it has left, or it would come back for ever. */

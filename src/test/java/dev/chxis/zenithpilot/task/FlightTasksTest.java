@@ -297,6 +297,7 @@ class FlightTasksTest {
         assertTrue(news.contains("Trail ended"), news.toString());
         assertTrue(news.contains("No more trail to follow"), news + " " + t.describe());
         assertTrue(t.describe().startsWith("Spiral"), t.describe());
+        assertEquals(1, sim.byItself); // that is no order from someone
         assertTrue(notes.stream().anyMatch(f -> f.title().equals("Trail ended") && Math.abs(f.z() - 900 * 16) < 400), notes.toString());
     }
 

@@ -289,6 +289,16 @@ class LowSuppliesTest {
         assertTrue(lands(), c.doing());
     }
 
+    /** Such as a spiral when the trail ends. Nobody told it to fly on then. */
+    @Test void stillLandsWhenTheTaskGoesOnByItself() {
+        rockets(5);
+        flies(300);
+        assertTrue(lands());
+        c.fly.nextByItself();
+        c.settle();
+        assertTrue(lands(), c.doing());
+    }
+
     /** With work on the ground off nothing is different. */
     @Test void onlyWithWorkOnTheGround() {
         c.config.ground = false;

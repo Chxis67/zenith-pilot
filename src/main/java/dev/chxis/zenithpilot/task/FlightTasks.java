@@ -605,7 +605,7 @@ public final class FlightTasks implements Tasks {
                 Vec2 from = place();
                 if (from != null) {
                     int gap = usualGap();
-                    fly(pattern(Legs.spiral(from, straight(heading()), gap), from, false));
+                    fly(pattern(Legs.spiral(from, straight(heading()), gap), from, false), null, true);
                     went = "Going on with a spiral, gap " + gap + ".";
                 }
                 // A finished one has nothing to go on with, so the next is a new trail.
@@ -641,8 +641,10 @@ public final class FlightTasks implements Tasks {
 
     private void fly(Flight next) { fly(next, null); }
 
-    /** @param again the kept one that this is, or null */
-    private void fly(Flight next, KeptPatterns.One again) {
+    private void fly(Flight next, KeptPatterns.One again) { fly(next, again, false); }
+
+    /** @param again the kept one that this is, or null. @param byItself nobody ordered it */
+    private void fly(Flight next, KeptPatterns.One again, boolean byItself) {
         rememberTrail();
         KeptPatterns.One old = keepsThis() ? now() : null, gone = old == null && again == null ? null : kept.change(old, again);
         replaced = old == null ? "" : (again == null ? " What it flew before is kept, so you can go on with it: pilot continue." : " What it flew until now is kept too.")
@@ -656,7 +658,8 @@ public final class FlightTasks implements Tasks {
         paused = false;
         pilot.follow(next);
         pilot.pause(false);
-        pilot.takeOff();
+        if (byItself) pilot.nextByItself();
+        else pilot.takeOff();
         save();
         if (again != null) kept.settle();
     }

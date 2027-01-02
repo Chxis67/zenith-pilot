@@ -275,6 +275,8 @@ public final class FlyModule extends Module implements Pilot {
         });
     }
 
+    @Override public void nextByItself() { onBot(() -> { if (!ground.ranLow()) takeOff(); }); }
+
     /** Orders come from other threads. They are carried out between two ticks, and in the order they came. */
     static void onBot(Runnable work) {
         var client = Proxy.getInstance().getClient();
