@@ -211,7 +211,7 @@ public final class FlightTasks implements Tasks {
 
     private void endRound() {
         Round was = leaveRound();
-        if (was != null && current.equals(dimension)) pilot.follow(flight);
+        if (was != null && pilot.course() == was) pilot.follow(current.equals(dimension) ? flight : null);
         save();
     }
 

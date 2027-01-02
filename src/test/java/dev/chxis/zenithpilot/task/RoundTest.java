@@ -129,6 +129,14 @@ class RoundTest {
         roundBegunAndDone(t);
         assertNull(sim.course);
         assertEquals(z, sim.z, 20);
+        // Through a portal, or dead: the round is over.
+        t.found(find(sim.x + 1000, sim.z));
+        fly(t, 2);
+        assertNotNull(sim.course);
+        sim.dimension = "the_nether";
+        fly(t, 1);
+        assertNull(t.round());
+        assertNull(sim.course);
     }
 
     private static final class ZenithLinkless implements Link {
