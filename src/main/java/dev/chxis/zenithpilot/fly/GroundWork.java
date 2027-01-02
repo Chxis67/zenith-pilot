@@ -652,6 +652,7 @@ public final class GroundWork extends Module implements Sky {
         descent = null;
         builder = null;
         mine = null;
+        sea = null;
         enough = 0;
         asked = false;
         stepOut = null;
@@ -973,7 +974,7 @@ public final class GroundWork extends Module implements Sky {
         fightsBack = able && healthKnown && armed() && Fight.swords(this, foes);
         // Into the portal beside it takes less time than a fight, but not less than a creeper.
         boolean fights = able && healthKnown && !eat.heals() && (stay != Danger.Stay.PORTAL || creeper || body.hurting()) && fight.wants(this, foes, dare);
-        var next = Foot.next(new Foot.Now(body, Eat.carried(), monsters(able), order.what == What.STAND && !order.trip ? -1 : working, ready, stay,
+        var next = Foot.next(new Foot.Now(body, Eat.carried(), monsters(able), order.what == What.STAND && !order.trip || order.what == What.SEA ? -1 : working, ready, stay,
             ground || BOT.isTouchingLava(), calm, harmed(), eat.eating(), nether(), config.logOutHealth, sinceApple, fireTicks(), fly.shaken(), eat.failed(), healthKnown, floorY - y() > OFF_THE_EDGE, sinceHurt, sinceTotem,
             fights, fights && Fight.settled(this, foes), fights ? Fight.hard(this, foes) : 0));
         if (next.what() == Foot.What.LEAVE) {
@@ -1443,15 +1444,15 @@ public final class GroundWork extends Module implements Sky {
     }
 
     private boolean sea() {
-        working++;
         if (sea == null) {
             if (!pickaxe()) return finished(Work.FAILED, "The pickaxe has too little left for digging up");
             sea = new SeaUp(order.at, fly::runway, config.groundPace);
         }
         // What it waits for down there, because it can't be seen from outside.
-        if (working % 100 == 0) fly.info("{}: block click {} of {} answered, breath {}, light {}, health known {}, foe {}, on the ground {}", sea.doing().isEmpty() ? "Under the sea" : sea.doing(), answered, sequence(), breath(), lightForSea(), healthKnown, swimmers(), onGround());
-        input(sea.tick(this, silent < ALIVE, new SeaUp.Now(breath(), lightForSea(), healthKnown && body().health() >= WELL_FOR_SEA, swimmers(), flees || healthKnown && body().health() < FLEES)), false);
+        if (sea.ticks() % 100 == 0) fly.info("{}: block click {} of {} answered, breath {}, light {}, health known {}, foe {}, on the ground {}", sea.doing().isEmpty() ? "Under the sea" : sea.doing(), answered, sequence(), breath(), lightForSea(), healthKnown, swimmers(), onGround());
+        input(sea.tick(this, silent < ALIVE, new SeaUp.Now(breath(), lightForSea(), healthKnown && body().health() >= MENDED, swimmers(), flees || healthKnown && body().health() < FLEES)), false);
         fly.doing(sea.doing());
+        if (sea.dark()) return leave("it got dark above the sea, and it is closed in below that", Danger.untilDay(Math.abs(timeOfDay()), thunder()));
         return switch (sea.state()) {
             case WORKING -> true;
             // At the surface it can breathe when it comes back.
@@ -1471,7 +1472,7 @@ public final class GroundWork extends Module implements Sky {
     }
     private boolean flees;
     private static final int FLEES = 8, DIES = 5, SEA_MINUTES = 5;
-    private static final int WELL_FOR_SEA = 18, SEA_LIGHT = 1200, SWIMMERS = 24, PRICKS = 6, BREATH = 300;
+    private static final int SEA_LIGHT = 1200, SWIMMERS = 24, PRICKS = 6, BREATH = 300;
     private static final Set<EntityType> SWIM = EnumSet.of(EntityType.DROWNED, EntityType.GUARDIAN, EntityType.ELDER_GUARDIAN);
 
     /** From below the floor until it is up in the air it takes a minute, not as long as building a portal. */

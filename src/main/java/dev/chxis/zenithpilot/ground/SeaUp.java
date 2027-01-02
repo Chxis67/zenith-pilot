@@ -35,7 +35,7 @@ public final class SeaUp {
     static final int DEEPEST = 32;
     /** Sand and gravel that lies on the floor and comes down first. */
     private static final int LOOSE = 5, PIT = 3, BY_HAND = 2;
-    private static final int BREATH = 300, SPARE = 60, WAITS = 1200, FLOATS = 400, POURS = 200, STUCK = 40, NO_ANSWER = 40, LOGIN = 60, LONGEST_BACK = 3600;
+    private static final int BREATH = 300, SPARE = 60, WAITS = 1200, FLOATS = 400, POURS = 200, STUCK = 40, NO_ANSWER = 40, LOGIN = 60, LONGEST_BACK = 3600, LONGEST_UP = 12_000, SIDE = 60;
     /** Blocks in a tick, slower than it really is. */
     private static final double RISES = 0.13, SINKS = 0.1;
     private static final double BESIDE = 0.15;
@@ -60,6 +60,7 @@ public final class SeaUp {
     private String back;
     private State state = State.WORKING;
     private String why = "", doing = "";
+    private boolean dark;
 
     /**
      * @param door where it came from, beside the portal
@@ -75,6 +76,10 @@ public final class SeaUp {
     public State state() { return state; }
     public String why() { return why; }
     public String doing() { return doing; }
+    /** It is closed in below the sea and only needs daylight. There is no better place for waiting. */
+    public boolean dark() { return dark; }
+    /** Ticks since it began, or since the last login. */
+    public int ticks() { return ticks; }
     public boolean calm() { return stairs == null || stairs.calm(); }
     /** Something else needed the hands. */
     public void again() { if (stairs != null) stairs.again(); }
@@ -174,6 +179,10 @@ public final class SeaUp {
         if (step == null && poured(g, feet)) step = feet;
         if (step != null) return open(g, feet, now);
         if (stairs == null && !g.onGround()) return Act.still(g);
+        if (ticks > LONGEST_UP && calm()) {
+            stairs = null;
+            return giveUp(g, "the steps took too long");
+        }
         doing = "Cutting steps up to the sea";
         if (stairs == null) stairs = new Builder(new DigUp(c -> hole(g, c, room) != null, (x, z) -> floor(g, x, z)), pace);
         Act act = stairs.tick(g, alive);
@@ -210,8 +219,9 @@ public final class SeaUp {
                 if (!closed.contains(c)) closed.add(c);
                 return hand(g, hands.close(g, c), "it couldn't close the last step");
             }
-            if (!now.day || !now.well || now.foe || now.breath < BREATH) {
-                if (!now.day) return giveUp(g, "it is getting dark up there");
+            dark = !now.day;
+            if (dark) return Act.still(g);
+            if (!now.well || now.foe || now.breath < BREATH) {
                 if (++waited > WAITS) return giveUp(g, now.foe ? "something dangerous swims there" : "it didn't get healthy enough for the way up");
                 return Act.still(g);
             }
@@ -332,9 +342,14 @@ public final class SeaUp {
         if (pad != null && g.at(pad).firm() && settled) return climb(g);
         int y = surface(g, feet.x(), feet.y(), feet.z()) - 1;
         if (y < 0) return toward(g, column, true);
-        if (pad == null || pad.y() != y) for (Side s : Side.FLAT) {
-            Cell c = new Cell(column.x() + s.x, y, column.z() + s.z);
-            if (g.at(c) == Kind.WATER && g.at(c.up(1)) == Kind.AIR && g.at(c.up(2)) == Kind.AIR && g.at(c.up(3)) == Kind.AIR || g.at(c).firm()) pad = c;
+        // Where kelp or a boat is, the server doesn't take it. So every few seconds it tries another side.
+        if (pad == null || pad.y() != y || floated % SIDE == 0) {
+            pad = null;
+            for (int i = 0; i < Side.FLAT.length && pad == null; i++) {
+                Side s = Side.FLAT[(i + floated / SIDE) % Side.FLAT.length];
+                Cell c = new Cell(column.x() + s.x, y, column.z() + s.z);
+                if (!g.taken(c) && g.at(c) == Kind.WATER && g.at(c.up(1)) == Kind.AIR && g.at(c.up(2)) == Kind.AIR && g.at(c.up(3)) == Kind.AIR || g.at(c).firm()) pad = c;
+            }
         }
         Act go = toward(g, column, true);
         if (pad == null || go.forward()) return go;

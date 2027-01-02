@@ -30,6 +30,8 @@ final class World implements Game {
     /** Where someone stands. */
     java.util.function.Predicate<Cell> taken = c -> false;
     @Override public boolean taken(Cell c) { return taken.test(c); }
+    /** The server doesn't take a block there, and nobody can see why. */
+    java.util.function.Predicate<Cell> kelp = c -> false;
     /** Pitch below which an enderman is, for a while. */
     float eyes = -99;
     @Override public boolean stares(float yaw, float pitch) { return tick < 250 && pitch < eyes; }
@@ -237,7 +239,7 @@ final class World implements Game {
             put = spot.on();
             fits = true;
         }
-        if (put != null && taken.test(put) || noChests && with == Stuff.CHEST) refuses = true;
+        if (put != null && (taken.test(put) || kelp.test(put)) || noChests && with == Stuff.CHEST) refuses = true;
         if (!fits && refused == 0 && !disturbed) throw new Wrong("clicked " + spot + " but looks at " + hit);
         if (Reach.distance(spot, px, ey, pz) > 4.5) throw new Wrong("too far: " + spot);
         if (refuses) refused++;

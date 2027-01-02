@@ -1510,6 +1510,54 @@ assertEquals(What.ONWARD, d.what());
         assertEquals(What.FINISH, what);
     }
 
+    private static Seen below(boolean nether, boolean air, Work work) {
+        var sea = new Verdict(How.CAVE, new Cell(0, 20, 0), "it came out in a cave under the sea", null, true);
+        return new Seen(nether, true, air, 0, 0, work, work == Work.FAILED ? "something dangerous swims there" : null, air ? null : sea, 30, !nether, null, true);
+    }
+    private static What looksRound(Trip t) {
+        What what = null;
+        for (int i = 0; i < 400 && (what == null || what == What.WAIT); i++) what = t.tick(below(false, false, Work.BUSY)).what();
+        return what;
+    }
+
+    /** With the setting off it goes back as always. */
+    @Test void underTheSeaItOnlyGoesUpWhenItMay() {
+        Trip t = out(null);
+        assertEquals(What.BACK, looksRound(t));
+        assertNull(t.saved().under);
+        t = out(null);
+        t.seas(true);
+        assertEquals(What.SEA_UP, looksRound(t));
+    }
+
+    /** A disconnect somewhere on the way, also in the water, and it goes on there. */
+    @Test void goesOnThroughTheSeaAfterALogin() {
+        Trip t = out(null);
+        t.seas(true);
+        assertEquals(What.SEA_UP, looksRound(t));
+        for (int back = 0; back < 5; back++) {
+            t.forget();
+            var at = new Seen(false, true, false, 30, 0, Work.BUSY, null, null, 30, false, null, false);
+            for (int i = 0; i < 50; i++) assertEquals(What.SEA_UP, t.tick(at).what());
+        }
+        assertEquals(What.ONWARD, t.tick(new Seen(false, true, false, 30, 0, Work.DONE, null, null, 30, false, null, false)).what());
+        What what = null;
+        for (int i = 0; i < 60 && what != What.FINISH; i++) what = t.tick(below(false, true, Work.BUSY)).what();
+        assertEquals(What.FINISH, what);
+    }
+
+    /** When it doesn't work, it is as if that had never been tried. */
+    @Test void goesBackThroughThePortalWhenItCannotGetUpThroughTheSea() {
+        Trip t = out(null);
+        t.seas(true);
+        assertEquals(What.SEA_UP, looksRound(t));
+        What what = t.tick(below(false, false, Work.FAILED)).what();
+        for (int i = 0; i < 400 && what == What.WAIT; i++) what = t.tick(below(false, false, Work.BUSY)).what();
+        assertEquals(What.BACK, what);
+        assertTrue(t.saved().noSea);
+        assertNull(t.saved().under);
+    }
+
     @Test void digsAgainAfterALogOutWhenItCouldNotTakeOff() {
         Trip t = out("Through the nether");
         for (int back = 0; back < 3; back++) {
