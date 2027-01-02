@@ -43,13 +43,15 @@ final class PatternFlight extends Flight {
     /** What to leave out on this leg, and all that comes after it. Null until someone looked at the map, and then it flies on as always. */
     private Skip.Plan plan;
     private Skip.Route route;
-    /** Flying straight to the next piece of a spiral. */
+    /** Flying straight to the next piece of a spiral or to the next part of a box. */
     private boolean over;
+    /** Where the box or this part of it begins isn't known for sure yet. */
+    private boolean fresh;
 
     PatternFlight(Legs legs, Vec2 spot, boolean arriving, DoubleSupplier pace) {
         this.legs = legs;
         this.spot = spot;
-        this.arriving = joining = arriving;
+        this.arriving = joining = fresh = arriving;
         this.pace = pace;
     }
 
@@ -80,6 +82,15 @@ final class PatternFlight extends Flight {
         if (progress >= legs.length() - Math.min(radius(), legs.length() / 2) + (looks() ? WAIT : 0)) {
             catchingUp = false;
             if (!next()) {
+                // The next look at the map says where exactly it begins.
+                Legs part = legs.part(legs.end());
+                if (part != null) {
+                    legs = part;
+                    spot = legs.start();
+                    joining = over = fresh = true;
+                    route = null;
+                    return towards(pos, joinAt());
+                }
                 done = true;
                 event(Kind.BOX_DONE, pos, 0);
                 return Float.NaN;
@@ -91,7 +102,7 @@ final class PatternFlight extends Flight {
     }
 
     /** The end of this lane comes with the next look at the map, which is due every second. */
-    private boolean looks() { return plan == null && legs.skips() && legs.shape() != Legs.Shape.SPIRAL && !legs.turning(); }
+    private boolean looks() { return plan == null && legs.skips() && !legs.plain() && legs.shape() != Legs.Shape.SPIRAL && !legs.turning(); }
 
     private boolean next() {
         Skip.Plan now = plan;
@@ -124,26 +135,39 @@ final class PatternFlight extends Flight {
             l = legs.copy();
             progress = legs.progress(spot);
             all |= route == null || route.leg() != l.leg();
-            // A box begins where something is left. Close to it that stays, or it would move away all the time.
-            begins = arriving && all && l.shape() == Legs.Shape.BOX && (last == null || last.distance(spot) > BEGINS);
+            // Close to where a box begins that stays as it is.
+            begins = fresh && all && l.shape() == Legs.Shape.BOX && (!arriving || last == null || last.distance(spot) > BEGINS);
         }
         Skip skip = new Skip(land);
-        if (begins && skip.begin(l)) progress = 0;
+        if (begins) {
+            Legs first = arriving ? skip.start(l.all(), l.start(), l.gap()) : skip.begun(l);
+            if (first == null) return finish();
+            l = first;
+            progress = 0;
+        }
         Skip.Route next = all ? skip.route(l, progress) : null;
         Skip.Plan now = all ? next.plan() : skip.plan(l, progress);
         synchronized (this) {
-            if (!legs.skips() || done || legs.leg() > l.leg() || legs.gap() != l.gap()) return 0;
-            if (begins && arriving) {
+            if (!legs.skips() || done || legs.gap() != l.gap()) return 0;
+            if (begins && joining) {
                 legs = l;
                 spot = l.start();
+                fresh = skip.unread() > 0;
             }
-            if (legs.leg() != l.leg()) return 0;
+            if (legs.leg() != l.leg() || !legs.start().equals(l.start())) return 0;
             plan = now;
             if (next != null) route = next;
             if (now != null && !now.jumps() && legs.shape() != Legs.Shape.SPIRAL) legs.trim(legs.direction() * Math.max(legs.direction() * now.end(), legs.direction() * legs.along(legs.progress(spot) + radius())));
             afterLeg = -1;
             return skip.unread();
         }
+    }
+
+    /** Nothing of the box is left. */
+    private synchronized int finish() {
+        if (!done) event(Kind.BOX_DONE, last == null ? spot : last, 0);
+        done = true;
+        return 0;
     }
 
     synchronized boolean skips() { return legs.skips(); }
@@ -169,7 +193,13 @@ final class PatternFlight extends Flight {
 
     /** The box is done, and flying goes on beside it. */
     synchronized void goOn() {
-        legs.passBox();
+        Legs beside = legs.beside(legs.end());
+        if (beside == null) legs.passBox();
+        else {
+            legs = beside;
+            spot = legs.start();
+            joining = over = true;
+        }
         plan = null;
         route = null;
         done = false;

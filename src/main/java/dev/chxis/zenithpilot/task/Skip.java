@@ -1,6 +1,7 @@
 package dev.chxis.zenithpilot.task;
 
 import dev.chxis.stashfinder.core.Vec2;
+import dev.chxis.stashfinder.flight.Box;
 import dev.chxis.zenithpilot.core.WorldMap.Seen;
 import dev.chxis.zenithpilot.task.Legs.Shape;
 
@@ -20,7 +21,10 @@ import java.util.Optional;
  *     all turns are square, as always.
  * <li>A spiral can't turn earlier. It goes straight to the next place with something left when that is {@link #CLEAR} blocks shorter.
  * </ul>
- * What the map can't tell yet counts as never seen. So the worst that can happen is flying too much.
+ * A box is cut in two where a wide piece of known land lies in the middle and that is clearly shorter. When nothing of this is shorter
+ * than all lanes, it flies all lanes, exactly as without this.
+ *
+ * <p>What the map can't tell yet counts as never seen. So the worst that can happen is flying too much.
  */
 final class Skip {
     /** Blocks it flies past the last chunk, because land comes a little late. */
@@ -34,6 +38,10 @@ final class Skip {
     /** How far ahead it looks for the next piece, and how many blocks ahead it plans when there is no end. */
     private static final int LEGS = 400, AHEAD = 200_000;
     private static final int POINTS = 400;
+    /** A box is cut at most so often, where known land is this many gaps wide, and when that saves this many blocks. */
+    private static final int CUTS = 3, WIDE = 4, CUT = 5000;
+    /** Places tried for one cut. */
+    private static final int EDGES = 8;
     private static final int[] NOTHING = new int[32];
 
     /** Where something is left beside a line: along the lanes, or from the start of a side. */
@@ -69,10 +77,121 @@ final class Skip {
     private final Map<Long, Optional<Left>> known = new HashMap<>();
     private final Map<Long, int[]> squares = new HashMap<>();
     private int unread;
+    /** The square that was asked for last. */
+    private int[] near;
+    private int nearX, nearZ;
 
     Skip(Seen land) { this.land = land; }
 
     int unread() { return unread; }
+
+    /**
+     * A box as it is best begun from there. Flown as always when nothing is shorter. Where a wide piece of known land lies between
+     * two others, it is cut in two, so that they are searched one after the other.
+     * @return null when all of it is known
+     */
+    Legs start(Box box, Vec2 from, int gap) {
+        Legs always = Legs.box(box, from, gap), one = always.copy();
+        always.skip(true, 0);
+        always.plain(true);
+        one.skip(true, 0);
+        if (!begin(one)) return null;
+        double least = blocks(always);
+        Legs best = always;
+        double blocks = blocks(one);
+        if (blocks < least) {
+            best = one;
+            least = blocks;
+        }
+        List<Box> parts = new ArrayList<>(List.of(box));
+        for (int i = 0; i < CUTS; i++) {
+            List<Box> next = cut(box, parts, from, gap, least);
+            if (next == null) break;
+            parts = next;
+            best = parts(box, parts, from, gap);
+            least = blocks(best);
+        }
+        return best;
+    }
+
+    /** One of the parts cut in two, where that is best. Null when it isn't clearly shorter. */
+    private List<Box> cut(Box box, List<Box> parts, Vec2 from, int gap, double now) {
+        List<Box> best = null;
+        double least = now - Math.max(CUT, now * 0.05);
+        for (Box one : parts) for (int at : edges(one, from, gap)) {
+            boolean alongX = one.width() >= one.depth();
+            List<Box> next = new ArrayList<>(parts);
+            next.remove(one);
+            next.add(alongX ? new Box(one.left(), one.top(), at - 1, one.bottom()) : new Box(one.left(), one.top(), one.right(), at - 1));
+            next.add(alongX ? new Box(at, one.top(), one.right(), one.bottom()) : new Box(one.left(), at, one.right(), one.bottom()));
+            Legs l = parts(box, next, from, gap);
+            double blocks = l == null ? Double.MAX_VALUE : blocks(l);
+            if (blocks >= least) continue;
+            least = blocks;
+            best = next;
+        }
+        return best;
+    }
+
+    /** Where wide known land begins or ends in the middle of most lanes. */
+    private List<Integer> edges(Box box, Vec2 from, int gap) {
+        boolean alongX = box.width() >= box.depth();
+        int length = alongX ? box.width() : box.depth(), deep = alongX ? box.depth() : box.width(), lanes = Math.ceilDiv(deep, gap), wide = WIDE * gap;
+        int[] votes = new int[length + 1];
+        for (int lane = 0; lane < lanes; lane++) {
+            int run = 0;
+            for (int a = 0; a <= length; a++) {
+                boolean known = a < length;
+                for (int i = lane * gap; known && i < Math.min(deep, (lane + 1) * gap); i++) known = alongX ? has(box.left() + a, box.top() + i) : has(box.left() + i, box.top() + a);
+                if (known) run++;
+                else {
+                    // What begins or ends at the edge of the box is no cut.
+                    if (run >= wide && a - run > 0 && a < length) {
+                        votes[a - run]++;
+                        votes[a]++;
+                    }
+                    run = 0;
+                }
+            }
+        }
+        // Edges close to each other count as one.
+        List<Integer> best = new ArrayList<>();
+        int[] near = new int[length + 1];
+        for (int a = 0; a <= length; a++) for (int i = Math.max(0, a - gap / 2); i <= Math.min(length, a + gap / 2); i++) near[a] += votes[i];
+        while (best.size() < EDGES) {
+            int most = 0;
+            for (int a = 0; a <= length; a++) if (votes[a] > 0 && near[a] > near[most]) most = a;
+            if (near[most] == 0) break;
+            best.add((alongX ? box.left() : box.top()) + most);
+            for (int i = Math.max(0, most - gap); i <= Math.min(length, most + gap); i++) near[i] = votes[i] = 0;
+        }
+        return best;
+    }
+
+    private boolean has(int x, int z) {
+        if (near == null || x >> 5 != nearX || z >> 5 != nearZ) near = square(nearX = x >> 5, nearZ = z >> 5);
+        return (near[z & 31] >> (x & 31) & 1) != 0;
+    }
+
+    private Legs parts(Box whole, List<Box> parts, Vec2 from, int gap) { return begun(Legs.parts(whole, parts, from, gap)); }
+
+    /** That part, or the next one where something is left, or null. */
+    Legs begun(Legs part) {
+        for (Legs l = part; l != null; l = l.part(l.start())) {
+            known.clear();
+            if (begin(l)) return l;
+        }
+        return null;
+    }
+
+    /** What comes after a part of a box, or null. */
+    Legs after(Legs part) { return begun(part.part(part.end())); }
+
+    private double blocks(Legs box) {
+        known.clear();
+        Route r = route(box, 0);
+        return box.start().distance(r.corners.getFirst()) + r.after;
+    }
 
     /** Goes to the first lane of a box with something left. False when there is none, and then nothing changes. */
     boolean begin(Legs box) {
@@ -96,6 +215,7 @@ final class Skip {
     }
 
     private Plan lane(Legs l, double at) {
+        if (l.plain()) return new Plan(l.leg(), l.direction() > 0 ? l.far() : l.near(), l.last() ? -1 : l.leg() + 2, l.turned(), Double.NaN);
         Legs n = l.copy();
         Left is = left(l), then = null;
         long next = -1;
@@ -150,7 +270,16 @@ final class Skip {
             sum += p != null && p.jumps() ? left : l.left(at);
             if (first) before = sum;
             first = false;
-            if (p != null && p.next < 0) break;
+            if (p != null && p.next < 0) {
+                Legs part = after(l);
+                if (part == null) break;
+                sum += l.end().distance(part.start());
+                corners.add(part.start());
+                l = part;
+                at = 0;
+                lanes++;
+                continue;
+            }
             if (!box && sum > AHEAD) break;
             if (p == null) l.next();
             else if (!spiral) l.over(p.next, p.turned);

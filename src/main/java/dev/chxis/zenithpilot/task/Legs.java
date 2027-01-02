@@ -45,6 +45,11 @@ final class Legs {
     /** Only with skip: lanes or sides begun, and blocks flown before this leg. */
     private long count;
     private double sum;
+    /** Flown as always, because leaving something out doesn't make it shorter. */
+    private boolean plain;
+    /** A box that is searched in parts: all of it, the parts that come later and those that are done. West, north, east and south in chunks. */
+    private int[] whole;
+    private List<int[]> later, done;
 
     private Legs() { }
 
@@ -182,7 +187,7 @@ final class Legs {
 
     /** The box is done, and the next lane is the first one beside it. */
     void passBox() {
-        if (!skip) {
+        if (!skip || last()) {
             leaveBox();
             next();
             return;
@@ -190,6 +195,20 @@ final class Legs {
         Legs l = copy();
         while (!l.last()) l.step();
         over(l.leg + 2, turnedFor(l.leg + 2, -direction()));
+    }
+
+    /** The first lane beside a box that was searched in parts, or null for any other. */
+    Legs beside(Vec2 from) {
+        if (whole == null) return null;
+        Legs l = box(box(whole), from, gap);
+        while (!l.last()) l.step();
+        l.leaveBox();
+        l.step();
+        l.step();
+        l.skip = skip;
+        l.count = count + 1;
+        l.sum = sum + length();
+        return l;
     }
 
     // Leaving out what is already searched
@@ -204,6 +223,7 @@ final class Legs {
             sum = flown;
         }
         skip = on;
+        plain = false;
         if (!on && shape != Shape.SPIRAL && leg % 2 == 0) aim();
     }
 
@@ -213,13 +233,60 @@ final class Legs {
     /** Whether lanes have to be turned for this one to go that way. */
     static boolean turnedFor(long lane, int direction) { return direction > 0 != (lane % 4 == 0); }
 
+    boolean plain() { return plain; }
+    void plain(boolean on) { plain = on; }
+
+    private static Box box(int[] b) { return new Box(b[0], b[1], b[2], b[3]); }
+    private static int[] numbers(Box b) { return new int[]{b.left(), b.top(), b.right(), b.bottom()}; }
+
+    /** The box that it searches now, which can be a part of a bigger one. */
+    Box area() {
+        double[] c = corners(0, 0, length, depth);
+        return Box.of((int) Math.round(Math.min(c[0], c[4]) / 16), (int) Math.round(Math.min(c[1], c[5]) / 16), (int) Math.round(Math.max(c[0], c[4]) / 16) - 1, (int) Math.round(Math.max(c[1], c[5]) / 16) - 1);
+    }
+
+    /** All of the box, also when this is a part of it. */
+    Box all() { return whole == null ? area() : box(whole); }
+
+    /** A box, searched part by part. The first one comes with {@link #part}. */
+    static Legs parts(Box whole, List<Box> parts, Vec2 from, int gap) {
+        Legs l = box(whole, from, gap);
+        l.skip = true;
+        // Not a part itself, so nothing is flown with this one.
+        l.count = 0;
+        l.whole = numbers(whole);
+        l.done = List.of();
+        l.later = parts.stream().map(Legs::numbers).toList();
+        return l.part(from);
+    }
+
+    /** The part of the box that begins closest to there, or null when none is left. It counts on from this one. */
+    Legs part(Vec2 from) {
+        if (later == null || later.isEmpty()) return null;
+        int[] next = null;
+        Legs l = null;
+        for (int[] one : later) {
+            Legs n = box(box(one), from, gap);
+            if (l != null && n.start().distance(from) >= l.start().distance(from)) continue;
+            next = one;
+            l = n;
+        }
+        int[] is = next;
+        l.skip = true;
+        l.whole = whole;
+        l.later = later.stream().filter(o -> o != is).toList();
+        l.done = new ArrayList<>(done);
+        if (count > 0) l.done.add(numbers(area()));
+        l.count = count + 1;
+        l.sum = sum;
+        return l;
+    }
+
     /** Begins a box with a later lane. */
     void begin(long lane, int direction, double from) {
         while (leg < lane) step();
         turned = turnedFor(lane, direction);
         a = from;
-        count = 1;
-        sum = 0;
         aim();
     }
 
@@ -456,11 +523,17 @@ final class Legs {
     boolean besideBox() { return shape == Shape.LANES && length > 0; }
 
     /** The corners of the box as x, z pairs. */
-    double[] outline() { return corners(0, 0, length, depth); }
+    double[] outline() { return whole == null ? corners(0, 0, length, depth) : corners(whole); }
+
+    private static double[] corners(int[] box) {
+        double west = box[0] * 16, north = box[1] * 16, east = (box[2] + 1) * 16, south = (box[3] + 1) * 16;
+        return new double[]{west, north, east, north, east, south, west, south};
+    }
 
     /** What is searched so far, each as four corners: everything up to the line being flown, and that line up to here. */
     List<double[]> searched(double progress) {
         List<double[]> l = new ArrayList<>();
+        if (done != null) for (int[] one : done) l.add(corners(one));
         int way = way();
         double part = clamp(progress / length()), nowA = a + (toA - a) * part, nowS = s + (toS - s) * part;
         if (shape == Shape.SPIRAL) {
@@ -503,13 +576,17 @@ final class Legs {
         l.seen = seen.clone();
         l.near = near; l.far = far; l.laneGap = laneGap; l.length = length; l.depth = depth; l.shifted = shifted;
         l.skip = skip; l.turned = turned; l.count = count; l.sum = sum;
+        l.plain = plain; l.whole = whole; l.later = later; l.done = done;
         return l;
     }
+
+    private static boolean valid(List<int[]> boxes) { return boxes != null && boxes.stream().allMatch(b -> b != null && b.length == 4); }
 
     /** Whether this came whole from a file. */
     boolean valid() {
         return shape != null && gap > 0 && laneGap > 0 && leg >= 0 && out != null && out.length == 4 && seen != null && seen.length == 4
                 && Double.isFinite(x + z + yaw + a + s + toA + toS + near + far + depth + shifted + sum) && count >= 0 && length() > 0
+                && (whole == null || whole.length == 4 && valid(later) && valid(done))
                 && (shape != Shape.BOX || depth > 0 && length > 0);
     }
 }

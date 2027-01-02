@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.OptionalLong;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.IntSupplier;
 
 /**
@@ -296,41 +297,37 @@ public final class FlightTasks implements Tasks {
         Vec2 from = place();
         Legs legs = Legs.box(box, from == null ? new Vec2(x1, z1) : from, chunks);
         double whole = legs.length() + legs.after(), blocks = whole;
+        Looked looked = null;
         if (skips(all)) {
-            Skip.Route left = look(legs, true);
-            if (left == null) return no("All of this box is already searched, so there is nothing to fly. To search it again, choose to search all of it, or add this word: all");
-            blocks = legs.length() + left.after();
+            looked = look(s -> s.start(box, from == null ? new Vec2(x1, z1) : from, chunks));
+            if (looked.legs == null) return no("All of this box is already searched, so there is nothing to fly. To search it again, choose to search all of it, or add this word: all");
+            legs = looked.legs;
+            blocks = looked.blocks();
         }
         double seconds = blocks / pace;
         PatternFlight next = pattern(legs, legs.start(), true, all);
-        if (next.skips()) next.look(land(), true);
+        next.look(land(), true);
         fly(next);
         return yes(String.format(Locale.ROOT, "Searching %,d x %,d chunks with gap %d. That is about %s of flying, and %s to get there.", box.width(), box.depth(),
-                chunks, Times.text(seconds), from == null ? "some time" : Times.text(from.distance(legs.start()) / pace)) + (next.skips() ? leftOut(1 - blocks / whole, next.route(), " of the way") : "") + replaced + offline() + careful());
+                chunks, Times.text(seconds), from == null ? "some time" : Times.text(from.distance(legs.start()) / pace)) + (looked == null ? "" : leftOut(1 - blocks / whole, looked.unread, " of the way")) + replaced + offline() + careful());
     }
 
     private boolean skips(Boolean all) { return !(all == null ? searchAll : all); }
     private WorldMap.Seen land() { return map.seen(current, searchedMonths); }
 
-    /**
-     * Waits a moment for the map.
-     * @param begin for a box: goes to where something is left first
-     * @return null when nothing is
-     */
-    private Skip.Route look(Legs legs, boolean begin) {
-        legs.skip(true, 0);
+    /** @param legs as it is best begun, or null when nothing is left */
+    private record Looked(Legs legs, Skip.Route route, int unread) {
+        double blocks() { return legs == null ? 0 : legs.start().distance(route.corners().getFirst()) + route.after(); }
+    }
+
+    /** Waits a moment for the map. */
+    private Looked look(Function<Skip, Legs> what) {
         long until = System.currentTimeMillis() + READING;
         while (true) {
             Skip skip = new Skip(land());
-            Legs l = legs.copy();
-            boolean any = !begin || skip.begin(l);
-            Skip.Route route = any ? skip.route(l, 0) : null;
-            boolean late = System.currentTimeMillis() >= until;
-            if (skip.unread() == 0 || late) {
-                if (begin) skip.begin(legs);
-                if (route != null && route.plan() != null && legs.shape() != Legs.Shape.SPIRAL) legs.trim(route.plan().end());
-                return route;
-            }
+            Legs legs = what.apply(skip);
+            Skip.Route route = legs == null ? null : new Skip(land()).route(legs, 0);
+            if (skip.unread() == 0 && (route == null || route.unread() == 0) || System.currentTimeMillis() >= until) return new Looked(legs, route, skip.unread() + (route == null ? 0 : route.unread()));
             try {
                 Thread.sleep(50);
             } catch (InterruptedException e) {
@@ -345,14 +342,14 @@ public final class FlightTasks implements Tasks {
         if (!(flight instanceof PatternFlight p) || !p.skips()) return "";
         SavedTask s = new SavedTask();
         p.store(s);
-        Skip.Route r = look(s.legs, false);
+        Looked l = look(any -> s.legs);
         p.look(land(), true);
-        return leftOut(r.saved(), r, " of the first " + r.looked() + (s.legs.shape() == Legs.Shape.SPIRAL ? " sides" : " lanes"));
+        return leftOut(l.route.saved(), l.unread, " of the first " + l.route.looked() + (s.legs.shape() == Legs.Shape.SPIRAL ? " sides" : " lanes"));
     }
 
-    private static String leftOut(double share, Skip.Route route, String of) {
-        return (share < 0.01 ? " It leaves out land that is already searched, and there is hardly any here." : String.format(Locale.ROOT, " It leaves out land that is already searched, about %.0f%%%s.", share * 100, of))
-                + (route.unread() > 0 ? " It is still reading the map, so that can become more." : "");
+    private static String leftOut(double share, int unread, String of) {
+        return (share < 0.01 ? " It leaves out land that is already searched, and there is hardly any here that makes the way shorter." : String.format(Locale.ROOT, " It leaves out land that is already searched, about %.0f%%%s.", share * 100, of))
+                + (unread > 0 ? " It is still reading the map, so that can become more." : "");
     }
 
     @Override public boolean skips() { return !searchAll; }
@@ -564,11 +561,11 @@ public final class FlightTasks implements Tasks {
     @Override public Estimate estimate(double x1, double z1, double x2, double z2, int gap, Boolean all) {
         OptionalLong whole = estimate(x1, z1, x2, z2, gap);
         if (whole.isEmpty() || !skips(all)) return new Estimate(whole, 0, false);
-        Legs legs = Legs.box(box(x1, z1, x2, z2), new Vec2(x1, z1), gap == 0 ? usualGap() : gap);
-        double blocks = legs.length() + legs.after();
-        Skip.Route r = look(legs, true);
-        double left = r == null ? 0 : legs.length() + r.after();
-        return new Estimate(OptionalLong.of(Math.round(left / pace)), Math.max(0, 1 - left / blocks), r != null && r.unread() > 0);
+        int chunks = gap == 0 ? usualGap() : gap;
+        Vec2 from = new Vec2(x1, z1);
+        Legs legs = Legs.box(box(x1, z1, x2, z2), from, chunks);
+        Looked l = look(s -> s.start(box(x1, z1, x2, z2), from, chunks));
+        return new Estimate(OptionalLong.of(Math.round(l.blocks() / pace)), Math.max(0, 1 - l.blocks() / (legs.length() + legs.after())), l.unread > 0);
     }
 
     @Override public double pace() { return pace; }

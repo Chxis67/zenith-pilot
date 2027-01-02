@@ -15,15 +15,15 @@ import java.util.Random;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SkipTest {
+    /** More of them with -Dboxes=3000, which takes a minute. */
+    private static final int BOXES = Integer.getInteger("boxes", 300);
+
     /** A made-up map, and a server that sends land as the real one does, without the corners. */
     static final class Ground implements Seen {
         final Map<Long, int[]> squares = new HashMap<>();
         /** Chunks to each side that the bot sees. */
         int view = 13;
-        /** What was known at the start, and what has come since. */
-        final Map<Long, int[]> before = new HashMap<>();
         private int lastX = Integer.MIN_VALUE, lastZ;
-        int looks;
 
         static long at(int x, int z) { return (long) x << 32 | z & 0xffffffffL; }
         @Override public int[] square(int x, int z) { return squares.computeIfAbsent(at(x, z), k -> new int[32]); }
@@ -59,12 +59,12 @@ class SkipTest {
 
     private record Flown(Ground ground, double blocks, double turned, List<Vec2> way) { }
 
-    /** Flies it as the bot does: it looks at the map once a second. */
-    private static Flown fly(Ground ground, PatternFlight f, Sim sim, double most) {
+    /** Flies it as the bot does: it looks at the map once a second. Until the box is done, or a spiral or lanes are at that leg. */
+    private static Flown fly(Ground ground, PatternFlight f, Sim sim, long until, double most) {
         sim.follow(f);
         double blocks = 0, turned = 0, yaw = sim.yaw;
         List<Vec2> way = new ArrayList<>();
-        for (int t = 0; !f.isDone(); t++) {
+        for (int t = 0; !f.isDone() && legs(f).leg() < until; t++) {
             if (t % 20 == 0) {
                 f.look(ground, t % 400 == 0);
                 way.add(sim.at());
@@ -75,10 +75,25 @@ class SkipTest {
             blocks += Math.hypot(sim.x - x, sim.z - z);
             turned += Math.abs(Math.IEEEremainder(sim.yaw - yaw, 360));
             yaw = sim.yaw;
-            if (blocks > most) for (int i = Math.max(0, way.size() - 150); i < way.size(); i += 5) System.out.println("WAY " + Flight.text(way.get(i)));
-            if (blocks > most) fail(f.route() + " " + f.ahead(4) + sim.at() +"Still not done after " + Math.round(blocks) + " blocks: " + f.describe());
+            if (blocks > most) fail("Still not done after " + Math.round(blocks) + " blocks: " + f.describe() + " " + sim.at());
         }
         return new Flown(ground, blocks, turned, way);
+    }
+
+    private static Flown fly(Ground ground, PatternFlight f, Sim sim, double most) { return fly(ground, f, sim, Long.MAX_VALUE, most); }
+
+    private static Legs legs(PatternFlight f) {
+        SavedTask s = new SavedTask();
+        f.store(s);
+        return s.legs;
+    }
+
+    /** Chunks that the usual flight has shown and the other one hasn't. */
+    private static void whole(Ground usual, Ground less, int x1, int z1, int x2, int z2, String what) {
+        int missed = 0;
+        StringBuilder where = new StringBuilder();
+        for (int z = z1; z <= z2; z++) for (int x = x1; x <= x2; x++) if (usual.has(x, z) && !less.has(x, z) && missed++ < 10) where.append(x).append(",").append(z).append(" ");
+        assertEquals(0, missed, what + ": " + where);
     }
 
     private static Ground random(Random r, int width, int depth) {
@@ -100,9 +115,7 @@ class SkipTest {
     /** The most important one: what today's lanes would have shown is known at the end, for any map, gap and corner. */
     @Test void noHolesInAnyBox() {
         Random r = new Random(5);
-        double whole = 0, less = 0;
-        int done = 0;
-        for (int i = 0; i < 3000; i++) {
+        for (int i = 0; i < BOXES; i++) {
             int width = 40 + r.nextInt(160), depth = 20 + r.nextInt(160), view = 4 + r.nextInt(10), gap = Math.max(1, 2 * view + 1 - r.nextInt(4));
             Ground map = random(r, width, depth), plain = map.copy();
             map.view = plain.view = view;
@@ -110,32 +123,113 @@ class SkipTest {
             Vec2 from = new Vec2(r.nextInt(-3000, 6000), r.nextInt(-3000, 6000));
             double yaw = r.nextInt(360);
             Flown old = fly(plain, flight(Legs.box(box, from, gap), true), new Sim(from.x(), from.z(), yaw), 1e7);
-            Legs legs = Legs.box(box, from, gap);
-            legs.skip(true, 0);
-            boolean any = new Skip(map).begin(legs);
-            Flown now = any ? fly(map, flight(legs, true), new Sim(from.x(), from.z(), yaw), old.blocks * 1.3 + 6000) : new Flown(map, 0, 0, List.of());
-            int missed = 0;
-            StringBuilder where = new StringBuilder();
-            for (int z = 0; z < depth; z++) for (int x = 0; x < width; x++) if (plain.has(x, z) && !map.has(x, z) && missed++ < 6) where.append(x).append(",").append(z).append(" ");
-            if (missed > 0) System.out.println("OUT " + i + ": " + width + "x" + depth + " gap " + gap + " view " + view + " missed " + missed + ": " + where + " from " + from);
-            whole += old.blocks;
-            less += now.blocks;
-            done++;
+            Legs legs = new Skip(map).start(box, from, gap);
+            if (legs != null) fly(map, flight(legs, true), new Sim(from.x(), from.z(), yaw), old.blocks * 1.3 + 6000);
+            whole(plain, map, 0, 0, width - 1, depth - 1, "Map " + i + ", " + width + " by " + depth + ", gap " + gap + ", view " + view);
         }
-        System.out.printf(Locale.ROOT, "%d boxes: %.0f blocks before, %.0f now, %.1f%% less%n", done, whole, less, 100 * (1 - less / whole));
+    }
+
+    @Test void noHolesInSpiralsAndLanes() {
+        Random r = new Random(6);
+        double before = 0, after = 0;
+        for (int i = 0; i < 200; i++) {
+            int view = 5 + r.nextInt(9), gap = 2 * view + 1 - r.nextInt(4), side = 14 * gap;
+            boolean spiral = i % 2 == 0;
+            Ground map = random(r, side, side), plain = map.copy();
+            map.view = plain.view = view;
+            // At any place, as it would be when someone starts it.
+            Vec2 start = spiral ? new Vec2(side * 8 + r.nextInt(-400, 400), side * 8 + r.nextInt(-400, 400)) : new Vec2(r.nextInt(300), r.nextInt(300));
+            long legs = 18;
+            int yaw = spiral ? r.nextInt(4) * 90 : r.nextBoolean() ? 0 : -r.nextInt(90);
+            Legs a = spiral ? Legs.spiral(start, yaw, gap) : Legs.lanes(start, yaw, gap, side * 12), b = a.copy();
+            b.skip(true, 0);
+            Flown old = fly(plain, flight(a, false), new Sim(start.x(), start.z(), yaw), legs + 1, 1e7);
+            PatternFlight f = flight(b, false);
+            Flown now = fly(map, f, new Sim(start.x(), start.z(), yaw), legs, old.blocks * 1.2 + 3000);
+            // The side that it was on may not be done. A lane or two more show what the last one leaves for the next.
+            fly(map, f, at(now, map, f), legs + 5, 1e7);
+            before += old.blocks;
+            after += now.blocks;
+            int mid = (int) Math.floor(start.x() / 16), middle = (int) Math.floor(start.z() / 16), out = 3 * gap;
+            if (spiral) whole(plain, map, mid - out, middle - out, mid + out, middle + out, "Spiral " + i);
+            else {
+                int missed = 0;
+                // Only what lies beside the lanes.
+                for (int z = -side; z < 2 * side; z++) for (int x = -2 * side; x < 2 * side; x++) if (plain.has(x, z) && !map.has(x, z)) {
+                    Vec2 c = new Vec2(x * 16 + 8, z * 16 + 8);
+                    if (beside(a, c, start, yaw, side * 12, gap, 8)) missed++;
+                }
+                assertEquals(0, missed, "Lanes " + i + " yaw " + yaw);
+            }
+        }
+        System.out.printf(Locale.ROOT, "Spirals and lanes: %.0f%% less%n", 100 * (1 - after / before));
+    }
+
+    private static Sim at(Flown f, Ground g, PatternFlight p) {
+        SavedTask s = new SavedTask();
+        p.store(s);
+        Sim sim = new Sim(s.spot.x(), s.spot.z(), 0);
+        return sim;
+    }
+
+    private static boolean beside(Legs l, Vec2 c, Vec2 start, double yaw, double length, int gap, int lanes) {
+        double t = Math.toRadians(yaw), dx = c.x() - start.x(), dz = c.z() - start.z(), a = -Math.sin(t) * dx + Math.cos(t) * dz, s = -Math.cos(t) * dx - Math.sin(t) * dz;
+        return a > 0 && a < length && s > -gap * 8 && s < (lanes - 0.5) * gap * 16;
     }
 
     @Test void nothingKnownIsFlownAsAlways() {
         for (Shape one : Shape.values()) {
             Legs was = one.make.get(), is = one.make.get();
+            if (one == Shape.BOX) is = new Skip(new Ground()).start(is.area(), new Vec2(0, 0), 25);
             is.skip(true, 0);
             PatternFlight a = flight(was, false), b = flight(is, false);
-            Ground nothing = new Ground() ;
             b.look(new Ground(), true);
             List<Vec2> before = a.ahead(30), now = b.ahead(30);
             // Only at the corners of a box it goes a little further out.
-            for (int i = 0; i < before.size(); i++) assertEquals(0, before.get(i).distance(now.get(i)), one == Shape.BOX ? 100 : 0.01, one + " " + i);
-            assertEquals(a.secondsLeft(), b.secondsLeft(), 10);
+            for (int i = 0; i < before.size(); i++) assertEquals(0, before.get(i).distance(now.get(i)), 0.01, one + " " + i);
+            assertEquals(a.secondsLeft(), b.secondsLeft(), 0.01);
+        }
+    }
+
+    /** What it saves, on maps like those a search begins with: land 800 by 500 chunks, lanes 25 apart, and 13 chunks seen to each side. */
+    @Test void saves() {
+        int width = 800, depth = 500;
+        for (String kind : List.of("nothing known", "a patch at the edge", "a patch in a corner", "a patch in the middle", "a strip right across", "six trails", "patches and trails")) {
+            Random r = new Random(3);
+            double before = 0, after = 0, turnedBefore = 0, turnedAfter = 0, land = 0;
+            for (int i = 0; i < 6; i++) {
+                Ground map = new Ground();
+                int w = width / 4 + r.nextInt(width / 4), h = depth / 4 + r.nextInt(depth / 4), x = 60 + r.nextInt(width - w - 120), z = 60 + r.nextInt(depth - h - 120);
+                switch (kind) {
+                    case "a patch at the edge" -> { if (i % 2 == 0) map.patch(0, 0, w, depth); else map.patch(0, depth - h, width, depth); }
+                    case "a patch in a corner" -> map.patch(0, 0, w + 100, h + 60);
+                    case "a patch in the middle" -> map.patch(x, z, x + w, z + h);
+                    case "a strip right across" -> map.patch(x, 0, x + w, depth);
+                    case "patches and trails" -> {
+                        for (int k = 0; k < 3; k++) {
+                            int px = r.nextInt(width) - w / 2, pz = r.nextInt(depth) - h / 2;
+                            map.patch(px, pz, px + w, pz + h);
+                        }
+                    }
+                    default -> { }
+                }
+                if (kind.contains("trails")) for (int k = 0; k < 6; k++) map.trail(r.nextInt(width), r.nextInt(depth), r.nextDouble() * Math.PI * 2, 900, 8 + r.nextInt(6));
+                for (int cz = 0; cz < depth; cz++) for (int cx = 0; cx < width; cx++) if (map.has(cx, cz)) land++;
+                Ground plain = map.copy();
+                Box box = Box.of(0, 0, width - 1, depth - 1);
+                Vec2 from = new Vec2(-200, -200);
+                Flown old = fly(plain, flight(Legs.box(box, from, 25), true), new Sim(from.x(), from.z(), 0), 1e7);
+                Legs legs = new Skip(map).start(box, from, 25);
+                Flown now = fly(map, flight(legs, true), new Sim(from.x(), from.z(), 0), 1e7);
+                whole(plain, map, 0, 0, width - 1, depth - 1, kind);
+                before += old.blocks;
+                after += now.blocks;
+                turnedBefore += old.turned;
+                turnedAfter += now.turned;
+            }
+            System.out.printf(Locale.ROOT, "%-24s %3.0f%% known, %5.1f%% less, turns %.0f and %.0f degrees%n", kind, 100 * land / 6 / width / depth, 100 * (1 - after / before), turnedBefore / 6, turnedAfter / 6);
+            assertTrue(after < before * 1.02, kind);
+            assertTrue(turnedAfter < turnedBefore * 1.1 + 400, kind + " turns more");
         }
     }
 
