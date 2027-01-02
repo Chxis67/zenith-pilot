@@ -99,7 +99,7 @@ public final class TrailMeasure implements Measure.Part {
     private static double[] crossing(long seed) {
         Random r = new Random(seed);
         World w = new World();
-        int own = r.nextBoolean() ? 0 : (r.nextBoolean() ? 1 : -1) * (20 + r.nextInt(50));
+        int own = r.nextInt(4) == 0 ? 0 : (r.nextBoolean() ? 1 : -1) * (30 + r.nextInt(50));
         // Now and then ours isn't there for some chunks right at the crossing.
         int gap = r.nextInt(3) == 0 ? 3 + r.nextInt(6) : 0;
         w.ray(0, 0, 180, gap, 220, r);
@@ -107,7 +107,7 @@ public final class TrailMeasure implements Measure.Part {
         for (int i = 1 + r.nextInt(2); i > 0; i--) {
             int other;
             do other = r.nextInt(180); while (apart(other, 0) < 25 || apart(other, own) < 25);
-            w.ray(own == 0 ? r.nextInt(30) : r.nextInt(6), 0, other, -220, 220, r);
+            w.ray(own == 0 ? r.nextInt(30) : 0, 0, other, -220, 220, r);
         }
         w.start(-150, 0, -90, 6 + r.nextInt(4));
         boolean in = false;

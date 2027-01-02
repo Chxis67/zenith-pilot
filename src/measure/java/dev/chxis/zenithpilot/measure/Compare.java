@@ -18,8 +18,8 @@ public final class Compare {
     private static final double LUCK = 0.001, SMALLEST = 0.01;
     private static final String RULE = """
         Both versions flew the same made-up worlds, and each world is compared with itself. "Better" and "worse" are only said when
-        luck alone makes such a difference less than once in 1000 times, and when it is at least 1%% of the old number. All else is
-        "same", also a difference that may be real but is too small to be sure of with so few worlds.%n""";
+        luck alone makes such a difference less than once in 1000 times, and when it is at least 1%% of the old number. "Not sure" is
+        a difference that may just as well be luck. It counts as "same", and more worlds could tell.%n""";
 
     private record Pairs(double old, double now, int count, int differ, double luck) { }
 
@@ -31,7 +31,7 @@ public final class Compare {
     private static Numbers read(String file) throws Exception { return new Gson().fromJson(Files.readString(Path.of(file)), Numbers.class); }
 
     private static int compare(Numbers old, Numbers now) {
-        List<String> better = new ArrayList<>(), worse = new ArrayList<>();
+        List<String> better = new ArrayList<>(), worse = new ArrayList<>(), unsure = new ArrayList<>();
         int compared = 0;
         System.out.printf("%nold: %s%nnew: %s%n%n%-50s %9s %9s  %-13s %s%n", old.version, now.version, "", "old", "new", "worlds that", "");
         System.out.printf("%-50s %9s %9s  %-13s %s%n", "what was measured", "", "", "differ", "the new one is");
@@ -43,10 +43,10 @@ public final class Compare {
             if (n.what.endsWith("error") && p.old == 0 && p.now == 0) continue;
             String said = "same";
             if (p.count == 0) said = "nothing to compare";
-            else if (p.luck < LUCK && Math.abs(p.now - p.old) >= SMALLEST * Math.abs(p.old)) {
-                boolean good = p.now > p.old == n.moreIsBetter;
-                said = good ? "better" : "WORSE";
-                (good ? better : worse).add(n.what);
+            else if (p.differ > 0 && Math.abs(p.now - p.old) >= SMALLEST * Math.abs(p.old)) {
+                boolean good = p.now > p.old == n.moreIsBetter, sure = p.luck < LUCK;
+                said = !sure ? "same (not sure)" : good ? "better" : "WORSE";
+                (!sure ? unsure : good ? better : worse).add(n.what);
             }
             if (p.count > 0) compared++;
             System.out.printf("%-50s %9s %9s  %-13s %s%n", n.what, text(p.old, n.unit), text(p.now, n.unit), p.differ + " of " + p.count, said);
@@ -66,11 +66,14 @@ public final class Compare {
             System.out.println("RESULT: nothing could be compared.");
             return 2;
         }
-        if (!worse.isEmpty()) System.out.printf("RESULT: the new version is clearly WORSE in %d of %d things: %s.%s%n", worse.size(), compared, String.join("; ", worse), better.isEmpty() ? "" : " It is better in " + String.join("; ", better) + ".");
-        else if (!better.isEmpty()) System.out.printf("RESULT: the new version is clearly better in %d of %d things and worse in none: %s.%n", better.size(), compared, String.join("; ", better));
-        else System.out.printf("RESULT: the new version is the same as the old one in all %d things.%n", compared);
+        String result = !worse.isEmpty() ? "the new version is clearly WORSE in " + of(worse, compared) + (better.isEmpty() ? "" : ", and better in " + of(better, compared))
+            : !better.isEmpty() ? "the new version is clearly better in " + of(better, compared) + ", and worse in none"
+            : unsure.isEmpty() ? "the new version is the same as the old one in all " + compared + " things" : "the new version is clearly neither better nor worse in any of " + compared + " things";
+        System.out.println("RESULT: " + result + (unsure.isEmpty() ? "." : ". Not sure about " + unsure.size() + "."));
         return !worse.isEmpty() ? 1 : lost ? 2 : 0;
     }
+
+    private static String of(List<String> some, int all) { return some.size() + " of " + all + " things (" + String.join("; ", some) + ")"; }
 
     /** Only worlds where both have a number. */
     private static Pairs pairs(double[] old, double[] now) {

@@ -2,19 +2,19 @@
 # compare-versions.sh [--quick] <old> [new]: flies two versions through the same made-up worlds and says which one does better.
 # A version is a commit, a tag, a branch, or a folder with a copy of the repository, taken as it is now. Without a new one it is this folder.
 # Ends with 0 when the new one isn't clearly worse, 1 when it is, 2 when they couldn't be compared. More in docs/COMPARE-VERSIONS.md.
+# All that it starts runs below the other programs on the PC.
+[ -n "$COMPARING" ] || COMPARING=1 exec nice -n 10 bash "$0" "$@"
 mode=full; [ "$1" = --quick ] && { mode=quick; shift; }
 here=$(cd "$(dirname "$0")/.." && pwd)
-old=$1 new=${2:-$here}
 fail() { echo "$*" >&2; exit 2; }
-[ -n "$old" ] && [ $# -le 2 ] || fail "Use: tools/compare-versions.sh [--quick] <old version> [new version]"
+[ -n "$1" ] && [ $# -le 2 ] || fail "Use: tools/compare-versions.sh [--quick] <old version> [new version]"
 java=${JAVA_HOME:+$JAVA_HOME/bin/}
 "${java}javac" --version 2>/dev/null | grep -qE ' (2[1-9]|[3-9][0-9])' || fail "This needs a JDK of Java 21 or newer, in JAVA_HOME or in the PATH."
-work=$here/build/compare sep=:
-case $(uname) in MINGW* | MSYS* | CYGWIN*) sep=';' work=$(cygpath -m "$work") ;; esac
+sep=:
+case $(uname) in MINGW* | MSYS* | CYGWIN*) sep=';' here=$(cygpath -m "$here") ;; esac
+work=$here/build/compare old=$1 new=${2:-$here}
 mkdir -p "$work" && mkdir "$work/running" 2>/dev/null || fail "Another comparison is running. If not, delete $work/running."
 trap 'rm -rf "$work/running"' EXIT
-# Everything that is started from here runs below all else on the PC.
-renice -n 19 $$ >/dev/null 2>&1
 
 # Puts a version into a clean folder and says what it is called. Never changes the folder or the branch it comes from.
 unpack() (
@@ -52,7 +52,7 @@ measure() {
     "${java}javac" "@$at/javac.txt" "$code"/measure/*.java 2> "$at/measure.txt" || { cat "$at/measure.txt" >&2; return 1; }
     # All at once is faster. When something doesn't fit an old version, only the parts that do.
     "${java}javac" "@$at/javac.txt" "$code"/*/*Measure.java 2> /dev/null || for part in "$code"/*/*Measure.java; do
-        "${java}javac" "@$at/javac.txt" "$part" 2> "$at/measure.txt" || { echo "   can't measure $(basename "$part" Measure.java):"; grep -m 2 error: "$at/measure.txt" | sed 's/.*error:/     /'; }
+        "${java}javac" "@$at/javac.txt" "$part" 2> "$at/measure.txt" || { echo "   can't measure $(basename "$part" Measure.java):"; grep -m 3 -E 'error:|symbol:|required:' "$at/measure.txt" | sed 's/.*error:/     /'; }
     done
     "${java}java" "@$at/java.txt" dev.chxis.zenithpilot.measure.Measure "$work/$1.json" "$2" $mode 4
 }
