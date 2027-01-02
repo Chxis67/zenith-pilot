@@ -18,6 +18,8 @@ Coordinates are blocks, gaps and lengths are chunks. `.p` is short for `.pilot`.
 | `.pilot estimate <x1> <z1> <x2> <z2> [gap]` | How long that would take |
 | `.pilot trail` | Follows the trail it is on |
 | `.pilot trail <x> <z> <yaw>` | Goes to a trail and follows it that way |
+| `.pilot splits` | The ways at splits that it didn't take, and trails it left, closest first, with their numbers. Also those of older trails |
+| `.pilot splits follow <number>` | Goes to one of them and follows it. The trail it is on is kept in the same list |
 | `.pilot zigzags <leave/follow>` | What to do with trails that go back and forth |
 | `.pilot gap <chunks/auto>` | The space between two rounds or lanes |
 | `.pilot saved` | The last five spirals, lanes and unfinished boxes that something else replaced, newest first |
@@ -25,6 +27,7 @@ Coordinates are blocks, gaps and lengths are chunks. `.p` is short for `.pilot`.
 | `.pilot continue [number] nether` | The same, but it goes there through the nether. Without a number also when it is already on the way back |
 | `.pilot height <y>` | How high it flies |
 | `.pilot strangers <blocks/off>` | Logs out for a while when someone comes that close |
+| `.pilot circle <on/off>` | Flies once around each stash and base that it reports, and then goes on where it was. On at first |
 | `.pilot swap <on/off>` | Saves the elytra with the chestplate, on at first. Off, the elytra wears about 18 durability a minute |
 | `.pilot airplace <on/off>` | Builds portals in the air, on at first. Off, it builds them on the ground, where monsters can reach it. Not during a trip or a landing |
 | `.pilot pause` and `.pilot resume` | Stops, and goes on with the same task |

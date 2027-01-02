@@ -30,6 +30,9 @@ public final class Supplies {
 
     private final Watch elytras = new Watch(), rockets = new Watch(), totems = new Watch();
 
+    /** Too few elytras or rockets to fly more than it has to. */
+    static boolean isLow(PilotState s) { return s.goodElytras() <= ELYTRAS || s.rockets() <= ROCKETS; }
+
     /** Once a second while the account is in the world. @return what to tell, or null */
     public String tick(PilotState s) {
         if (s.playerInControl()) return null;

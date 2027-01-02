@@ -6,4 +6,6 @@ public interface Link {
     /** Does nothing when it's already connected. */
     void logIn();
     boolean chunkLoaded(int chunkX, int chunkZ);
+    /** Whether the server shows a player who isn't a friend. */
+    default boolean strangerNear() { return false; }
 }

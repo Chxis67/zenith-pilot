@@ -53,6 +53,9 @@ final class PointFlight extends Flight {
 
     @Override synchronized Vec2 goal() { return arrived && !circle ? null : target; }
 
+    /** Straight on has no place to go back to. */
+    @Override synchronized boolean findsBack() { return circle || !arrived; }
+
     @Override synchronized double left(Vec2 from) { return arrived ? Double.NaN : from.distance(target); }
 
     @Override synchronized void store(SavedTask to) {

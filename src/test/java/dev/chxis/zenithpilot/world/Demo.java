@@ -313,6 +313,10 @@ public final class Demo {
         site.foresee(gapTrails);
         site.show(portals(folder, begin));
         var diary = new dev.chxis.zenithpilot.task.Diary(folder.resolve("diary-demo"), new dev.chxis.zenithpilot.task.Disk((text, e) -> { }), () -> finds, java.time.ZoneId.systemDefault(), d -> { });
+        // Some days before, and one of them without flying.
+        if (!mode.equals("paused")) for (int day = 40; day > 0; day--) if (day != 3) for (int i = 0; i < 400 + day * 7 % 50 * 60; i++) {
+            diary.tick(new PilotState("DemoPilot", true, false, 0, false, true, false, "minecraft:overworld", i * 90.0, 300, 0, 0, 31, 20, 20, i < 300 || day % 4 > 0 ? 7 : 6, 400, 600 - i / 40, 2, "", ""), begin - day * 86_400_000L + i);
+        }
         for (int i = 0; i < 20_000; i++) diary.tick(new PilotState("DemoPilot", true, false, 0, false, true, false, "minecraft:overworld", i * 31.0, 300, 0, 0, 31, 20, 20, 7, 400 - i / 1500, 212, 2, "", ""), System.currentTimeMillis());
         site.count(diary);
         site.start();

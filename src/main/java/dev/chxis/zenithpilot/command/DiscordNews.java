@@ -60,6 +60,14 @@ public final class DiscordNews implements News {
         });
     }
 
+    /** @param seen what it saw on the round */
+    public void wentAround(Find f, String seen) {
+        send(false, Tone.INFO, f.title() + ", a closer look", e -> {
+            e.description("**" + Look.place(f.dimension(), f.x(), f.y(), f.z()) + "**\n" + seen);
+            Look.picture(e, map, f.dimension(), f.x(), f.z(), CLOSE);
+        });
+    }
+
     public void status(PilotState s, String task) {
         send(false, Tone.INFO, "Status", e -> {
             Look.status(e, s, task);

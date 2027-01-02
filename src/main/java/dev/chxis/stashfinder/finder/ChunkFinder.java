@@ -43,6 +43,11 @@ public final class ChunkFinder {
         private final BaseTracker.Spot[] spots = new BaseTracker.Spot[Sign.COUNT];
 
         private Scanned(int x, int z) { this.x = x; this.z = z; }
+
+        public int x() { return x; }
+        public int z() { return z; }
+        /** Nothing in it that could belong to a stash or a base. */
+        public boolean isEmpty() { return containers.isEmpty() && Arrays.stream(amounts).allMatch(n -> n == 0); }
     }
 
     /** Remembers the places that were reported, so a restart doesn't report them again. */
@@ -166,6 +171,19 @@ public final class ChunkFinder {
 
     private void skip(StashTracker.Find f) {
         skipped.accept("Skipped " + Storage.describe(f.counts()) + ": " + String.join("; ", f.verdict().reasons()));
+    }
+
+    /** What is in these chunks together, as "chests: 30, beacons: 1". Blocks that nature can have as many of are left out. */
+    public static String total(Collection<Scanned> chunks) {
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        for (Storage type : Storage.values()) {
+            int n = (int) chunks.stream().flatMap(s -> s.containers.stream()).filter(c -> c.type() == type).count();
+            if (n > 0) counts.put(type.label, n);
+        }
+        int[] amounts = new int[Sign.COUNT];
+        for (Scanned s : chunks) for (int i = 0; i < amounts.length; i++) amounts[i] += s.amounts[i];
+        for (Sign s : Sign.values()) if (amounts[s.ordinal()] > s.natural(amounts)) counts.put(s.label, amounts[s.ordinal()]);
+        return Storage.describe(counts);
     }
 
     /** e.g. "chests: 30, shulker boxes: 5" */

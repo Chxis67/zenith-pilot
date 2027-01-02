@@ -46,7 +46,7 @@ public final class PilotCommand extends Command {
     private static final Map<String, Float> DIRECTIONS = Map.of("south", 0f, "west", 90f, "north", 180f, "east", -90f);
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("d MMM HH:mm", Locale.ENGLISH);
     private static final String NOTHING_KEPT = "Nothing is kept. When something else replaces a spiral, lanes or a box that isn't done, it is kept here.";
-    private static final int ACROSS = 4096, SUGGESTIONS = 5;
+    private static final int ACROSS = 4096, SUGGESTIONS = 5, SPLITS = 10;
 
     private final FlightTasks tasks;
     private final Finds finds;
@@ -86,6 +86,8 @@ public final class PilotCommand extends Command {
                         "totems <number/always>",
                         "trail",
                         "trail <x> <z> <yaw>",
+                        "splits",
+                        "splits follow <number>",
                         "zigzags <leave/follow>",
                         "gap <chunks/auto>",
                         "saved",
@@ -95,6 +97,7 @@ public final class PilotCommand extends Command {
                         "land",
                         "portal [through]",
                         "ground <on/off>",
+                        "circle <on/off>",
                         "swap <on/off>",
                         "airplace <on/off>",
                         "pause",
@@ -143,6 +146,8 @@ public final class PilotCommand extends Command {
                         .then(literal("from").then(answer(argument("blocks", integer(0)), c -> tasks.netherFrom(getInteger(c, "blocks"))))))
                 .then(answer(literal("trail"), c -> tasks.trail())
                         .then(number("x").then(number("z").then(answer(argument("yaw", integer(-360, 360)), c -> tasks.trail(x(c), z(c), getInteger(c, "yaw")))))))
+                .then(literal("splits").executes(c -> { splits(c.getSource()); })
+                        .then(literal("follow").then(answer(argument("number", integer(1)), c -> tasks.followSplit(getInteger(c, "number"))))))
                 .then(literal("zigzags").then(answer(literal("leave"), c -> tasks.zigzags(true))).then(answer(literal("follow"), c -> tasks.zigzags(false))))
                 .then(literal("saved").executes(c -> { saved(c.getSource()); }))
                 .then(answer(literal("continue"), c -> goOn(1, false)).then(answer(literal("nether"), c -> goOn(backAlready() ? 0 : 1, true)))
@@ -155,6 +160,7 @@ public final class PilotCommand extends Command {
                 .then(answer(literal("land"), c -> pilot.land()))
                 .then(answer(literal("portal"), c -> pilot.portal(false)).then(answer(literal("through"), c -> pilot.portal(true))))
                 .then(literal("ground").then(answer(literal("on"), c -> ground(true))).then(answer(literal("off"), c -> ground(false))))
+                .then(literal("circle").then(answer(literal("on"), c -> tasks.circleFinds(true))).then(answer(literal("off"), c -> tasks.circleFinds(false))))
                 .then(literal("swap").then(answer(literal("on"), c -> pilot.saveElytra(true))).then(answer(literal("off"), c -> pilot.saveElytra(false))))
                 .then(literal("airplace").then(answer(literal("on"), c -> pilot.airPortals(true))).then(answer(literal("off"), c -> pilot.airPortals(false))))
                 .then(answer(literal("pause"), c -> tasks.pause()))
@@ -237,6 +243,25 @@ public final class PilotCommand extends Command {
         }
         if (!kept.isEmpty()) text.append("`.pilot continue 1` goes on with the newest.").append(tasks.keepsThis() ? " What it flies now is kept too then." : "");
         title(c, "Kept to go on with", Tone.INFO).description(text.toString());
+    }
+
+    private void splits(CommandContext c) {
+        var all = tasks.splits();
+        StringBuilder text = new StringBuilder(all.isEmpty() ? "No split is saved. When a trail splits, the way it doesn't take is kept here, and so is a trail that it leaves for something else." : "");
+        int shown = 0;
+        for (var s : all) {
+            String one = "**" + s.number() + ".** " + (s.left() ? "A trail it left here" : "A split") + ", going " + Look.compass(s.yaw()) + "\n"
+                    + Look.place(s.dimension(), s.x(), 0, s.z()).replace(", Y 0", "").replace("\n", ", ")
+                    + (Double.isFinite(s.blocks()) ? String.format(Locale.ROOT, ", %,.0f blocks away, about %s", s.blocks(), Times.text(s.seconds())) : "")
+                    + "\n" + (s.seen() == 0 ? "It isn't known when it was seen" : (s.left() ? "Left " : "Seen ") + TIME.format(Instant.ofEpochMilli(s.seen()).atZone(ZoneId.systemDefault())))
+                    + (s.going() ? ". It is on the way there" : s.own() ? ". Of the trail it follows now, so it goes there by itself later" : "") + "\n\n";
+            if (shown == SPLITS || text.length() + one.length() > 3800) break;
+            text.append(one);
+            shown++;
+        }
+        if (shown < all.size()) text.append("The closest ").append(shown).append(" of ").append(all.size()).append(". The website shows more.\n");
+        if (shown > 0) text.append("`.pilot splits follow ").append(all.get(0).number()).append("` goes to the closest and follows it.");
+        title(c, "Saved splits", Tone.INFO).description(text.toString());
     }
 
     private interface Ask extends Function<com.mojang.brigadier.context.CommandContext<CommandContext>, Answer> { }

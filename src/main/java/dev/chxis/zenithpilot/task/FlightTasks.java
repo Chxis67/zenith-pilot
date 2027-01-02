@@ -21,10 +21,13 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.List;
 import java.util.Locale;
 import java.util.OptionalLong;
+import java.util.function.BiConsumer;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.IntSupplier;
 
@@ -48,7 +51,7 @@ public final class FlightTasks implements Tasks {
     private static final double TRAIL_RESUME = 20_000;
     private static final int STATUS_MINUTES = 60;
     /** The inventory comes a while after joining. */
-    private static final int LOW_SECONDS = 60;
+    private static final int LOW_SECONDS = 60, EMPTY_BAG = 20;
     private static final String IMPORT = "import-pattern.json";
     /** Blocks a saved spot may be from its line. It can lie off it while turning into it. */
     private static final double OFF_LINE = 1000;
@@ -61,10 +64,19 @@ public final class FlightTasks implements Tasks {
     private final Consumer<Find> notes;
     private final Disk disk;
     private final KeptPatterns kept;
+    private final Splits splits;
     /** About the pattern that the last new task replaced, for its answer. */
     private String replaced = "";
 
     private volatile Flight flight;
+    /** Flown instead of the flight for a short while, or null. */
+    private volatile Round round;
+    private final Rounds rounds;
+    private volatile BooleanSupplier circles = () -> false;
+    private volatile Consumer<Boolean> setCircles = on -> { };
+    private volatile BiConsumer<Find, Boolean> wentAround = (find, whole) -> { };
+    /** Seconds that the supplies have been low. */
+    private int lowFor;
     /** Where the flight belongs. */
     private volatile String dimension;
     private volatile TrailBrain.Memory lastTrail;
@@ -96,6 +108,11 @@ public final class FlightTasks implements Tasks {
      * @param notes  gets what is worth keeping about trails
      */
     public FlightTasks(Path folder, Pilot pilot, WorldMap map, Link link, News news, Consumer<Find> notes, Disk disk) throws IOException {
+        this(folder, pilot, map, link, news, notes, List.of(), disk);
+    }
+
+    /** @param noted what was noted before, which says when a split was seen */
+    public FlightTasks(Path folder, Pilot pilot, WorldMap map, Link link, News news, Consumer<Find> notes, List<Find> noted, Disk disk) throws IOException {
         this.folder = folder;
         this.file = folder.resolve("task.json");
         this.pilot = pilot;
@@ -128,12 +145,87 @@ public final class FlightTasks implements Tasks {
         else if (saved.trail) flight = trail(saved.memory, saved.yaw);
         if (flight != null) flight.onSave(this::save);
         kept = new KeptPatterns(folder.resolve("kept-patterns.json"), disk, now());
+        splits = new Splits(folder, disk, noted, lastTrail, trailDimension, flight instanceof TrailFlight);
+        rounds = new Rounds(folder, disk);
+        if (saved.round != null && saved.round.valid() && dimension != null) {
+            round = new Round(saved.round, flight);
+            round.onSave(this::save);
+        }
+    }
+
+    /**
+     * Flies once around each stash and base.
+     * @param on    the switch, and set changes it
+     * @param after gets the find, and whether it was all the way around
+     */
+    public void rounds(BooleanSupplier on, Consumer<Boolean> set, BiConsumer<Find, Boolean> after) {
+        circles = on;
+        setCircles = set;
+        wentAround = after;
+    }
+
+    /** A stash or a base. On any thread. */
+    public void found(Find f) { if (circles.getAsBoolean()) rounds.found(f); }
+
+    @Override public boolean circlesFinds() { return circles.getAsBoolean(); }
+
+    @Override public Answer circleFinds(boolean on) {
+        setCircles.accept(on);
+        return yes(on ? "It flies once around each stash and base that it finds, and then goes on where it was." : "It flies on past what it finds.");
+    }
+
+    @Override public String round() {
+        Round now = round;
+        return now == null ? null : now.doing();
+    }
+
+    /** What the pilot flies now. */
+    private Flight course() { return round != null ? round : flight; }
+
+    /** Once a second. */
+    private void flyAround(PilotState s) {
+        if (!isIn(s)) return;
+        lowFor = Supplies.isLow(s) ? lowFor + 1 : 0;
+        boolean stop = pilot.trip() != null || s.playerInControl();
+        if (round != null) {
+            if (stop || !current.equals(round.find().dimension()) || round.isSettled()) endRound();
+            else if (!circles.getAsBoolean() || lowFor >= EMPTY_BAG || link.strangerNear()) round.goBack();
+            return;
+        }
+        if (!rounds.isWaiting()) return;
+        if (stop || !circles.getAsBoolean() || lowFor >= EMPTY_BAG || link.strangerNear() || flight != null && !current.equals(dimension) || current.equals("minecraft:the_nether")) {
+            rounds.forget();
+            return;
+        }
+        if (s.paused() || !s.gliding() || lowFor > 0) return;
+        Vec2 from = new Vec2(s.x(), s.z());
+        Find find = rounds.next(current, from, System.currentTimeMillis());
+        if (find == null) return;
+        Round next = Round.begin(find, from, s.yaw(), side, s.blocksPerSecond(), flight);
+        next.onSave(this::save);
+        if (flight == null) dimension = current;
+        round = next;
+        pilot.follow(next);
+        save();
+    }
+
+    private void endRound() {
+        Round was = leaveRound();
+        if (was != null && pilot.course() == was) pilot.follow(current.equals(dimension) ? flight : null);
+        save();
+    }
+
+    private Round leaveRound() {
+        Round was = round;
+        round = null;
+        if (was != null && was.sawMuch()) wentAround.accept(was.find(), was.isWhole());
+        return was;
     }
 
     /** Goes on with what was saved. Call once, when the pilot is ready and before Zenith connects. */
     public synchronized void begin() {
         if (height != null) pilot.flyAbove(height);
-        if (flight != null) pilot.follow(flight);
+        if (course() != null) pilot.follow(course());
         if (paused) pilot.pause(true);
         if (loggedOut) link.logOut();
     }
@@ -164,7 +256,7 @@ public final class FlightTasks implements Tasks {
 
     /** What it was told to do and how that goes. */
     public String describe() {
-        Flight now = flight;
+        Flight now = course();
         return loggedOut ? "Logged out until you start it" : (paused ? "Paused, circling. " : "") + (pilot.trip() == null ? "" : "On a trip through the nether, " + pilot.trip() + ". Its course: ")
                 + (now == null ? "No task, flying straight on" : now.describe());
     }
@@ -300,7 +392,10 @@ public final class FlightTasks implements Tasks {
         TrailBrain.Memory memory = goOn ? lastTrail : null;
         lastTrail = memory;
         trailDimension = current;
+        int going = goOn ? splits.going() : 0;
         fly(trail(memory, heading()));
+        if (splits.get(going) != null) splits.goTo(splits.get(going));
+        else if (goOn) splits.backTo(current, memory);
         return yes((goOn ? "Going on with the trail from " + Flight.text(memory.lastTrail()) + "." : "Following the trail it is flying along.") + replaced);
     }
 
@@ -309,22 +404,58 @@ public final class FlightTasks implements Tasks {
         if (!inWorld(x, z)) return no("That is outside the world.");
         if (!Float.isFinite(yaw)) return no("Give the direction it goes on in.");
         Vec2 to = new Vec2(x, z), from = place();
-        rememberTrail();
-        putAsideTrail();
-        // What it knows about other trails around here is still worth something when this one ends.
-        boolean same = lastTrail != null && current.equals(trailDimension);
-        List<TrailBrain.Branch> near = same ? lastTrail.branches().stream().filter(b -> b.at().distance(to) <= TRAIL_RESUME).toList() : List.of();
-        lastTrail = new TrailBrain.Memory(to, yaw, 0, near, List.of(), same ? lastTrail.stops() : null);
-        trailDimension = current;
-        fly(trail(lastTrail, yaw));
+        toTrail(to, yaw);
         return yes("Flying to the trail at " + Flight.text(to) + way(from, to) + ", then following it." + replaced + offline());
     }
 
-    /** Its branches are never lost. */
+    /** The splits of older trails aren't handed on, or it would fly back to them from any distance when this one ends. */
+    private void toTrail(Vec2 to, float yaw) {
+        rememberTrail();
+        putAsideTrail();
+        lastTrail = new TrailBrain.Memory(to, yaw, 0, List.of(), List.of(), lastTrail != null && current.equals(trailDimension) ? lastTrail.stops() : null);
+        trailDimension = current;
+        fly(trail(lastTrail, yaw));
+    }
+
+    /** All that was known about it. Its splits are kept in their own list too. */
     private void putAsideTrail() {
         if (lastTrail == null) return;
         String old = SavedTask.GSON.toJson(lastTrail);
-        disk.replace(folder.resolve("trail-" + System.currentTimeMillis() + ".json"), () -> old);
+        long now = System.currentTimeMillis();
+        disk.replace(folder.resolve("trail-" + now + ".json"), () -> old);
+        splits.wrote(now);
+    }
+
+    @Override public List<Split> splits() {
+        PilotState s = pilot.state();
+        boolean follows = flight instanceof TrailFlight;
+        int going = splits.going();
+        return splits.all().stream().map(o -> {
+            double blocks = isIn(s) && name(s.dimension()).equals(o.dimension()) ? o.at().distance(new Vec2(s.x(), s.z())) : Double.NaN;
+            return new Split(o.number(), o.left(), o.dimension(), o.at().x(), o.at().z(), o.yaw(), o.seen(), blocks, blocks / Math.max(1, pace), follows && o.own(), o.number() == going);
+        }).sorted(Comparator.comparingDouble(Split::blocks).thenComparing(Split::number, Comparator.reverseOrder())).toList();
+    }
+
+    @Override public synchronized Answer followSplit(int number) {
+        if (inside() != null) return inside();
+        Splits.One one = splits.get(number);
+        if (one == null) return no("There is no saved split with number " + number + ". It may have been followed already. Nothing was changed.");
+        if (pilot.trip() != null) return no("It is on a trip through the nether. Wait until that is over, or end it with: pilot nether stop. Nothing was changed.");
+        if (number == splits.going()) return no("It is on the way to that one already.");
+        Vec2 from = place(), to = one.at();
+        if (!one.dimension().equals(current)) return otherDimension(one.dimension());
+        Way way = from == null ? null : Way.of(pilot.state(), pilot.items(), from.distance(to), pace, pilot.savesElytra());
+        toSplit(one);
+        return yes("Flying to split " + number + " at " + Flight.text(to) + way(from, to) + ", then following it." + replaced + offline() + careful(way));
+    }
+
+    private void toSplit(Splits.One one) {
+        toTrail(one.at(), one.yaw());
+        splits.goTo(one);
+    }
+
+    private void lookAtSplits(PilotState s) {
+        if (flight instanceof TrailFlight t) splits.update(t.now(), dimension, isIn(s) && current.equals(dimension) ? new Vec2(s.x(), s.z()) : null, s == null ? 0 : s.yaw(), System.currentTimeMillis());
     }
 
     @Override public Answer zigzags(boolean leave) {
@@ -525,7 +656,7 @@ public final class FlightTasks implements Tasks {
     }
 
     @Override public double[] plan(int points) {
-        Flight now = flight;
+        Flight now = course();
         if (now == null || points <= 0) return new double[0];
         List<Vec2> ahead = now.ahead(points);
         int n = Math.min(points, ahead.size());
@@ -545,13 +676,15 @@ public final class FlightTasks implements Tasks {
             current = name(s.dimension());
             stayInDimension();
             if (s.gliding() && !s.paused()) {
-                measure(s);
+                if (round == null) measure(s);
                 // Only the last few minutes count.
                 if (s.blocksPerSecond() > 5) pace += (Math.min(80, s.blocksPerSecond()) - pace) / 300;
             }
         }
         Flight now = flight;
         if (now != null) for (Flight.Event e : now.events()) happened(e);
+        lookAtSplits(s);
+        flyAround(s);
         if (isIn(s)) warnOnce(s);
     }
 
@@ -559,8 +692,8 @@ public final class FlightTasks implements Tasks {
     private void stayInDimension() {
         if (flight == null) return;
         boolean fits = current.equals(dimension);
-        if (fits && pilot.course() != flight) pilot.follow(flight);
-        if (!fits && pilot.course() == flight) pilot.follow(null);
+        if (fits && pilot.course() != course()) pilot.follow(course());
+        if (!fits && pilot.course() == course()) pilot.follow(null);
         if (!fits && !toldWaiting && pilot.trip() == null) news.tell(true, Tone.WARNING, "The task is waiting", "It belongs to " + dimension + ", but the account is in " + current
                 + " now. It flies straight on until it is back or gets a new task.", null, Double.NaN, Double.NaN);
         toldWaiting = !fits && pilot.trip() == null;
@@ -603,15 +736,21 @@ public final class FlightTasks implements Tasks {
             case TRAIL_FINISHED, FAILED -> {
                 boolean failed = e.kind() == Flight.Kind.FAILED;
                 rememberTrail();
+                lookAtSplits(pilot.state());
                 String went = "No task.";
                 Vec2 from = place();
-                if (from != null) {
+                // Only close by. Further away someone has to ask for it.
+                Splits.One near = failed || from == null || !current.equals(dimension) ? null : splits.nearest(current, from, TRAIL_RESUME);
+                if (near != null) {
+                    toSplit(near);
+                    went = "Going on with split " + near.number() + ", which it saved before" + way(from, near.at()) + ".";
+                } else if (from != null) {
                     int gap = usualGap();
                     fly(pattern(Legs.spiral(from, straight(heading()), gap), from, false));
                     went = "Going on with a spiral, gap " + gap + ".";
                 }
                 // A finished one has nothing to go on with, so the next is a new trail.
-                if (!failed) lastTrail = null;
+                if (!failed && near == null) lastTrail = null;
                 save();
                 tell(true, failed ? Tone.PROBLEM : Tone.INFO, failed ? "Following the trail failed" : "No more trail to follow", went, e);
             }
@@ -650,6 +789,8 @@ public final class FlightTasks implements Tasks {
         replaced = old == null ? "" : (again == null ? " What it flew before is kept, so you can go on with it: pilot continue." : " What it flew until now is kept too.")
                 + (gone == null ? "" : " The oldest one had to make room for it: " + text(gone) + ", at " + Flight.text(gone.spot()) + ".");
         next.onSave(this::save);
+        leaveRound();
+        splits.leave(flight instanceof TrailFlight t ? t.now() : null, dimension, System.currentTimeMillis());
         dimension = current;
         toldWaiting = warned = false;
         low = 0;
@@ -698,7 +839,7 @@ public final class FlightTasks implements Tasks {
         KeptPatterns.One one = at == 0 ? now() : kept.get(at);
         if (at == 0 ? job().back() == null || one == null : one == null) return no(at == 0 ? "It isn't flying back to a pattern now. Nothing was changed." : "That one isn't kept any more. Nothing was changed.");
         place();
-        if (!one.dimension().equals(current)) return otherDimension(one);
+        if (!one.dimension().equals(current)) return otherDimension(one.dimension());
         Vec2 to = one.spot();
         String why = pilot.refuseTrip(to.x(), to.z());
         if (why != null) return no(why + " Nothing was changed.");
@@ -711,8 +852,8 @@ public final class FlightTasks implements Tasks {
         return yes("Through the nether to about " + Flight.text(to) + ", and then it goes on with this: " + next.describe() + ". End the trip with: pilot nether stop." + replaced + (but == null ? "" : "\n\nCareful: " + but));
     }
 
-    private Answer otherDimension(KeptPatterns.One one) {
-        return no("That one is in the " + plain(one.dimension()) + ", and the account " + (place() == null ? "was last in the " : "is in the ") + plain(current) + ". Go on with it when the account is there. Nothing was changed.");
+    private Answer otherDimension(String where) {
+        return no("That one is in the " + plain(where) + ", and the account " + (place() == null ? "was last in the " : "is in the ") + plain(current) + ". Go on with it when the account is there. Nothing was changed.");
     }
 
     @Override public synchronized Answer goOnWith(long at) {
@@ -721,7 +862,7 @@ public final class FlightTasks implements Tasks {
         if (one == null) return no("That one isn't kept any more. Nothing was changed.");
         if (pilot.trip() != null) return no("It is on a trip through the nether. Wait until that is over, or end it with: pilot nether stop. Nothing was changed.");
         Vec2 from = place(), to = one.spot();
-        if (!one.dimension().equals(current)) return otherDimension(one);
+        if (!one.dimension().equals(current)) return otherDimension(one.dimension());
         PatternFlight next = flight(one);
         // The way back, and for a box also what is left of it.
         double rest = next.left(to), blocks = from == null ? Double.NaN : from.distance(to) + (Double.isNaN(rest) ? 0 : rest);
@@ -749,6 +890,8 @@ public final class FlightTasks implements Tasks {
         s.memory = lastTrail;
         Flight now = flight;
         if (now != null) now.store(s);
+        Round around = round;
+        if (around != null) around.store(s);
         s.trailDimension = trailDimension;
         s.dimension = dimension;
         s.paused = paused;

@@ -40,6 +40,7 @@ final class TrailFlight extends Flight {
     private final LongSupplier millis;
     private final BooleanSupplier leaveZigzags;
     private final float firstYaw;
+    private final boolean sent;
     private final Map<Long, Cell> told = new HashMap<>();
     /** Chunks that are loaded now, so one that arrives again is told again. */
     private final Set<Long> here = new HashSet<>();
@@ -52,6 +53,7 @@ final class TrailFlight extends Flight {
     /** @param memory to go on with, or null for the trail the account is flying along */
     TrailFlight(TrailBrain.Memory memory, float yaw, Ages ages, Loaded loaded, LongSupplier millis, BooleanSupplier leaveZigzags) {
         this.memory = memory;
+        sent = memory != null;
         this.firstYaw = yaw;
         this.ages = ages;
         this.loaded = loaded;
@@ -196,11 +198,29 @@ final class TrailFlight extends Flight {
         return new ArrayList<>(route.subList(0, Math.min(points, route.size())));
     }
 
+    /** It may look for the trail somewhere else then. */
+    @Override boolean findsBack() { return false; }
+
     @Override synchronized void store(SavedTask to) {
         if (brain != null && !over) memory = brain.memory();
         to.trail = !over;
         to.memory = memory;
         to.yaw = firstYaw;
+    }
+
+    /**
+     * @param phase  null before it is known
+     * @param memory null when it looks for the first trail
+     * @param sent   someone said where the trail is
+     */
+    record Now(TrailBrain.Phase phase, TrailBrain.Memory memory, boolean sent, boolean finished) {
+        /** The trail was followed to its end, or there never was one. */
+        boolean isDone() { return finished || memory == null || phase == TrailBrain.Phase.SPIRALLING || phase == TrailBrain.Phase.SWEEPING || !sent && memory.followed() == 0; }
+    }
+
+    synchronized Now now() {
+        if (brain != null && !over) memory = brain.memory();
+        return new Now(output == null ? null : output.phase(), memory, sent, output != null && output.phase() == TrailBrain.Phase.FINISHED);
     }
 
     /** Blocks to the closest known part of a saved trail. */

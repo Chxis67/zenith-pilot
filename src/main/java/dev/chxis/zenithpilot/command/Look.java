@@ -9,6 +9,7 @@ import dev.chxis.zenithpilot.task.Diary;
 import dev.chxis.zenithpilot.task.News;
 import dev.chxis.zenithpilot.task.Times;
 
+import java.util.List;
 import java.util.Locale;
 
 /** How answers and messages look. */
@@ -62,6 +63,9 @@ final class Look {
         Diary.lasts(d, s).ifPresent(left -> e.addField("Elytras last", "about " + Times.text(left) + " more like this", true));
         return e;
     }
+
+    /** The closest of eight directions. */
+    static String compass(float yaw) { return List.of("south", "southwest", "west", "northwest", "north", "northeast", "east", "southeast").get(Math.floorMod(Math.round(yaw / 45), 8)); }
 
     static String place(String dimension, double x, double y, double z) {
         String id = dimension == null ? "" : dimension.substring(dimension.indexOf(':') + 1);

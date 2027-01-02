@@ -37,6 +37,9 @@ final class SavedTask {
     /** When it was told to do this, or 0 when that isn't known. */
     long since;
 
+    /** A round around a find in the middle of it, or null. */
+    Round.Saved round;
+
     boolean paused, loggedOut;
     /** Someone knows that the supplies probably won't last for this task. */
     boolean warned;

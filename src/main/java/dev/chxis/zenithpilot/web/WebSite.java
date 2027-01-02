@@ -43,7 +43,7 @@ import java.util.zip.CRC32;
 /** The owner's website. Everything but the empty page itself needs a login. */
 public final class WebSite {
     private static final Logger LOG = LoggerFactory.getLogger("ZenithPilot");
-    private static final int THREADS = 6, MOST_BYTES = 4096, PLAN = 400, FINDS = 1000, TILES = 5000, LEADS = 30, LIKELY = 3000, PORTALS = 6000;
+    private static final int THREADS = 6, MOST_BYTES = 4096, PLAN = 400, FINDS = 1000, TILES = 5000, LEADS = 30, SPLITS = 200, LIKELY = 3000, PORTALS = 6000;
     private static final double EDGE = 30_000_000;
     private static final List<String> DIMENSIONS = List.of("overworld", "the_nether", "the_end");
     private static final Map<String, String> FILES = Map.of("/", "index.html", "/app.js", "app.js", "/items.js", "items.js", "/map.js", "map.js", "/marks.js", "marks.js", "/style.css", "style.css", "/items.css", "items.css", "/icon.svg", "icon.svg");
@@ -231,7 +231,9 @@ public final class WebSite {
             case "/api/items" -> json(exchange, 200, inventory.list(named(), pilot.items(), pilot.heldSlot()));
             case "/api/plan" -> json(exchange, 200, plan());
             case "/api/today" -> json(exchange, 200, today());
+            case "/api/days" -> json(exchange, 200, days());
             case "/api/finds" -> json(exchange, 200, finds());
+            case "/api/splits" -> json(exchange, 200, splits());
             case "/api/leads" -> json(exchange, 200, leads(query(exchange)));
             case "/api/likely" -> json(exchange, 200, likely(query(exchange)));
             case "/api/portals" -> json(exchange, 200, portals(query(exchange)));
@@ -323,10 +325,12 @@ public final class WebSite {
             case "trail" -> b.has("x") || b.has("z") ? tasks.trail(place(b, "x"), place(b, "z"), (float) number(b, "yaw", -360, 360)) : tasks.trail();
             case "gap" -> tasks.gap(gap(b));
             case "continue" -> tasks.goOnWith((long) number(b, "at", 1, 1L << 53));
+            case "split" -> tasks.followSplit((int) number(b, "number", 1, Integer.MAX_VALUE));
             case "hide" -> suggestions().hide(b.path("id").asString(""));
             case "show-hidden" -> suggestions().showHidden();
             case "stop-trip" -> pilot.stopTrip();
             case "swap" -> pilot.saveElytra(on(b));
+            case "circle" -> tasks.circleFinds(on(b));
             case "airplace" -> pilot.airPortals(on(b));
             case "nether-from" -> tasks.netherFrom((int) number(b, "blocks", 0, EDGE * 2));
             case "height" -> tasks.height((int) number(b, "y", -64, 1000));
@@ -418,10 +422,11 @@ public final class WebSite {
         job(out, s);
         kept(out);
         out.put("trip", pilot.trip()).put("tripInNether", pilot.inTheNether()).put("swap", pilot.savesElytra()).put("airplace", pilot.airPortals());
+        out.put("circle", tasks.circlesFinds()).put("round", tasks.round());
         out.put("netherFrom", tasks.netherFrom());
         out.put("mapMegabytes", map.megabytes()).put("mapFull", map.isFull());
         List<Finds.Find> all = finds.all();
-        out.put("finds", all.size()).put("lastFind", all.isEmpty() ? 0 : all.getLast().time());
+        out.put("finds", all.size()).put("lastFind", all.isEmpty() ? 0 : all.getLast().time()).put("findsStamp", Integer.toHexString(all.hashCode()));
         var others = out.putArray("accounts");
         for (WebSettings.Account a : settings.accounts) others.addObject().put("name", a.name()).put("address", a.address());
         return out;
@@ -538,6 +543,22 @@ public final class WebSite {
         return out;
     }
 
+    /** The closest ones. */
+    private ObjectNode splits() {
+        List<Tasks.Split> all = tasks.splits();
+        ObjectNode out = named().put("all", all.size());
+        var list = out.putArray("splits");
+        for (Tasks.Split s : all.subList(0, Math.min(SPLITS, all.size()))) {
+            ObjectNode one = list.addObject().put("number", s.number()).put("left", s.left()).put("dimension", SavedWorldMap.dimension(s.dimension())).put("seen", s.seen()).put("own", s.own()).put("going", s.going());
+            put(one, "x", s.x());
+            put(one, "z", s.z());
+            put(one, "yaw", s.yaw());
+            put(one, "blocks", s.blocks());
+            put(one, "seconds", s.seconds());
+        }
+        return out;
+    }
+
     private Leads suggestions() {
         Leads from = leads;
         if (from == null) throw new Refused(404, "There are no suggestions here.");
@@ -636,6 +657,15 @@ public final class WebSite {
         out.put("from", d.from()).put("seconds", d.seconds()).put("blocks", Math.round(d.blocks())).put("wear", d.wear()).put("elytras", d.elytras())
             .put("rockets", d.rockets()).put("left", d.left()).put("finds", diary.found(d, System.currentTimeMillis()));
         Diary.lasts(d, pilot.state()).ifPresent(s -> out.put("lasts", Math.round(s)));
+        return out;
+    }
+
+    /** The days before today, newest first. */
+    private ObjectNode days() {
+        ObjectNode out = named();
+        var list = out.putArray("days");
+        if (diary != null) for (Diary.Past p : diary.before()) list.addObject().put("from", p.day().from()).put("blocks", Math.round(p.day().blocks())).put("finds", p.finds())
+            .put("elytras", p.day().elytras()).put("rockets", p.day().rockets());
         return out;
     }
 

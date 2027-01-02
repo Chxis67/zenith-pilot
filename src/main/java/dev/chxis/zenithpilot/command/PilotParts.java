@@ -2,6 +2,7 @@ package dev.chxis.zenithpilot.command;
 
 import com.zenith.command.api.Command;
 import com.zenith.module.api.Module;
+import dev.chxis.zenithpilot.Config;
 import dev.chxis.zenithpilot.core.Finds;
 import dev.chxis.zenithpilot.core.Leads;
 import dev.chxis.zenithpilot.core.Pilot;
@@ -27,6 +28,7 @@ import static com.zenith.Globals.BLOCK_DATA;
  */
 public final class PilotParts {
     private final Disk disk;
+    private final DiscordNews news;
     private final FindLog finds;
     private final FlightTasks tasks;
     private final StashFinder finder;
@@ -42,14 +44,25 @@ public final class PilotParts {
 
     private PilotParts(Path folder, Pilot pilot, WorldMap map, Leads leads, Disk disk, Logger log) throws IOException {
         this.disk = disk;
-        DiscordNews news = new DiscordNews(pilot, map, log::warn);
+        news = new DiscordNews(pilot, map, log::warn);
         finds = new FindLog(folder, disk);
-        tasks = new FlightTasks(folder, pilot, map, new ZenithLink(), news, finds::add, disk);
-        finder = new StashFinder(folder, BLOCK_DATA.blockStateRegistrySize(), BLOCK_DATA::getBlockDataFromBlockStateId, finds, news::find, log::info, disk);
+        tasks = new FlightTasks(folder, pilot, map, new ZenithLink(), news, finds::add, finds.all(), disk);
+        finder = new StashFinder(folder, BLOCK_DATA.blockStateRegistrySize(), BLOCK_DATA::getBlockDataFromBlockStateId, finds, f -> {
+            news.find(f);
+            tasks.found(f);
+        }, log::info, disk);
         diary = new Diary(folder, disk, finds, ZoneId.systemDefault(), d -> news.day(d, finds(d)));
         portals = new Portals(folder, disk, log::warn);
         module = new PilotModule(pilot, tasks, finder, news, diary);
         command = new PilotCommand(tasks, finds, leads, pilot, map, diary);
+    }
+
+    /** @param save keeps the settings on disk */
+    public void rounds(Config.Finds config, Runnable save) {
+        tasks.rounds(() -> config.circle, on -> {
+            config.circle = on;
+            save.run();
+        }, (f, whole) -> finder.wentAround(f, whole, news::wentAround));
     }
 
     private int finds(Diary.Day d) { return diary.found(d, System.currentTimeMillis()); }

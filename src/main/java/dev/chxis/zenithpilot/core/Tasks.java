@@ -53,12 +53,33 @@ public interface Tasks {
     default Answer goOnWith(long at) { return new Answer(false, "This can't go on with an older task."); }
     /** The same, but it goes there through the nether. @param at its name, or 0 for the one it is flying back to now */
     default Answer goOnThroughNether(long at) { return new Answer(false, "This can't fly in the nether."); }
+    /**
+     * A way at a split that it didn't take, or the place where it left a trail.
+     * @param number names it, also later
+     * @param left   it was on this trail and left it here
+     * @param yaw    the direction it goes on in
+     * @param seen   as milliseconds, or 0 when that isn't known
+     * @param blocks to there, or NaN when the account isn't in that dimension
+     * @param seconds the same
+     * @param own    it belongs to the trail it follows now, and it goes there by itself when that ends
+     * @param going  it is on the way there
+     */
+    record Split(int number, boolean left, String dimension, double x, double z, float yaw, long seen, double blocks, double seconds, boolean own, boolean going) { }
+    /** Nearest first, and those in other dimensions last. */
+    default List<Split> splits() { return List.of(); }
+    /** Flies to one of them and follows it. @param number its name */
+    default Answer followSplit(int number) { return new Answer(false, "This can't follow a saved split."); }
     Answer trail();
     /** Flies to a trail and follows it from there. @param yaw the direction it goes on in */
     Answer trail(double x, double z, float yaw);
     /** Whether to leave trails that go back and forth when a better one is known. */
     Answer zigzags(boolean leave);
     Answer gap(int chunks);
+    /** Whether it flies once around each stash and base that it finds. */
+    default boolean circlesFinds() { return false; }
+    default Answer circleFinds(boolean on) { return new Answer(false, "This can't fly around what it finds."); }
+    /** What it does on such a round, or null when it is on none. */
+    default String round() { return null; }
     Answer height(int y);
     /** Logs out for a while when a stranger is closer than this many blocks. 0 turns it off. */
     Answer strangers(int blocks);

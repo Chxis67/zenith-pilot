@@ -1,5 +1,8 @@
 package dev.chxis.zenithpilot.task;
 
+import dev.chxis.stashfinder.core.Vec2;
+import dev.chxis.stashfinder.follow.TrailBrain;
+import dev.chxis.zenithpilot.core.Finds.Find;
 import dev.chxis.zenithpilot.core.PilotState;
 import dev.chxis.zenithpilot.core.Tasks;
 import dev.chxis.zenithpilot.core.Tasks.After;
@@ -19,6 +22,7 @@ public final class DemoJobs {
     private final FlightTasks tasks;
     private final String kind;
     private long ticked = -1;
+    private volatile boolean circles = true;
 
     public DemoJobs(Path folder, String kind, WorldMap ages) throws Exception {
         this.kind = kind;
@@ -31,7 +35,18 @@ public final class DemoJobs {
         };
         Path own = Files.createDirectories(folder.resolve("job"));
         Files.deleteIfExists(own.resolve("task.json"));
-        tasks = new FlightTasks(own, sim, ages, link, (ping, tone, title, text, dim, x, z) -> System.out.println(title + ": " + text), f -> { }, new Disk((text, e) -> System.out.println(text)));
+        List<Find> noted = new ArrayList<>();
+        if (kind.equals("trail")) {
+            // Trails from before, in a file of an older version.
+            List<TrailBrain.Branch> before = new ArrayList<>();
+            for (int i = 0; i < 14; i++) {
+                before.add(new TrailBrain.Branch(new Vec2(9000 + i * 5300, 4000 - i * 700), i * 47 % 360));
+                if (i % 5 > 0) noted.add(new Find(1_798_000_000_000L - i * 90_000_000L, "minecraft:overworld", 9000 + i * 5300, 200, 4000 - i * 700, "Side trail", "", false));
+            }
+            Files.writeString(own.resolve("trail-1798100000000.json"), SavedTask.GSON.toJson(new TrailBrain.Memory(new Vec2(90_000, -7000), -90, 81_000, before, List.of())));
+        }
+        tasks = new FlightTasks(own, sim, ages, link, (ping, tone, title, text, dim, x, z) -> System.out.println(title + ": " + text), f -> { }, noted, new Disk((text, e) -> System.out.println(text)));
+        tasks.rounds(() -> circles, on -> circles = on, (f, whole) -> System.out.println("Flown around " + f.title() + ", all the way: " + whole));
         tasks.begin();
         switch (kind) {
             case "box", "paused", "out" -> {
@@ -47,6 +62,12 @@ public final class DemoJobs {
             case "spiral" -> {
                 tasks.spiral(Double.NaN, Double.NaN, 15);
                 fly(700);
+            }
+            case "round" -> {
+                tasks.spiral(Double.NaN, Double.NaN, 15);
+                fly(700);
+                tasks.found(new Find(1, "minecraft:overworld", (int) sim.x + 150, 64, (int) sim.z + 120, "Stash", "", false));
+                fly(16);
             }
             case "kept", "kept-far", "kept-nether" -> {
                 tasks.spiral(Double.NaN, Double.NaN, 15);

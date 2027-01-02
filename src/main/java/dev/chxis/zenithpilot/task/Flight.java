@@ -44,6 +44,8 @@ abstract class Flight implements Course {
     abstract Job job();
     /** The place it was sent to and is on the way to, or waits at, or null. */
     Vec2 goal() { return null; }
+    /** Whether it goes on where it was by itself after something else has flown it away. */
+    boolean findsBack() { return true; }
     /** Blocks until it is where it was sent, or the box is done. NaN when there is no end. */
     double left(Vec2 from) { return Double.NaN; }
 
