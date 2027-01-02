@@ -1558,6 +1558,25 @@ assertEquals(What.ONWARD, d.what());
         assertNull(t.saved().under);
     }
 
+    /** A creeper blew the portal up on its way back down. Below the sea there is nothing else then, and it doesn't try without end. */
+    @Test void goesUpThroughTheSeaAgainWhenThePortalIsGone() {
+        Trip t = out(null);
+        t.seas(true);
+        assertEquals(What.SEA_UP, looksRound(t));
+        for (int time = 0; time < 2; time++) {
+            What what = t.tick(below(false, false, Work.FAILED)).what();
+            for (int i = 0; i < 400 && what == What.WAIT; i++) what = t.tick(below(false, false, Work.BUSY)).what();
+            assertEquals(What.BACK, what, "time " + time);
+            assertEquals(What.SEA_UP, t.tick(below(false, false, Work.FAILED)).what(), "time " + time);
+            assertFalse(t.saved().back);
+        }
+        What what = t.tick(below(false, false, Work.FAILED)).what();
+        for (int i = 0; i < 400 && what == What.WAIT; i++) what = t.tick(below(false, false, Work.BUSY)).what();
+        assertEquals(What.BACK, what);
+        assertNotEquals(What.SEA_UP, t.tick(below(false, false, Work.FAILED)).what());
+        assertNotNull(t.saved().stopped);
+    }
+
     @Test void digsAgainAfterALogOutWhenItCouldNotTakeOff() {
         Trip t = out("Through the nether");
         for (int back = 0; back < 3; back++) {
