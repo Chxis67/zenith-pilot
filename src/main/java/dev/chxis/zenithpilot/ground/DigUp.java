@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
+import java.util.function.IntBinaryOperator;
 import java.util.function.Predicate;
 
 /**
@@ -14,13 +15,15 @@ import java.util.function.Predicate;
  * Every step is looked at again right before it, because the way there may have changed the world.
  */
 public final class DigUp implements Builder.Plan {
-    private static final int AROUND = 16, MOST = 30_000, SEARCHES = 12;
+    private static final int AROUND = 16, MOST = 30_000, MOST_STAIRS = 100_000, SEARCHES = 12;
     /** Of ten blocks that it digs, at least this many tenths end up in the bag. */
     private static final double GIVES = 0.8;
     /** What falls needs this long until it lies again. */
     private static final int FALLS = 25, EACH_FALLS = 4;
     private static final int HIGHEST_PILE = 24, WITHOUT = 40;
     private static final double WALK = 1, DIG = 2, PUT = 2, FALLING = 4, PER_BLOCK = 6;
+    /** A bit more than a step costs, or it would look at every other way below first. */
+    private static final double PER_STEP = 9;
     /** Up through the air takes a block and gives none, so it rather goes up in the wall. */
     private static final double IN_AIR = 4, SHORT = 40;
 
@@ -29,20 +32,30 @@ public final class DigUp implements Builder.Plan {
     private record Open(Place place, double cost, double guess) { }
 
     private final Predicate<Cell> up;
+    /** Steps cut into the rock, which it can go down again, or null for blocks below itself. Tells the height it wants to get to. */
+    private final IntBinaryOperator stairs;
     private List<Place> way;
     /** At the start too: before a disconnect something may have begun to fall. */
     private int wait = 2 * FALLS;
     private int at, searches, gathered;
 
     /** @param up whether it can take off from there */
-    public DigUp(Predicate<Cell> up) { this.up = up; }
+    public DigUp(Predicate<Cell> up) { this(up, null); }
+
+    /** @param stairs the height to get to around there, or {@link Integer#MIN_VALUE}. That isn't under the sky */
+    DigUp(Predicate<Cell> up, IntBinaryOperator stairs) {
+        this.up = up;
+        this.stairs = stairs;
+    }
+
+    private boolean there(Blocks b, Cell c) { return (stairs != null || sky(b, c)) && up.test(c); }
 
     @Override public PortalPlan.Job next(Game g, Cell feet) {
         if (wait > 0) {
             wait--;
             return job(PortalPlan.What.WAIT, null);
         }
-        if (sky(g, feet) && up.test(feet)) return job(PortalPlan.What.DONE, null);
+        if (there(g, feet)) return job(PortalPlan.What.DONE, null);
         if (way != null && at + 1 < way.size() && way.get(at + 1).feet.equals(feet)) at++;
         var step = way == null || at + 1 >= way.size() || !way.get(at).feet.equals(feet) ? null : step(g, feet, way.get(at + 1).feet);
         if (step == null) {
@@ -61,6 +74,7 @@ public final class DigUp implements Builder.Plan {
 
     /** Whether there is always a block to put below it. Up on a pillar in a high cave it is too late to notice. */
     private boolean enough(Blocks b, double has) {
+        if (stairs != null) return true;
         for (int i = 1; i < way.size(); i++) {
             Cell from = way.get(i - 1).feet, to = way.get(i).feet;
             boolean up = to.x() == from.x() && to.z() == from.z();
@@ -80,6 +94,12 @@ public final class DigUp implements Builder.Plan {
             if (g.has(Stuff.FILLER) == 0) return gather(g, feet);
             gathered = 0;
             return new PortalPlan.Job(PortalPlan.What.STEP, feet, Stuff.FILLER, null, null);
+        }
+        // Not a way round either, because then it would leave this one.
+        if (to.y() == feet.y() + 1 && stairs != null && !to.equals(Walk.next(g, feet, to))) {
+            if (stair(g, feet, to) == null) return null;
+            for (Cell c : List.of(feet.up(2), to, to.up(1))) if (g.at(c) != Kind.AIR) return dig(g, feet, c);
+            return null;
         }
         if (to.y() != feet.y()) return Walk.next(g, feet, to) == null ? null : job(PortalPlan.What.WALK, to);
         if (side(g, feet, to) == null) return null;
@@ -125,14 +145,14 @@ public final class DigUp implements Builder.Plan {
     private List<Place> search(Blocks b, Cell start, double inAir) {
         List<Place> way = search(b, start, inAir, false);
         // In thick woods there is only room above all the tops, and looking at every place below them takes too long.
-        return way != null ? way : search(b, start, inAir, true);
+        return way != null || stairs != null ? way : search(b, start, inAir, true);
     }
 
     /** @param tops goes straight for the highest thing around instead of the lowest open ground */
     private List<Place> search(Blocks b, Cell start, double inAir, boolean tops) {
         int goal = tops ? Integer.MIN_VALUE : Integer.MAX_VALUE;
         for (int dx = -AROUND; dx <= AROUND; dx += 4) for (int dz = -AROUND; dz <= AROUND; dz += 4) {
-            int top = b.top(start.x() + dx, start.z() + dz);
+            int top = stairs == null ? b.top(start.x() + dx, start.z() + dz) : stairs.applyAsInt(start.x() + dx, start.z() + dz);
             if (top != Integer.MIN_VALUE) goal = tops ? Math.max(goal, top) : Math.min(goal, top);
         }
         Map<Place, Place> from = new HashMap<>();
@@ -141,23 +161,25 @@ public final class DigUp implements Builder.Plan {
         Place first = new Place(start, false);
         costs.put(first, 0.0);
         open.add(new Open(first, 0, 0));
-        for (int n = 0; !open.isEmpty() && n < MOST; n++) {
+        for (int n = 0; !open.isEmpty() && n < (stairs == null ? MOST : MOST_STAIRS); n++) {
             Open o = open.remove();
             Place p = o.place;
             if (o.cost > costs.get(p)) continue;
             Cell c = p.feet;
-            if (!p.equals(first) && sky(b, c) && up.test(c)) {
+            if (!p.equals(first) && there(b, c)) {
                 List<Place> all = new ArrayList<>();
                 for (Place q = p; q != null; q = from.get(q)) all.add(q);
                 Collections.reverse(all);
                 return all;
             }
-            Move m = up(b, p, inAir);
+            Move m = stairs == null ? up(b, p, inAir) : null;
             if (m != null) reach(m, o, from, costs, open, goal);
             for (Side s : Side.FLAT) {
                 Cell to = c.to(s);
                 if (Math.abs(to.x() - start.x()) > AROUND || Math.abs(to.z() - start.z()) > AROUND) continue;
                 m = side(b, c, to);
+                if (m != null) reach(m, o, from, costs, open, goal);
+                m = stairs != null && !above(p, to, from) ? stair(b, c, to.up(1)) : null;
                 if (m != null) reach(m, o, from, costs, open, goal);
                 for (int dy = -1; dy <= 1; dy += 2) {
                     Cell step = to.up(dy);
@@ -170,12 +192,30 @@ public final class DigUp implements Builder.Plan {
 
     private record Move(Place to, double cost) { }
 
-    private static void reach(Move m, Open o, Map<Place, Place> from, Map<Place, Double> costs, PriorityQueue<Open> open, int goal) {
+    /** Whether that would stand on what the last steps have to cut away. */
+    private static boolean above(Place p, Cell to, Map<Place, Place> from) {
+        for (int i = 0; i < 4 && p != null; i++, p = from.get(p)) if (p.feet.x() == to.x() && p.feet.z() == to.z()) return true;
+        return false;
+    }
+
+    /** One up and to the side. Null when that isn't safe. Nothing loose may hang above it, because there is nowhere to go while it comes down. */
+    private static Move stair(Blocks b, Cell c, Cell to) {
+        if (!b.at(to.up(-1)).firm() || loose(b.at(to.up(-1)))) return null;
+        double cost = 2 * WALK;
+        for (Cell q : List.of(c.up(2), to, to.up(1))) {
+            Kind k = b.at(q);
+            if (!passes(b, q) || loose(k) || loose(b.at(q.up(1)))) return null;
+            cost += k == Kind.AIR ? 0 : DIG;
+        }
+        return new Move(new Place(to, false), cost);
+    }
+
+    private void reach(Move m, Open o, Map<Place, Place> from, Map<Place, Double> costs, PriorityQueue<Open> open, int goal) {
         double cost = o.cost + m.cost;
         if (cost >= costs.getOrDefault(m.to, Double.POSITIVE_INFINITY)) return;
         costs.put(m.to, cost);
         from.put(m.to, o.place);
-        open.add(new Open(m.to, cost, cost + PER_BLOCK * Math.max(0, goal - m.to.feet.y())));
+        open.add(new Open(m.to, cost, cost + (stairs == null ? PER_BLOCK : PER_STEP) * Math.max(0, goal - m.to.feet.y())));
     }
 
     /** One block up on the spot. Null when that isn't safe. */

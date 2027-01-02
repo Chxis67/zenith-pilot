@@ -51,6 +51,7 @@ import dev.chxis.zenithpilot.ground.Room;
 import dev.chxis.zenithpilot.ground.Site;
 import dev.chxis.zenithpilot.ground.SiteSearch;
 import dev.chxis.zenithpilot.ground.Sky;
+import dev.chxis.zenithpilot.ground.SeaUp;
 import dev.chxis.zenithpilot.ground.SkyBase;
 import dev.chxis.zenithpilot.ground.StepOut;
 import dev.chxis.zenithpilot.ground.Stuff;
@@ -146,8 +147,8 @@ public final class GroundWork extends Module implements Sky {
     private static final Set<EntityType> CALM = EnumSet.of(EntityType.PLAYER, EntityType.ZOMBIFIED_PIGLIN, EntityType.ENDERMAN, EntityType.PIGLIN, EntityType.HOGLIN, EntityType.IRON_GOLEM, EntityType.WOLF,
         EntityType.BEE, EntityType.POLAR_BEAR, EntityType.PANDA, EntityType.LLAMA, EntityType.TRADER_LLAMA);
 
-    /** The last five before CHESTS are only for a trip, and that is before one. */
-    enum What { STAND, PORTAL, OUT, BACK, OPEN, UP, TUNNEL, CHESTS }
+    /** The last six before CHESTS are only for a trip, and that is before one. */
+    enum What { STAND, PORTAL, OUT, BACK, OPEN, UP, SEA, TUNNEL, CHESTS }
 
     /** Kept in a file, so that it goes on after a disconnect or a restart. What has been done is seen from the world. */
     private static final class Order {
@@ -210,6 +211,10 @@ public final class GroundWork extends Module implements Sky {
     private StepOut stepOut;
     private WayOut wayOut;
     private Tunnel tunnel;
+    private SeaUp sea;
+    /** Ticks since it was in the water on its way up through the sea. */
+    private int sinceSea = 1000;
+    private static final int BOBS = 40;
     /** The height it began to dig at. */
     private double from;
     /** Ticks. Whatever is right beside it doesn't take longer. */
@@ -445,7 +450,7 @@ public final class GroundWork extends Module implements Sky {
     String why() { return why; }
     SkyWork sky() { return sky; }
     /** Off a platform in the air, or it is gone. That goes before every wait. Digging up it may fall into a cave, but not far. */
-    boolean falls() { return onFoot() && order.what != What.UP && sky.falls(order.frame); }
+    boolean falls() { return onFoot() && order.what != What.UP && order.what != What.SEA && sky.falls(order.frame); }
     /** Whether the server has told it since the last portal or login. */
     boolean knowsHealth() { return healthKnown; }
     /** On the way down in the nether, where the flight doesn't look after it: something hits it, and the next time could be the last. */
@@ -483,6 +488,11 @@ public final class GroundWork extends Module implements Sky {
 
     /** Up through the rock, from a place beside the portal. */
     void digUp(Cell aside) { job(What.UP, aside, "Stepping out of the portal"); }
+
+    /** Up to the surface of the sea, from a cave below it. */
+    void seaUp(Cell aside) { job(What.SEA, aside, "Stepping out of the portal"); }
+    /** Whether it is in the water because it wants to be there. */
+    boolean swims() { return order != null && order.what == What.SEA && sinceSea < BOBS; }
 
     /** Through the rock to where there is room to fly, from a place beside the portal. */
     void tunnel(Hollow.Way way) {
@@ -553,6 +563,8 @@ public final class GroundWork extends Module implements Sky {
         why = "";
         wayOut = null;
         tunnel = null;
+        sea = null;
+        flees = false;
         order = next;
         save();
     }
@@ -678,7 +690,8 @@ public final class GroundWork extends Module implements Sky {
         if (!busy()) return false;
         if (!order.trip) count();
         boolean left = false;
-        if (order.landed && airborne && !BOT.isOnGround() && room() > FALLEN && !close()) {
+        sinceSea = order.what == What.SEA && SeaUp.swims(this, Walk.at(this, x(), y(), z())) ? 0 : sinceSea + 1;
+        if (order.landed && airborne && !BOT.isOnGround() && !swims() && room() > FALLEN && !close()) {
             order.landed = false; // the server went back in time
             left = sky.hangs(order.frame); // or it was pushed off, and the elytra has opened before that looked like a fall
         }
@@ -862,6 +875,8 @@ public final class GroundWork extends Module implements Sky {
     static boolean shoots(Entity e) { return e instanceof EntityLiving l && (type(l) == Fight.Type.ARCHER || type(l) == Fight.Type.CROSSBOW); }
 
     private boolean foot(boolean airborne) {
+        // Nothing is as bad there as staying: no eating, no fight, and no way out through a login under water.
+        if (swims() && !BOT.isTouchingLava()) return inSea();
         boolean ready = ready();
         // A totem brings 40 seconds of fire resistance. In lava it gets out with that first, or it would come back in there.
         if (!BOT.isTouchingLava() && fly.totemOut()) {
@@ -869,9 +884,9 @@ public final class GroundWork extends Module implements Sky {
             if (order.trip) fly.tripWork().fled();
             return true;
         }
-        if ((healthKnown || BOT.isTouchingLava()) && getOut()) return true;
+        if ((healthKnown || BOT.isTouchingLava()) && (order.what != What.SEA || BOT.isTouchingLava()) && getOut()) return true;
         if (stranger()) return true;
-        boolean ground = !airborne && BOT.isOnGround(), calm = (builder == null || builder.calm()) && (mine == null || mine.calm()) && (tunnel == null || tunnel.calm());
+        boolean ground = !airborne && BOT.isOnGround(), calm = (builder == null || builder.calm()) && (mine == null || mine.calm()) && (tunnel == null || tunnel.calm()) && (sea == null || sea.calm());
         var body = body();
         fightsBack = false;
         boolean shelter = sheltered = shelter();
@@ -1009,6 +1024,7 @@ public final class GroundWork extends Module implements Sky {
         if (order.what == What.BACK) return opensWall() || outside(order.text) || again();
         if (order.what == What.OPEN) return opening();
         if (order.what == What.UP) return builder == null && outside(order.text) || up();
+        if (order.what == What.SEA) return inPortal() && outside(order.text) || sea();
         if (order.what == What.TUNNEL && jumps) {
             if (BOT.isOnGround()) comeBack(homeward);
             return still(order.text);
@@ -1426,6 +1442,52 @@ public final class GroundWork extends Module implements Sky {
         };
     }
 
+    private boolean sea() {
+        working++;
+        if (sea == null) {
+            if (!pickaxe()) return finished(Work.FAILED, "The pickaxe has too little left for digging up");
+            sea = new SeaUp(order.at, fly::runway, config.groundPace);
+        }
+        // What it waits for down there, because it can't be seen from outside.
+        if (working % 100 == 0) fly.info("{}: block click {} of {} answered, breath {}, light {}, health known {}, foe {}, on the ground {}", sea.doing().isEmpty() ? "Under the sea" : sea.doing(), answered, sequence(), breath(), lightForSea(), healthKnown, swimmers(), onGround());
+        input(sea.tick(this, silent < ALIVE, new SeaUp.Now(breath(), lightForSea(), healthKnown && body().health() >= WELL_FOR_SEA, swimmers(), flees || healthKnown && body().health() < FLEES)), false);
+        fly.doing(sea.doing());
+        return switch (sea.state()) {
+            case WORKING -> true;
+            // At the surface it can breathe when it comes back.
+            case FAILED -> swims() ? leave(sea.why() + ". It is in the water at the surface of the sea", 0) : finished(Work.FAILED, sea.why());
+            case DONE -> finished(Work.DONE, "It is up at the surface of the sea.");
+        };
+    }
+    /** In the water. Hurt badly it goes to the nearest air and leaves there, or at once when it wouldn't live that long: the breath stands still meanwhile. */
+    private boolean inSea() {
+        var body = body();
+        float health = healthKnown ? body.health() + body.extra() : FULL;
+        flees |= sinceTotem < HURT_TICKS || health < FLEES && sinceHurt < HURT_TICKS;
+        boolean dies = health <= DIES && sinceHurt < HURT_TICKS, air = at(Cell.at(x(), eye(), z())) != Kind.WATER;
+        if (!dies && !(flees && air)) return sea();
+        flees = false;
+        return fly.totemOut() || leave("something hurt it badly in the sea" + beware(body), SEA_MINUTES, true);
+    }
+    private boolean flees;
+    private static final int FLEES = 8, DIES = 5, SEA_MINUTES = 5;
+    private static final int WELL_FOR_SEA = 18, SEA_LIGHT = 1200, SWIMMERS = 24, PRICKS = 6, BREATH = 300;
+    private static final Set<EntityType> SWIM = EnumSet.of(EntityType.DROWNED, EntityType.GUARDIAN, EntityType.ELDER_GUARDIAN);
+
+    /** From below the floor until it is up in the air it takes a minute, not as long as building a portal. */
+    private boolean lightForSea() { return !Site.dusk(timeOfDay(), thunder()) && !Site.dusk(Math.abs(timeOfDay()) + SEA_LIGHT, false); }
+
+    private static int breath() {
+        Integer left = CACHE.getPlayerCache().getThePlayer().getMetadataValue(1, MetadataTypes.INT, Integer.class);
+        return left == null ? BREATH : left;
+    }
+
+    private boolean swimmers() {
+        // What an elder guardian does.
+        return CACHE.getPlayerCache().getThePlayer().getPotionEffectMap().containsKey(Effect.MINING_FATIGUE)
+            || CACHE.getEntityCache().getEntities().values().stream().anyMatch(e -> Math.hypot(Math.hypot(e.getX() - x(), e.getZ() - z()), e.getY() - y()) < (SWIM.contains(e.getEntityType()) ? SWIMMERS : e.getEntityType() == EntityType.PUFFERFISH ? PRICKS : 0));
+    }
+
     private boolean digging() {
         if (tunnel == null) return finished(Work.FAILED, "It doesn't know the way any more");
         working++;
@@ -1465,6 +1527,7 @@ public final class GroundWork extends Module implements Sky {
         if (builder != null) builder.again();
         if (mine != null) mine.again();
         if (tunnel != null) tunnel.again();
+        if (sea != null) sea.again();
     }
 
     private static boolean nether() { return World.getCurrentDimension().name().contains("nether"); }

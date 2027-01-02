@@ -35,6 +35,8 @@ public final class Trip {
         OPEN,
         /** Walks to {@link Do#at} and digs up from there until it can take off. */
         DIG_UP,
+        /** Under the sea: steps up to its floor from {@link Do#at}, up through the water, and onto a block at the surface. */
+        SEA_UP,
         /** Walks to {@link Do#at} and digs from there to where there is room to fly. */
         TUNNEL,
         /** Walks from somewhere in a tunnel back to {@link Do#at}, beside the portal. */
@@ -110,6 +112,9 @@ public final class Trip {
         public double flightLeft;
         /** There is no way up out of this cave. */
         public boolean noWayUp;
+        /** Beside the portal it came out of under the sea, while it is on its way up from there, and whether that didn't work. */
+        public Cell under;
+        public boolean noSea;
         /** It came out where the way on is narrow and tries to fly out, and whether that didn't work. */
         public boolean tight, trapped;
         /** It is on its way through a tunnel. */
@@ -392,7 +397,8 @@ public final class Trip {
             }
             if (s.nether()) nearest(s);
             if (s.nether() && (spoiled(goal().x, goal().z) || saved.goal == null && sea(goal().x, goal().z))) elsewhere(s);
-            next = stuck(s, work);
+            next = sea(s, work);
+            if (next == null) next = stuck(s, work);
             if (next == null) next = spent(s);
             if (next == null) next = saved.ends != null && !s.nether() ? new Do(What.FINISH, null, 0, 0, saved.ends) : next(s, work);
             if (next.what == What.FINISH && air < UP) {
@@ -588,9 +594,9 @@ public final class Trip {
             }
         }
         if (saved.leg == now) return false;
-        saved.leave = saved.noWayUp = saved.fled = saved.tight = saved.trapped = saved.digging = given = false;
+        saved.leave = saved.noWayUp = saved.noSea = saved.fled = saved.tight = saved.trapped = saved.digging = given = false;
         tunnels = 0;
-        saved.beside = null;
+        saved.beside = saved.under = null;
         saved.lefts.clear();
         saved.ends = null;
         stuck = 0;
@@ -699,6 +705,32 @@ public final class Trip {
         return judge(s, work, "in the nether");
     }
 
+    /** Whether it goes up through the sea instead of back through the portal. */
+    public void seas(boolean up) { seaUp = up; }
+    private boolean seaUp;
+    private int seaTries;
+
+    /** Goes on until it is in the air, also after a disconnect in the water. Null when it isn't on its way up through the sea. */
+    private Do sea(Seen s, Work work) {
+        if (saved.under == null || s.nether() || s.airborne()) return null;
+        Do up = new Do(What.SEA_UP, saved.under, 0, 0, "Going up through the sea");
+        if (did(What.SEA_UP) && work == Work.BUSY) return last;
+        if (did(What.SEA_UP) && failed(work)) {
+            saved.noSea = true;
+            saved.under = null;
+            news = "It came out under the sea, and it can't get up from there: " + s.why() + ".";
+            save.run();
+            return null;
+        }
+        if (did(What.SEA_UP)) return finish("Through the nether. It flies the rest to the mark");
+        if (did(What.ONWARD)) {
+            // It may have fallen into the water again.
+            if (!failed(work)) return null;
+            return work != Work.NEVER && ++seaTries < TRIES ? up : null;
+        }
+        return up;
+    }
+
     private Do out(Seen s, Work work) {
         if (did(What.DIG_UP)) {
             if (work == Work.BUSY) return last;
@@ -798,6 +830,12 @@ public final class Trip {
             bad = 0;
             Do other = s.nether() ? narrow(s, v) : null;
             return other != null ? other : new Do(What.STEP_OUT, v.out(), 0, 0, "Stepping out of the portal " + where);
+        }
+        if (seaUp && v.how() == How.CAVE && v.sea() && !s.nether() && !saved.noSea && v.out() != null && bad >= SURE - 1) {
+            bad = 0;
+            saved.under = v.out();
+            save.run();
+            return new Do(What.SEA_UP, v.out(), 0, 0, "Going up through the sea");
         }
         // The sea would come in.
         if (v.how() == How.CAVE && !v.sea() && !s.nether() && !saved.noWayUp && bad >= SURE - 1) {
