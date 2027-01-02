@@ -23,26 +23,26 @@ In the branch `website`, which comes into `main` together with `sky-portal`.
 - [x] The goal on the map, with what is left. Also during a nether trip, which the website can end now.
 - [x] The current job in words and on the map, with how long a round or a lane takes.
 - [x] Every colour on the map can be changed.
-- [ ] **Older days**, not only today: blocks, finds, elytras and rockets.
+- [x] **Older days**, not only today: blocks, finds, elytras and rockets.
 
 ## Nether trips
 
-- [ ] **Save the spiral.** A trip replaces the task that was flown before. It should be kept, with a command and a button to go on with it.
-- [ ] **Get obsidian from ender chests.** When a trip is started with too little obsidian, it lands in the overworld, puts down an ender chest it carries, mines it for 8 obsidian, and does that again until it has enough. The list of what a trip needs should count the ender chests too. Nothing there yet.
-- [ ] **Look further out, never fly back to the start.** When there is no good place for the second portal near the mark, it tries places further away and flies the rest. When none works, it logs out. Now it can fly all the way back.
+- [x] **Save the spiral.** A trip replaces the task that was flown before. It should be kept, with a command and a button to go on with it.
+- [x] **Get obsidian from ender chests.** When a trip is started with too little obsidian, it lands in the overworld, puts down an ender chest it carries, mines it for 8 obsidian, and does that again until it has enough. The list of what a trip needs should count the ender chests too. Nothing there yet.
+- [x] **Look further out, never fly back to the start.** When there is no good place for the second portal near the mark, it tries places further away and flies the rest. When none works, it logs out. Now it can fly all the way back.
 - [ ] **Up from under the sea.** When the portal comes out in a cave below the sea, first dig up, swim to the top and take off. Written on `climb`, but off, and not tested enough.
-- [ ] **Remember nether land on disk**, use it for better ways, and show it on the website. Now it forgets what it saw when a new trip begins or the program stops.
+- [x] **Remember nether land on disk**, use it for better ways, and show it on the website. Now it forgets what it saw when a new trip begins or the program stops.
 
 ## Hunting
 
 - [ ] **A base finder in the nether.** Follow trails there, and check the places where a portal was probably used to skip ahead: more land loaded around one spot, also when the trail goes on. It notes what it finds and goes on.
-- [ ] **Skip what is already searched.** A new spiral, lanes or box leaves out the land it has searched before: it ends a lane early, or begins it later, when all of what is left there is known. Crossing a small known piece is fine when going around it would take longer. A narrow trail through unknown land doesn't count as searched. The time it says before the start counts only what is left, and a switch turns this off to search everything again. That matters when it comes back after a long time, because somebody may have built there since. So land that was seen too long ago should count as new again.
-- [ ] **Circle around a find once**, to see all of it, and then go on.
-- [ ] **Say what a find is**: a farm, a ruin, a stash or a big base. Now there are stashes and bases, each normal or big, with the reasons.
-- [ ] **Fewer false finds.** Each find gets a score for how sure it is, and Discord only hears about the surer ones. The rest stays on the website.
-- [ ] **Never forget a split.** When it is sent to a trail far away, the old splits stay in a file, but nothing reads that file again.
-- [ ] **One map of all trails**: splits, ends, portals and what was already looked at.
-- [ ] **Show nether portals** that it flies past on the map.
+- [x] **Skip what is already searched.** A new spiral, lanes or box leaves out the land it has searched before: it ends a lane early, or begins it later, when all of what is left there is known. Crossing a small known piece is fine when going around it would take longer. A narrow trail through unknown land doesn't count as searched. The time it says before the start counts only what is left, and a switch turns this off to search everything again. That matters when it comes back after a long time, because somebody may have built there since. So land that was seen too long ago should count as new again.
+- [x] **Circle around a find once**, to see all of it, and then go on.
+- [x] **Say what a find is**: a farm, a ruin, a stash or a big base. Now there are stashes and bases, each normal or big, with the reasons.
+- [x] **Fewer false finds.** Each find gets a score for how sure it is, and Discord only hears about the surer ones. The rest stays on the website.
+- [x] **Never forget a split.** When it is sent to a trail far away, the old splits stay in a file, but nothing reads that file again.
+- [x] **One map of all trails**: splits, ends, portals and what was already looked at.
+- [x] **Show nether portals** that it flies past on the map.
 - [ ] **A queue of tasks**, one after the other, such as a box, then a spiral somewhere else, then a trail. Add, move and remove them on the website and with commands, also while it flies. Now there is one at a time, and a box that is done goes on with lanes beside it.
 - [ ] **Pick the next place by itself** when a task is done, nothing waits in the queue and the supplies are enough. It can start from the suggestions it makes already, says on Discord what it chose and why, and can be turned off. Mostly it decides itself, and it asks on Discord when it is stuck.
 
@@ -54,14 +54,14 @@ Whether the base finder or the highways come first is decided later.
 
 ## Staying alive
 
-- [ ] **Switches for the tricks a server may stop.** Turn saving the elytra with the chestplate, and portals in the air, on and off from the website and Discord. Now that is only in the config file. Say it once on Discord when one of them has stopped working, and count the estimates without it.
-- [ ] **Low supplies in the overworld:** land somewhere safe, log out, and say so on Discord. Now Discord gets a warning, and it logs out in the air when the elytras are used up. In the nether it already lands first.
-- [ ] **Record every bad moment**: kicks, lost glides, damage and danger log-outs, with what it was trying to do. Without coordinates. Being moved back by the server is recorded already.
+- [x] **Switches for the tricks a server may stop.** Turn saving the elytra with the chestplate, and portals in the air, on and off from the website and Discord. Now that is only in the config file. Say it once on Discord when one of them has stopped working, and count the estimates without it.
+- [x] **Low supplies in the overworld:** land somewhere safe, log out, and say so on Discord. Now Discord gets a warning, and it logs out in the air when the elytras are used up. In the nether it already lands first.
+- [x] **Record every bad moment**: kicks, lost glides, damage and danger log-outs, with what it was trying to do. Without coordinates. Being moved back by the server is recorded already.
 - [ ] Play such a recording back in a test, so the same mistake can't come back.
 
 ## Testing
 
-- [ ] **Compare versions.** Before an update, measure on the same made-up worlds whether it flies and follows trails better or worse than the version before.
+- [x] **Compare versions.** Before an update, measure on the same made-up worlds whether it flies and follows trails better or worse than the version before.
 
 ## Control from other programs
 
