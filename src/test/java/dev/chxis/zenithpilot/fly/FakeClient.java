@@ -227,8 +227,9 @@ final class FakeClient {
         }
     }
 
-    /** Everything is written, so the folder can go. */
+    /** Everything is written, so the folder can go. The threads for files keep the module alive, so the ticks it remembers go here. */
     void end() {
+        fly.witness().stop();
         ((Disk) get(fly.ground(), "disk")).awaitDone();
         ((Disk) get(fly.tripWork(), "disk")).awaitDone();
         recorded();
