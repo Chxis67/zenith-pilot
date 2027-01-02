@@ -1456,7 +1456,7 @@ public final class GroundWork extends Module implements Sky {
         return switch (sea.state()) {
             case WORKING -> true;
             // At the surface it can breathe when it comes back.
-            case FAILED -> swims() ? leave(sea.why() + ". It is in the water at the surface of the sea", 0) : finished(Work.FAILED, sea.why());
+            case FAILED -> swims() ? leave(sea.why() + ". It is in the water", 0) : finished(Work.FAILED, sea.why());
             case DONE -> finished(Work.DONE, "It is up at the surface of the sea.");
         };
     }

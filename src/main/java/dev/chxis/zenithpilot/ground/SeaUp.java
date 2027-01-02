@@ -169,6 +169,8 @@ public final class SeaUp {
         settled = g.answered(number) || unanswered > NO_ANSWER;
         if (state != State.WORKING) return Act.still(g);
         Cell feet = Walk.at(g, g.x(), g.y(), g.z());
+        // After a disconnect: with a roof over it, it isn't in the sea yet but in the step beside the hole, and the water has come in there.
+        if (step == null && back == null && g.at(feet) == Kind.WATER && g.at(feet.up(2)).full() && g.at(feet.up(-1)).full() && poured(g, feet)) step = feet;
         // Its head can be in the water there too, until the hole is free.
         if (swims(g, feet) && !feet.equals(step)) return swim(g, feet, now);
         boolean stands = g.onGround() && Walk.stands(g) && g.at(feet) != Kind.WATER;
@@ -246,7 +248,9 @@ public final class SeaUp {
         // For the surface. While it swims nothing can be moved in the bag.
         if (!g.hold(Stuff.FILLER)) return Act.still(g);
         if (now.foe) return giveUp(g, "something dangerous swims there");
-        if (now.breath < BREATH || !now.well) return ++waited > WAITS ? giveUp(g, "it couldn't get its breath and its health back") : Act.still(g);
+        // With its own head in the water there is no air to wait for, so it goes while it has enough for the way up.
+        boolean under = g.at(Cell.at(g.x(), g.eye(), g.z())) == Kind.WATER && (top - g.eye()) / RISES < now.breath - SPARE;
+        if (now.breath < BREATH && !under || !now.well) return ++waited > WAITS ? giveUp(g, "it couldn't get its breath and its health back") : Act.still(g);
         if (++turned > STUCK * 4) return giveUp(g, "it couldn't get into the water");
         return toward(g, in, true);
     }
@@ -300,6 +304,8 @@ public final class SeaUp {
         }
         double up = top < 0 ? Double.POSITIVE_INFINITY : top - g.eye(), low = step == null ? Double.POSITIVE_INFINITY : g.y() - step.y();
         boolean blocked = top < 0 || ticks - since > STUCK, late = up / RISES > now.breath - SPARE / 3;
+        // It knows no way down, and the way up is closed.
+        if (step == null && ticks - since > FLOATS) return failed(g, "it can't get up through the water");
         // Whatever is nearer has air.
         if (now.flees) return up / RISES <= low / SINKS ? toward(g, column, true) : sink(g, feet, now);
         if ((blocked || late || now.foe) && low / SINKS < (blocked ? now.breath : up / RISES)) {

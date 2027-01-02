@@ -218,6 +218,26 @@ class SeaUpTest {
     }
 
     /** Hurt somewhere in the water it goes to whatever air is nearer. After a login it doesn't know the way down, so it looks for it. */
+    /** More sand came down than the hole has room for, the water came in over it, and then it was disconnected. */
+    @Test void goesOnFromAStepFullOfWater() {
+        Blocks b = new Blocks() {
+            @Override public Kind at(int x, int y, int z) {
+                if (Math.abs(x) > WIDE || Math.abs(z) > WIDE) return Kind.UNKNOWN;
+                if (x == 0 && z == 0 && (y == 43 || y == 44)) return Kind.WATER;
+                if (x == 0 && z == 1) return y >= TOP ? Kind.AIR : y >= 44 ? Kind.WATER : y >= 40 ? Kind.GRAVEL : Kind.GROUND;
+                return y >= TOP ? Kind.AIR : y >= 46 ? Kind.WATER : Kind.GROUND;
+            }
+            @Override public int top(int x, int z) { return Math.abs(x) > WIDE || Math.abs(z) > WIDE ? Integer.MIN_VALUE : TOP; }
+        };
+        World w = new World(b, new Random(1));
+        w.falls = w.sea = true;
+        w.bag.put(Stuff.FILLER, 10);
+        w.stand(0.5, 43, 0.5);
+        SeaUp s = new SeaUp(new Cell(0, 30, 0), c -> true, 6);
+        for (int t = 0; t < 2000 && s.state() == SeaUp.State.WORKING; t++) w.run(s.tick(w, true, new SeaUp.Now(w.breath, true, true, false, false)));
+        assertEquals(SeaUp.State.DONE, s.state(), s.doing() + ": " + s.why() + ", at " + w.x + " " + w.y + " " + w.z + around(w));
+    }
+
     @Test void fleesToTheNearestAir() {
         int up = 0, down = 0;
         for (int run = 0; run < RUNS; run++) {
