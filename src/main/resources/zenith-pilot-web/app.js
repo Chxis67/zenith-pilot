@@ -1205,6 +1205,7 @@ async function enter() {
     map = new MapView($('map'), {
       moved: () => { if (map) { showScale(); routeSoon(); } },
       dragged: () => { if (following) follow(false); },
+      following: () => following,
       cursor: (x, z) => $('cursor').textContent = `${number(x)}, ${number(z)}`,
       picked: place,
       pickedLead: leadCard,

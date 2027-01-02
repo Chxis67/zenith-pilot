@@ -55,8 +55,10 @@ input[type=number] { width: 92px; }
 input[type=color] { width: 34px; height: 28px; min-height: 0; padding: 2px; border-radius: 7px; cursor: pointer; flex: none; }
 #colors-reset { clear: both; width: 100%; margin-top: 8px; }
 
-#map-buttons { position: absolute; right: 12px; bottom: 40px; display: grid; gap: 8px; }
+#map-buttons { position: absolute; right: 12px; bottom: 40px; display: grid; justify-items: end; gap: 8px; }
 #map-buttons button { width: 44px; height: 44px; padding: 0; font-size: 22px; line-height: 1; display: grid; place-items: center; }
+#map-buttons #follow[aria-pressed=false] { width: auto; justify-self: end; grid-auto-flow: column; gap: 7px; padding: 0 12px; font-size: 14px; font-weight: 600; background: var(--rose-strong); border-color: var(--rose-strong); }
+#follow[aria-pressed=true] span { display: none; }
 #map-buttons svg { fill: none; stroke: currentColor; stroke-width: 2; }
 #map-foot { position: absolute; left: 12px; bottom: 10px; display: flex; gap: 16px; font-size: 13px; color: var(--text); text-shadow: 0 0 4px #000, 0 0 2px #000; pointer-events: none; font-variant-numeric: tabular-nums; }
 #scale { border-bottom: 2px solid var(--text); text-align: center; }
@@ -162,15 +164,19 @@ footer { margin-top: auto; display: flex; flex-wrap: wrap; align-items: center; 
 
 @media (max-width: 760px) {
   #site { grid-template-columns: none; grid-template-rows: minmax(0, 1fr) auto; }
-  #panel { border-left: 0; border-top: 1px solid var(--line); max-height: 72dvh; padding: 12px 14px calc(12px + env(safe-area-inset-bottom)); gap: 10px; }
+  #panel { border-left: 0; border-top: 1px solid var(--line); max-height: 50dvh; padding: 12px 14px calc(12px + env(safe-area-inset-bottom)); gap: 10px; }
   #more { display: block; }
-  #panel:not(.open) #rest { display: none; }
+  #panel.open { max-height: 66dvh; }
+  #panel:not(.open) :is(#rest, #job-more, #job-skip, #kept) { display: none; }
   #panel:not(.open) #stats div:nth-child(n+5) { display: none; }
   #panel:not(.open) #doing { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   dl div { padding: 6px 10px; }
   #panel:not(.open) #stats { grid-template-columns: repeat(4, auto); }
   button, select, input { min-height: 44px; }
   input, select { font-size: 16px; }
+  /* Two fingers zoom here, so the map gets the room */
+  #map-buttons :is(#zoom-in, #zoom-out) { display: none; }
+  #map-buttons { right: 8px; bottom: 36px; }
   #map-top { inset: 8px; gap: 6px; }
   #map-top button { padding: 0 11px; }
   #hint { top: 110px; left: 8px; }

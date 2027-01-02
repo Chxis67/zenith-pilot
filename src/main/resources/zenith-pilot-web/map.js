@@ -91,9 +91,12 @@ class MapView {
     this.moved();
   }
 
+  /** The room that the buttons take on each side. */
+  margins() { return {left: 24, right: 72, top: this.width < 500 ? 116 : 70, bottom: 56}; }
+
   /** Everything from here to there in view, with room for the buttons. */
   fit(x1, z1, x2, z2) {
-    const left = 24, right = 72, top = this.width < 500 ? 116 : 70, bottom = 56;
+    const {left, right, top, bottom} = this.margins();
     const scale = Math.min(MapView.FURTHEST, Math.max((x2 - x1) / Math.max(80, this.width - left - right), (z2 - z1) / Math.max(80, this.height - top - bottom), 1));
     this.goTo((x1 + x2) / 2 + (right - left) / 2 * scale, (z1 + z2) / 2 - (top - bottom) / 2 * scale, scale);
   }
@@ -427,12 +430,31 @@ class MapView {
     this.g.globalAlpha = 1;
   }
 
+  /** Where an account outside the map is shown: at the edge, on the way to it. Null when it is in view. */
+  edge(px, py) {
+    if (px >= 0 && py >= 0 && px <= this.width && py <= this.height) return null;
+    const {left, right, top, bottom} = this.margins();
+    const x = (left + this.width - right) / 2, y = (top + this.height - bottom) / 2, dx = px - x, dy = py - y;
+    const wide = Math.max(10, (this.width - left - right) / 2), high = Math.max(10, (this.height - top - bottom) / 2);
+    const part = Math.min(wide / Math.abs(dx || 1e-9), high / Math.abs(dy || 1e-9));
+    return {x: x + dx * part, y: y + dy * part, turn: Math.atan2(dx, -dy)};
+  }
+
   drawAccount(a) {
-    const g = this.g;
+    const g = this.g, px = this.toX(a.x), py = this.toY(a.z), edge = this.edge(px, py);
     g.save();
-    g.translate(this.toX(a.x), this.toY(a.z));
-    // Yaw 0 looks south, and the arrow is drawn looking north.
-    g.rotate((a.yaw + 180) * Math.PI / 180);
+    g.translate(edge ? edge.x : px, edge ? edge.y : py);
+    if (edge) {
+      g.beginPath();
+      g.arc(0, 0, 21, 0, 7);
+      g.fillStyle = 'rgba(22,24,31,.92)';
+      g.fill();
+      g.lineWidth = 2;
+      g.strokeStyle = this.colors.bot;
+      g.stroke();
+    }
+    // Yaw 0 looks south, and the arrow is drawn looking north. At the edge it points to where the account is.
+    g.rotate(edge ? edge.turn : (a.yaw + 180) * Math.PI / 180);
     g.beginPath();
     g.moveTo(0, -13);
     g.lineTo(9, 10);
@@ -526,6 +548,11 @@ class MapView {
         const was = Math.hypot(before.x - other.x, before.y - other.y), is = Math.hypot(now.x - other.x, now.y - other.y);
         const mx = (now.x + other.x) / 2, my = (now.y + other.y) / 2;
         this.pointers.set(e.pointerId, now);
+        // While it follows the account, two fingers only zoom and the account stays in the middle.
+        if (this.events.following?.()) {
+          this.zoom(was / Math.max(is, 1));
+          return;
+        }
         this.x -= (now.x - before.x) / 2 * this.scale;
         this.z -= (now.y - before.y) / 2 * this.scale;
         this.events.dragged?.();
