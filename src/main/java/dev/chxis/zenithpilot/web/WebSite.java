@@ -331,6 +331,7 @@ public final class WebSite {
             case "stop-trip" -> pilot.stopTrip();
             case "swap" -> pilot.saveElytra(on(b));
             case "circle" -> tasks.circleFinds(on(b));
+            case "discord-from" -> tasks.discordFrom((int) number(b, "score", 0, 100));
             case "airplace" -> pilot.airPortals(on(b));
             case "skip" -> tasks.skip(on(b));
             case "skip-now" -> tasks.skipNow(on(b));
@@ -432,7 +433,7 @@ public final class WebSite {
         job(out, s);
         kept(out);
         out.put("trip", pilot.trip()).put("tripInNether", pilot.inTheNether()).put("swap", pilot.savesElytra()).put("airplace", pilot.airPortals());
-        out.put("circle", tasks.circlesFinds()).put("round", tasks.round());
+        out.put("circle", tasks.circlesFinds()).put("round", tasks.round()).put("discordFrom", tasks.discordFrom());
         out.put("netherFrom", tasks.netherFrom()).put("skip", tasks.skips()).put("searchedFor", tasks.searchedFor());
         out.put("mapMegabytes", map.megabytes()).put("mapFull", map.isFull());
         List<Finds.Find> all = finds.all();
@@ -548,7 +549,7 @@ public final class WebSite {
         List<Finds.Find> all = finds.all();
         for (Finds.Find f : all.subList(Math.max(0, all.size() - FINDS), all.size())) {
             list.addObject().put("time", f.time()).put("dimension", SavedWorldMap.dimension(f.dimension())).put("x", f.x()).put("y", f.y()).put("z", f.z())
-                .put("title", f.title()).put("why", f.why()).put("big", f.big());
+                .put("title", f.title()).put("why", f.why()).put("big", f.big()).put("score", f.score());
         }
         return out;
     }

@@ -58,7 +58,7 @@ class WebSiteTest {
         WebSettings settings = WebSettings.load(folder);
         password = Files.readString(folder.resolve(WebSettings.PASSWORD_FILE)).trim();
         PilotState state = new PilotState("Tester", true, true, 30, false, true, false, "minecraft:overworld", 100.123, Double.NaN, 100, 0, 30, 20, 20, 5, 400, 100, 1, "Testing", null);
-        List<Finds.Find> finds = List.of(new Finds.Find(5, "overworld", 1, 2, 3, "<b>Stash</b>", "why", true));
+        List<Finds.Find> finds = List.of(new Finds.Find(5, "overworld", 1, 2, 3, "<b>Stash</b>", "why", true, 65));
         map = new SavedWorldMap(folder.resolve("map"), 100, () -> new PilotState("Tester", true, false, 0, false, true, false, "overworld", 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, "", null), () -> null, () -> finds);
         SavedWorldMapTest.fill(map);
         map.close();
@@ -166,6 +166,16 @@ class WebSiteTest {
         assertEquals(List.of("split 4"), asked);
         for (String bad : List.of("", ",\"number\":\"4\"", ",\"number\":0", ",\"number\":1e12")) assertEquals(400, send(post("/api/do", "{\"do\":\"split\"" + bad + "}").header("Cookie", cookie)).statusCode(), bad);
         assertEquals(401, send(post("/api/do", "{\"do\":\"split\",\"number\":4}")).statusCode());
+    }
+
+    @Test void whatDiscordHearsAbout() throws Exception {
+        String cookie = login();
+        assertEquals(40, json(send(to("/api/state").header("Cookie", cookie))).path("discordFrom").asInt());
+        assertEquals(65, json(send(to("/api/finds").header("Cookie", cookie))).path("finds").get(0).path("score").asInt());
+        assertTrue(json(send(post("/api/do", "{\"do\":\"discord-from\",\"score\":60}").header("Cookie", cookie))).path("ok").asBoolean());
+        assertEquals(List.of("discord from 60"), asked);
+        for (String bad : List.of("", ",\"score\":\"4\"", ",\"score\":-1", ",\"score\":101")) assertEquals(400, send(post("/api/do", "{\"do\":\"discord-from\"" + bad + "}").header("Cookie", cookie)).statusCode(), bad);
+        assertEquals(401, send(post("/api/do", "{\"do\":\"discord-from\",\"score\":60}")).statusCode());
     }
 
     @Test void roundsAroundFinds() throws Exception {
@@ -528,6 +538,8 @@ class WebSiteTest {
             @Override public Answer followSplit(int number) { return ok("split " + number); }
             @Override public Answer circleFinds(boolean on) { return ok("circle " + on); }
             @Override public boolean circlesFinds() { return true; }
+            @Override public int discordFrom() { return 40; }
+            @Override public Answer discordFrom(int score) { return ok("discord from " + score); }
             @Override public String round() { return "Flying once around the stash"; }
             @Override public boolean isLoggedOut() { return true; }
             @Override public long backAt() { return 1234; }

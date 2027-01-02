@@ -187,9 +187,11 @@ public final class Demo {
         };
         look.run();
         List<Finds.Find> finds = List.of(
-            new Finds.Find(begin - 7_200_000, "overworld", 1400, 64, 640, "Stash", "38 shulker boxes and 12 chests close together", true),
-            new Finds.Find(begin - 3_600_000, "overworld", -880, 71, -320, "Small stash", "6 double chests", false),
-            new Finds.Find(begin - 600_000, "overworld", 1450, 70, -950, "Base", "Beacon, 4 beds and 20 furnaces", true));
+            new Finds.Find(begin - 7_200_000, "overworld", 1400, 64, 640, "Big stash", "chests: 12, shulker boxes: 38. 38 shulker boxes (limit 5). No natural structure recognised here. Called a stash, because it is mostly storage. Score 100 of 100 (enough storage 50, shulker boxes 20, three times the limit 30)", true, 100),
+            new Finds.Find(begin - 3_600_000, "overworld", -880, 71, -320, "Maybe a stash", "chests: 21, barrels: 2. The blocks look like a village, and only a few containers don't fit. 6 more chests than a village generates (at most about 15). Score 20 of 100 (a few containers too many for a natural structure 20)", false, 20),
+            new Finds.Find(begin - 2_400_000, "overworld", 300, 70, 900, "Farm", "farmland: 250. Enough farmland (farmland: 250; limit 200). Called a farm, because it is mostly pistons, observers, slime or farmland. Score 30 of 100 (enough blocks of players 30)", false, 30),
+            new Finds.Find(begin - 1_200_000, "overworld", -300, 70, 900, "Ruin", "anvils: 2. Enough valuable blocks (anvils: 2; limit 2). Called a ruin, because there are blocks of a home but no chest, barrel, shulker box or ender chest. Score 50 of 100 (enough blocks of players 30, enough of them never generate 20)", false, 50),
+            new Finds.Find(begin - 600_000, "overworld", 1450, 70, -950, "Big base", "Found before there were scores", true));
         SavedWorldMap map = new SavedWorldMap(mapFolder, 10_000, () -> state[0], () -> plan(flown, begin), () -> finds);
         map.start();
         Files.write(folder.resolve("discord.png"), map.picture("overworld", 0, 0, 6000, 900));
@@ -257,7 +259,12 @@ public final class Demo {
                 double blocks = Math.hypot(goal[0][0] - s.x() * by, goal[0][1] - s.z() * by);
                 return new Goal("minecraft:overworld", goal[0][0], goal[0][1], blocks, trip[0] == null ? blocks / SPEED : dev.chxis.zenithpilot.core.NetherTrip.usualSeconds(blocks, by == 8), mode.equals("waiting"));
             }
-            private int from = 30_000;
+            private int from = 30_000, score = 40;
+            @Override public int discordFrom() { return score; }
+            @Override public Answer discordFrom(int score) {
+                this.score = score;
+                return ok("Discord hears about finds with a score of " + score + " or more. The rest is only in the list of finds.");
+            }
             @Override public int netherFrom() { return from; }
             @Override public Answer netherFrom(int blocks) {
                 if (blocks < 30_000) return new Answer(false, "Give a number of blocks from 30,000 on. Shorter trips through the nether are refused.");
