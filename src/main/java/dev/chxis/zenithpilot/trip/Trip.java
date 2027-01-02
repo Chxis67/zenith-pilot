@@ -793,6 +793,12 @@ public final class Trip {
             saved.back = false;
             return new Do(What.DIG_UP, s.verdict().out(), 0, 0, "Digging up, because it can't go back");
         }
+        // The same under the sea. What swam there may be gone by now.
+        if (did(What.BACK) && failed(work) && saved.leg == Leg.OUT && saved.noSea && s.verdict() != null && s.verdict().how() == How.CAVE && s.verdict().sea() && s.verdict().out() != null && ++seaTries < TRIES) {
+            saved.back = saved.noSea = false;
+            saved.under = s.verdict().out();
+            return new Do(What.SEA_UP, saved.under, 0, 0, "Going up through the sea, because it can't go back");
+        }
         if (did(What.BACK)) {
             if (!failed(work)) return last;
             // The place is good, only narrow. So it goes on trying to fly out.

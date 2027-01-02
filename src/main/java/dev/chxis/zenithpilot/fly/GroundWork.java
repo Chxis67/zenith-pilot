@@ -1486,7 +1486,15 @@ public final class GroundWork extends Module implements Sky {
     private boolean swimmers() {
         // What an elder guardian does.
         return CACHE.getPlayerCache().getThePlayer().getPotionEffectMap().containsKey(Effect.MINING_FATIGUE)
-            || CACHE.getEntityCache().getEntities().values().stream().anyMatch(e -> Math.hypot(Math.hypot(e.getX() - x(), e.getZ() - z()), e.getY() - y()) < (SWIM.contains(e.getEntityType()) ? SWIMMERS : e.getEntityType() == EntityType.PUFFERFISH ? PRICKS : 0));
+            || CACHE.getEntityCache().getEntities().values().stream().anyMatch(e -> Math.hypot(Math.hypot(e.getX() - x(), e.getZ() - z()), e.getY() - y()) < tooNear(e));
+    }
+    /** What swims in a cave below the closed step doesn't get into the sea. */
+    private double tooNear(Entity e) {
+        if (e.getEntityType() == EntityType.PUFFERFISH) return PRICKS;
+        if (!SWIM.contains(e.getEntityType()) || !swims() && e.getY() < y() - PRICKS) return 0;
+        // One without a trident has to come close, and it is slower than the way up.
+        var hand = ((EntityLiving) e).getEquipment().get(EquipmentSlot.MAIN_HAND);
+        return swims() && e.getEntityType() == EntityType.DROWNED && (hand == null || hand.getId() != ItemRegistry.TRIDENT.id()) ? SWIMMERS / 2 : SWIMMERS;
     }
 
     private boolean digging() {

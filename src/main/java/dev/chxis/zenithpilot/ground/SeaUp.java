@@ -35,7 +35,7 @@ public final class SeaUp {
     static final int DEEPEST = 32;
     /** Sand and gravel that lies on the floor and comes down first. */
     private static final int LOOSE = 5, PIT = 3, BY_HAND = 2;
-    private static final int BREATH = 300, SPARE = 60, WAITS = 1200, FLOATS = 400, POURS = 200, STUCK = 40, NO_ANSWER = 40, LOGIN = 60, LONGEST_BACK = 3600, LONGEST_UP = 12_000, SIDE = 60;
+    private static final int BREATH = 300, SPARE = 60, WAITS = 3600, FLOATS = 400, POURS = 200, STUCK = 40, NO_ANSWER = 40, LOGIN = 60, LONGEST_BACK = 3600, LONGEST_UP = 12_000, SIDE = 60, AGAIN = 2, FALLS = 25;
     /** Blocks in a tick, slower than it really is. */
     private static final double RISES = 0.13, SINKS = 0.1;
     private static final double BESIDE = 0.15;
@@ -50,7 +50,9 @@ public final class SeaUp {
     private Side side;
     private int pit;
     private final List<Cell> closed = new ArrayList<>();
-    private int waited, poured, floated, turned, ticks, tries;
+    /** Closed steps that it has left for another one. They are on the way back down. */
+    private final List<Cell> left = new ArrayList<>();
+    private int waited, poured, rests, floated, turned, ticks, tries, again;
     private double highest = Double.NEGATIVE_INFINITY;
     private double from;
     private int since, number, unanswered, pressed;
@@ -68,7 +70,8 @@ public final class SeaUp {
      */
     public SeaUp(Cell door, Predicate<Cell> room, int pace) {
         this.door = door;
-        this.room = room;
+        // A hole in a step that it has left would close the way back down.
+        this.room = c -> room.test(c) && left.stream().noneMatch(l -> l.x() == c.x() && l.z() == c.z());
         this.pace = pace;
         hands = new WayOut(pace);
     }
@@ -231,13 +234,15 @@ public final class SeaUp {
         Act middle = digs ? middle(g, feet) : null;
         if (middle != null) return middle;
         for (int up = 1; up >= (shut ? -pit : 0); up--) if (g.at(in.up(up)).full()) {
-            poured = 0;
+            poured = rests = 0;
             return hand(g, hands.dig(g, in.up(up)), "it couldn't dig the hole");
         }
         if (shut && waits(in.up(2))) return Act.still(g);
         if (shut) return hand(g, hands.dig(g, in.up(2)), "it couldn't open the floor of the sea");
         int top = surface(g, in.x(), in.y(), in.z());
         if (top < 0) return ++poured > POURS ? giveUp(g, "the sea didn't come in as it should") : Act.still(g);
+        // What lay on the floor may still come down, and it would be in there with it.
+        if (++rests < FALLS) return Act.still(g);
         // For the surface. While it swims nothing can be moved in the bag.
         if (!g.hold(Stuff.FILLER)) return Act.still(g);
         if (now.foe) return giveUp(g, "something dangerous swims there");
@@ -389,18 +394,33 @@ public final class SeaUp {
             if (!g.at(in.up(1)).full()) return backHand(g, hands.close(g, in.up(1)));
             if (g.at(feet) == Kind.WATER || g.at(in) == Kind.WATER) return Act.still(g); // it runs dry
             side = null;
+            // Here it is safer than on the long way down. What swam there goes away, and somewhere beside this the water may be free.
+            if (g.at(in.up(2)) == Kind.WATER && again++ < AGAIN) {
+                left.add(feet);
+                back = null;
+                step = pad = null;
+                tries = turned = waited = rests = 0;
+                return Act.still(g);
+            }
         }
         if (feet.equals(door)) return failed(g, back);
         // The server may put back what it has just dug, and then it would stand in that.
         Cell to = next(g, feet, door);
+        if (to == null && closed.stream().noneMatch(c -> g.at(c).full() && beside(feet, c))) {
+            left.remove(feet);
+            if (!left.isEmpty()) to = next(g, feet, left.getLast());
+            // After a disconnect it only sees that the steps go on behind there.
+            if (to == null) for (Side s : Side.FLAT) {
+                Cell c = feet.to(s);
+                if (g.at(c).full() && behind(g, c, feet) && !wet(g, c) && !wet(g, c.up(1))) closed.addAll(List.of(c.up(1), c));
+            }
+        }
         if (to != null) {
-            if (feet.equals(step) && !settled) return Act.still(g);
+            if (!settled) return Act.still(g);
             if (to.y() > feet.y()) hop = to;
             return Walk.to(g, to, feet);
         }
-        // After a disconnect it only sees that the steps go on behind there.
-        if (closed.isEmpty()) for (Side s : Side.FLAT) if (g.at(feet.to(s)).full() && behind(g, feet.to(s), feet)) closed.addAll(List.of(feet.to(s).up(1), feet.to(s)));
-        for (Cell c : closed) if (g.at(c).full() && feet.distance(c) < 3) {
+        for (Cell c : closed) if (g.at(c).full() && beside(feet, c)) {
             Act middle = middle(g, feet);
             return middle != null ? middle : waits(c) ? Act.still(g) : backHand(g, hands.dig(g, c));
         }
@@ -413,6 +433,8 @@ public final class SeaUp {
         for (Side s : Side.FLAT) if (!c.to(s).equals(from) && b.at(c.to(s)).free()) return true;
         return false;
     }
+
+    private static boolean beside(Cell feet, Cell c) { return Math.abs(c.x() - feet.x()) + Math.abs(c.z() - feet.z()) == 1 && (c.y() == feet.y() || c.y() == feet.y() + 1); }
 
     private Act backHand(Game g, Act act) {
         if (hands.state() != WayOut.State.FAILED) return act;

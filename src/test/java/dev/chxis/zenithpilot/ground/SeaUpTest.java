@@ -160,17 +160,29 @@ class SeaUpTest {
         }
     }
 
-    /** Ice closes the water above it. It goes back to the last step, closes the sea out and is back beside the portal. */
+    /** Ice closes the water above it. It goes back to the last step, shuts the sea out and tries beside that. With ice everywhere it is back beside the portal at the end. */
     @Test void goesBackBelowIce() {
+        for (int wide : new int[] {1, 24}) {
+            World w = new World(flat(), new Random(1));
+            SeaUp s = swimming(w);
+            Cell c = Walk.at(w, w.x, w.y, w.z);
+            for (int dx = -wide; dx <= wide; dx++) for (int dz = -wide; dz <= wide; dz++) w.set(new Cell(c.x() + dx, TOP - 1, c.z() + dz), Kind.ICE);
+            goOn(w, s);
+            assertEquals(wide == 1 ? SeaUp.State.DONE : SeaUp.State.FAILED, s.state(), s.doing() + around(w));
+            if (wide > 1) assertEquals(new Cell(0, 30, 0), Walk.feet(w), s.why() + around(w));
+            assertTrue(w.least > 60, "breath " + w.least);
+        }
+    }
+
+    /** Something swims there while it is in the water, and is gone later. It waits in the closed step instead of going all the way back. */
+    @Test void triesAgainWhenItIsGone() {
         World w = new World(flat(), new Random(1));
         SeaUp s = swimming(w);
-        Cell c = Walk.at(w, w.x, w.y, w.z);
-        for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) w.set(new Cell(c.x() + dx, TOP - 1, c.z() + dz), Kind.ICE);
-        goOn(w, s);
-        assertEquals(SeaUp.State.FAILED, s.state(), s.doing() + around(w));
-        assertEquals("something was in the way in the water", s.why());
-        assertEquals(new Cell(0, 30, 0), Walk.feet(w), around(w));
-        assertTrue(w.least > 60, "breath " + w.least);
+        for (int t = 0; t < 8000 && s.state() == SeaUp.State.WORKING; t++) {
+            w.run(s.tick(w, true, new SeaUp.Now(w.breath, true, true, t > 20 && t < 1500, false)));
+            if (t > 200 && t < 1400) assertTrue(w.at(Cell.at(w.x, w.eye(), w.z)) != Kind.WATER, s.doing() + around(w));
+        }
+        assertEquals(SeaUp.State.DONE, s.state(), s.why() + around(w));
     }
 
     /** The way back down isn't only steps down: a cave can go up again in between. */
