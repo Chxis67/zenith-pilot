@@ -180,7 +180,12 @@ public final class FlightTasks implements Tasks {
                 + (now == null ? "No task, flying straight on" : now.describe());
     }
 
-    @Override public synchronized Answer goThroughNether(double x, double z, There there) {
+    @Override public Answer goThroughNether(double x, double z, There there) {
+        ready(x, z, there);
+        return goThroughNetherNow(x, z, there);
+    }
+
+    private synchronized Answer goThroughNetherNow(double x, double z, There there) {
         Answer wrong = check(false, x, z, there);
         if (wrong != null) return wrong;
         String why = pilot.refuseTrip(x, z);
@@ -212,7 +217,12 @@ public final class FlightTasks implements Tasks {
         return way == null ? Choice.NONE : Choice.of(way, NetherTrip.from(s, items, x, z, pilot.totemsNeeded()), pilot.refuseTrip(x, z), netherFrom(), Times::text);
     }
 
-    @Override public synchronized Answer travel(double x, double z, There there, boolean nether) {
+    @Override public Answer travel(double x, double z, There there, boolean nether) {
+        ready(x, z, there);
+        return travelNow(x, z, there, nether);
+    }
+
+    private synchronized Answer travelNow(double x, double z, There there, boolean nether) {
         Choice now = choose(x, z);
         if (now.nether() != nether) return no("Nothing has started, because the best way has just changed. " + now.why());
         Answer a = nether ? goThroughNether(x, z, there) : flyTo(x, z, there);
@@ -222,7 +232,12 @@ public final class FlightTasks implements Tasks {
     /** Nothing else can be flown from in there, and it can't wait in the air. */
     private Answer inside() { return pilot.inTheNether() ? no("It is on a trip and in the nether now. Wait until it is through, or end the trip with: pilot nether stop") : null; }
 
-    @Override public synchronized Answer flyTo(double x, double z, There there) {
+    @Override public Answer flyTo(double x, double z, There there) {
+        ready(x, z, there);
+        return flyToNow(x, z, there);
+    }
+
+    private synchronized Answer flyToNow(double x, double z, There there) {
         Answer wrong = inside() != null ? inside() : check(false, x, z, there);
         if (wrong != null) return wrong;
         Vec2 to = new Vec2(x, z), from = place();
@@ -253,7 +268,12 @@ public final class FlightTasks implements Tasks {
 
     @Override public Answer spiral(double x, double z, int gap) { return spiral(x, z, gap, null); }
 
-    @Override public synchronized Answer spiral(double x, double z, int gap, Boolean all) {
+    @Override public Answer spiral(double x, double z, int gap, Boolean all) {
+        ready(x, z, new There(After.SPIRAL, gap, 0, Float.NaN, all));
+        return spiralNow(x, z, gap, all);
+    }
+
+    private synchronized Answer spiralNow(double x, double z, int gap, Boolean all) {
         boolean here = Double.isNaN(x) && Double.isNaN(z);
         Answer wrong = inside() != null ? inside() : check(here, x, z, gap);
         if (wrong != null) return wrong;
@@ -265,7 +285,12 @@ public final class FlightTasks implements Tasks {
 
     @Override public Answer lanes(double x, double z, int gap, int laneLengthChunks, float yaw) { return lanes(x, z, gap, laneLengthChunks, yaw, null); }
 
-    @Override public synchronized Answer lanes(double x, double z, int gap, int laneLengthChunks, float yaw, Boolean all) {
+    @Override public Answer lanes(double x, double z, int gap, int laneLengthChunks, float yaw, Boolean all) {
+        ready(x, z, new There(After.LANES, gap, laneLengthChunks, yaw, all));
+        return lanesNow(x, z, gap, laneLengthChunks, yaw, all);
+    }
+
+    private synchronized Answer lanesNow(double x, double z, int gap, int laneLengthChunks, float yaw, Boolean all) {
         boolean here = Double.isNaN(x) && Double.isNaN(z);
         Answer wrong = inside() != null ? inside() : check(here, x, z, new There(After.LANES, gap, laneLengthChunks, yaw));
         if (wrong != null) return wrong;
@@ -288,7 +313,7 @@ public final class FlightTasks implements Tasks {
 
     @Override public Answer box(double x1, double z1, double x2, double z2, int gap) { return box(x1, z1, x2, z2, gap, null); }
 
-    @Override public synchronized Answer box(double x1, double z1, double x2, double z2, int gap, Boolean all) {
+    @Override public Answer box(double x1, double z1, double x2, double z2, int gap, Boolean all) {
         if (inside() != null) return inside();
         if (!inWorld(x1, z1) || !inWorld(x2, z2)) return no("That is outside the world.");
         if (gap < 0 || gap > MAX_GAP) return no("Give a gap from 1 to " + MAX_GAP + " chunks.");
@@ -308,9 +333,29 @@ public final class FlightTasks implements Tasks {
         PatternFlight next = pattern(legs, legs.start(), true, all);
         if (looked != null && looked.unread > 0) next.reading();
         next.look(land(), true);
+        return begin(next, String.format(Locale.ROOT, "Searching %,d x %,d chunks with gap %d. That is about %s of flying, and %s to get there.", box.width(), box.depth(),
+                chunks, Times.text(seconds), from == null ? "some time" : Times.text(from.distance(legs.start()) / pace)) + (looked == null ? "" : leftOut(1 - blocks / whole, looked.unread, " of the way")));
+    }
+
+    private synchronized Answer begin(Flight next, String text) {
+        if (inside() != null) return inside();
         fly(next);
-        return yes(String.format(Locale.ROOT, "Searching %,d x %,d chunks with gap %d. That is about %s of flying, and %s to get there.", box.width(), box.depth(),
-                chunks, Times.text(seconds), from == null ? "some time" : Times.text(from.distance(legs.start()) / pace)) + (looked == null ? "" : leftOut(1 - blocks / whole, looked.unread, " of the way")) + replaced + offline() + careful());
+        return yes(text + replaced + offline() + careful());
+    }
+
+    /**
+     * Waits until the map is read where a spiral or lanes would begin. Without the lock, because logging out needs that too, and
+     * can't wait when something is wrong.
+     */
+    private void ready(double x, double z, There there) {
+        if (Thread.holdsLock(this) || there.after() != After.SPIRAL && there.after() != After.LANES || !skips(there.all())) return;
+        Vec2 from = place(), to = Double.isNaN(x) ? from : new Vec2(x, z);
+        if (to == null || check(false, to.x(), to.z(), there) != null) return;
+        float yaw = Double.isNaN(x) || from == null || from.distance(to) < 1 ? heading() : Flight.towards(from, to);
+        int gap = there.gap() == 0 ? usualGap() : there.gap(), length = there.length() == 0 ? LANE : there.length();
+        Legs legs = there.after() == After.SPIRAL ? Legs.spiral(to, straight(yaw), gap) : Legs.lanes(to, Float.isFinite(there.yaw()) ? there.yaw() : straight(yaw), gap, length * 16.0);
+        legs.skip(true, 0);
+        look(any -> legs);
     }
 
     private boolean skips(Boolean all) { return !(all == null ? searchAll : all); }
@@ -321,9 +366,9 @@ public final class FlightTasks implements Tasks {
         double blocks() { return legs == null ? 0 : legs.start().distance(route.corners().getFirst()) + route.after(); }
     }
 
-    /** Waits a moment for the map. */
+    /** Waits a moment for the map, but never with the lock. */
     private Looked look(Function<Skip, Legs> what) {
-        long until = System.currentTimeMillis() + READING;
+        long until = Thread.holdsLock(this) ? 0 : System.currentTimeMillis() + READING;
         while (true) {
             Skip skip = new Skip(land());
             Legs legs = what.apply(skip);

@@ -27,12 +27,17 @@ class SkipTasksTest {
     private final Sim sim = new Sim(-400, -400, 90);
     private final SkipTest.Ground ground = new SkipTest.Ground();
     private int months = -1;
+    private volatile boolean unread;
+    private volatile java.util.concurrent.CountDownLatch asking = new java.util.concurrent.CountDownLatch(1);
     private final WorldMap map = new WorldMap() {
         @Override public Age age(String dimension, int x, int z) { return Age.NEW; }
         @Override public byte[] picture(String dimension, int x, int z, int across, int pixels) { return null; }
         @Override public Seen seen(String dimension, int asked) {
             months = asked;
-            return ground;
+            return unread ? (x, z) -> {
+                asking.countDown();
+                return null;
+            } : ground;
         }
     };
 
@@ -157,6 +162,28 @@ class SkipTasksTest {
         fly(t, 30);
         assertTrue(t.job().kind() == Job.Kind.SPIRAL && !lines(t).skips());
         assertTrue(t.skips(), "only new ones");
+    }
+
+    /** A start waits for the map, and logging out when something is wrong can't wait for that. */
+    @Test void logsOutWhileAStartWaitsForTheMap() throws Exception {
+        List<java.util.function.Function<FlightTasks, Tasks.Answer>> starts = List.of(t -> t.spiral(HERE, HERE, 25), t -> t.spiral(900, 900, 25), t -> t.lanes(HERE, HERE, 25, 100, 0), t -> t.box(0, 0, 3199, 1599, 25),
+            t -> t.flyTo(5000, 5000, After.SPIRAL), t -> t.travel(5000, 5000, new Tasks.There(After.LANES), false), t -> t.goThroughNether(60_000, 0, After.SPIRAL));
+        for (var start : starts) {
+            FlightTasks t = tasks();
+            sim.online = unread = true;
+            asking = new java.util.concurrent.CountDownLatch(1);
+            var answer = java.util.concurrent.CompletableFuture.supplyAsync(() -> start.apply(t));
+            assertTrue(asking.await(5, java.util.concurrent.TimeUnit.SECONDS), "start " + starts.indexOf(start) + (answer.isDone() ? answer.get().text() : ""));
+            long begin = System.nanoTime();
+            t.logOut();
+            long took = (System.nanoTime() - begin) / 1_000_000;
+            assertFalse(answer.isDone(), "it still waits for the map");
+            assertTrue(took < 500, "start " + starts.indexOf(start) + ": " + took + " ms");
+            unread = false;
+            answer.get(5, java.util.concurrent.TimeUnit.SECONDS);
+            t.flyTo(0, 0, After.CIRCLE);
+            sim.trip = null;
+        }
     }
 
     /** What versions before this one didn't write. */
