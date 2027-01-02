@@ -21,7 +21,11 @@ final class Sim extends Air implements Pilot {
 
     Sim(double x, double z, double yaw) { super(x, z, yaw); }
 
-    @Override public void follow(Course c) { course = c; }
+    Runnable onFollow = () -> { };
+    @Override public void follow(Course c) {
+        course = c;
+        onFollow.run();
+    }
     @Override public Course course() { return course; }
     @Override public void pause(boolean p) { paused = p; }
     @Override public boolean paused() { return paused; }

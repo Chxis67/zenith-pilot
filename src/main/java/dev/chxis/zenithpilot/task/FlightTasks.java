@@ -266,6 +266,7 @@ public final class FlightTasks implements Tasks {
     @Override public long backAt() { return backAt; }
 
     /** Someone connected it in another way, such as Zenith's own command or by joining. That means they want it on.
+     *  Without the lock, because the one who has it may be waiting for the connection.
      *  @return whether it was logged out until now */
     public boolean connected() {
         if (!loggedOut) return false;
@@ -278,7 +279,7 @@ public final class FlightTasks implements Tasks {
     public int statusMinutes() { return statusMinutes; }
 
     /** 0 turns it off. */
-    public Answer statusEvery(int minutes) {
+    public synchronized Answer statusEvery(int minutes) {
         if (minutes < 0 || minutes > 1440) return no("Give 0 to 1440 minutes. 0 turns it off.");
         statusMinutes = minutes;
         save();
@@ -514,7 +515,7 @@ public final class FlightTasks implements Tasks {
 
     @Override public boolean skips() { return !searchAll; }
 
-    @Override public Answer skip(boolean on) {
+    @Override public synchronized Answer skip(boolean on) {
         searchAll = !on;
         save();
         return yes(on ? "New spirals, lanes and boxes leave out land that is already searched. What it flies now stays as it is." : "New spirals, lanes and boxes search all of their land. What it flies now stays as it is.");
@@ -531,7 +532,7 @@ public final class FlightTasks implements Tasks {
 
     @Override public int searchedFor() { return searchedMonths; }
 
-    @Override public Answer searchedFor(int months) {
+    @Override public synchronized Answer searchedFor(int months) {
         if (months < 0 || months > MOST_MONTHS) return no("Give 0 to " + MOST_MONTHS + " months. 0 is for always.");
         searchedMonths = months;
         save();
@@ -623,7 +624,7 @@ public final class FlightTasks implements Tasks {
         if (flight instanceof TrailFlight t) splits.update(t.now(), dimension, isIn(s) && current.equals(dimension) ? new Vec2(s.x(), s.z()) : null, s == null ? 0 : s.yaw(), System.currentTimeMillis());
     }
 
-    @Override public Answer zigzags(boolean leave) {
+    @Override public synchronized Answer zigzags(boolean leave) {
         leaveZigzags = leave;
         save();
         return yes(leave ? "It leaves a trail that zigzags when it knows a better one, and comes back later." : "It stays on trails that zigzag.");
@@ -1073,10 +1074,13 @@ public final class FlightTasks implements Tasks {
         lastTrail = s.memory;
     }
 
-    /** Safe on any thread. The newest state is read when it is written. */
+    /** Safe on any thread, and never waits. The newest state is read when it is written. */
     public void save() { disk.replace(file, this::json); }
 
-    private String json() {
+    String json() { return SavedTask.GSON.toJson(moment()); }
+
+    /** Everything as it is at one moment, never in the middle of an order. */
+    private synchronized SavedTask moment() {
         SavedTask s = new SavedTask();
         s.memory = lastTrail;
         Flight now = flight;
@@ -1086,10 +1090,12 @@ public final class FlightTasks implements Tasks {
         s.trailDimension = trailDimension;
         s.dimension = dimension;
         s.paused = paused;
+        // In this order, because connected() clears them without the lock.
+        long back = backAt;
         s.loggedOut = loggedOut;
+        s.backAt = s.loggedOut ? back : 0;
         s.warned = warned;
         s.netherFrom = netherFrom;
-        s.backAt = backAt;
         s.since = since;
         s.height = height;
         s.leaveZigzags = leaveZigzags;
@@ -1098,7 +1104,7 @@ public final class FlightTasks implements Tasks {
         s.statusMinutes = statusMinutes;
         s.searchAll = searchAll ? true : null;
         s.searchedMonths = searchedMonths == MONTHS ? null : searchedMonths;
-        return SavedTask.GSON.toJson(s);
+        return s;
     }
 
     private static boolean isIn(PilotState s) { return s != null && s.online() && !s.inQueue() && s.dimension() != null && !s.dimension().isEmpty(); }
