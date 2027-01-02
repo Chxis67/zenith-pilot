@@ -868,7 +868,6 @@ public final class Trip {
             } else if (saved.settled == OUTSIDE) return stop(bad + ". It has looked further out already");
             else if (!enough.test(OUT_FROM + LEFT_OVER)) return stop(bad + ". It doesn't have enough with it to look further out");
         }
-        // UNDER THE SEA: digging up through the sea floor goes here, before this. Going back and on to another place is the second answer.
         saved.sea = v.sea();
         // After another landing it stands somewhere else than beside the portal.
         return new Do(What.BACK, saved.trapped && saved.beside != null ? saved.beside : v.out(), 0, 0, "Going back, because " + v.why());
