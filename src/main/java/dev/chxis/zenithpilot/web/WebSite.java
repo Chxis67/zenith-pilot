@@ -428,7 +428,7 @@ public final class WebSite {
         job(out, s);
         kept(out);
         out.put("trip", pilot.trip()).put("tripInNether", pilot.inTheNether()).put("swap", pilot.savesElytra()).put("airplace", pilot.airPortals());
-        out.put("netherFrom", tasks.netherFrom()).put("skips", tasks.skips()).put("searchedFor", tasks.searchedFor());
+        out.put("netherFrom", tasks.netherFrom()).put("skip", tasks.skips()).put("searchedFor", tasks.searchedFor());
         out.put("mapMegabytes", map.megabytes()).put("mapFull", map.isFull());
         List<Finds.Find> all = finds.all();
         out.put("finds", all.size()).put("lastFind", all.isEmpty() ? 0 : all.getLast().time());

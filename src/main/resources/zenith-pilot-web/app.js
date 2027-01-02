@@ -152,6 +152,9 @@ function showState() {
   $('power').className = on ? '' : 'main';
   if (!on) $('power-sure').hidden = true;
   if (document.activeElement !== $('nether-from') && $('nether-from').dataset.now !== String(s.netherFrom)) $('nether-from').value = $('nether-from').dataset.now = s.netherFrom;
+  if (document.activeElement !== $('searched-for') && $('searched-for').dataset.now !== String(s.searchedFor)) $('searched-for').value = $('searched-for').dataset.now = s.searchedFor;
+  s['skip-now'] = Boolean(s.job?.skips);
+  $('job-skip').hidden = Boolean(s.trip) || !['SPIRAL', 'LANES', 'BOX'].includes(s.job?.kind);
   for (const one of document.querySelectorAll('[data-switch]')) if (!one.dataset.sent) {
     one.checked = s[one.dataset.switch];
     one.disabled = false;
@@ -218,14 +221,14 @@ function jobFacts(s, j) {
       if (g.seconds !== null) add('Time left', about(g.seconds));
     }
   }
-  if (j.back) add('Flying back to where it stopped', at(j.back), true);
+  if (j.back) add(j.over ? 'Flying to the next piece' : 'Flying back to where it stopped', at(j.back), true);
   if (s.trip || j.arriving && j.kind !== 'BOX') {
     add('After that', {SPIRAL: `A spiral with gap ${j.gap}`, LANES: `Lanes of ${blocks(j.length)}, gap ${j.gap}`, CIRCLE: 'Circle there', STRAIGHT: 'Fly straight on'}[j.kind], true);
     return facts;
   }
   const line = () => { if (known(t.line)) add(j.kind === 'SPIRAL' ? 'This side' : t.turning ? 'To the next lane' : 'This lane', `${about(t.line)} left`); };
   if (j.kind === 'BOX') {
-    add('Done', `${j.percent} %`);
+    if (known(j.percent)) add('Done', `${j.percent} %`);
     if (j.seconds !== null) add(t.on ? 'Time left' : 'Still to fly', about(j.seconds));
     add('Lanes done', `${number(j.done)} of ${number(j.lanes)}`);
     line();
@@ -605,6 +608,14 @@ function gapFields(changed) {
   return [check, field('Gap, in chunks', input)];
 }
 
+/** Whether to leave out land that is already searched. It begins as in the settings. */
+function skipField(changed) {
+  const input = make('input', '', {type: 'checkbox', checked: state?.skip !== false}), check = make('label', '', {className: 'check'});
+  check.append(input, 'Leave out what is already searched');
+  if (changed) input.addEventListener('change', changed);
+  return {input, check};
+}
+
 function choice(options) {
   const at = make('select');
   at.append(...options.map(([value, text]) => new Option(text, value)));
@@ -667,8 +678,8 @@ function place(x, z, find) {
   const length = make('input', '', {type: 'number', min: 100, max: 1600000, value: plans.length, inputMode: 'numeric', required: true});
   const way = choice([['180', 'North'], ['-90', 'East'], ['0', 'South'], ['90', 'West']]);
   way.value = plans.yaw;
-  const gaps = gapFields(), lanes = [field('Length, in blocks', length), field('First lane goes', way)];
-  more.append(...gaps, ...lanes);
+  const gaps = gapFields(), skip = skipField(), lanes = [field('Length, in blocks', length), field('First lane goes', way)];
+  more.append(...gaps, ...lanes, skip.check);
   length.addEventListener('input', () => { if (length.checkValidity()) plans.length = +length.value; });
   way.addEventListener('change', () => plans.yaw = way.value);
   after.addEventListener('change', () => {
@@ -679,7 +690,7 @@ function place(x, z, find) {
   const start = goButton('Start', () => {
     const body = {do: 'fly', x, z, by, after: after.value};
     if (by === 'auto') body.expect = answer.auto.by;
-    if (after.value === 'SPIRAL' || after.value === 'LANES') body.gap = gap;
+    if (after.value === 'SPIRAL' || after.value === 'LANES') Object.assign(body, {gap, all: !skip.input.checked});
     if (after.value === 'LANES') Object.assign(body, {length: Math.max(1, Math.round(length.value / 16)), yaw: +way.value});
     return body;
   }, () => mine.load());
@@ -760,20 +771,22 @@ function boxCard(b) {
   const box = {x1: Math.round(Math.min(b.x1, b.x2)), z1: Math.round(Math.min(b.z1, b.z2)), x2: Math.round(Math.max(b.x1, b.x2)), z2: Math.round(Math.max(b.z1, b.z2))};
   const text = make('p', 'Working out the time\u2026'), takes = make('div', '', {className: 'takes'});
   let mine = 0, timer;
+  const later = () => { clearTimeout(timer); timer = setTimeout(estimate, 300); }, skip = skipField(later);
   const estimate = async () => {
     const now = ++mine;
     try {
-      const answer = await ask(`/api/estimate?x1=${box.x1}&z1=${box.z1}&x2=${box.x2}&z2=${box.z2}&gap=${gap}`);
+      const answer = await ask(`/api/estimate?x1=${box.x1}&z1=${box.z1}&x2=${box.x2}&z2=${box.z2}&gap=${gap}&all=${!skip.input.checked}`);
       if (now !== mine) return;
-      text.textContent = answer.seconds == null ? 'The time can\u2019t be worked out.' : `Takes ${about(answer.seconds)}, without the way there. ${spaced(answer.text ?? '')}`;
+      const left = Math.round(answer.left * 100), known = answer.left > 0.999 ? 'All of it is already searched, so there is nothing to fly.' : left > 0 ? `Searched land is left out, ${left} % of the way.` : '';
+      text.textContent = answer.seconds == null ? 'The time can\u2019t be worked out.' : answer.left > 0.999 ? known : `Takes ${about(answer.seconds)}, without the way there. ${known} ${answer.reading ? 'It is still reading the map, so that can become less.' : ''} ${spaced(answer.text ?? '')}`.replace(/ +/g, ' ');
       takes.replaceChildren(...[answer.needs && needsList(answer.needs)].filter(Boolean));
     } catch { text.textContent = 'The time can\u2019t be worked out right now.'; }
   };
   const away = elsewhere();
-  const go = goButton('Search this box', () => ({do: 'box', ...box, gap}));
+  const go = goButton('Search this box', () => ({do: 'box', ...box, gap, all: !skip.input.checked}));
   go.disabled = away;
   show('Search a box', make('p', `${number(box.x2 - box.x1)} by ${number(box.z2 - box.z1)} blocks`), make('p', `From ${number(box.x1)}, ${number(box.z1)} to ${number(box.x2)}, ${number(box.z2)}`),
-    ...gapFields(() => { clearTimeout(timer); timer = setTimeout(estimate, 300); }), text, takes,
+    ...gapFields(later), skip.check, text, takes,
     away && make('p', `The account is in the ${NAMES[state.dimension] ?? 'other dimension'}, so it can\u2019t fly here.`),
     row(go, make('button', 'Cancel', {onclick: closeCard})));
   estimate();
@@ -951,6 +964,10 @@ function listen() {
   $('nether-form').addEventListener('submit', e => {
     e.preventDefault();
     order({do: 'nether-from', blocks: +$('nether-from').value});
+  });
+  $('searched-form').addEventListener('submit', e => {
+    e.preventDefault();
+    order({do: 'searched-for', months: +$('searched-for').value});
   });
   for (const one of document.querySelectorAll('[data-switch]')) one.addEventListener('change', async () => {
     one.dataset.sent = '1'; // what the site asked before this doesn't change it back
