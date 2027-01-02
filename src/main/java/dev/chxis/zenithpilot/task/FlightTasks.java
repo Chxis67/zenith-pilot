@@ -174,6 +174,8 @@ public final class FlightTasks implements Tasks {
         if (wrong != null) return wrong;
         String why = pilot.refuseTrip(x, z);
         if (why != null) return no(why);
+        Answer first = pilot.mineFirst(x, z, there);
+        if (first != null) return first;
         Answer way = flyTo(x, z, there);
         String but = way.ok() ? pilot.warnTrip(x, z) : null;
         if (way.ok()) pilot.beginTrip(x, z);
@@ -198,7 +200,7 @@ public final class FlightTasks implements Tasks {
         PilotState s = pilot.state();
         List<Item> items = pilot.items();
         Way way = Way.from(s, items, x, z, pace, pilot.savesElytra());
-        return way == null ? Choice.NONE : Choice.of(way, NetherTrip.from(s, items, x, z, pilot.totemsNeeded()), pilot.refuseTrip(x, z), netherFrom(), Times::text);
+        return way == null ? Choice.NONE : Choice.of(way, NetherTrip.from(s, items, x, z, pilot.totemsNeeded(), pilot.minesEnderChests()), pilot.refuseTrip(x, z), netherFrom(), Times::text);
     }
 
     @Override public synchronized Answer travel(double x, double z, There there, boolean nether) {

@@ -413,6 +413,8 @@ public final class FlyModule extends Module implements Pilot {
         });
     }
     @Override public void beginTrip(double x, double z) { trip.begin(x, z); }
+    @Override public boolean minesEnderChests() { return config.ground && config.enderChests; }
+    @Override public Answer mineFirst(double x, double z, dev.chxis.zenithpilot.core.Tasks.There there) { return trip.mineFirst(x, z, there); }
     @Override public Answer stopTrip() { return trip.stop(); }
     @Override public String trip() { return trip.part(); }
     @Override public boolean inTheNether() { return trip.deep(); }
@@ -612,7 +614,7 @@ public final class FlyModule extends Module implements Pilot {
         if (Proxy.getInstance().hasActivePlayer()) {
             afterTrip(false);
             trip.cancel();
-            ground.cancel();
+            ground.guest();
         }
         ordered = launching = false;
         steady.handOver(BOT.getYaw(), BOT.getPitch());

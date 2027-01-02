@@ -227,7 +227,7 @@ public final class Builder {
     private void put(Game g) {
         var hit = Reach.looking(g, g.x(), g.eye(), g.z(), g.yaw(), g.pitch());
         boolean light = job.what() == PortalPlan.What.LIGHT;
-        g.click(hit, light ? null : job.cell(), job.with() == Stuff.OBSIDIAN ? Kind.OBSIDIAN : Kind.BLOCK);
+        g.click(hit, light ? null : job.cell(), job.with() == Stuff.OBSIDIAN ? Kind.OBSIDIAN : job.with() == Stuff.CHEST ? Kind.PART : Kind.BLOCK);
         waiting = g.sequence();
         waited = since = 0;
         clicked = true;
@@ -324,7 +324,7 @@ public final class Builder {
         } else {
             if (light && !frame.lit(g) && waited < LIGHT_WAIT) return Act.still(g);
             Kind now = light ? null : g.at(job.cell());
-            boolean good = light ? frame.lit(g) : job.what() == PortalPlan.What.DIG ? now == Kind.AIR : now.firm();
+            boolean good = light ? frame.lit(g) : job.what() == PortalPlan.What.DIG ? now == Kind.AIR : job.with() == Stuff.CHEST ? g.enderChest(job.cell()) : now.firm();
             if (good) {
                 waiting = -1;
                 job = null;

@@ -27,6 +27,13 @@ public interface Pilot {
     default String warnTrip(double x, double z) { return null; }
     /** Through the nether to about there. The course is flown before and after it. Only when {@link #refuseTrip} has nothing against it. */
     default void beginTrip(double x, double z) {}
+    /** Whether it makes obsidian out of ender chests when a trip needs more than it has. */
+    default boolean minesEnderChests() { return false; }
+    /**
+     * When such a trip needs that first: it lands, makes the obsidian, and then begins the trip by itself. Until then it keeps its course.
+     * @return null when nothing is needed, and then {@link #beginTrip} is next
+     */
+    default Tasks.Answer mineFirst(double x, double z, Tasks.There there) { return null; }
     default Tasks.Answer stopTrip() { return new Tasks.Answer(false, "It isn't on a trip through the nether."); }
     /** In the nether it logs out after a totem went off when fewer than this many are left. -1 is after every one. */
     default void totems(int limit) {}

@@ -105,6 +105,25 @@ class NetherTripTest {
         assertEquals(1, need(NetherTrip.of(0, 0, 50_000, 0, bag), "Golden apples").missing());
     }
 
+    /** Only when it mines them, and only when it has to. */
+    @Test void enderChestsCountAsObsidian() {
+        var bag = all(300);
+        bag.replaceAll(i -> i.name().equals("obsidian") ? new Item(13, "obsidian", 24, 0, 0) : i.name().equals("netherrack") ? new Item(14, "netherrack", 12, 0, 0) : i);
+        bag.add(new Item(23, "ender_chest", 60, 0, 0));
+        var off = NetherTrip.of(0, 0, 50_000, 0, bag, 3);
+        assertEquals("6 x obsidian", off.missing());
+        assertEquals("", need(off, "Obsidian").more());
+        var on = NetherTrip.of(0, 0, 50_000, 0, bag, 3, true);
+        assertNull(on.missing());
+        assertEquals(24, need(on, "Obsidian").have(), "what is in the bag is told as it is");
+        assertEquals(", and 58 ender chests for 464 more", need(on, "Obsidian").more());
+        assertEquals(need(off, "Rockets").need() + 6, need(on, "Rockets").need(), "one more take-off");
+        bag.replaceAll(i -> i.name().equals("obsidian") ? new Item(13, "obsidian", 30, 0, 0) : i);
+        assertEquals(NetherTrip.of(0, 0, 50_000, 0, bag, 3), NetherTrip.of(0, 0, 50_000, 0, bag, 3, true), "enough, so nothing is different");
+        bag.removeIf(i -> i.name().equals("netherite_pickaxe") || i.name().equals("obsidian"));
+        assertTrue(NetherTrip.of(0, 0, 50_000, 0, bag, 3, true).missing().contains("30 x obsidian"), "no pickaxe for it");
+    }
+
     @Test void ordinaryFoodIsNeededToo() {
         var bag = all(390);
         bag.removeIf(i -> i.name().equals("cooked_beef"));

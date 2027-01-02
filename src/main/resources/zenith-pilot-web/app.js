@@ -734,13 +734,14 @@ function supplies(t, by, failed) {
 const ALWAYS = ['Rockets', 'Elytra durability', 'Elytras, counted as new ones'];
 /** What is missing and what flying takes. The rest opens with a press. */
 function needsList(needs) {
-  const at = make('div', '', {className: 'takes'}), first = n => !n.enough || ALWAYS.includes(n.name), rest = needs.filter(n => !first(n));
+  const at = make('div', '', {className: 'takes'}), first = n => !n.enough || n.chests || ALWAYS.includes(n.name), rest = needs.filter(n => !first(n));
   if (!needs.length) return null;
   const list = some => {
     const ul = make('ul', '', {className: 'needs'});
     ul.append(...some.map(n => {
       const li = make('li', '', {className: n.enough ? 'good' : 'bad'});
       li.append(make('span', n.name), make('b', `has ${number(n.have)}, needs ${number(n.need)}`));
+      if (n.chests) li.append(make('small', `and ${number(n.chests)} ender chests for ${number(n.mined)} more. It lands and mines some of them first`));
       if (!n.enough) li.append(make('small', `${number(n.need - n.have)} missing` + (n.boxed ? `, ${number(n.boxed)} in shulker boxes` : '')));
       return li;
     }));

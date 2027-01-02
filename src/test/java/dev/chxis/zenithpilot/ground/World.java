@@ -47,6 +47,44 @@ final class World implements Game {
     private Cell digging;
     private int digTicks;
 
+    // ---- ender chests ----
+
+    /** Where one was ever put or stood. What is there now is in the other maps. */
+    final java.util.Set<Cell> chests = new java.util.HashSet<>(), foreign = new java.util.HashSet<>();
+    /** Obsidian that lies around: x, y, z, how many, and the tick from which on it can be picked up. */
+    final java.util.List<double[]> lying = new java.util.ArrayList<>();
+    /** How far it rolls, how much still fits into the bag, and whether the server takes none, or opens one for every click. */
+    double roll;
+    int room = 640, mined;
+    boolean noChests, opens, window;
+
+    @Override public boolean enderChest(Cell c) { return at(c) == Kind.PART && chests.contains(c); }
+    @Override public int fits() { return room; }
+    @Override public java.util.List<double[]> obsidian() { return lying; }
+    @Override public boolean window() { return window; }
+    @Override public void closeWindow() { window = false; }
+
+    private void drops(Cell c) {
+        mined++;
+        double a = random.nextDouble() * 2 * Math.PI;
+        double ix = c.middleX() + Math.cos(a) * (0.25 + roll), iz = c.middleZ() + Math.sin(a) * (0.25 + roll);
+        Cell to = Cell.at(ix, c.y(), iz);
+        if (!real(to).free()) to = c;
+        while (real(to.up(-1)).free() && to.y() > c.y() - 60) to = to.up(-1);
+        if (real(to) != Kind.LAVA && real(to.up(-1)) != Kind.LAVA) lying.add(new double[]{to.equals(c) ? c.middleX() : ix, to.y(), to.equals(c) ? c.middleZ() : iz, 8, tick + 10});
+    }
+
+    /** As the game does it: everything within a block of whoever stands there. */
+    private void picksUp() {
+        for (var i = lying.iterator(); i.hasNext(); ) {
+            double[] d = i.next();
+            if (d[4] > tick || Math.abs(d[0] - x) > 1.42 || Math.abs(d[2] - z) > 1.42 || d[1] > y + 2.3 || d[1] + 0.25 < y - 0.5 || room < d[3]) continue;
+            bag.merge(Stuff.OBSIDIAN, (int) d[3], Integer::sum);
+            room -= (int) d[3];
+            i.remove();
+        }
+    }
+
     private record Saved(Map<Cell, Kind> real, Map<Stuff, Integer> bag, double x, double y, double z) { }
     private Saved saved;
 
@@ -58,6 +96,8 @@ final class World implements Game {
         bag.put(Stuff.LIGHTER, 1);
         bag.put(Stuff.PICKAXE, 1);
         bag.put(Stuff.SWORD, 1);
+        bag.put(Stuff.CHEST, 0);
+        bag.put(Stuff.PLAIN_PICKAXE, 0);
     }
 
     void stand(double x, double y, double z) {
@@ -111,7 +151,9 @@ final class World implements Game {
     @Override public void click(Reach.Spot spot, Cell put, Kind as) {
         int n = ++sequence;
         clicks++;
+        if (window) throw new Wrong("clicks with a chest open");
         if (put != null) guess(put, hand == Stuff.OBSIDIAN ? Kind.OBSIDIAN : as, n);
+        if (hand == Stuff.CHEST) chests.add(put);
         double px = x, py = y, pz = z, ey = eye();
         float a = yaw, p = pitch;
         Stuff with = hand;
@@ -168,6 +210,12 @@ final class World implements Game {
             reply(n);
             return;
         }
+        if (real(spot.on()) == Kind.PART || opens && with == Stuff.CHEST) {
+            if (!opens) throw new Wrong("opens " + spot);
+            answer(() -> window = true);
+            reply(n);
+            return;
+        }
         var hit = Reach.looking(through(world, real(Cell.at(px, py + 0.01, pz)) == Kind.PORTAL), px, ey, pz, a, p);
         boolean refuses = random.nextDouble() < refuse;
         // The world may have changed under us only when an earlier click was refused.
@@ -189,7 +237,7 @@ final class World implements Game {
             put = spot.on();
             fits = true;
         }
-        if (put != null && taken.test(put)) refuses = true;
+        if (put != null && taken.test(put) || noChests && with == Stuff.CHEST) refuses = true;
         if (!fits && refused == 0 && !disturbed) throw new Wrong("clicked " + spot + " but looks at " + hit);
         if (Reach.distance(spot, px, ey, pz) > 4.5) throw new Wrong("too far: " + spot);
         if (refuses) refused++;
@@ -198,12 +246,12 @@ final class World implements Game {
                 if (with != Stuff.LIGHTER) throw new Wrong("lights with " + with);
                 light(spot.on().to(spot.side()));
             } else {
-                if (with != Stuff.OBSIDIAN && with != Stuff.FILLER && with != Stuff.HARD) throw new Wrong("puts " + with);
+                if (with != Stuff.OBSIDIAN && with != Stuff.FILLER && with != Stuff.HARD && with != Stuff.CHEST) throw new Wrong("puts " + with);
                 if (!air && !put.equals(spot.on().to(spot.side()))) throw new Wrong("would end up elsewhere: " + put);
                 if (real(put) != Kind.AIR && real(put) != Kind.PLANT && real(put) != Kind.LAVA && real(put) != Kind.WATER) throw new Wrong("not free: " + put);
                 if (Reach.overlaps(put, px, py, pz)) throw new Wrong("in its own way: " + put + " from " + px + " " + py + " " + pz);
                 bag.merge(with, -1, Integer::sum);
-                set(put, with != Stuff.FILLER ? Kind.OBSIDIAN : Kind.BLOCK);
+                set(put, with == Stuff.CHEST ? Kind.PART : with != Stuff.FILLER ? Kind.OBSIDIAN : Kind.BLOCK);
             }
         }
         reply(n);
@@ -297,6 +345,7 @@ final class World implements Game {
             toServer.remove().run();
         }
         if (falls) falling();
+        picksUp();
         while (!toClient.isEmpty() && toClientAt.peek() <= tick) {
             toClientAt.remove();
             toClient.remove().run();
@@ -317,7 +366,11 @@ final class World implements Game {
         if ((at(c) == Kind.PLANT || at(c) == Kind.SCRAP) && Math.abs(off) > 1) throw new Wrong("looks over " + c + " by " + off);
         if (!c.equals(digging)) digTicks = 0;
         digging = c;
-        if (at(c) == Kind.AIR || ++digTicks < (at(c) == Kind.OBSIDIAN ? 190 : 8)) return;
+        boolean chest = at(c) == Kind.PART;
+        if (chest && (!chests.contains(c) || foreign.contains(c))) throw new Wrong("digs something that isn't its own at " + c);
+        if (chest && hand != Stuff.PLAIN_PICKAXE) throw new Wrong("mines an ender chest with " + hand);
+        if (chest && Math.abs(off) > 1) throw new Wrong("looks past the middle of the chest by " + off);
+        if (at(c) == Kind.AIR || ++digTicks < (at(c) == Kind.OBSIDIAN ? 190 : chest ? 75 : 8)) return;
         // A step made of it goes again, but never a part of the frame.
         if (at(c) == Kind.OBSIDIAN) for (int[] o : Frame.OBSIDIAN) if (frame != null && frame.cell(o).equals(c)) throw new Wrong("breaks the frame");
         int n = ++sequence;
@@ -327,6 +380,7 @@ final class World implements Game {
             if (random.nextDouble() < refuse) refused++;
             else {
                 Kind was = real(c);
+                if (chest && was == Kind.PART) drops(c);
                 set(c, Kind.AIR);
                 if (falls) opened(c);
                 // Leaves drop nothing, and what falls isn't for building.
