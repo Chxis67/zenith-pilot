@@ -9,6 +9,7 @@ import com.zenith.mc.dimension.DimensionRegistry;
 import com.zenith.mc.item.ItemRegistry;
 import com.zenith.network.client.ClientSession;
 import dev.chxis.zenithpilot.Config;
+import dev.chxis.zenithpilot.core.Moment;
 import dev.chxis.zenithpilot.task.Disk;
 import dev.chxis.zenithpilot.trip.Trip;
 import dev.chxis.zenithpilot.world.FakeChunk;
@@ -226,10 +227,24 @@ final class FakeClient {
         }
     }
 
-    /** Everything is written, so the folder can go. */
+    /** Everything is written, so the folder can go. The threads for files keep the module alive, so the ticks it remembers go here. */
     void end() {
+        fly.witness().stop();
         ((Disk) get(fly.ground(), "disk")).awaitDone();
         ((Disk) get(fly.tripWork(), "disk")).awaitDone();
+        recorded();
+    }
+
+    /** The bad moments so far, the newest first. */
+    List<Moment> recorded() {
+        ((dev.chxis.zenithpilot.moment.Moments) get(fly.witness(), "moments")).awaitDone();
+        return fly.moments();
+    }
+
+    /** What Zenith tells the module, in the order of their priorities. */
+    @SuppressWarnings("unchecked")
+    void event(Object e) {
+        fly.registerEvents().stream().filter(c -> c.eventClass() == e.getClass()).sorted(java.util.Comparator.comparingInt(c -> -c.priority())).forEach(c -> ((java.util.function.Consumer<Object>) c.handler()).accept(e));
     }
 
     String doing() { return fly.state().doing(); }

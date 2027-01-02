@@ -34,6 +34,8 @@ Coordinates are blocks, gaps and lengths are chunks. `.p` is short for `.pilot`.
 | `.pilot circle <on/off>` | Flies once around each find that isn't probably natural, and then goes on where it was. On at first |
 | `.pilot swap <on/off>` | Saves the elytra with the chestplate, on at first. Off, the elytra wears about 18 durability a minute |
 | `.pilot airplace <on/off>` | Builds portals in the air, on at first. Off, it builds them on the ground, where monsters can reach it. Not during a trip or a landing |
+| `.pilot moments` | The last bad moments it recorded, such as kicks and danger log-outs, and what it was trying to do |
+| `.pilot moments <on/off>` | Records them, without coordinates and names. On at first |
 | `.pilot pause` and `.pilot resume` | Stops, and goes on with the same task |
 | `.pilot logout` | Leaves the server and stays away |
 | `.pilot start` | Joins again and goes on |

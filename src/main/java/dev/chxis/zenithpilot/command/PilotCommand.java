@@ -103,6 +103,8 @@ public final class PilotCommand extends Command {
                         "circle <on/off>",
                         "swap <on/off>",
                         "airplace <on/off>",
+                        "moments",
+                        "moments <on/off>",
                         "pause",
                         "resume",
                         "import",
@@ -176,6 +178,8 @@ public final class PilotCommand extends Command {
                 .then(literal("circle").then(answer(literal("on"), c -> tasks.circleFinds(true))).then(answer(literal("off"), c -> tasks.circleFinds(false))))
                 .then(literal("swap").then(answer(literal("on"), c -> pilot.saveElytra(true))).then(answer(literal("off"), c -> pilot.saveElytra(false))))
                 .then(literal("airplace").then(answer(literal("on"), c -> pilot.airPortals(true))).then(answer(literal("off"), c -> pilot.airPortals(false))))
+                .then(literal("moments").executes(c -> { moments(c.getSource()); })
+                        .then(answer(literal("on"), c -> pilot.recordMoments(true))).then(answer(literal("off"), c -> pilot.recordMoments(false))))
                 .then(answer(literal("pause"), c -> tasks.pause()))
                 .then(answer(literal("resume"), c -> tasks.resume()))
                 .then(answer(literal("import"), c -> tasks.importPattern()))
@@ -281,6 +285,21 @@ public final class PilotCommand extends Command {
         if (shown < all.size()) text.append("The closest ").append(shown).append(" of ").append(all.size()).append(". The website shows more.\n");
         if (shown > 0) text.append("`.pilot splits follow ").append(all.get(0).number()).append("` goes to the closest and follows it.");
         title(c, "Saved splits", Tone.INFO).description(text.toString());
+    }
+
+    private static final int MOMENTS = 10;
+    private void moments(CommandContext c) {
+        var all = pilot.moments();
+        var text = new StringBuilder(all.isEmpty() ? "None is recorded." : "");
+        for (var m : all.subList(0, Math.min(MOMENTS, all.size()))) {
+            // Some of it comes from the server.
+            String one = "**" + TIME.format(Instant.ofEpochMilli(m.time()).atZone(ZoneId.systemDefault())) + "** " + m.words().replaceAll("([*_`~|<>\\[\\]\\\\])", "\\\\$1") + "\n";
+            if (text.length() + one.length() > 3800) break;
+            text.append(one);
+        }
+        if (all.size() > MOMENTS) text.append("The last ").append(MOMENTS).append(" of ").append(all.size()).append(".");
+        if (!pilot.recordsMoments()) text.append(all.isEmpty() ? " " : "\n").append("Recording is turned off.");
+        title(c, "Bad moments", Tone.INFO).description(text.toString());
     }
 
     private interface Ask extends Function<com.mojang.brigadier.context.CommandContext<CommandContext>, Answer> { }

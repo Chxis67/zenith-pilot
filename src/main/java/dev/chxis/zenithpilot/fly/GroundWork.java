@@ -22,6 +22,7 @@ import com.zenith.network.codec.PacketHandlerStateCodec;
 import dev.chxis.zenithpilot.Config;
 import dev.chxis.zenithpilot.core.EnderChests;
 import dev.chxis.zenithpilot.core.Filler;
+import dev.chxis.zenithpilot.core.Moment;
 import dev.chxis.zenithpilot.core.Tasks;
 import dev.chxis.zenithpilot.core.Tasks.Answer;
 import dev.chxis.zenithpilot.ground.Act;
@@ -597,6 +598,11 @@ public final class GroundWork extends Module implements Sky {
 
     boolean busy() { return config.ground && order != null; }
     boolean onFoot() { return busy() && order.landed; }
+    /** Whether it lands now, or has. Only for the recordings. */
+    boolean comesDown() {
+        var o = order;
+        return config.ground && o != null && (o.landed || descent != null || sky.coming());
+    }
 
     /** Someone wants it to fly, or plays. */
     void cancel() {
@@ -783,6 +789,7 @@ public final class GroundWork extends Module implements Sky {
         var step = descent.tick(blocks, x, y, z, false, mobs(), null);
         if (step == Descent.Step.UP) {
             String why = descent.why();
+            fly.witness().happened(Moment.Kind.FAILED, "It didn't land, because " + why);
             descent = null;
             search.restart();
             boolean chests = order.what == What.CHESTS;
@@ -1774,6 +1781,7 @@ public final class GroundWork extends Module implements Sky {
 
     /** It stays where it is, and is still looked after. */
     private boolean finished(Work how, String text) {
+        if (how != Work.DONE) fly.witness().happened(Moment.Kind.FAILED, text);
         if (order.trip && how != Work.DONE) fly.info("Didn't work: {}", text);
         order.what = What.STAND;
         order.text = null;
@@ -1831,7 +1839,7 @@ public final class GroundWork extends Module implements Sky {
     private boolean stranger() { return fly.strangerOut(Math.max(STRANGER, config.strangerBlocks)); }
 
     /** What came for it. For endermen, piglins and hoglins the server tells whether they are after someone. */
-    private static boolean angry(EntityLiving e) {
+    static boolean angry(EntityLiving e) {
         Byte flags = e.getMetadataValue(15, MetadataTypes.BYTE, Byte.class);
         return flags != null && (flags & 4) != 0;
     }
@@ -1953,7 +1961,7 @@ public final class GroundWork extends Module implements Sky {
     }
 
     /** Endermen and zombified piglins only when they are after someone, and piglins too while it wears gold. */
-    private static boolean monster(Entity e) {
+    static boolean monster(Entity e) {
         var t = e.getEntityType();
         if (t == EntityType.PIGLIN && golden()) return e instanceof EntityLiving l && angry(l);
         return t == EntityType.CREEPER || ARCHERS.contains(t) || MONSTERS.contains(t) || (t == EntityType.ENDERMAN || t == EntityType.ZOMBIFIED_PIGLIN) && e instanceof EntityLiving l && angry(l);
@@ -2280,6 +2288,7 @@ public final class GroundWork extends Module implements Sky {
         if (type != null && type.name().endsWith("fly_into_wall")) fly.tripWork().wall();
         if (p.getSourceCauseId() >= 0 || p.getSourceDirectId() >= 0) fly.hit(p.getSourceCauseId());
         Entity who = CACHE.getEntityCache().get(p.getSourceCauseId());
+        fly.witness().hurt(type == null ? "something" : type.name(), who);
         String what = (type == null ? "something" : type.name()) + (who == null ? "" : " from a " + who.getEntityType().name().toLowerCase(java.util.Locale.ROOT) + " "
             + Math.round(Math.hypot(Math.hypot(who.getX() - x(), who.getZ() - z()), who.getY() - y())) + " blocks away");
         long now = System.nanoTime();

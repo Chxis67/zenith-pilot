@@ -200,6 +200,16 @@ When there is no good place for the second portal near the mark, or three exits 
 
 Discord pings you once when 2 good elytras (with the one it wears), 32 rockets or no totem are left, so there is time to bring more before it has to log out.
 
+## Bad moments
+
+The bot keeps the last 45 seconds of its flight in memory. When something bad happens, it writes them to a file, with the 5 seconds after it: a kick or a lost connection, a log-out because of danger, 4 health or more lost within 5 seconds, a glide that ended by itself, a totem that went off, a landing or a portal that failed, and a death. What comes within those 5 seconds belongs to the same moment. `.pilot moments` lists the last ten, and the website shows how many there are and the newest one. `.pilot moments off` or the website turns it off (`fly.recordBadMoments`).
+
+The files are in `plugins/config/zenith-pilot/bad-moments/`, at most 200 and 10 MB together, and the oldest go first. The same thing is written at most three times in an hour. Nothing is recorded in the queue, or while someone plays on the account.
+
+**What is in them.** Each is a text packed with gzip. The first line has the facts: what happened, when, and what the bot was trying to do. Then comes one line of JSON for each tick, with what `moment/Tick.java` lists, such as height, speed, health, what it wears, and monsters near. Twice a second it has the blocks close around it, too. `Recording.read` in `moment/Recording.java` reads a file back.
+
+**What isn't.** X and Z are counted from the corner of the chunk where the recording begins, and from a new corner after each portal or other jump. Players are only "a player", also in what the server says at a kick. Bedrock is written as obsidian, because its pattern could tell the place. The height, the directions and the other blocks are real, so look at a file before you give it to someone: with enough land in it and the seed of the world, the place could perhaps still be found.
+
 ## The daily summary
 
 Every day at 20:00 Discord gets a message with what the last day gave and cost: blocks flown, finds, durability, rockets, times it left the server, and how long the good elytras last at that pace. `.pilot today` and "Today" on the website show it so far. `.pilot summary <hour>` changes the hour, `.pilot summary off` turns the message off. The numbers are kept in `diary.json`. "Earlier days" under "Today" lists the days before, with blocks, finds, and elytras and rockets used. They are kept for a year in `diary-days.json`, beginning with the day this version is installed. Nothing is known about the days before that.

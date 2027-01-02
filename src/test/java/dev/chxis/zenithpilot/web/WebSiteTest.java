@@ -236,6 +236,13 @@ class WebSiteTest {
         for (String wrong : List.of("{\"do\":\"swap\"}", "{\"do\":\"swap\",\"on\":\"no\"}", "{\"do\":\"airplace\",\"on\":0}"))
             assertEquals(400, send(post("/api/do", wrong).header("Cookie", cookie)).statusCode());
 
+        // The bad moments.
+        assertEquals(2, was.path("badMoments").asInt());
+        assertEquals("Logged out: a player was 41 blocks away. At that time: Climbing, at Y 204.", was.path("lastBad").path("text").asString());
+        assertTrue(was.path("moments").asBoolean());
+        assertEquals("records false", json(send(post("/api/do", "{\"do\":\"moments\",\"on\":false}").header("Cookie", cookie))).path("text").asString());
+        assertFalse(json(send(to("/api/state").header("Cookie", cookie))).path("moments").asBoolean());
+
         // Ending a running trip, and the place it was sent to.
         assertFalse(json(send(post("/api/do", "{\"do\":\"stop-trip\"}").header("Cookie", cookie))).path("ok").asBoolean());
         assertEquals(403, send(to("/api/do").POST(BodyPublishers.ofString("{\"do\":\"stop-trip\"}")).header("Cookie", cookie)).statusCode());
@@ -511,6 +518,13 @@ class WebSiteTest {
             @Override public boolean savesElytra() { return saves; }
             @Override public Tasks.Answer saveElytra(boolean on) { return new Tasks.Answer(true, "saves " + (saves = on)); }
             @Override public Tasks.Answer airPortals(boolean on) { return new Tasks.Answer(false, "It is on a trip."); }
+            private volatile boolean records = true;
+            @Override public List<dev.chxis.zenithpilot.core.Moment> moments() {
+                return List.of(new dev.chxis.zenithpilot.core.Moment(1_800_000_000_000L, dev.chxis.zenithpilot.core.Moment.Kind.LOGGED_OUT, "Logged out: a player was 41 blocks away", "Climbing, at Y 204", "b.gz"),
+                    new dev.chxis.zenithpilot.core.Moment(1_799_990_000_000L, dev.chxis.zenithpilot.core.Moment.Kind.DISCONNECTED, "Lost the connection: <b>Timed_out</b>", "", "a.gz"));
+            }
+            @Override public boolean recordsMoments() { return records; }
+            @Override public Tasks.Answer recordMoments(boolean on) { return new Tasks.Answer(true, "records " + (records = on)); }
         };
     }
     private volatile boolean saves = true;

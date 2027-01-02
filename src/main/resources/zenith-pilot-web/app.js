@@ -160,6 +160,8 @@ function showState() {
     one.checked = s[one.dataset.switch];
     one.disabled = false;
   }
+  $('bad-count').textContent = s.badMoments ? number(s.badMoments) : '';
+  $('bad-text').textContent = s.lastBad ? `The newest, ${new Date(s.lastBad.time).toLocaleString('en-GB', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'})}: ${s.lastBad.text}` : 'None is recorded.';
   $('disk').textContent = s.mapFull ? 'The map is out of space. Only the age of new chunks is kept.' : `Map: ${number(s.mapMegabytes)} MB`;
   $('disk').className = s.mapFull ? 'bad' : '';
 
