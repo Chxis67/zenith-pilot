@@ -24,9 +24,11 @@ class RoundTest {
     private Sim sim = new Sim(1000, 2000, 90);
     private boolean on = true, stranger, trail;
 
+    private final SkipTest.Ground known = new SkipTest.Ground();
     private final WorldMap map = new WorldMap() {
         @Override public Age age(String dimension, int x, int z) { return trail && z >= 121 && z < 129 && x > -900 ? Age.OLD : Age.NEW; }
         @Override public byte[] picture(String dimension, int x, int z, int across, int pixels) { return null; }
+        @Override public Seen seen(String dimension, int months) { return known; }
     };
 
     @AfterEach void written() { disk.awaitDone(); }
@@ -103,6 +105,39 @@ class RoundTest {
             for (int x = -out / 2; x <= out / 2; x++) for (int z = -out / 2; z <= out / 2; z++) assertTrue(sim.saw(62 + x, 125 + z), view + ": " + x + " " + z);
         }
     }
+
+    /** Around finds while it searches a box, also one that leaves out land, and nothing of the box is missed. */
+    @Test void aBoxHasNoHoleAfterwards() throws IOException {
+        for (boolean all : new boolean[]{true, false}) for (int[] patch : new int[][]{{40, 0, 79, 49}, {0, 20, 69, 49}, {50, 15, 79, 30}}) {
+            folder = Files.createTempDirectory(folder, "box");
+            sim = new Sim(-300, -300, 90);
+            around.clear();
+            known.squares.clear();
+            known.patch(patch[0], patch[1], patch[2], patch[3]);
+            FlightTasks t = tasks();
+            assertTrue(t.box(0, 0, 119 * 16 + 15, 49 * 16 + 15, 10, all).ok());
+            int seconds = 0;
+            for (; t.describe().contains("Box") && !news.contains("Box done") && seconds < 3000 && !over(t); seconds++) {
+                fly(t, 1);
+                int cx = (int) Math.floor(sim.x / 16), cz = (int) Math.floor(sim.z / 16);
+                known.patch(cx - sim.view, cz - sim.view, cx + sim.view, cz + sim.view);
+                if (seconds % 97 == 60 && t.round() == null) {
+                    double r = Math.toRadians(sim.yaw);
+                    t.found(find(sim.x + Math.sin(r) * 250 + Math.cos(r) * 60, sim.z - Math.cos(r) * 250 + Math.sin(r) * 60));
+                }
+            }
+            String what = all + " " + java.util.Arrays.toString(patch) + " " + seconds + " s, " + around.size() + " rounds, " + t.describe();
+            assertTrue(seconds < 3000 && around.size() >= 2, what);
+            for (int x = 0; x < 120; x++) for (int z = 0; z < 50; z++) {
+                boolean before = !all && x >= patch[0] && x <= patch[2] && z >= patch[1] && z <= patch[3];
+                assertTrue(before || sim.saw(x, z), what + ": " + x + " " + z);
+            }
+            news.clear();
+        }
+    }
+
+    /** It goes on with lanes beside the box when that is done. */
+    private static boolean over(FlightTasks t) { return t.describe().contains("beside") || t.describe().startsWith("Lane"); }
 
     @Test void straightOnComesBackToItsLine() throws IOException {
         FlightTasks t = tasks();
