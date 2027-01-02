@@ -397,6 +397,7 @@ function routeSoon() {
     loadRoute();
     loadLikely();
     loadPortals();
+    loadTrails();
   }, 250);
 }
 /** What is in view and a bit around it, for a question to the server. */
@@ -443,6 +444,32 @@ const loadPortals = () => quietly(async () => {
     map.draw();
   } catch (e) {
     if (mine === portalsAsked) portalsAsked = {};
+    throw e;
+  }
+});
+
+let trailsAsked = {}, lastTrails = '';
+const loadTrails = () => quietly(async () => {
+  if (!state || !map.layers.trails) return;
+  // In steps, so the same marks stay while zooming.
+  const v = map.view(), was = trailsAsked, w = (v.x2 - v.x1) / 2, h = (v.z2 - v.z1) / 2, step = 2 ** Math.floor(Math.log2(map.scale));
+  if (was.dimension === map.dimension && was.step === step && performance.now() - was.at < 9000 && v.x1 >= was.x1 && v.z1 >= was.z1 && v.x2 <= was.x2 && v.z2 <= was.z2) return;
+  const mine = trailsAsked = {dimension: map.dimension, step, at: performance.now(), x1: v.x1 - w, z1: v.z1 - h, x2: v.x2 + w, z2: v.z2 + h};
+  try {
+    const {lines, marks, dimension} = await ask(`/api/trails?${aroundView()}&step=${step}`);
+    if (mine !== trailsAsked || dimension !== map.dimension) return;
+    // Everything but how far away they are, which doesn't have to be drawn again.
+    const now = JSON.stringify([lines, marks], (name, value) => name === 'blocks' || name === 'seconds' ? undefined : value);
+    if (now === lastTrails) {
+      marks.forEach((m, i) => Object.assign(map.trails.marks[i], m));
+    } else {
+      lastTrails = now;
+      map.trails = {lines, marks};
+      map.draw();
+    }
+    card?.trail?.();
+  } catch (e) {
+    if (mine === trailsAsked) trailsAsked = {};
     throw e;
   }
 });
@@ -566,8 +593,8 @@ const loadSplits = () => quietly(async () => {
 
 function splitRow(s) {
   const one = make('li'), to = make('button', '', {className: 'to'}), go = make('button', 'Follow it', {className: 'go'});
-  const when = s.seen ? (s.left ? 'Left ' : 'Seen ') + new Date(s.seen).toLocaleString('en-GB', {day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'}) : 'It isn\u2019t known when it was seen';
-  to.append(make('b', `${s.left ? 'A trail it left here' : 'A split'}, going ${COMPASS[((Math.round(s.yaw / 45) % 8) + 8) % 8]}`), make('span'), make('span'), make('small', `${when}. Number ${s.number}`));
+  const when = s.seen ? (s.left ? 'Left ' : 'Seen ') + dated(s.seen) : 'It isn\u2019t known when it was seen';
+  to.append(make('b', `${s.left ? 'A trail it left here' : 'A split'}, going ${compass(s.yaw)}`), make('span'), make('span'), make('small', `${when}. Number ${s.number}`));
   to.addEventListener('click', () => {
     follow(false);
     setDimension(s.dimension);
@@ -582,6 +609,53 @@ function splitRow(s) {
   });
   one.append(to, go);
   return one;
+}
+
+const compass = yaw => COMPASS[((Math.round(yaw / 45) % 8) + 8) % 8];
+const dated = at => new Date(at).toLocaleString('en-GB', {day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'});
+
+const TRAIL_MARKS = {
+  SPLIT: ['A split, still open', () => 'It hasn\u2019t followed this way yet.', 'Seen'],
+  LEFT: ['A trail it left, still open', () => 'It was on this trail and left it here for something else.', 'Left'],
+  END: ['The trail ended here', m => m.followed ? `${number(m.followed)} blocks followed until here.` : '', 'Ended'],
+  NOTHING: ['Looked here', m => (m.begin === 'SPLIT' ? 'It went to this split' : 'It was sent here') + ', but found no trail to follow.', 'Looked'],
+  TAKEN: ['A split, done', () => 'It has followed this way.', 'Taken'],
+  WENT_ON: ['Went on here', () => 'It had left this trail here, and followed it from here later.', 'Went on'],
+  FOUND: ['Trail found here', () => '', 'Found'],
+  PORTAL: ['A nether portal at a trail', m => m.leads ? 'A trail that it followed leads to this portal.' : 'A trail that it followed passes close to this portal.', 'Portal seen'],
+};
+
+/** What is known about a place on a followed trail, and for one that is still open the button that follows it. */
+function trailCard(m) {
+  map.box = null;
+  boxing(false);
+  map.pin = {x: m.x, z: m.z};
+  map.draw();
+  const mine = card = {x: m.x, z: m.z}, [title, what, when] = TRAIL_MARKS[m.kind], open = m.number !== undefined;
+  const going = {SPLIT: 'It goes', LEFT: 'It goes on', TAKEN: 'It went', WENT_ON: 'It went', FOUND: 'It went'}[m.kind], where = make('p'), note = make('p'), go = make('button', 'Follow it', {className: 'main'});
+  show(title, make('p', `${number(m.x)}, ${number(m.z)}`), what(m) && make('p', what(m)), going && m.yaw != null && make('p', `${going} ${compass(m.yaw)}.`),
+    make('p', m.time ? `${when} ${dated(m.time)}.` : 'It isn\u2019t known when that was.'), open && where, open && note, open && row(go));
+  if (!open) return;
+  mine.trail = () => {
+    const now = map.trails.marks.find(one => one.number === m.number) ?? m, away = elsewhere();
+    where.textContent = away ? `The account is in the ${NAMES[state.dimension] ?? 'other dimension'}, so it can\u2019t fly here.` : now.blocks === null ? '' : `${number(now.blocks)} blocks away, ${about(now.seconds)}.`;
+    where.hidden = !where.textContent;
+    note.textContent = now.going ? 'It is on the way there.' : now.own ? 'Of the trail it follows now, so it goes there by itself later.' : '';
+    note.hidden = !note.textContent;
+    go.disabled = Boolean(mine.sent) || now.going || away;
+  };
+  go.addEventListener('click', async () => {
+    mine.sent = go.disabled = true;
+    const went = await order({do: 'split', number: m.number});
+    mine.sent = false;
+    trailsAsked = {};
+    loadTrails();
+    loadSplits();
+    if (card !== mine) return;
+    if (went) closeCard();
+    else mine.trail();
+  });
+  mine.trail();
 }
 
 const NAMES = {overworld: 'Overworld', the_nether: 'Nether', the_end: 'End'};
@@ -890,8 +964,10 @@ function setDimension(name) {
   map.route = [];
   map.likely = [];
   map.portals = [];
+  map.trails = MapView.NO_TRAILS;
   portalsAsked = {};
-  lastLikely = '';
+  trailsAsked = {};
+  lastLikely = lastTrails = '';
   for (const one of document.querySelectorAll('[data-dimension]')) one.setAttribute('aria-pressed', one.dataset.dimension === name);
   loadLeads();
   if (map.box || map.pin) closeCard();
@@ -951,6 +1027,7 @@ function listen() {
       if (box.dataset.layer === 'route') loadRoute();
       if (box.dataset.layer === 'likely') loadLikely();
       if (box.dataset.layer === 'portals') loadPortals();
+      if (box.dataset.layer === 'trails') loadTrails();
       map.draw();
     });
   }
@@ -1058,6 +1135,7 @@ function tick() {
   if (ticks % 5 === 1) loadSplits();
   if (ticks % 15 === 3) loadLikely();
   if (ticks % 5 === 3) loadPortals();
+  if (ticks % 5 === 4) loadTrails();
   ticks++;
 }
 
@@ -1113,6 +1191,7 @@ async function enter() {
       cursor: (x, z) => $('cursor').textContent = `${number(x)}, ${number(z)}`,
       picked: place,
       pickedLead: leadCard,
+      pickedTrail: trailCard,
       boxed: b => { boxing(false); boxCard(b); },
       loggedOut: showLogin,
     });

@@ -73,6 +73,10 @@ It stays on the trail it is on. Where another one crosses, it goes on where its 
 
 Ways at splits that it didn't take stay in a list of all trails (`splits.json`), and so does a trail that it leaves for something else. `.pilot splits` and "Saved splits" on the website show them, closest first, and it goes to one when you say so. One that it has followed disappears. When its own trail has ended and nothing is left of that, it goes on by itself with an old one that is at most 20,000 blocks away, and never with one further away. Places where it only guessed that there might be a trail aren't listed.
 
+"Followed trails" on the website's map shows all trails in one layer: the line it flew along each, with arrows the way it went. A big full dot is still open, a split it didn't take or a trail it left, and its line points where it goes on. Small and empty is done: a ring is a split it took, a triangle is where it found a trail, and a cross is where one ended, or where it was sent and found none. A purple square is a nether portal within 160 blocks of the line. Click on any of them for what is known about it, and on an open one for "Follow it". From far away only the most important mark in each place is shown, so zoom in for the rest.
+
+The lines are kept in `followed-trails.json` from this version on (`task/FollowedTrails.java`), and the bot never flies by them. A line lies at most about 16 blocks beside what it flew. The file holds 3,000 lines and 60,000 points, which is about 1 MB. When it is full, the oldest lines get rougher, and then they go. Of trails from before, only the last 19,000 blocks of each are known, without the splits it took, and not always when.
+
 When a trail ends it takes the nearest saved one, and rather one that leads away from the middle of the world. A trail that goes back and forth is usually someone searching. The bot says so, and follows it anyway. `.pilot zigzags leave` makes it take a better saved trail instead, if there is one within 25,000 blocks.
 
 ## What a find is, and how sure

@@ -11,6 +11,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -84,7 +85,8 @@ final class TrailLayer {
     /** From far away only the most important one in each square. The squares don't move with the box, so the same ones stay. */
     void marks(ArrayNode out, List<Followed> all, List<Tasks.Split> open, Portals portals) {
         Map<Kind, List<ObjectNode>> marks = new HashMap<>();
-        for (Tasks.Split s : open) if (isHere(s.dimension()) && box.has(s.x(), s.z())) {
+        // They come closest first, which changes all the time.
+        for (Tasks.Split s : open.stream().sorted(Comparator.comparingInt(Tasks.Split::number)).toList()) if (isHere(s.dimension()) && box.has(s.x(), s.z())) {
             ObjectNode one = mark(marks, s.left() ? Kind.LEFT : Kind.SPLIT, s.x(), s.z(), s.seen()).put("number", s.number()).put("own", s.own()).put("going", s.going());
             WebSite.put(one, "yaw", s.yaw());
             WebSite.put(one, "blocks", s.blocks());

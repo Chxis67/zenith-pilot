@@ -58,7 +58,7 @@ Sorted by use: first what keeps the account alive, then what helps to find mista
 
 - [ ] Pick the next suggestion by itself when a task is done, as long as the supplies are enough for it. The suggestions and the supply numbers are there, but a person has to choose.
 - [ ] A list of tasks, one after the other. Now there is one at a time.
-- [ ] One map of all trails: splits, ends, portals and what was already looked at. Now it has a list of splits for one trail, and the flown route.
+- [x] One map of all trails: splits, ends, portals and what was already looked at.
 
 ### Website
 

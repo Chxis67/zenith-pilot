@@ -55,14 +55,15 @@ public final class DemoJobs {
             @Override public Seen seen(String dimension, int months) { return ground; }
         };
         List<Find> noted = new ArrayList<>();
-        if (kind.equals("trail")) {
+        if (kind.startsWith("trail")) {
             // Trails from before, in a file of an older version.
             List<TrailBrain.Branch> before = new ArrayList<>();
             for (int i = 0; i < 14; i++) {
                 before.add(new TrailBrain.Branch(new Vec2(9000 + i * 5300, 4000 - i * 700), i * 47 % 360));
                 if (i % 5 > 0) noted.add(new Find(1_798_000_000_000L - i * 90_000_000L, "minecraft:overworld", 9000 + i * 5300, 200, 4000 - i * 700, "Side trail", "", false));
             }
-            Files.writeString(own.resolve("trail-1798100000000.json"), SavedTask.GSON.toJson(new TrailBrain.Memory(new Vec2(90_000, -7000), -90, 81_000, before, List.of())));
+            Files.writeString(own.resolve("trail-1798100000000.json"), SavedTask.GSON.toJson(new TrailBrain.Memory(new Vec2(90_000, -7000), -90, 81_000, before, wavy(70_000, -7000, 200))));
+            if (kind.equals("trails")) many(own);
         }
         tasks = new FlightTasks(own, sim, known, link, (ping, tone, title, text, dim, x, z) -> System.out.println(title + ": " + text), f -> { }, noted, new Disk((text, e) -> System.out.println(text)));
         tasks.rounds(() -> circles, on -> circles = on, (f, whole) -> System.out.println("Flown around " + f.title() + ", all the way: " + whole));
@@ -113,7 +114,7 @@ public final class DemoJobs {
                 tasks.lanes(Double.NaN, Double.NaN, 15, 200, 0);
                 fly(420);
             }
-            case "trail" -> {
+            case "trail", "trails" -> {
                 tasks.trail();
                 fly(260);
             }
@@ -136,6 +137,36 @@ public final class DemoJobs {
             default -> fly(30);
         }
         ticked = System.currentTimeMillis();
+    }
+
+    private static List<Vec2> wavy(double x, double z, int points) {
+        List<Vec2> way = new ArrayList<>();
+        for (int i = 0; i < points; i++) way.add(new Vec2(x + i * 100, z + 1200 * Math.sin(i / 30.0) + 300 * Math.sin(i / 4.0)));
+        return way;
+    }
+
+    /** As many trails as the file holds, all over, and a few hundred open splits. */
+    private static void many(Path own) throws Exception {
+        var random = new java.util.Random(5);
+        var all = new ArrayList<dev.chxis.zenithpilot.core.Followed>();
+        var ends = dev.chxis.zenithpilot.core.Followed.End.values();
+        List<TrailBrain.Branch> open = new ArrayList<>();
+        for (int i = 0; i < 400; i++) {
+            double x = random.nextInt(-200_000, 200_000), z = random.nextInt(-200_000, 200_000), way = random.nextDouble() * 7;
+            int[] points = new int[300];
+            for (int k = 0; k < 150; k++) {
+                points[2 * k] = (int) x;
+                points[2 * k + 1] = (int) z;
+                way += random.nextGaussian() * 0.15;
+                x += Math.cos(way) * 400;
+                z += Math.sin(way) * 400;
+                if (k == 70 && i % 2 == 0) open.add(new TrailBrain.Branch(new Vec2(x, z), (float) (Math.toDegrees(way) % 360)));
+            }
+            long time = 1_798_000_000_000L - (400 - i) * 7_200_000L;
+            all.add(new dev.chxis.zenithpilot.core.Followed(i + 1, "minecraft:overworld", i % 3 == 0 ? dev.chxis.zenithpilot.core.Followed.Begin.SPLIT : dev.chxis.zenithpilot.core.Followed.Begin.FOUND, ends[i % 2], time, time + 3_600_000, 60_000, 16, points));
+        }
+        Files.writeString(own.resolve("followed-trails.json"), "{\"version\":1,\"last\":400,\"readUntil\":1798100000000,\"trails\":" + new com.google.gson.Gson().toJson(all) + "}");
+        Files.writeString(own.resolve("trail-1798000000000.json"), SavedTask.GSON.toJson(new TrailBrain.Memory(new Vec2(50_000, 50_000), 0, 1000, open, List.of())));
     }
 
     private void fly(int seconds) {

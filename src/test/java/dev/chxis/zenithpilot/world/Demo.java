@@ -159,7 +159,7 @@ public final class Demo {
         long begin = System.currentTimeMillis();
 
         // "job-..." flies a real job in the simulator, and the rest only pretends.
-        splits = mode.equals("job-trail");
+        splits = mode.startsWith("job-trail");
         var jobs = !mode.startsWith("job-") ? null : new dev.chxis.zenithpilot.task.DemoJobs(folder, mode.substring(4), new dev.chxis.zenithpilot.core.WorldMap() {
             @Override public Age age(String dimension, int x, int z) { return Demo.age(x, z); }
             @Override public byte[] picture(String dimension, int x, int z, int blocks, int pixels) { return null; }
