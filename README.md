@@ -52,6 +52,22 @@ The website is at `http://127.0.0.1:8642` on the machine where the proxy runs. T
 
 The jar ends up in `build/libs`. It compiles with Java 25 for Java 21; Gradle is set up to fetch Java 25 when it isn't there.
 
+Everything it is built with has a fixed version, so the same code gives the same jar, byte for byte, in any folder and on any day. Two things can
+still change it: another Java 25 (the update, or who made it), and a folder that was checked out on Windows before this was added. There, clone it again.
+
+To compare, run this in two fresh clones and look at the sha256 of the jars:
+
+    ./gradlew assemble --no-build-cache --rerun-tasks
+
+Nothing gets newer by itself. To take a newer version on purpose, change one of these, run `./gradlew build`, and try it before it goes on an account:
+
+| What | Where |
+|---|---|
+| ZenithProxy | `zenith` in `gradle.properties`, and `mc` for another Minecraft version. The [list of versions](https://maven.2b2t.vc/releases/com/zenith/ZenithProxy/maven-metadata.xml) has both, as in `3.8.4+1.21.4` |
+| `velocity-native`, which ZenithProxy brings along | The line with `force` in `build.gradle.kts`. After a new ZenithProxy, look what it asks for with `./gradlew dependencies --configuration compileClasspath`, and change or remove the line |
+| The plugin for the build, JUnit, SQLite | `build.gradle.kts` |
+| Gradle | `./gradlew wrapper --gradle-version <version>` |
+
 ## More to read
 
 - [All commands](docs/COMMANDS.md)
