@@ -37,7 +37,11 @@ class FollowedTrailsTest {
         @Override public byte[] picture(String dimension, int x, int z, int across, int pixels) { return null; }
     };
 
-    @AfterEach void written() { disk.awaitDone(); }
+    /** The thread for files keeps this test alive, so what is big goes. */
+    @AfterEach void written() {
+        disk.awaitDone();
+        path.clear();
+    }
 
     private FlightTasks tasks() throws IOException {
         disk.awaitDone();
@@ -186,10 +190,20 @@ class FollowedTrailsTest {
         assertEquals(60, t.all().size());
         assertEquals(64, t.all().get(0).rough());
         assertEquals(16, t.all().getLast().rough());
-        for (int k = 0; k < FollowedTrails.MOST; k++) happened(t, Flight.Kind.BRANCH_TAKEN, k, 0);
-        assertEquals(FollowedTrails.MOST, t.all().size());
         disk.awaitDone();
         assertTrue(folder.resolve("followed-trails.json").toFile().length() < 1_500_000);
+    }
+
+    @Test void theOldestGoWhenThereAreTooMany() throws IOException {
+        StringBuilder all = new StringBuilder();
+        for (int i = 1; i <= FollowedTrails.MOST; i++) all.append(i > 1 ? "," : "").append("{\"number\":").append(i).append(",\"dimension\":\"minecraft:overworld\",\"begin\":\"FOUND\",\"end\":\"ENDED\",\"points\":[1,2,3,4]}");
+        Files.writeString(folder.resolve("followed-trails.json"), "{\"version\":1,\"trails\":[" + all + "]}");
+        FollowedTrails t = trails();
+        for (int k = 0; k < 4; k++) happened(t, Flight.Kind.BRANCH_TAKEN, k, 0);
+        assertEquals(FollowedTrails.MOST, t.all().size());
+        // The fourth one is still on its way.
+        assertEquals(4, t.all().get(0).number());
+        assertEquals(FollowedTrails.MOST + 3, t.all().getLast().number());
     }
 
     @Test void readsWhatOlderVersionsKept() throws IOException {
