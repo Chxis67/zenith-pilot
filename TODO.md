@@ -40,7 +40,7 @@ Sorted by use: first what keeps the account alive, then what helps to find mista
 ### Recording
 
 - [x] A test recorder for being moved back by the server: the last 15 seconds, without coordinates. Off at first (`fly.recordMoveBacks`).
-- [ ] Record every bad moment the same way: kicks, lost glides, damage, danger log-outs, with what it was trying to do. Keep coordinates out of it.
+- [x] Record every bad moment the same way: kicks, lost glides, damage, danger log-outs, with what it was trying to do. Without coordinates (`fly.recordBadMoments`, on at first).
 - [ ] Play such a recording back in a test, so the same mistake can't come back.
 - [ ] Run the unit tests on GitHub at each change. There are over 230 in `main`, but they only run by hand.
 

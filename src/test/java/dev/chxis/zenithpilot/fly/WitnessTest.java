@@ -198,7 +198,12 @@ class WitnessTest {
         var steady = (Steady) FakeClient.get(c.fly, "steady");
         var s = c.fly.state();
         var took = new long[10_000];
+        var r = new java.util.Random(1);
         for (int i = -20_000; i < took.length; i++) {
+            // Nothing stays the same from one tick to the next, which is the worst for the size.
+            CACHE.getPlayerCache().setYaw(360 * r.nextFloat()).setPitch(90 * r.nextFloat());
+            c.at(8.5 + 30 * r.nextDouble(), 66 + 20 * r.nextDouble(), 8.5 + 30 * r.nextDouble());
+            com.zenith.Globals.BOT.getVelocity().set(r.nextDouble(), -r.nextDouble(), r.nextDouble());
             long from = System.nanoTime();
             c.fly.witness().tick(s, "Gliding down", null, 1f, false, 0, steady, 0, true);
             if (i >= 0) took[i] = System.nanoTime() - from;
