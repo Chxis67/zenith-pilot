@@ -97,6 +97,7 @@ public final class Land {
     private final ArrayDeque<Chunk> toFollow = new ArrayDeque<>();
     private final Falls follow = new Falls(this);
     private int came, closed;
+    private volatile LandMemory memory;
     /**
      * What counts as in the way besides what is there: everywhere lava is going to run to, or only where it can be before we
      * hear of it, or nothing. Less than all only counts where we are already in it, or when there is nothing else left.
@@ -128,8 +129,24 @@ public final class Land {
     private static long key(int x, int z) { return (long) x << 32 | z & 0xFFFFFFFFL; }
     private static int ring(int x, int z) { return (z & RING - 1) * RING + (x & RING - 1); }
 
+    /** Tells it what came, for later trips, and lets {@link RouteSearch} look at what it knows from before. Null for neither. */
+    public void memory(LandMemory with) { memory = with; }
+    /**
+     * The cells of a chunk as they were on an earlier trip, see {@link LandMemory#cells}, or null. It may look different by now.
+     * So this is only good for choosing a way, and everything that asks whether we may be somewhere leaves it out.
+     */
+    int[] before(int x, int z) {
+        LandMemory m = memory;
+        return m == null ? null : m.cells(x, z);
+    }
+    /** Where we are and where we want to go, so that it can have the land there ready. */
+    void heads(double x, double z, double goalX, double goalZ) { if (memory != null) memory.heads(x, z, goalX, goalZ); }
+    private void keep(Chunk c) { if (memory != null) memory.saw(c); }
+
     /** A chunk came. */
     public void came(int x, int z, Blocks blocks) {
+        // A way may lead through here because it was free on an earlier trip.
+        if (memory != null && memory.used() && seen(x, z) == null) closed++;
         Chunk c = all.computeIfAbsent(key(x, z), k -> new Chunk(x, z));
         c.blocked = blocks.blocked;
         c.lava = blocks.lava;
@@ -144,6 +161,7 @@ public final class Land {
         if (old != null && old != c) forget(old);
         near[ring(x, z)] = c;
         came++;
+        keep(c);
         follow(c);
         // What stopped at the border before can go on now.
         for (int dz = -FAR; dz <= FAR; dz++) for (int dx = -FAR; dx <= FAR; dx++) {
@@ -199,7 +217,9 @@ public final class Land {
             }
         }
         c.coming = bits;
-        if (was != null || bits != null) for (int i = 0; i < 16; i++) if (c.cells(i)) closed++;
+        if (was == null && bits == null) return;
+        for (int i = 0; i < 16; i++) if (c.cells(i)) closed++;
+        keep(c);
     }
 
     /** Whether lava of another chunk is known to come here. */
@@ -301,6 +321,7 @@ public final class Land {
         c.still[i] = still ? c.still[i] | bit : c.still[i] & ~bit;
         c.light[i] = light ? c.light[i] | bit : c.light[i] & ~bit;
         if (c.cells((z & 15) / 4 * 4 + (x & 15) / 4)) closed++;
+        keep(c);
         // Lava that runs where it was going to is nothing new.
         if (stopped == stops(x, y, z) && wasStill == still) {
             if (lava ? !coming(x, y, z) : c.strays) follow(c);

@@ -7,6 +7,8 @@ import dev.chxis.zenithpilot.core.Pilot;
 import dev.chxis.zenithpilot.core.PilotState;
 import dev.chxis.zenithpilot.core.Tasks;
 import dev.chxis.zenithpilot.core.WorldMap.Age;
+import dev.chxis.zenithpilot.nether.Land;
+import dev.chxis.zenithpilot.nether.LandMemory;
 import dev.chxis.zenithpilot.search.GapTrails;
 import dev.chxis.zenithpilot.search.Suggestions;
 import dev.chxis.zenithpilot.web.WebSettings;
@@ -99,6 +101,19 @@ public final class Demo {
         }
         SafeFile.write(folder.resolve(PortalFile.NAME), file.text().getBytes(java.nio.charset.StandardCharsets.ISO_8859_1));
         return new Portals(folder, new dev.chxis.zenithpilot.task.Disk((text, e) -> { }), System.out::println);
+    }
+
+    /** What a flight of 8,000 blocks through the nether leaves, seven chunks to each side. */
+    private static LandMemory netherLand(Path folder) {
+        var made = new LandMemory(folder.resolve("nether-land"), 200, () -> 30);
+        var land = new Land();
+        land.memory(made);
+        long[] none = new long[Land.LONGS];
+        for (int i = 0; i < 500; i++) for (int side = -7; side <= 7; side++) land.came(i - 20, (int) (40 * Math.sin(i / 60.0)) + side, new Land.Blocks(none, none, none, none));
+        made.close();
+        var known = new LandMemory(folder.resolve("nether-land"), 200, () -> 30);
+        known.start();
+        return known;
     }
 
     private static void add(PortalFile file, String dimension, int x, int z, long time) {
@@ -328,6 +343,7 @@ public final class Demo {
         gapTrails.look(0);
         site.foresee(gapTrails);
         site.show(portals(folder, begin));
+        site.show(netherLand(folder));
         var diary = new dev.chxis.zenithpilot.task.Diary(folder.resolve("diary-demo"), new dev.chxis.zenithpilot.task.Disk((text, e) -> { }), () -> finds, java.time.ZoneId.systemDefault(), d -> { });
         // Some days before, and one of them without flying.
         if (!mode.equals("paused")) for (int day = 40; day > 0; day--) if (day != 3) for (int i = 0; i < 400 + day * 7 % 50 * 60; i++) {

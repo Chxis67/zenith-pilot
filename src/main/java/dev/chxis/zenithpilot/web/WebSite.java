@@ -14,6 +14,7 @@ import dev.chxis.zenithpilot.core.Pilot;
 import dev.chxis.zenithpilot.core.PilotState;
 import dev.chxis.zenithpilot.core.Tasks;
 import dev.chxis.zenithpilot.core.Way;
+import dev.chxis.zenithpilot.nether.LandMemory;
 import dev.chxis.zenithpilot.task.Diary;
 import dev.chxis.zenithpilot.task.Takes;
 import dev.chxis.zenithpilot.world.Portals;
@@ -44,7 +45,7 @@ import java.util.zip.CRC32;
 /** The owner's website. Everything but the empty page itself needs a login. */
 public final class WebSite {
     private static final Logger LOG = LoggerFactory.getLogger("ZenithPilot");
-    private static final int THREADS = 6, MOST_BYTES = 4096, PLAN = 400, FINDS = 1000, TILES = 5000, LEADS = 30, SPLITS = 200, LIKELY = 3000, PORTALS = 6000;
+    private static final int THREADS = 6, MOST_BYTES = 4096, PLAN = 400, FINDS = 1000, TILES = 5000, LEADS = 30, SPLITS = 200, LIKELY = 3000, PORTALS = 6000, ROWS = 6000;
     private static final double EDGE = 30_000_000;
     private static final List<String> DIMENSIONS = List.of("overworld", "the_nether", "the_end");
     private static final Map<String, String> FILES = Map.of("/", "index.html", "/app.js", "app.js", "/items.js", "items.js", "/map.js", "map.js", "/marks.js", "marks.js", "/style.css", "style.css", "/items.css", "items.css", "/icon.svg", "icon.svg");
@@ -74,6 +75,7 @@ public final class WebSite {
     private volatile LikelyTrails likely;
     private volatile Diary diary;
     private volatile Portals portals;
+    private volatile LandMemory netherLand;
     private final Object drawing = new Object();
     private HttpServer server;
     private ExecutorService threads;
@@ -106,6 +108,7 @@ public final class WebSite {
     public void foresee(LikelyTrails from) { likely = from; }
     public void count(Diary from) { diary = from; }
     public void show(Portals from) { portals = from; }
+    public void show(LandMemory from) { netherLand = from; }
 
     private static String type(String name) {
         return switch (name.substring(name.lastIndexOf('.'))) {
@@ -239,6 +242,7 @@ public final class WebSite {
             case "/api/likely" -> json(exchange, 200, likely(query(exchange)));
             case "/api/portals" -> json(exchange, 200, portals(query(exchange)));
             case "/api/trails" -> json(exchange, 200, trails(query(exchange)));
+            case "/api/remembered" -> json(exchange, 200, remembered(query(exchange)));
             case "/api/route" -> json(exchange, 200, route(query(exchange)));
             case "/api/tiles" -> json(exchange, 200, tiles(query(exchange)));
             case "/api/estimate" -> json(exchange, 200, estimate(query(exchange)));
@@ -635,6 +639,18 @@ public final class WebSite {
         List<Followed> all = tasks.followed();
         layer.lines(out.putArray("lines"), all);
         layer.marks(out.putArray("marks"), all, tasks.splits(), portals);
+        return out;
+    }
+
+    /** The land it remembers for flying through the nether: how many chunks wide a square is, and rows of them as x, z and how many. */
+    private ObjectNode remembered(Map<String, String> q) {
+        LandMemory from = netherLand;
+        if (from == null) throw new Refused(404, "No nether land is remembered here.");
+        var found = from.rows(number(q, "x1", -EDGE * 2, EDGE * 2), number(q, "z1", -EDGE * 2, EDGE * 2), number(q, "x2", -EDGE * 2, EDGE * 2),
+            number(q, "z2", -EDGE * 2, EDGE * 2), number(q, "apart", 0, EDGE), ROWS);
+        ObjectNode out = named().put("chunks", found.chunks());
+        var rows = out.putArray("rows");
+        for (int n : found.rows()) rows.add(n);
         return out;
     }
 

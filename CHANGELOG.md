@@ -30,6 +30,7 @@ the nether, comes out near the mark and flies on. It goes on the account when fi
 - Low on rockets or elytras in the overworld it lands at a good place first and then logs out, with one message. Before this it left in the air when the last elytra was used up. Only with work on the ground turned on.
 - It records bad moments: the 45 seconds before a kick, a danger log-out, lost health, a lost glide, a totem, or a landing or portal that failed, without coordinates and names. `.pilot moments` lists them, the website shows the newest, and `.pilot moments off` turns it off.
 - One message when saving the elytra has clearly stopped working, instead of one for each long rest.
+- It writes down the nether land it sees on a trip, and can choose its way by it on the next one. Using it is off at first (`fly.netherMemory`), because it has only flown in made-up worlds and made copies of the nether. "Remembered land" under "Layers" on the website shows it.
 - For us: `tools/compare-versions.sh` flies two versions through the same made-up worlds before an update and says whether the new one got worse: [how to use it](docs/COMPARE-VERSIONS.md).
 
 ## v0.11 (2027-01-01, jar d562fe7027fe7e41)

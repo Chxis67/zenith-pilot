@@ -9,6 +9,8 @@ import dev.chxis.zenithpilot.core.Job;
 import dev.chxis.zenithpilot.core.Pilot;
 import dev.chxis.zenithpilot.core.PilotState;
 import dev.chxis.zenithpilot.core.Tasks;
+import dev.chxis.zenithpilot.nether.Land;
+import dev.chxis.zenithpilot.nether.LandMemory;
 import dev.chxis.zenithpilot.task.Disk;
 import dev.chxis.zenithpilot.world.Portals;
 import dev.chxis.zenithpilot.world.SavedWorldMap;
@@ -383,6 +385,23 @@ class WebSiteTest {
         for (String bad : List.of("/api/trails", at.replace("overworld", "../x"), at.replace("step=1", "step=NaN"), at.replace("x1=-100", "x1=a"))) {
             assertEquals(400, send(to(bad).header("Cookie", cookie)).statusCode(), bad);
         }
+    }
+
+    @Test void rememberedNetherLand() throws Exception {
+        String cookie = login(), at = "/api/remembered?x1=-100&z1=-100&x2=100&z2=100&apart=0";
+        assertEquals(404, send(to(at).header("Cookie", cookie)).statusCode());
+        var memory = new LandMemory(folder.resolve("nether-land"), 1, () -> 0);
+        var land = new Land();
+        land.memory(memory);
+        long[] none = new long[Land.LONGS];
+        for (int x = -2; x < 2; x++) land.came(x, 1, new Land.Blocks(none, none, none, none));
+        memory.close();
+        site.show(memory);
+        JsonNode found = json(send(to(at).header("Cookie", cookie)));
+        assertEquals(1, found.path("chunks").asInt());
+        assertEquals(6, found.path("rows").size());
+        assertEquals(400, send(to(at.replace("x1=-100", "x1=a")).header("Cookie", cookie)).statusCode());
+        assertEquals(401, send(to(at)).statusCode());
     }
 
     @Test void itemPicturesNeedALoginAndARealName() throws Exception {

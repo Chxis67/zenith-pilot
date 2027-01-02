@@ -1,12 +1,13 @@
 'use strict';
 
 /**
- * The nether portals, the likely and the followed trails, the route, the plan, the finds and where to search. A long plan has thousands of dashes, which can take longer than a frame,
+ * The land remembered for flying, the nether portals, the likely and the followed trails, the route, the plan, the finds and where to search. A long plan has thousands of dashes, which can take longer than a frame,
  * so this runs as a worker and the map only shows the picture it makes.
  */
 function drawMarks(g, view, marks) {
   g.setTransform(view.ratio, 0, 0, view.ratio, view.margin, view.margin);
   g.lineJoin = g.lineCap = 'round';
+  if (marks.remembered) drawRemembered(g, view, marks.remembered, marks.colors.remembered);
   drawPortals(g, view, marks.portals, marks.colors.portals);
   drawLikely(g, view, marks.likely, marks.colors.likely);
   const c = marks.colors;
@@ -86,6 +87,20 @@ function drawPortals(g, view, portals, color) {
     if (size > least) g.fillRect(snap(x), snap(y), snap(x + size) - snap(x), snap(y + size) - snap(y));
     else g.fillRect(snap(x + size / 2 - least / 2), snap(y + size / 2 - least / 2), least, least);
   }
+  g.restore();
+}
+
+/** A faint colour over the land, in one piece so that no seams show. */
+function drawRemembered(g, view, {chunks, rows}, color) {
+  const side = chunks * 16, all = new Path2D(), snap = n => Math.round(n * view.ratio) / view.ratio;
+  for (let i = 0; i < rows.length; i += 3) {
+    const x = snap(markX(view, rows[i] * side)), y = snap(markY(view, rows[i + 1] * side));
+    all.rect(x, y, snap(markX(view, (rows[i] + rows[i + 2]) * side)) - x, snap(markY(view, (rows[i + 1] + 1) * side)) - y);
+  }
+  g.save();
+  g.fillStyle = color;
+  g.globalAlpha = .3;
+  g.fill(all);
   g.restore();
 }
 

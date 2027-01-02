@@ -9,6 +9,7 @@ import dev.chxis.zenithpilot.ground.Cell;
 import dev.chxis.zenithpilot.ground.Choice;
 import dev.chxis.zenithpilot.nether.BlockKinds;
 import dev.chxis.zenithpilot.nether.Land;
+import dev.chxis.zenithpilot.nether.LandMemory;
 import dev.chxis.zenithpilot.nether.NetherFlight;
 import dev.chxis.zenithpilot.nether.Traps;
 import dev.chxis.zenithpilot.trip.Trip.Work;
@@ -53,6 +54,7 @@ final class NetherWings implements Wings {
     /** What it has seen of the nether, also in the flights before. */
     private Land land = new Land();
     private Traps traps = new Traps();
+    private volatile LandMemory memory;
     /** Whether the land has everything Zenith has, and gets the news. */
     private boolean fed;
     private NetherFlight flight;
@@ -71,6 +73,8 @@ final class NetherWings implements Wings {
     private boolean tight;
 
     NetherWings(FlyModule fly) { this.fly = fly; }
+
+    void remember(LandMemory nether) { memory = nether; }
 
     // ---- what comes from the server ----
 
@@ -95,6 +99,8 @@ final class NetherWings implements Wings {
     private void feed() {
         if (kinds == null) kinds = BlockKinds.ofGame();
         fed = true;
+        // Nothing of the overworld may get in there.
+        land.memory(FlyModule.inNether() ? memory : null);
         for (Chunk c : List.copyOf(CACHE.getChunkCache().getCache().values())) kinds.came(land, c.getX(), c.getZ(), c.getSections());
     }
 

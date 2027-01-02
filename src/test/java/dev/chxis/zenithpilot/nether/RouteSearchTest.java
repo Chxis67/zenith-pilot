@@ -52,6 +52,11 @@ class RouteSearchTest {
         assertTrue(way.points()[way.points().length - 1][2] > 70);
     }
 
+    /** The goal is reached with the first step out of the known land. */
+    @Test void arrivesAtAGoalJustBehindTheEdge() {
+        assertTrue(find(seen(hall(100, 60), 0, 5), 20, 20, 20, 91, List.of()).arrives());
+    }
+
     @Test void saysSoWhenThereIsNoWay() {
         var t = Terrain.made(8, 16, (x, y, z) -> y < 32 || y > 100 || z / 8 == 16 ? Terrain.SOLID : Terrain.AIR);
         var land = seen(t, -2, 18);
