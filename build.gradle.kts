@@ -1,5 +1,5 @@
 plugins {
-    id("zenithproxy.plugin.dev") version "1.2.+"
+    id("zenithproxy.plugin.dev") version "1.2.0"
 }
 
 group = property("maven_group") as String
@@ -41,17 +41,25 @@ repositories {
     }
 }
 
-dependencies {
-    zenithProxy("com.zenith:ZenithProxy:$mc-SNAPSHOT")
+// ZenithProxy asks for a snapshot of this one, which can change. This is the one from 2026-12-01.
+configurations.all { resolutionStrategy.force("com.github.rfresh2:velocity-native:4.3.2-20261201.222454-1") }
 
-    /** or select a specific ZenithProxy version **/
-//    zenithProxy("com.zenith:ZenithProxy:3.7.0+$mc")
+dependencies {
+    zenithProxy("com.zenith:ZenithProxy:${property("zenith")}+$mc")
 
     /** to include dependencies into your plugin jar **/
     testImplementation(platform("org.junit:junit-bom:5.11.4"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
+
+// The same code always gives the same jar
+tasks.withType<AbstractArchiveTask>().configureEach {
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
+}
+// The plugin for the build writes the time into it, as the last thing
+afterEvaluate { tasks.withType<Jar>().configureEach { manifest.attributes.remove("Date") } }
 
 tasks {
     test {
