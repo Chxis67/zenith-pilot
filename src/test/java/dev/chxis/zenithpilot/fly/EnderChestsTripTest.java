@@ -4,6 +4,7 @@ import com.zenith.mc.block.BlockRegistry;
 import com.zenith.mc.enchantment.EnchantmentRegistry;
 import com.zenith.mc.item.ItemRegistry;
 import dev.chxis.zenithpilot.core.Tasks;
+import dev.chxis.zenithpilot.core.WorldMap;
 import dev.chxis.zenithpilot.ground.Cell;
 import dev.chxis.zenithpilot.ground.ChestMine;
 import dev.chxis.zenithpilot.task.Disk;
@@ -29,6 +30,10 @@ import static org.junit.jupiter.api.Assertions.*;
 /** A trip that needs obsidian out of ender chests first, in Zenith's real caches. The test does what the server would do. */
 class EnderChestsTripTest {
     private static final int FAR = 40_000;
+    private static final WorldMap NOTHING_SEEN = new WorldMap() {
+        @Override public Age age(String dimension, int x, int z) { return Age.UNKNOWN; }
+        @Override public byte[] picture(String dimension, int x, int z, int across, int pixels) { return null; }
+    };
     @TempDir Path folder;
     private FakeClient c;
     private FlightTasks tasks;
@@ -40,7 +45,7 @@ class EnderChestsTripTest {
         c.put(31, "ender_chest", 60);
         c.config.enderChests = true;
         c.tick(60);
-        tasks = new FlightTasks(folder, c.fly, null, new Link() {
+        tasks = new FlightTasks(folder, c.fly, NOTHING_SEEN, new Link() {
             @Override public void logOut() { }
             @Override public void logIn() { }
             @Override public boolean chunkLoaded(int x, int z) { return true; }
