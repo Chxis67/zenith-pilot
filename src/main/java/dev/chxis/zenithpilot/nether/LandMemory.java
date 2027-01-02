@@ -15,6 +15,7 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
@@ -358,9 +359,9 @@ public final class LandMemory {
         int shift = 0;
         while (shift < 5 && 16L << shift < apart) shift++;
         for (; ; shift++) {
-            int[] rows = rows(west, north, east, south, shift, most);
+            // Whole squares are as few as it gets.
+            int[] rows = rows(west, north, east, south, shift, shift == 5 ? Integer.MAX_VALUE / 3 : most);
             if (rows != null) return new Rows(1 << shift, rows);
-            if (shift == 5) return new Rows(1 << shift, new int[0]);
         }
     }
 
@@ -381,7 +382,7 @@ public final class LandMemory {
                     if (is) run++;
                     else if (run > 0) {
                         if (n == most * 3) return null;
-                        if (n == rows.length) rows = java.util.Arrays.copyOf(rows, n * 2);
+                        if (n == rows.length) rows = Arrays.copyOf(rows, n * 2);
                         rows[n++] = sx * side + x - run;
                         rows[n++] = sz * side + z;
                         rows[n++] = run;
@@ -390,6 +391,6 @@ public final class LandMemory {
                 }
             }
         }
-        return java.util.Arrays.copyOf(rows, n);
+        return Arrays.copyOf(rows, n);
     }
 }

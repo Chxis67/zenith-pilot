@@ -66,6 +66,15 @@ public class Config {
         public boolean enderChests = false;
         /** Overworld blocks from which on it takes a trip through the nether. Lower is only for tests. */
         public int netherFrom = 30_000;
+        /**
+         * Chooses the way through the nether also by land it saw on earlier trips. It flies only where the server has sent the land, with
+         * or without this. Only tried on made-up servers, so it is off at first.
+         */
+        public boolean netherMemory = false;
+        /** Land it saw longer ago than this many days doesn't count for that. */
+        public int netherMemoryDays = 30;
+        /** The most space that land takes on the disk. The oldest goes first. 0 writes nothing. */
+        public int netherMemoryMegabytes = 200;
         /** Blocks of the nether to keep between a landing place and a highway, and around spawn. 0 turns it off. */
         public int highwayBlocks = 300;
         public int spawnBlocks = 2000;

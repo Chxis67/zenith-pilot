@@ -76,6 +76,9 @@ final class RouteSearch {
     private byte[] seen = new byte[256];
     /** Whether it looks at land from earlier trips, and whether there was any. */
     private boolean before, metBefore;
+    /** What is left to the goal counts so many times as much from where nobody has seen the land, see {@link #GUESS}. */
+    private double guess;
+    static final double GUESS = Double.parseDouble(System.getProperty("guess", "2.4"));
     private Land land;
     /** The corner of the square, in cells. */
     private int left, top;
@@ -98,9 +101,15 @@ final class RouteSearch {
     Route find(Want w) {
         before = true;
         metBefore = false;
+        guess = 1;
         Route found = look(w);
+        if (metBefore && GUESS > 1) {
+            guess = GUESS;
+            found = look(w);
+        }
         if (found.points.length > 0 || !metBefore) return found;
         before = false;
+        guess = 1;
         Route again = look(w);
         return new Route(again.points, again.arrives, again.cut, again.rest, again.closed, found.looked + again.looked, found.nanos + again.nanos);
     }
@@ -117,18 +126,18 @@ final class RouteSearch {
             prices[start] = (float) price(w, cx, cy, cz, column);
             cost[start] = (float) s[3];
             from[start] = -1;
-            push((float) (s[3] + ahead(w, cx, cz)), start);
+            push((float) (s[3] + left(w, cx, cz, column)), start);
         }
         int looked = 0, end = -1;
         boolean arrives = false, cut = false;
         double[] rest = null;
         double best = -1;
-        while (queued > 0) {
+        while (queued > 0 && (guess > 1 || !before || !metBefore || GUESS == 1)) {
             long next = pop();
             int u = (int) next;
             int cy = u % LAYERS, cx = cellX(u), cz = cellZ(u);
             // Reached for less since.
-            if (Float.intBitsToFloat((int) (next >>> 32)) > cost[u] + ahead(w, cx, cz) + 0.01) continue;
+            if (Float.intBitsToFloat((int) (next >>> 32)) > cost[u] + left(w, cx, cz, u / LAYERS) + 0.01) continue;
             // Enough for one search, also for the memory: up to the best it has so far, and on from there.
             if (++looked > NODES || used > PAGES_MOST - 16) {
                 end = u;
@@ -169,7 +178,7 @@ final class RouteSearch {
                 if (been && total >= cost[v] - 1e-3) continue;
                 cost[v] = total;
                 from[v] = (byte) k;
-                push((float) (total + ahead(w, a, c)), v);
+                push((float) (total + left(w, a, c, column)), v);
             }
         }
         double[][] points = end < 0 ? new double[0][] : trace(end);
@@ -291,6 +300,8 @@ final class RouteSearch {
         double x = middle(cx + left) - w.goalX, z = middle(cz + top) - w.goalZ;
         return Math.sqrt(x * x + z * z) * EAGER;
     }
+
+    private double left(Want w, int cx, int cz, int column) { return seen[column >> 4] == UNSEEN ? ahead(w, cx, cz) * guess : ahead(w, cx, cz); }
 
     /** What a block of flight through a cell costs, 1 in the open. */
     private double price(Want w, int cx, int cy, int cz, int column) {

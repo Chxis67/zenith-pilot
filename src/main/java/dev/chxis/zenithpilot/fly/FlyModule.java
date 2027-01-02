@@ -39,6 +39,7 @@ import dev.chxis.zenithpilot.ground.Lander;
 import dev.chxis.zenithpilot.ground.Hits;
 import dev.chxis.zenithpilot.ground.Mauled;
 import dev.chxis.zenithpilot.ground.Totems;
+import dev.chxis.zenithpilot.nether.LandMemory;
 import dev.chxis.zenithpilot.trip.Coast;
 import dev.chxis.zenithpilot.task.Disk;
 import dev.chxis.zenithpilot.task.ZenithLink;
@@ -411,6 +412,9 @@ public final class FlyModule extends Module implements Pilot {
     @Override public String refuseTrip(double x, double z) { return trip.refuse(x, z); }
     @Override public String warnTrip(double x, double z) { return trip.warn(x, z); }
     /** The map of this account, to see where land is. */
+    /** What it remembers of the nether from earlier trips. */
+    public void remember(LandMemory nether) { wings.remember(nether); }
+
     public void map(SavedWorldMap map) {
         trip.coasts(new TripWork.Coasts() {
             @Override public Coast around(double x, double z, int blocks) { return map.coast(x, z, blocks); }

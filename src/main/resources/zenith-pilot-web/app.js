@@ -397,6 +397,7 @@ function routeSoon() {
     loadRoute();
     loadLikely();
     loadPortals();
+    loadRemembered();
   }, 250);
 }
 /** What is in view and a bit around it, for a question to the server. */
@@ -445,6 +446,16 @@ const loadPortals = () => quietly(async () => {
     if (mine === portalsAsked) portalsAsked = {};
     throw e;
   }
+});
+
+let rememberedAsked = 0;
+const loadRemembered = () => quietly(async () => {
+  if (!state || !map.layers.remembered || map.dimension !== 'the_nether') return;
+  const mine = ++rememberedAsked, apart = 16 * 2 ** Math.max(0, Math.ceil(Math.log2(map.scale * 3 / 16)));
+  const {chunks, rows} = await ask(`/api/remembered?${aroundView()}&apart=${apart}`);
+  if (mine !== rememberedAsked || map.remembered?.chunks === chunks && map.remembered.rows.join() === rows.join()) return;
+  map.remembered = {chunks, rows};
+  map.draw();
 });
 
 const loadFinds = key => quietly(async () => {
@@ -890,6 +901,8 @@ function setDimension(name) {
   map.route = [];
   map.likely = [];
   map.portals = [];
+  map.remembered = null;
+  rememberedAsked++;
   portalsAsked = {};
   lastLikely = '';
   for (const one of document.querySelectorAll('[data-dimension]')) one.setAttribute('aria-pressed', one.dataset.dimension === name);
@@ -951,6 +964,7 @@ function listen() {
       if (box.dataset.layer === 'route') loadRoute();
       if (box.dataset.layer === 'likely') loadLikely();
       if (box.dataset.layer === 'portals') loadPortals();
+      if (box.dataset.layer === 'remembered') loadRemembered();
       map.draw();
     });
   }
@@ -1058,6 +1072,7 @@ function tick() {
   if (ticks % 5 === 1) loadSplits();
   if (ticks % 15 === 3) loadLikely();
   if (ticks % 5 === 3) loadPortals();
+  if (ticks % 15 === 7) loadRemembered();
   ticks++;
 }
 

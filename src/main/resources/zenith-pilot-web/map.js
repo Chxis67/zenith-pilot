@@ -13,7 +13,7 @@ class MapView {
   static MARGIN = 256;
   static NONE = [];
   /** The usual ones. Those of chunks have to be the same as in SavedWorldMap.ageColor, which draws them into the tiles. */
-  static COLORS = {fresh: '#4f8cff', old: '#e5343f', ancient: '#4fb04a', portals: '#e01bff', likely: '#ff6b74', route: '#ffffff', plan: '#fda4af', job: '#fb923c', goal: '#22d3ee', finds: '#facc15', leads: '#c084fc', bot: '#f43f5e'};
+  static COLORS = {fresh: '#4f8cff', old: '#e5343f', ancient: '#4fb04a', portals: '#e01bff', remembered: '#2dd4bf', likely: '#ff6b74', route: '#ffffff', plan: '#fda4af', job: '#fb923c', goal: '#22d3ee', finds: '#facc15', leads: '#c084fc', bot: '#f43f5e'};
 
   constructor(canvas, events) {
     this.canvas = canvas;
@@ -23,11 +23,12 @@ class MapView {
     this.z = 0;
     this.scale = 4; // blocks per CSS pixel
     this.dimension = 'overworld';
-    this.layers = {terrain: true, fresh: false, old: true, ancient: true, portals: true, likely: true, route: true, plan: true, job: true, goal: true, finds: true, leads: true};
+    this.layers = {terrain: true, fresh: false, old: true, ancient: true, portals: true, remembered: false, likely: true, route: true, plan: true, job: true, goal: true, finds: true, leads: true};
     this.account = null;
     this.colors = {...MapView.COLORS};
     this.tint = '';
     this.portals = []; // chunk x, chunk z and the second it was seen, one after the other
+    this.remembered = null; // rows of land it knows for flying through the nether, and how many chunks wide a square of it is
     this.likely = [];
     this.route = [];
     this.plan = [];
@@ -309,12 +310,13 @@ class MapView {
     if (!this.width || !this.height) return;
     const plan = this.layers.plan && this.planDimension === this.dimension;
     const leads = this.shownLeads(), job = this.layers.job && this.planDimension === this.dimension ? this.job : null;
-    const about = [job, this.dimension, this.layers.portals && this.portals, this.layers.likely && this.likely, this.layers.route && this.route, plan && this.plan, plan && a?.x, plan && a?.z, this.layers.finds && this.finds, leads, this.colors];
+    const about = [job, this.dimension, this.layers.portals && this.portals, this.layers.remembered && this.remembered, this.layers.likely && this.likely, this.layers.route && this.route, plan && this.plan, plan && a?.x, plan && a?.z, this.layers.finds && this.finds, leads, this.colors];
     const isNew = about.some((one, i) => one !== this.about[i]);
     const marks = () => ({
       colors: this.colors,
       job,
       portals: this.layers.portals ? this.portals : [],
+      remembered: this.layers.remembered ? this.remembered : null,
       likely: this.layers.likely ? this.likely : [],
       route: this.layers.route ? this.route : [],
       plan: !plan ? [] : a ? this.ahead(a) : this.plan,

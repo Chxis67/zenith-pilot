@@ -7,6 +7,7 @@ import com.zenith.plugin.api.PluginAPI;
 import com.zenith.plugin.api.ZenithProxyPlugin;
 import dev.chxis.zenithpilot.command.PilotParts;
 import dev.chxis.zenithpilot.fly.FlyModule;
+import dev.chxis.zenithpilot.nether.LandMemory;
 import dev.chxis.zenithpilot.search.GapTrails;
 import dev.chxis.zenithpilot.search.Suggestions;
 import dev.chxis.zenithpilot.web.MapLinkDoor;
@@ -52,6 +53,9 @@ public class ZenithPilotPlugin implements ZenithProxyPlugin {
         var map = new SavedWorldMap(FOLDER, MAP_MEGABYTES, pilot::state,
             () -> parts == null ? null : parts.tasks().plan(PLAN), () -> parts == null ? List.of() : parts.finds().all());
         pilot.map(map);
+        var netherLand = new LandMemory(FOLDER.resolve("nether-land"), config.fly.netherMemoryMegabytes, () -> config.fly.netherMemory ? config.fly.netherMemoryDays : 0);
+        pilot.remember(netherLand);
+        netherLand.start();
         var suggestions = new Suggestions(FOLDER, map.squares());
         var gapTrails = new GapTrails(map.squares());
         try {
@@ -78,6 +82,7 @@ public class ZenithPilotPlugin implements ZenithProxyPlugin {
             gapTrails.stop();
             if (site != null) site.stop();
             map.close();
+            netherLand.close();
             if (parts != null) parts.portals().finish();
         }, "Zenith Pilot map shutdown"));
         if (parts == null) return;
@@ -98,6 +103,7 @@ public class ZenithPilotPlugin implements ZenithProxyPlugin {
             site.suggest(suggestions);
             site.foresee(gapTrails);
             site.show(parts.portals());
+            site.show(netherLand);
             gapTrails.start();
             site.count(parts.diary());
             if (surfaces != null) openForMapLink(surfaces, log);
