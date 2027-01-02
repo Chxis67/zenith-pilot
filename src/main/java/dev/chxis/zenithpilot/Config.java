@@ -74,7 +74,7 @@ public class Config {
         /** Land it saw longer ago than this many days doesn't count for that. */
         public int netherMemoryDays = 30;
         /** The most space that land takes on the disk. The oldest goes first. 0 writes nothing. */
-        public int netherMemoryMegabytes = 200;
+        public int netherMemoryMegabytes = 100;
         /** Blocks of the nether to keep between a landing place and a highway, and around spawn. 0 turns it off. */
         public int highwayBlocks = 300;
         public int spawnBlocks = 2000;

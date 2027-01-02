@@ -1,6 +1,7 @@
 package dev.chxis.zenithpilot.fly;
 
 import com.zenith.cache.data.chunk.Chunk;
+import dev.chxis.zenithpilot.nether.LandMemory;
 import org.geysermc.mcprotocollib.network.packet.Packet;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.inventory.ServerboundContainerClickPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundMovePlayerRotPacket;
@@ -80,6 +81,21 @@ class NetherWingsTest {
         edge();
         c.wearElytra(1);
         assertTrue(first(ServerboundContainerClickPacket.class, 60) >= 0);
+    }
+
+    /** Only the nether, and also after a new trip began. */
+    @Test void writesDownTheLandItSees() {
+        var memory = new LandMemory(folder.resolve("nether-land"), 1, () -> 0);
+        wings.remember(memory);
+        c.world(false);
+        wings.tick(1000, 1000, 50);
+        memory.close();
+        assertFalse(java.nio.file.Files.exists(folder.resolve("nether-land")));
+        c.world(true);
+        wings.begin();
+        wings.tick(1000, 1000, 50);
+        memory.close();
+        assertTrue(java.nio.file.Files.exists(folder.resolve("nether-land").resolve("0_0.land")));
     }
 
     /** After a login in the air it doesn't know whether it glides. */
