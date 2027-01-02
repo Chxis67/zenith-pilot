@@ -109,13 +109,17 @@ final class RouteSearch {
         Route found = look(w);
         if (metBefore) {
             guess = GUESS;
-            found = look(w);
+            found = after(found, look(w));
         }
         if (found.points.length > 0 || !metBefore) return found;
         before = false;
         guess = 1;
-        Route again = look(w);
-        return new Route(again.points, again.arrives, again.cut, again.rest, again.closed, found.looked + again.looked, found.nanos + again.nanos);
+        return after(found, look(w));
+    }
+
+    /** The second one, with the work of both. */
+    private static Route after(Route one, Route two) {
+        return new Route(two.points, two.arrives, two.cut, two.rest, two.closed, one.looked + two.looked, one.nanos + two.nanos);
     }
 
     private Route look(Want w) {
