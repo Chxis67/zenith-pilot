@@ -100,7 +100,7 @@ The score goes from 1 to 100, and the notes list its points. They are fixed, and
 | Only some blocks of a structure | -10 | | |
 
 "Maybe a stash" always has 20. Discord hears about finds from 40 on, and a big one always gets at least that. What stays away from it at first: small
-fields, a little concrete, glass, wool or hoppers and nothing else, and a few more chests than two villages have. Every find is still in `finds.txt`,
+fields, a little concrete, glass, wool or hoppers and nothing else, and single chests in a village or the like that are only more than it usually has. Every find is still in `finds.txt`,
 on the website and in `.pilot finds`. `.pilot finds discord <score>` or the website changes the limit (`finds.discordFrom` in the config file). With 60
 it leaves out a single beacon or enchanting table, and small stashes without shulker boxes or double chests. Finds from before there were scores have none.
 
