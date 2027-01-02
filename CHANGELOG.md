@@ -22,6 +22,8 @@ the nether, comes out near the mark and flies on. It goes on the account when fi
 - Splits of older trails aren't forgotten any more. `.pilot splits` and "Saved splits" on the website list them all, with how far away they are and when they were seen, and `.pilot splits follow <number>` or "Follow it" goes to one. One that was followed disappears. A trail that is left for something else is in the same list. By itself it only goes to an old one within 20,000 blocks, when its own trail has ended.
 - It flies once around each stash and base that it reports, adds what it saw to the notes, and goes on at the same spot. `.pilot circle off` or the website turns it off.
 - "Earlier days" under "Today" on the website: blocks, finds, and elytras and rockets used on each day. Days are kept from this version on, for a year.
+- A nether trip without a place for the second portal near the mark looks further out instead of flying back to the start, and flies the rest. When nothing works it lands in the nether, logs out and says where it stands.
+- Low on rockets or elytras in the overworld it lands at a good place first and then logs out, with one message. Before this it left in the air when the last elytra was used up. Only with work on the ground turned on.
 - One message when saving the elytra has clearly stopped working, instead of one for each long rest.
 
 ## v0.11 (2027-01-01, jar d562fe7027fe7e41)

@@ -42,6 +42,8 @@ class TripTest {
         double x, z;
         /** Nether blocks around the mark that no way leads into. */
         double closed;
+        /** Nether blocks around the mark without any place to build. */
+        double bare;
         /** The flyer never gives up. */
         boolean wanders;
         /** Where the sea is in the overworld. */
@@ -87,12 +89,21 @@ class TripTest {
         double walled;
         final Map<Double, Integer> needs = new java.util.HashMap<>();
 
+        /** As if it were always close to where it came in, which is the only place where it still turns back. */
+        boolean turnsBack;
+        Fake turnsBack() {
+            turnsBack = true;
+            load();
+            return this;
+        }
+
         int gates;
         private Pair first() { return portals.stream().filter(p -> trip.saved().entered.away(p.nx, p.nz) < 20).findFirst().orElseThrow(); }
 
         void load() {
             trip = new Trip(GSON.fromJson(file, Trip.Saved.class), () -> file = GSON.toJson(trip.saved()));
             trip.coast((ox, oz) -> coast.at(ox, oz));
+            if (turnsBack) trip.begun = Integer.MAX_VALUE;
             doing = null;
             work = Work.BUSY;
             join = busy = inside = 0;
@@ -110,9 +121,11 @@ class TripTest {
             f.low = low;
             f.place = place;
             f.closed = closed;
+            f.bare = bare;
             f.wanders = wanders;
             f.coast = coast;
             f.under = under;
+            f.turnsBack = turnsBack;
             f.narrow = narrow;
             f.hollow = hollow;
             f.came = came;
@@ -334,7 +347,7 @@ class TripTest {
                         return;
                     }
                     if (left) assertTrue(Math.hypot(d.x() - leftX, d.z() - leftZ) >= 178, "far from where it circled");
-                    if (r.nextDouble() < failing) {
+                    if (r.nextDouble() < failing || Math.hypot(d.x() - 12_500, d.z() + 5000) < bare) {
                         end(Work.FAILED, "there is no place");
                         return;
                     }
@@ -689,7 +702,7 @@ class TripTest {
         assertEquals(What.FLY, d.what());
         assertFalse(trip.tooTight(true));
         for (int i = 0; i < 40 && d.what() == What.FLY; i++) d = trip.tick(up(Work.FAILED));
-        assertEquals(What.STOP, d.what());
+        assertEquals(What.STOP, d.what(), d.text());
         assertEquals(Trip.NO_WAY_OUT, d.text());
         // It comes back there, and then it is slow.
         int outs = trip.saved().flightOuts;
@@ -790,6 +803,12 @@ assertEquals(What.ONWARD, d.what());
         t.enough(far -> true);
         assertEquals(What.LAND, t.tick(seen(true, true, 0, 0, Work.BUSY)).what());
         t.enough(far -> false);
+        assertEquals(What.LAND, t.tick(seen(true, true, 0, 0, Work.BUSY)).what(), "the first portal is too far away");
+        t = looking(Leg.LAST);
+        t.begun = 4000;
+        t.saved().failed = 1;
+        assertEquals(What.LAND, t.tick(seen(true, true, 0, 0, Work.BUSY)).what());
+        t.enough(far -> false);
         assertEquals(What.FLY, t.tick(seen(true, true, 0, 0, Work.BUSY)).what());
         assertTrue(t.goesHome());
         // It never was enough for that, so it goes on looking.
@@ -801,9 +820,9 @@ assertEquals(What.ONWARD, d.what());
 
     @Test void readsAnOlderFile() {
         var old = GSON.toJsonTree(new Trip.Saved()).getAsJsonObject();
-        assertNotNull(old.remove("lefts"));
+        for (String name : List.of("lefts", "outside", "outsideSince")) assertNotNull(old.remove(name), name);
         var s = GSON.fromJson(old, Trip.Saved.class);
-        assertTrue(s.valid() && s.lefts.isEmpty());
+        assertTrue(s.valid() && s.lefts.isEmpty() && s.outside.isEmpty());
     }
 
     private static final Hollow.View SHUT = new Hollow.View(3, -1, true, null, new Cell(1, 65, 1));
@@ -954,18 +973,26 @@ assertEquals(What.ONWARD, d.what());
         }
     }
 
-    /** Something took the obsidian in the nether. It doesn't look for a place then, but goes back at once. */
+    /** Something took the obsidian in the nether. It doesn't look for a place then. Close to the first portal it goes back at once, and further away it lands. */
     @Test void turnsAroundWithoutObsidian() {
         Trip.Saved s = new Trip.Saved();
         s.x = 8000;
         s.leg = Trip.Leg.LAST;
-        s.entered = s.nearest = new Trip.Spot(0, 0);
+        s.entered = s.nearest = new Trip.Spot(600, 0);
+        s.goal = new Trip.Spot(1000, 0);
+        Trip far = new Trip(s, () -> { });
+        far.blocks(9, 64);
+        assertEquals(What.SETTLE, far.tick(new Seen(true, true, true, 990, 0, Work.BUSY, "", null, 9, false, null, false)).what());
+        s = new Trip.Saved();
+        s.x = 8000;
+        s.leg = Trip.Leg.LAST;
+        s.entered = s.nearest = new Trip.Spot(700, 0);
         s.goal = new Trip.Spot(1000, 0);
         Trip t = new Trip(s, () -> { });
         t.blocks(9, 64);
         Do d = t.tick(new Seen(true, true, true, 990, 0, Work.BUSY, "", null, 9, false, null, false));
         assertEquals(What.FLY, d.what());
-        assertEquals(0, d.x());
+        assertEquals(700, d.x());
         assertTrue(t.goesHome());
         assertTrue(t.news().contains("too few blocks"));
     }
@@ -1026,7 +1053,7 @@ assertEquals(What.ONWARD, d.what());
     @Test void neverLosesTheLastWayOut() {
         int waits = 0, homes = 0, gates = 0;
         for (int run = 0; run < 1000; run++) {
-            Fake f = new Fake(new Random(run), 0, run % 3 * 0.1);
+            Fake f = new Fake(new Random(run), 0, run % 3 * 0.1).turnsBack();
             f.narrow = 0.6;
             f.obsidian = 20 + run % 4 * 10;
             f.under = (x, z) -> Math.hypot(x - 100_000, z + 40_000) < 60_000;
@@ -1044,10 +1071,10 @@ assertEquals(What.ONWARD, d.what());
         assertTrue(waits > 300 && homes > 100 && gates > 50, waits + " " + homes + " " + gates);
     }
 
-    /** A mark in the middle of a sea that the map doesn't know. The places it tries are far from each other, and then it goes back to where it came in. */
+    /** A mark in the middle of a sea that the map doesn't know, and close to where it came in. The places it tries are far from each other, and then it goes back. */
     @Test void goesHomeWhenEveryExitIsBad() {
         for (int run = 0; run < 400; run++) {
-            Fake f = new Fake(new Random(run), 0, run % 4 * 0.1);
+            Fake f = new Fake(new Random(run), 0, run % 4 * 0.1).turnsBack();
             f.obsidian = run % 5 == 1 ? 40 : 90;
             f.under = (x, z) -> Math.hypot(x - 100_000, z + 40_000) < 60_000;
             Do d = run(f, run % 3 == 0 ? 1.0 / 3000 : 0, 600_000);
@@ -1076,6 +1103,203 @@ assertEquals(What.ONWARD, d.what());
         assertEquals(What.STOP, d.what());
         assertTrue(d.text().contains("doesn't have enough"), d.text());
         assertFalse(f.nether);
+    }
+
+    // ---- further out ----
+
+    /** Every portal there fails, so it stands on the ground when nothing is left. It says so there, and doesn't take off once more. */
+    @Test void endsOnTheGroundWhenNoPortalWorks() {
+        Trip t = looking(Leg.LAST);
+        t.saved().failed = 11;
+        Do d = null;
+        int built = 0;
+        double x = 0, z = 0;
+        for (int i = 0; i < 400 && (d == null || d.what() != What.STOP); i++) {
+            boolean up = d != null && (d.what() == What.FLY || d.what() == What.LAND);
+            if (up && d.what() == What.FLY) {
+                x = d.x();
+                z = d.z();
+            }
+            d = t.tick(seen(true, up && i % 3 != 0, x, z, Work.BUSY));
+            if (d.what() != What.PORTAL) continue;
+            built++;
+            d = t.tick(seen(true, false, x, z, Work.FAILED));
+        }
+        assertEquals(What.STOP, d.what());
+        assertEquals(9, built);
+        assertTrue(t.saved().stands && d.text().contains("It stands in the nether"), d.text());
+    }
+
+    /** The goals it is sent to in the nether, without those that are the same one again. */
+    private static List<Trip.Spot> goals(Fake f, double cuts, int longest, Do[] end) {
+        var all = new ArrayList<Trip.Spot>();
+        for (int t = 0; t < longest; t++) {
+            if (f.r.nextDouble() < cuts) f.cut(null);
+            end[0] = f.tick();
+            if (end[0] != null) return all;
+            var g = f.trip.goal();
+            if (f.nether && f.trip.saved().settled == 3 && (all.isEmpty() || !all.getLast().equals(g))) all.add(g);
+        }
+        return fail("never ended: " + f.file);
+    }
+
+    /** No place at all to land and build, anywhere. It looks further and further out, never at the same place twice and never back at the start, and then it lands and logs out. */
+    @Test void looksFurtherOutAndNeverTurnsBack() {
+        for (int run = 0; run < 200; run++) {
+            Fake f = new Fake(new Random(run), 0, 0);
+            f.obsidian = 64;
+            f.bare = 10_000;
+            f.place = run % 4 != 3;
+            var end = new Do[1];
+            var goals = goals(f, run % 2 == 0 ? 0 : 1.0 / 2000, 400_000, end);
+            var s = f.trip.saved();
+            assertEquals(What.STOP, end[0].what(), "run " + run);
+            assertTrue(f.nether && !s.home, "run " + run);
+            assertEquals(f.place, s.stands, "run " + run + " " + end[0].text());
+            assertTrue(end[0].text().contains(f.place ? "overworld blocks from the mark, and the trip is kept. Start it" : "no place to land in time"), end[0].text());
+            assertFalse(end[0].text().contains("running low"), end[0].text());
+            assertEquals(8, goals.size(), "run " + run + " " + goals);
+            for (int i = 0; i < 8; i++) {
+                double far = goals.get(i).away(12_500, -5000);
+                assertTrue(Math.abs(far - 150 - i / 2 * 150) < 1 && goals.get(i).away(s.entered.x(), s.entered.z()) > 5000, "run " + run + " " + goals);
+                for (int k = 0; k < i; k++) assertTrue(goals.get(i).away(goals.get(k).x(), goals.get(k).z()) >= 100, "run " + run + " " + goals);
+            }
+        }
+    }
+
+    /** Nowhere to build close to the mark, but there is further out. */
+    @Test void comesOutFurtherOut() {
+        int far = 0;
+        for (int run = 0; run < 300; run++) {
+            Fake f = new Fake(new Random(run), 0, 0);
+            f.obsidian = 64;
+            f.bare = 130 + run % 5 * 70;
+            Do d = run(f, run % 2 == 0 ? 0 : 1.0 / 3000, 400_000);
+            assertNotNull(d, "run " + run + " never ended: " + f.file);
+            assertEquals(What.FINISH, d.what(), "run " + run + " " + d.text());
+            var s = f.trip.saved();
+            if (f.crossings < 2) continue;
+            assertEquals(Leg.OUT, s.leg, "run " + run);
+            assertFalse(s.home);
+            if (s.settled == 3) far++;
+        }
+        assertTrue(far > 250, far + " further out");
+    }
+
+    /** Land that the map knows goes before unknown land that is a bit nearer, and sea that it knows is out. */
+    @Test void ratherToLandThatItKnows() {
+        Trip t = looking(Leg.LAST);
+        t.saved().failed = 11;
+        t.saved().goal = new Trip.Spot(10, 0);
+        double x = t.saved().x, z = t.saved().z;
+        t.coast((ox, oz) -> Math.hypot(ox - x, oz - z - 1800) < 150 ? Coast.Is.LAND : oz < z ? Coast.Is.SEA : Coast.Is.UNKNOWN);
+        t.tick(seen(true, true, 0, 0, Work.BUSY));
+        assertEquals(What.FLY, t.tick(seen(true, true, 0, 0, Work.FAILED)).what());
+        assertTrue(t.goal().away(x / 8, z / 8 + 225) < 30, t.goal().toString());
+        assertTrue(t.news().contains("looks further out"));
+        for (int i = 0; i < 7; i++) {
+            var g = t.goal();
+            t.tick(seen(true, true, g.x(), g.z(), Work.BUSY));
+            t.tick(seen(true, true, g.x(), g.z(), Work.FAILED));
+            assertTrue(t.goal().z() > z / 8 - 1, "sea " + t.goal());
+            assertNotEquals(g, t.goal());
+        }
+    }
+
+    /** Only as far as its rockets and wings last, and not for ever. Then it lands at once, and with a restart in between, too. */
+    @Test void stopsLookingWhenItWouldNotLast() {
+        for (int kind = 0; kind < 3; kind++) {
+            Trip t = looking(Leg.LAST);
+            t.saved().failed = 11;
+            t.saved().goal = new Trip.Spot(10, 0);
+            if (kind == 0) t.enough(far -> far < 300);
+            t.tick(seen(true, true, 0, 0, Work.BUSY));
+            Do d = t.tick(seen(true, true, 0, 0, Work.FAILED));
+            if (kind > 0) {
+                assertEquals(What.FLY, d.what());
+                t.saved().clock += 45 * 60 * 20 + 1;
+                var s = GSON.fromJson(GSON.toJson(t.saved()), Trip.Saved.class);
+                if (kind == 2) {
+                    t = new Trip(s, () -> { });
+                    t.tick(seen(true, true, 0, 0, Work.BUSY));
+                }
+                d = t.tick(seen(true, true, 0, 0, Work.BUSY));
+            }
+            assertEquals(What.SETTLE, d.what(), "kind " + kind);
+            assertFalse(t.saved().home);
+            for (int i = 0; i < 40; i++) d = t.tick(seen(true, false, 0, 0, Work.BUSY));
+            assertEquals(What.STOP, d.what());
+            // Whoever starts it lets it try all of them again.
+            t.again();
+            t.joined();
+            d = t.tick(seen(true, false, 0, 0, Work.BUSY));
+            for (int i = 0; i < 5 && d.what() == What.WAIT; i++) d = t.tick(seen(true, false, 0, 0, Work.BUSY));
+            assertTrue(d.what() == What.FLY || d.what() == What.PORTAL, d.text());
+            assertEquals(0, t.saved().settled);
+        }
+    }
+
+    /** Every exit is bad, far from where it came in. Three near the mark and three further out, and it waits where it came out, not in the nether. */
+    @Test void threeMoreExitsFurtherOut() {
+        int all = 0;
+        for (int run = 0; run < 200; run++) {
+            Fake f = new Fake(new Random(run), 0, 0);
+            f.obsidian = 140;
+            f.under = (x, z) -> Math.hypot(x - 100_000, z + 40_000) < 60_000;
+            Do d = run(f, run % 2 == 0 ? 0 : 1.0 / 3000, 600_000);
+            assertNotNull(d, "run " + run + " never ended: " + f.file);
+            var s = f.trip.saved();
+            // After a login this world forgets what is around a portal, and the server can put it back to where it came in.
+            if (run % 2 != 0) continue;
+            assertFalse(s.home, "run " + run);
+            assertTrue(s.entered.away(f.x / 8, f.z / 8) > 5000, "run " + run);
+            assertEquals(What.STOP, d.what(), "run " + run + " " + d.text());
+            assertTrue(d.text().contains("looked further out already") && !f.nether, "run " + run + " " + d.text());
+            assertEquals(5, s.wrong.size());
+            for (int i = 0; i < 5; i++) for (int k = 0; k < i; k++) assertTrue(s.wrong.get(i).away(s.wrong.get(k).x(), s.wrong.get(k).z()) > 100, "run " + run);
+            all++;
+        }
+        assertEquals(100, all);
+    }
+
+    /** All the land around the mark was bad then. It doesn't look for a place to land there, also not when it is started in the air with as little. */
+    @Test void landsAwayFromTheMarkWhenItWasBadThere() {
+        Trip t = looking(Leg.LAST);
+        double x = t.exit().x() / 8, z = t.exit().z() / 8;
+        assertEquals(new Trip.Spot(x, z), t.onward(x + 200, z));
+        t.saved().settled = 3;
+        t.saved().outside.add(new Trip.Spot(x + 200, z));
+        t.saved().low = "it found no place for the second portal, near the mark or further out";
+        assertEquals(new Trip.Spot(x + 400, z), t.onward(x + 200, z));
+        t.saved().stopped = "it found no place to land in time";
+        t.again();
+        Do d = t.tick(new Seen(true, true, true, x + 200, z, Work.BUSY, "", null, 40, false, "only 3 rockets left", false));
+        assertEquals(What.SETTLE, d.what(), d.text());
+        assertEquals(new Trip.Spot(x + 400, z), t.onward(x + 200, z));
+        // With enough it begins near the mark again.
+        t.saved().stopped = "it found no place to land in time";
+        t.again();
+        d = t.tick(new Seen(true, true, true, x + 200, z, Work.BUSY, "", null, 40, false, null, false));
+        assertEquals(0, t.saved().settled, d.text());
+        assertEquals(List.of(), t.saved().outside);
+        assertNotEquals(What.SETTLE, d.what());
+    }
+
+    /** Back from a bad exit without blocks for another portal, far from the first one. It lands and logs out, and not inside the portal. */
+    @Test void landsWithoutBlocksFarFromTheStart() {
+        Trip t = looking(Leg.OUT);
+        t.saved().entered = t.saved().nearest = new Trip.Spot(3000, 0);
+        t.saved().back = true;
+        t.blocks(4, 0);
+        var in = new Seen(true, true, false, 0, 0, Work.BUSY, "", new Verdict(How.GOOD, new Cell(3, 65, 3), ""), 4, true, null, false);
+        Do d = t.tick(in);
+        assertEquals(What.STEP_OUT, d.what(), d.text());
+        assertFalse(t.saved().home);
+        d = t.tick(new Seen(true, true, true, 20, 0, Work.BUSY, "", null, 4, false, null, false));
+        assertEquals(What.SETTLE, d.what(), d.text());
+        for (int i = 0; i < 40; i++) d = t.tick(new Seen(true, true, false, 20, 0, Work.BUSY, "", in.verdict(), 4, false, null, false));
+        assertEquals(What.STOP, d.what());
+        assertTrue(d.text().contains("missing: 6 obsidian") && d.text().contains("too far from the first one"), d.text());
     }
 
     @Test void everythingThatCanGoWrong() {

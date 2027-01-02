@@ -543,17 +543,17 @@ public final class FlightTasks implements Tasks {
         if (!inWorld(x, z)) return no("That is outside the world.");
         if (!Float.isFinite(yaw)) return no("Give the direction it goes on in.");
         Vec2 to = new Vec2(x, z), from = place();
-        toTrail(to, yaw);
+        toTrail(to, yaw, false);
         return yes("Flying to the trail at " + Flight.text(to) + way(from, to) + ", then following it." + replaced + offline());
     }
 
     /** The splits of older trails aren't handed on, or it would fly back to them from any distance when this one ends. */
-    private void toTrail(Vec2 to, float yaw) {
+    private void toTrail(Vec2 to, float yaw, boolean byItself) {
         rememberTrail();
         putAsideTrail();
         lastTrail = new TrailBrain.Memory(to, yaw, 0, List.of(), List.of(), lastTrail != null && current.equals(trailDimension) ? lastTrail.stops() : null);
         trailDimension = current;
-        fly(trail(lastTrail, yaw));
+        fly(trail(lastTrail, yaw), null, byItself);
     }
 
     /** All that was known about it. Its splits are kept in their own list too. */
@@ -584,12 +584,12 @@ public final class FlightTasks implements Tasks {
         Vec2 from = place(), to = one.at();
         if (!one.dimension().equals(current)) return otherDimension(one.dimension());
         Way way = from == null ? null : Way.of(pilot.state(), pilot.items(), from.distance(to), pace, pilot.savesElytra());
-        toSplit(one);
+        toSplit(one, false);
         return yes("Flying to split " + number + " at " + Flight.text(to) + way(from, to) + ", then following it." + replaced + offline() + careful(way));
     }
 
-    private void toSplit(Splits.One one) {
-        toTrail(one.at(), one.yaw());
+    private void toSplit(Splits.One one, boolean byItself) {
+        toTrail(one.at(), one.yaw(), byItself);
         splits.goTo(one);
     }
 
@@ -892,11 +892,11 @@ public final class FlightTasks implements Tasks {
                 // Only close by. Further away someone has to ask for it.
                 Splits.One near = failed || from == null || !current.equals(dimension) ? null : splits.nearest(current, from, TRAIL_RESUME);
                 if (near != null) {
-                    toSplit(near);
+                    toSplit(near, true);
                     went = "Going on with split " + near.number() + ", which it saved before" + way(from, near.at()) + ".";
                 } else if (from != null) {
                     int gap = usualGap();
-                    fly(pattern(Legs.spiral(from, straight(heading()), gap), from, false, null));
+                    fly(pattern(Legs.spiral(from, straight(heading()), gap), from, false, null), null, true);
                     went = "Going on with a spiral, gap " + gap + ".";
                 }
                 // A finished one has nothing to go on with, so the next is a new trail.
@@ -936,8 +936,10 @@ public final class FlightTasks implements Tasks {
 
     private void fly(Flight next) { fly(next, null); }
 
-    /** @param again the kept one that this is, or null */
-    private void fly(Flight next, KeptPatterns.One again) {
+    private void fly(Flight next, KeptPatterns.One again) { fly(next, again, false); }
+
+    /** @param again the kept one that this is, or null. @param byItself nobody ordered it */
+    private void fly(Flight next, KeptPatterns.One again, boolean byItself) {
         rememberTrail();
         KeptPatterns.One old = keepsThis() ? now() : null, gone = old == null && again == null ? null : kept.change(old, again);
         replaced = old == null ? "" : (again == null ? " What it flew before is kept, so you can go on with it: pilot continue." : " What it flew until now is kept too.")
@@ -953,7 +955,8 @@ public final class FlightTasks implements Tasks {
         paused = false;
         pilot.follow(next);
         pilot.pause(false);
-        pilot.takeOff();
+        if (byItself) pilot.nextByItself();
+        else pilot.takeOff();
         save();
         if (again != null) kept.settle();
     }

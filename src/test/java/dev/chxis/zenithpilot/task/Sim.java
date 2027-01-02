@@ -71,6 +71,8 @@ final class Sim implements Pilot {
     @Override public boolean paused() { return paused; }
     @Override public void flyAbove(int y) { above = y; }
     @Override public void takeOff() { tookOff++; }
+    int byItself;
+    @Override public void nextByItself() { byItself++; }
     @Override public String refuseTrip(double tx, double tz) { return refuses; }
     @Override public void beginTrip(double tx, double tz) { trip = "to the first portal"; }
     @Override public java.util.List<dev.chxis.zenithpilot.core.Item> items() { return items; }

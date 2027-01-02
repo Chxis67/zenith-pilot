@@ -112,6 +112,7 @@ class SplitsTest {
         t.trail(0, (apart + 4) * 16, 90);
         fly(t, 6000);
         assertTrue(news.stream().anyMatch(n -> n.startsWith("No more trail to follow: Going on with split ")), news.toString());
+        assertTrue(sim.byItself > 0); // or it would end a landing because it runs low
     }
 
     @Test void theTrailItFollowsIsKeptWhenASplitIsOrdered() throws IOException {

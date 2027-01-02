@@ -31,6 +31,7 @@ import dev.chxis.zenithpilot.core.Item;
 import dev.chxis.zenithpilot.core.Pilot;
 import dev.chxis.zenithpilot.core.PilotState;
 import dev.chxis.zenithpilot.core.Tasks.Answer;
+import dev.chxis.zenithpilot.core.Supplies;
 import dev.chxis.zenithpilot.ground.Ascent;
 import dev.chxis.zenithpilot.ground.Cell;
 import dev.chxis.zenithpilot.ground.Kind;
@@ -266,11 +267,15 @@ public final class FlyModule extends Module implements Pilot {
         }
         onBot(() -> {
             if (trip.deep()) return;
+            // Whoever wants it to fly on knows why it lands.
+            if (inAir && ground.landsLow()) keepsFlying();
             trip.cancel();
             ground.callOff();
             order();
         });
     }
+
+    @Override public void nextByItself() { onBot(() -> { if (!ground.ranLow()) takeOff(); }); }
 
     /** Orders come from other threads. They are carried out between two ticks, and in the order they came. */
     static void onBot(Runnable work) {
@@ -721,8 +726,36 @@ public final class FlyModule extends Module implements Pilot {
             }
             return;
         }
+        runsLow();
         fly();
     }
+
+    /**
+     * In the overworld it lands while it still can, rather than leaving in the air when everything is used up. It flies on as
+     * always until there is a good place, and all that makes it log out comes first.
+     */
+    private void runsLow() {
+        if (!config.ground || ticks % SUPPLIES_EVERY != 0 || sinceJoin < BAG_KNOWN || launching || !Steady.gliding() || ground.busy() || trip.busy()
+            || guest() || Proxy.getInstance().hasActivePlayer() || !World.getCurrentDimension().name().contains("overworld") || goodElytras() == 0) return;
+        String low = shortOf(false);
+        if (low == null) {
+            lowFor = 0;
+            fliesLow = false;
+        } else if (!fliesLow && ++lowFor >= LOW_LOOKS) {
+            lowFor = 0;
+            info("Running low in the overworld, {}. It looks for a place to land", low);
+            ground.landLow(low);
+        }
+    }
+    /** What has nearly run out, or null. @param again see {@link Supplies#low} */
+    String shortOf(boolean again) { return Supplies.low(Bag.all(), config.elytraLimitPercent, config.fewestElytras, config.saveElytra, again); }
+    /** It doesn't land because of that any more until there is enough again. */
+    void keepsFlying() { fliesLow = true; }
+    private boolean fliesLow;
+    private int lowFor;
+    /** Ticks between two looks, how many in a row, as an item can be on its way between two places, and ticks until the bag is known. */
+    private static final int SUPPLIES_EVERY = 20, LOW_LOOKS = 5;
+    static final int BAG_KNOWN = 100;
 
     private final Hits hits = new Hits();
     private int sinceLogin;
@@ -1554,6 +1587,8 @@ public final class FlyModule extends Module implements Pilot {
         var me = p.getThePlayer();
         int flown = Proxy.getInstance().hasActivePlayer() ? (Bag.elytra(Bag.worn()) ? Bag.CHEST : -1) : steady.flownWith();
         boolean player = Proxy.getInstance().hasActivePlayer();
+        // Somebody looks after it. It doesn't take off or leave because of that once they are gone.
+        if (player) ground.playedOn();
         state = new PilotState("", true, false, 0, player, Steady.gliding(), paused, "minecraft:" + World.getCurrentDimension().name(), p.getX(), p.getY(), p.getZ(), p.getYaw(),
                 blocksPerSecond, me.getHealth(), me.getFood(), goodElytras(), flown < 0 ? 0 : Bag.left(Bag.item(flown)), Bag.count(Bag::rocket), Bag.count(Bag::totem), "", "");
         if (++looks % 20 == 1) {
