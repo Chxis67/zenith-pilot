@@ -11,5 +11,10 @@ How it fits together:
 Done:
 - [x] ChestMine and its tests in the made-up world
 - [x] needs list, refusals, order, Discord and website texts, tests (EnderChestsTripTest)
-- [ ] README, CHANGELOG, whole suite
-- [ ] a try on a local Paper server. Without that it is not ready for the real bot.
+- [x] README, CHANGELOG
+- [x] tried on a local Paper server with an anticheat, 150 to 200 ms delay there and back. The script put the account into the air over real land with 24 obsidian and 60 ender chests. Each time it ended with 40 obsidian, 58 chests, and the trip began. Also kicked beside the chest, kicked with obsidian lying three blocks away, and the proxy ended and started again in the middle.
+
+Not done:
+- [ ] a real server. The setting stays off until the owner wants to try it, and then somebody watches the first time.
+- [ ] on the local server: no stranger, no fight in the middle (a zombie was put there, but it was done before that came), no night, no refused clicks. Those are only in unit tests.
+- It can take a few minutes in the air to find a place, because it has to be more level than for a landing alone.
